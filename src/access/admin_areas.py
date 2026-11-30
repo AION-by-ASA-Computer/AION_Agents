@@ -283,10 +283,11 @@ _RULES: Tuple[
     # --- channels ---
     (None, r"/admin/whatsapp(/.*)?", KIND_AREA, (_WA,), None),
     (None, r"/admin/telegram(/.*)?", KIND_AREA, (_TG,), None),
-    # --- settings (Settings page tabs) ---
+    # --- settings (Settings page tabs; "branding" = logo and colours, the
+    # public read used by every page is ``GET /branding``, outside /admin) ---
     (
         None,
-        r"/admin/(settings|llm-providers|stt|smtp|smb)(/.*)?",
+        r"/admin/(settings|llm-providers|stt|smtp|smb|branding)(/.*)?",
         KIND_AREA,
         (_ST,),
         None,

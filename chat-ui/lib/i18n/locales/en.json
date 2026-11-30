@@ -1064,7 +1064,7 @@
       "aria": "Chart: {{title}}"
     },
     "no_profiles_title": "No profiles available",
-    "no_profiles_body": "Your account has no profiles assigned yet. Contact your administrator to get access."
+    "no_profiles_body": "Your account has no profiles assigned yet. Contact your administrator to get access.",
     "subagent": {
       "label": "Sub-agent",
       "unknown_agent": "profile",

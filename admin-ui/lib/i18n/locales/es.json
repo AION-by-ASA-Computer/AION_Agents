@@ -722,7 +722,8 @@
         "hide": "Ocultar valor",
         "remove": "Quitar variable",
         "secret_tag": "Secreto cifrado",
-        "dynamic_tag": "Variable por usuario"
+        "dynamic_tag": "Variable por usuario",
+        "secret_replace_ph": "Nuevo valor (déjalo vacío para mantenerlo)"
       },
       "schema": {
         "title": "Campos solicitados a los usuarios",

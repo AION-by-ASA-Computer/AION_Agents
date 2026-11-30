@@ -1064,7 +1064,7 @@
       "aria": "Diagramm: {{title}}"
     },
     "no_profiles_title": "Kein Profil verfügbar",
-    "no_profiles_body": "Deinem Konto sind noch keine Profile zugewiesen. Wende dich an den Administrator, um Zugriff zu erhalten."
+    "no_profiles_body": "Deinem Konto sind noch keine Profile zugewiesen. Wende dich an den Administrator, um Zugriff zu erhalten.",
     "subagent": {
       "label": "Sub-Agent",
       "unknown_agent": "Profil",

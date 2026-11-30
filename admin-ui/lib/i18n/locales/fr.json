@@ -722,7 +722,8 @@
         "hide": "Masquer la valeur",
         "remove": "Supprimer la variable",
         "secret_tag": "Secret chiffré",
-        "dynamic_tag": "Variable par utilisateur"
+        "dynamic_tag": "Variable par utilisateur",
+        "secret_replace_ph": "Nouvelle valeur (laisser vide pour la conserver)"
       },
       "schema": {
         "title": "Champs demandés aux utilisateurs",

@@ -1064,7 +1064,7 @@
       "aria": "Grafico: {{title}}"
     },
     "no_profiles_title": "Nessun profilo disponibile",
-    "no_profiles_body": "Il tuo account non ha ancora profili assegnati. Contatta l'amministratore per ottenere l'accesso."
+    "no_profiles_body": "Il tuo account non ha ancora profili assegnati. Contatta l'amministratore per ottenere l'accesso.",
     "subagent": {
       "label": "Sub-agent",
       "unknown_agent": "profilo",

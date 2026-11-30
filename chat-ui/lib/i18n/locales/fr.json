@@ -1064,7 +1064,7 @@
       "aria": "Graphique : {{title}}"
     },
     "no_profiles_title": "Aucun profil disponible",
-    "no_profiles_body": "Votre compte n'a encore aucun profil attribué. Contactez l'administrateur pour obtenir l'accès."
+    "no_profiles_body": "Votre compte n'a encore aucun profil attribué. Contactez l'administrateur pour obtenir l'accès.",
     "subagent": {
       "label": "Sous-agent",
       "unknown_agent": "profil",

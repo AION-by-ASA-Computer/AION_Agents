@@ -722,7 +722,8 @@
         "hide": "Wert verbergen",
         "remove": "Variable entfernen",
         "secret_tag": "Verschlüsseltes Geheimnis",
-        "dynamic_tag": "Variable pro Nutzer"
+        "dynamic_tag": "Variable pro Nutzer",
+        "secret_replace_ph": "Neuer Wert (leer lassen, um ihn beizubehalten)"
       },
       "schema": {
         "title": "Von Nutzern abgefragte Felder",

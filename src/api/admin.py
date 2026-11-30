@@ -786,8 +786,6 @@ async def save_profile(
     created by the caller; skills / MCP servers / native tool groups added by
     a delegated user must be usable by them (``src/access/manage.py``).
     """
-    from ..runtime.profile_schema import ProfileSchema, validate_profile_references
-async def save_profile(p: ProfileUpdate):
     from ..runtime.profile_schema import (
         ProfileSchema,
         strip_system_skills,
@@ -1049,10 +1047,8 @@ async def promote_skill(
     The promoter is recorded as its creator, so a delegated user keeps
     managing the skill once it is no longer a draft.
     """
-    await manage.ensure_can_manage(auth, manage.RT_SKILL, name)
-async def promote_skill(name: str):
-    """Promote generated draft skill to verified (in-place frontmatter)."""
     _reject_system_skill(name, write=False)
+    await manage.ensure_can_manage(auth, manage.RT_SKILL, name)
     skill_registry.reload_if_stale()
     path = skill_registry.get_skill_path(name)
     if not path or not path.is_file():
@@ -1196,9 +1192,8 @@ async def rename_skill(
 
 @router.get("/skills/{name}")
 async def get_skill(name: str, auth: ChatAuthIdentity = Depends(require_admin_role)):
-    await manage.ensure_can_manage(auth, manage.RT_SKILL, name)
-async def get_skill(name: str):
     _reject_system_skill(name, write=False)
+    await manage.ensure_can_manage(auth, manage.RT_SKILL, name)
     skill_registry.reload()
     content = skill_registry.get_skill(name)
     if content is None:
@@ -1223,11 +1218,10 @@ async def save_skill(
     Phase 6: updating needs a manageable skill; a new skill is recorded as
     created by the caller (``src/access/manage.py``).
     """
+    _reject_system_skill(s.name, write=True)
     is_new = not skill_registry.skill_exists(s.name)
     if not is_new:
         await manage.ensure_can_manage(auth, manage.RT_SKILL, s.name)
-async def save_skill(s: SkillUpdate):
-    _reject_system_skill(s.name, write=True)
     skill_registry.unhide(s.name)
     existing_path = skill_registry.get_skill_path(s.name)
     if existing_path:
@@ -1340,9 +1334,8 @@ async def delete_skill(name: str, auth: ChatAuthIdentity = Depends(require_admin
 async def export_skill_md(
     name: str, auth: ChatAuthIdentity = Depends(require_admin_role)
 ):
-    await manage.ensure_can_manage(auth, manage.RT_SKILL, name)
-async def export_skill_md(name: str):
     _reject_system_skill(name, write=False)
+    await manage.ensure_can_manage(auth, manage.RT_SKILL, name)
     skill_registry.reload()
     path = skill_registry.get_skill_path(name)
 
