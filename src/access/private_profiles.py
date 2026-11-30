@@ -19,9 +19,8 @@ Key rules (see ``PLAN_access_control.md``, Phase 3):
   built, so a revoked skill or MCP server disappears at once and comes back
   if re-granted. The editor shows such items as unavailable
   (``unavailable`` in ``profile_to_dict``) and drops them on the next save.
-- **Capability**: creating profiles needs ``capability:private_profiles.create``
-  (allowed to everyone while no rule restricts it, decision D2). Existing
-  profiles stay usable and editable if the capability is later removed.
+- **Who may create**: every signed-in user (within ``AION_PRIVATE_PROFILES_MAX``);
+  what goes inside is limited by their skill / MCP / native tool rules.
 
 Private profiles are mirrored in memory in ``profile_manager`` (overlay) so
 the many call sites that resolve a profile by slug (agent factory, pending
@@ -48,11 +47,9 @@ from sqlalchemy.exc import OperationalError, ProgrammingError
 
 from src.access.catalog import resource_ids
 from src.access.policy import (
-    RESOURCE_CAPABILITY,
     RESOURCE_MCP_SERVER,
     RESOURCE_NATIVE_TOOL_GROUP,
     RESOURCE_SKILL,
-    can,
     filter_allowed,
 )
 from src.access.principal import Principal
@@ -63,7 +60,6 @@ from src.data.models import ScheduledJob, UserProfile
 logger = logging.getLogger("aion.access.private_profiles")
 
 PRIVATE_PREFIX = "usr_"
-CAPABILITY_CREATE = "private_profiles.create"
 
 # The three lists a private profile is made of: field name -> resource type.
 _PARTS = {
@@ -125,7 +121,8 @@ class ProfileNotOwned(PrivateProfileError):
 
 
 class CreateNotAllowed(PrivateProfileError):
-    """The caller's rules exclude ``capability:private_profiles.create``."""
+    """The caller is not a signed-in user, or their groups do not allow the
+    ``private_profiles`` chat feature."""
 
     status = 403
     code = "private_profiles_not_allowed"
@@ -400,9 +397,16 @@ async def get_owned(principal: Principal, slug: str) -> UserProfile:
 
 
 def can_create(principal: Principal) -> bool:
-    """Capability check (no ``capability`` rule = allowed, decision D2)."""
-    return bool(principal.user_row_id) and can(
-        principal, "use", RESOURCE_CAPABILITY, CAPABILITY_CREATE
+    """May the caller create or edit private profiles?
+
+    Signed-in users whose groups allow the ``private_profiles`` chat feature
+    (Phase 6; nothing by default). Profiles already created stay usable
+    and deletable when the feature is revoked; only create / edit stop.
+    """
+    from src.access.policy import FEATURE_PRIVATE_PROFILES, can_use_feature
+
+    return bool(principal.user_row_id) and can_use_feature(
+        principal, FEATURE_PRIVATE_PROFILES
     )
 
 
@@ -454,6 +458,9 @@ async def update(principal: Principal, slug: str, data: ProfileInput) -> UserPro
     from src.agent_profile import profile_manager
 
     current = await get_owned(principal, slug)
+    # Editing needs the same chat feature as creating.
+    if not can_create(principal):
+        raise CreateNotAllowed()
     clean = _validate(principal, data)
     async with get_async_session_maker()() as session:
         row = await session.get(UserProfile, current.id)

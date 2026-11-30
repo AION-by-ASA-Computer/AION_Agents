@@ -22,11 +22,11 @@ from src.access.principal import load_principal, resolve_user_row_id
 async def allowed_profile_slugs(user_row_id: Optional[str]) -> List[str]:
     """Allowed slugs for ``users.id``; empty list = no restriction (legacy shape).
 
-    Deprecated: it cannot express a rule granting *no* profile (also ``[]``).
-    Use ``load_principal(...).profile_grants`` (``None`` = no limit) instead.
+    Deprecated: it cannot express "no profile at all" (also ``[]``). Use
+    ``load_principal(...).allowed_ids("profile")`` (``None`` = no limit) instead.
     """
     principal = await load_principal(user_row_id)
-    return list(principal.profile_grants or [])
+    return list(principal.allowed_ids("profile") or [])
 
 
 async def user_row_id_for(

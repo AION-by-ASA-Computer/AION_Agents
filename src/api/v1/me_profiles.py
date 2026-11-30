@@ -248,7 +248,7 @@ async def wizard_generate(
 ) -> Dict[str, Any]:
     """Draft of a new private profile from a description (nothing is saved).
 
-    Needs ``capability:private_profiles.create``: the draft is meant to be
+    Open to every signed-in user (``can_create``): the draft is meant to be
     created right after with ``POST /v1/me/profiles``.
     """
     from src.runtime.wizard_generator import generate_profile_wizard
@@ -279,6 +279,9 @@ async def wizard_refine(
     from src.runtime.wizard_generator import refine_profile_wizard
 
     principal = await _principal(auth)
+    # Refining is part of editing: same chat feature as create / update.
+    if not pp.can_create(principal):
+        raise _http(pp.CreateNotAllowed())
     skills, mcps = _wizard_scope(principal)
     current = body.current_profile.model_dump()
     # Items the caller may no longer add never reach the LLM.

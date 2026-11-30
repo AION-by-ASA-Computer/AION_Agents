@@ -22,7 +22,7 @@ import {
 import { cn } from "@/lib/cn";
 import { useT } from "@/lib/i18n/use-t";
 import { outlineBtn } from "@/components/ui/classes";
-import { useCanWrite } from "@/lib/auth/admin-access";
+import { useCanWrite, useIsSuperadmin } from "@/lib/auth/admin-access";
 import type { IntegrationPolicyRow } from "@/lib/mcpIntegrationPolicy";
 import type { McpIntegrityIssue } from "@/components/McpIntegrityBanner";
 import { serverStatus, STATUS_RANK, type ServerStatus } from "@/components/hub/useHub";
@@ -76,9 +76,10 @@ function RowMenu({ item, h, probing }: { item: McpItemRow; h: Handlers; probing:
   const { name, config } = item;
   const isBase = !!config.is_base;
   const remote = config.type === "sse" || config.type === "remote-bridge";
-  // Tools / probe / wizard / advisor / uninstall all POST or DELETE on the
-  // backend ("external" write level): read-only users only keep the chat link.
-  const canWrite = useCanWrite("external");
+  // Tools / probe / wizard / advisor POST on the backend ("mcp" permission);
+  // uninstalling a server is super-admin only (Phase 6).
+  const canWrite = useCanWrite("mcp");
+  const canUninstall = useIsSuperadmin();
 
   const toggle = () => {
     if (!open && btn.current) {
@@ -183,7 +184,7 @@ function RowMenu({ item, h, probing }: { item: McpItemRow; h: Handlers; probing:
               <ExternalLink className="h-4 w-4 text-muted-foreground" aria-hidden />
               {t("admin_hub.menu.chat")}
             </a>
-            {canWrite && !isBase && (
+            {canUninstall && !isBase && (
               <>
                 <div className="my-1 h-px bg-border" />
                 <button

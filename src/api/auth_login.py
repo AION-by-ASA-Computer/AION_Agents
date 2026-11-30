@@ -321,6 +321,7 @@ async def me(authorization: Optional[str] = Header(None)):
     from src.access.policy import (
         admin_areas,
         can_enter_admin_panel,
+        chat_features,
         effective_permissions,
     )
     from src.access.principal import Principal, load_principal
@@ -333,11 +334,14 @@ async def me(authorization: Optional[str] = Header(None)):
     access_payload = {
         "groups": list(principal.groups),
         "permissions": effective_permissions(principal),
-        # Admin panel (Phase 5): may the user open it, and with which areas
-        # ({"agents": "write", ...}); the admin-ui builds menu and read-only
-        # mode from these, the backend re-checks every /admin/* request.
+        # Admin panel: may the user open it, and with which permissions
+        # ({"profiles": "write", ...}); the admin-ui builds menu and pages
+        # from these, the backend re-checks every /admin/* request.
         "admin_access": can_enter_admin_panel(principal),
         "admin_areas": admin_areas(principal),
+        # chat-ui functions the user may use (private profiles, own scheduled
+        # jobs, WhatsApp, Telegram); chat-ui hides the others.
+        "chat_features": chat_features(principal),
     }
 
     async with get_async_session_maker()() as session:
@@ -1064,16 +1068,6 @@ async def _check_permission(
             },
         )
     return ctx
-
-
-async def ensure_capability(ctx: ChatAuthIdentity, capability: str) -> None:
-    """403 ``permission_denied`` unless the caller may use ``capability``.
-
-    For endpoints that already resolved the caller (e.g. ``_me`` helpers of
-    ``/v1/me/*``): admins can switch chat-ui features off per user / group
-    (``capability`` rules, Phase 5), allowed while no rule restricts them.
-    """
-    await _check_permission(ctx, "use", "capability", capability)
 
 
 def require_permission(

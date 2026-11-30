@@ -9,10 +9,10 @@ display name and a description:
   (``GET /admin/skills?status=verified``),
 - ``mcp_server``: servers of the merged MCP registry (``mcp_manager``),
 - ``native_tool_group``: bundles of the native tool registry,
-- ``capability``: end-user features that can be switched off per user/group
-  (``private_profiles.create``, ``admin_panel.access``, ``telegram.use``,
-  ``whatsapp.use``, ``api_keys.create``; the admin-ui translates the names),
-- ``admin_section``: admin panel areas at a level (``agents:write``…).
+- ``admin_section``: admin panel permissions (``profiles``, ``accounts``…),
+- ``chat_feature``: chat-ui functions (``private_profiles``, ``schedules``…).
+
+Names of the last two come from the admin-ui translations.
 
 Used by ``src/api/admin_groups.py`` to validate rules (so a typo cannot lock
 users out or grant nothing by accident) and to feed the rule editors of the
@@ -93,48 +93,18 @@ def _native_tool_groups() -> List[Dict[str, str]]:
     ]
 
 
-# End-user features governed by ``capability`` rules (Phase 3+). Allowed to
-# everyone while no rule restricts them (decision D2).
-CAPABILITIES = (
-    {
-        "id": "private_profiles.create",
-        "name": "Private profiles",
-        "description": "Create personal agent profiles in chat-ui.",
-    },
-    # Phase 5: base access to the admin panel; excluding it = "chat-ui only".
-    {
-        "id": "admin_panel.access",
-        "name": "Admin panel",
-        "description": "Open the admin panel (dashboard; areas need their own rules).",
-    },
-    # Phase 5: chat-ui features that admins may switch off per user / group.
-    {
-        "id": "telegram.use",
-        "name": "Telegram",
-        "description": "Create and link personal Telegram bots.",
-    },
-    {
-        "id": "whatsapp.use",
-        "name": "WhatsApp",
-        "description": "Link a WhatsApp number to the account.",
-    },
-    {
-        "id": "api_keys.create",
-        "name": "API keys",
-        "description": "Create personal API keys.",
-    },
-)
-
-
 def _admin_sections() -> List[Dict[str, str]]:
-    """``<area>:<level>`` ids of the admin panel areas (names from i18n)."""
+    """Ids of the admin panel permissions (names from i18n)."""
     from src.access.admin_areas import grant_ids
 
     return [{"id": g, "name": g, "description": ""} for g in grant_ids()]
 
 
-def _capabilities() -> List[Dict[str, str]]:
-    return [dict(c) for c in CAPABILITIES]
+def _chat_features() -> List[Dict[str, str]]:
+    """Ids of the chat-ui functions (names from i18n)."""
+    from src.access.policy import CHAT_FEATURES
+
+    return [{"id": f, "name": f, "description": ""} for f in CHAT_FEATURES]
 
 
 _LOADERS = {
@@ -142,9 +112,13 @@ _LOADERS = {
     "skill": _skills,
     "mcp_server": _mcp_servers,
     "native_tool_group": _native_tool_groups,
-    "capability": _capabilities,
     "admin_section": _admin_sections,
+    "chat_feature": _chat_features,
 }
+
+# Types whose order is meaningful (rows of the "Autorizzazioni" tab): not
+# re-sorted by name.
+_KEEP_ORDER = frozenset({"admin_section", "chat_feature"})
 
 
 def resource_catalog(resource_type: str) -> List[Dict[str, str]]:
@@ -161,6 +135,8 @@ def resource_catalog(resource_type: str) -> List[Dict[str, str]]:
     except Exception:
         logger.warning("catalog for %s unavailable", resource_type, exc_info=True)
         return []
+    if resource_type in _KEEP_ORDER:
+        return items
     return sorted(items, key=lambda x: (x["name"].lower(), x["id"]))
 
 

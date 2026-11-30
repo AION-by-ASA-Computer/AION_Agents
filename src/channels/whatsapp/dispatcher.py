@@ -764,7 +764,7 @@ async def _resolve_profile(user_row_id: str, preferred: Optional[str]) -> str:
     except HTTPException:
         # Preferred profile no longer allowed: use the first allowed one. With
         # a rule granting no profile the turn is refused later by get_agent.
-        grants = (await load_principal(user_row_id)).profile_grants
+        grants = (await load_principal(user_row_id)).allowed_ids("profile")
         return grants[0] if grants else profile
 
 

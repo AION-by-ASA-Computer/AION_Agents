@@ -18,9 +18,9 @@ export default function SkillsPage() {
   const k = "admin_skills";
   const s = useSkills();
   const { selected, dirty, isPersisted } = s;
-  // Read-only admins ("agents" area at read level) can browse and export skills but every
+  // Without the "skills" permission (revoked meanwhile) skills can be browsed and exported but every
   // create / edit / import / delete control is hidden and the editor fields are locked.
-  const canWrite = useCanWrite("agents");
+  const canWrite = useCanWrite("skills");
 
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState(false); // mobile: editor replaces the list

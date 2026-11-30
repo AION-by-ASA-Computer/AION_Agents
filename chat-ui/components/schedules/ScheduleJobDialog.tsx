@@ -32,6 +32,7 @@ import {
   type ScheduledJobRow,
   type ScheduledRunRow,
 } from "@/lib/api/aion";
+import { isFeatureNotAllowed } from "@/lib/api/feature-errors";
 import { isValidCronShape } from "@/lib/cron/schedule-builder";
 import { cn } from "@/lib/cn";
 import { useT } from "@/lib/i18n/use-t";
@@ -418,7 +419,9 @@ export function ScheduleJobDialog({
       }
       onClose();
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : t("schedulesPage.save_error"));
+      // `schedules` chat feature revoked by an admin: translated message, not the raw API text.
+      if (isFeatureNotAllowed(err)) setError(t("features.not_allowed"));
+      else setError(err instanceof Error ? err.message : t("schedulesPage.save_error"));
     } finally {
       setSaving(false);
     }

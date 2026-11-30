@@ -992,11 +992,12 @@ class UserProfileAccess(Base):
 class UserGroup(Base):
     """Admin-managed group of users (access control, Phase 1).
 
-    A group carries access rules (``AccessGrant`` rows with
-    ``subject_type="group"``) that apply to every member. There is no system
-    or default group: a user in no group and without direct rules has no
-    limits. Managed via ``/admin/groups`` (``src/api/admin_groups.py``); see
-    ``docs/security/groups-and-permissions.md``.
+    A group carries the access rules (``AccessGrant`` rows with
+    ``subject_type="group"``, action ``allow`` / ``deny``) of its members:
+    users have no personal rules. Every non-super-admin user is in at least
+    one group; the system group ``new-users`` ("Nuovi utenti") receives
+    accounts created without one. Managed via ``/admin/groups``
+    (``src/api/admin_groups.py``); see ``docs/security/groups-and-permissions.md``.
     """
 
     __tablename__ = "user_groups"
@@ -1009,6 +1010,12 @@ class UserGroup(Base):
     slug: Mapped[str] = mapped_column(String(64), nullable=False)
     name: Mapped[str] = mapped_column(String(128), nullable=False)
     description: Mapped[Optional[str]] = mapped_column(Text)
+    # Anti-escalation: may members holding the "groups" admin permission edit this
+    # group (rules, members, name)? Off by default, so nobody can grant
+    # themself permissions through their own group (``src/access/escalation.py``).
+    members_can_edit: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="0", nullable=False
+    )
     created_by: Mapped[Optional[str]] = mapped_column(String(256))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
@@ -1058,14 +1065,14 @@ class UserGroupMember(Base):
 
 
 class AccessGrant(Base):
-    """One access rule entry: ``subject`` may ``action`` on ``resource``.
+    """One access rule entry: a group allows or denies one resource.
 
-    ``subject_type`` is ``user`` (``subject_id`` = ``users.id``) or ``group``
-    (``subject_id`` = ``user_groups.id``). ``resource_type`` is one of the
-    types in ``src/access/policy.py`` (``profile``, ``skill``, ``mcp_server``,
-    ``native_tool_group``, ``capability``, ``admin_section``); ``resource_id``
-    is a slug, ``*`` (all) or ``!none`` (the subject has a rule for that type
-    that grants nothing). A subject without rows for a type has no rule for it.
+    ``subject_type`` is ``group`` (``subject_id`` = ``user_groups.id``); users
+    have no personal rules. ``action`` is ``allow`` or ``deny`` (deny always
+    wins across the user's groups). ``resource_type`` is one of the types in
+    ``src/access/store.py`` (``profile``, ``skill``, ``mcp_server``,
+    ``native_tool_group``, ``admin_section``) and ``resource_id`` an exact
+    slug / area name. No row = the group says nothing about that resource.
     The autoincrement id gives a stable order (default-profile fallback).
     Read by ``src/access/principal.py``, written by ``src/access/store.py``.
     """
@@ -1099,6 +1106,41 @@ class AccessGrant(Base):
             name="uq_access_grants",
         ),
         Index("ix_access_grants_subject", "tenant_id", "subject_type", "subject_id"),
+    )
+
+
+class ManagedResource(Base):
+    """Who created a profile or a skill from the admin panel (Phase 6).
+
+    A user holding the ``profiles`` / ``skills`` admin permission may edit
+    the items their groups allow **or** that they created: without this row a
+    delegated admin would lose the profile they just created, since no group
+    allows it yet. ``resource_type`` is ``profile`` or ``skill``,
+    ``resource_id`` the slug / skill name, ``created_by`` the ``users.id``.
+    Written and read by ``src/access/manage.py``; the row is removed when the
+    item is deleted. Super-admin creations are recorded too (harmless).
+    """
+
+    __tablename__ = "managed_resources"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="default", server_default="default"
+    )
+    resource_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    resource_id: Mapped[str] = mapped_column(String(256), nullable=False)
+    created_by: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id",
+            "resource_type",
+            "resource_id",
+            name="uq_managed_resources",
+        ),
     )
 
 

@@ -50,9 +50,9 @@ export function SsoConfigPanel({
   const [copied, setCopied] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
   const t = useT();
-  // Read-only users ("access" at read level) see the provider settings in disabled
+  // Read-only users (without the "signin" permission) see the provider settings in disabled
   // fields; save / verify / reset / set-as-default are hidden.
-  const canWrite = useCanWrite("access");
+  const canWrite = useCanWrite("signin");
   const [redirectUri, setRedirectUri] = useState<string>("");
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 

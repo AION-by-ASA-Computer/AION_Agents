@@ -18,7 +18,7 @@
  * on every tab: the edits, the unsaved-changes bar and the Ctrl/Cmd+S shortcut belong to
  * the whole form, so switching tab (or opening the lists) never discards what was typed.
  *
- * Read-only users ("external" area at read level) see every value in disabled fields; the
+ * Read-only users (without the "telegram" permission) see every value in disabled fields; the
  * token test, the save bar and the Ctrl/Cmd+S shortcut are not offered to them.
  */
 
@@ -270,7 +270,7 @@ export function TelegramConfigPanel({
   const [statusFailed, setStatusFailed] = useState(false);
   const [checking, setChecking] = useState(false);
   const [check, setCheck] = useState<TokenCheck | null>(null);
-  const canWrite = useCanWrite("external");
+  const canWrite = useCanWrite("telegram");
 
   const loadSettings = useCallback(async () => {
     try {

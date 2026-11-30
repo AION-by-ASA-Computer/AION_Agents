@@ -14,7 +14,7 @@ import { ghostBtn, inputCls, outlineBtn, solidBtn } from "@/components/ui/classe
 import { fullWhen, shortWhen, toMs } from "@/lib/datetime";
 import { FindingsList } from "@/components/security/FindingsList";
 import { ReportPanel } from "@/components/security/ReportPanel";
-import { useCanWrite } from "@/lib/auth/admin-access";
+import { usePageCanWrite } from "@/lib/auth/admin-access";
 import {
   baseName,
   extractInvestigation,
@@ -30,8 +30,8 @@ type Tab = "findings" | "scans" | "reports";
 
 export default function SecurityPage() {
   const t = useT();
-  // Read-only users ("access" at read level) browse scans and saved reports only.
-  const canWrite = useCanWrite("access");
+  // Sicurezza is open to every panel user (Phase 6): no permission, so this is true for all of them.
+  const canWrite = usePageCanWrite();
   const [tab, setTab] = useState<Tab>("findings");
   const [targetPath, setTargetPath] = useState("");
   const [scan, setScan] = useState<ScanResult | null>(null);

@@ -287,8 +287,8 @@ export function SsoMigrationPanel({
           <p className="mt-1 max-w-[56ch] text-sm text-muted-foreground">
             Disattiva il Single Sign-On e torna all'accesso standard tramite password per tutti gli utenti.
           </p>
-          {/* Switching the login mode is an "access" write: hidden for read-only users. */}
-          <WriteOnly area="access">
+          {/* Switching the login mode is a "signin" write: hidden for read-only users. */}
+          <WriteOnly area="signin">
             <button type="button" onClick={() => handleModeChangeRequest("password")} disabled={loadingSimulation} className={cn(solidBtn, "mt-4")}>
               {loadingSimulation && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />}
               {loadingSimulation ? "Verifica in corso…" : "Imposta come predefinita"}

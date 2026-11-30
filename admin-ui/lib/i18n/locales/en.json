@@ -35,7 +35,7 @@
     "telegram": "Telegram",
     "service_accounts": "Service accounts",
     "no_access_title": "You do not have access to this section",
-    "no_access_body": "Ask an administrator to grant you this area of the panel.",
+    "no_access_body": "Ask an administrator to grant you the permission for this section of the panel.",
     "read_only": "Read only: you can view this section but not change it."
   },
   "admin_dashboard": {
@@ -378,7 +378,9 @@
       "generated": "Draft “{{name}}” created. Review it and save.",
       "generate_error": "AI generation failed: {{error}}",
       "refined": "Changes applied. Review them and save.",
-      "refine_error": "AI refinement failed: {{error}}"
+      "refine_error": "AI refinement failed: {{error}}",
+      "resource_not_allowed": "You can add only items you may use yourself. Not allowed: {{items}}",
+      "resource_not_manageable": "You cannot edit this profile: it is not among the ones you manage."
     },
     "leave": {
       "title": "Discard unsaved changes?",
@@ -1283,7 +1285,8 @@
       "security": "Security",
       "actions": "Actions",
       "access": "Sign-in",
-      "migration": "Migration"
+      "migration": "Migration",
+      "groups": "Groups"
     },
     "empty": {
       "title": "No users yet",
@@ -1301,7 +1304,8 @@
       "link_expires": "Expires {{date}}",
       "link_invite": "Invite pending",
       "link_reset": "Reset pending",
-      "temp_password": "Temporary password"
+      "temp_password": "Temporary password",
+      "admin_hint": "Full access to everything, belongs to no group."
     },
     "row": {
       "profiles": "Profile access for {{name}}",
@@ -1367,19 +1371,9 @@
       "issue_temp": "Generate temporary password",
       "temp_hint": "Without SMTP a temporary password is generated, shown only once, and replaces the current one right away. The user must change it at first sign-in.",
       "temp_note": "The email server isn't configured: a temporary password will be generated, shown only once, for you to give the user. At first sign-in they must choose a new one.",
-      "create_with_temp": "Create and generate password"
-    },
-    "profiles": {
-      "title": "Profile access",
-      "body": "Choose which profiles {{name}} can use.",
-      "hint": "With nothing selected, the user can use every profile.",
-      "clear": "Clear selection",
-      "selected": "{{count}} selected",
-      "all": "All profiles",
-      "none": "No profiles exist yet.",
-      "cancel": "Cancel",
-      "save": "Save",
-      "saving": "Saving…"
+      "create_with_temp": "Create and generate password",
+      "groups": "Groups",
+      "groups_hint": "The user gets the permissions of the chosen groups (at least one)."
     },
     "delete": {
       "title": "Delete this user?",
@@ -1407,10 +1401,8 @@
     "toast": {
       "updated": "User updated.",
       "deleted": "User deleted.",
-      "profiles_saved": "Profile access updated.",
       "reset": "2FA reset.",
       "load_failed": "Couldn't load users: {{error}}",
-      "profiles_load_failed": "Couldn't load this user's profiles: {{error}}",
       "save_failed": "Couldn't save the user: {{error}}",
       "delete_failed": "Couldn't delete the user: {{error}}",
       "reset_failed": "Couldn't reset 2FA: {{error}}",
@@ -1640,7 +1632,18 @@
       "cancel": "Cancel",
       "confirm": "Generate temporary password"
     },
-    "groups_aria": "User's groups"
+    "groups_aria": "User's groups",
+    "wizard": {
+      "step_info": "Details",
+      "step_permissions": "Permissions",
+      "name": "Name",
+      "next": "Next",
+      "back": "Back",
+      "group": "Group",
+      "group_placeholder": "Choose a group",
+      "admin_no_group": "Administrators belong to no group: they have access to everything.",
+      "default_group_note": "The user will join the \"Nuovi utenti\" group, which grants nothing: assigning other groups requires the Groups permission."
+    }
   },
   "admin_security": {
     "title": "Security",
@@ -2882,11 +2885,11 @@
     },
     "row": {
       "keys": "API keys of {{name}}",
-      "profiles": "Profile access for {{name}}",
       "edit": "Edit {{name}}",
       "delete": "Delete {{name}}",
       "enable": "Enable {{name}}",
-      "disable": "Disable {{name}}"
+      "disable": "Disable {{name}}",
+      "groups": "Groups of {{name}}"
     },
     "empty": {
       "title": "No service accounts yet",
@@ -2921,7 +2924,10 @@
       "cancel": "Cancel",
       "save": "Save",
       "create": "Create",
-      "saving": "Saving…"
+      "saving": "Saving…",
+      "groups": "Groups",
+      "groups_hint": "Without groups the account goes to \"Nuovi utenti\", which allows nothing.",
+      "default_group_note": "The account will join the \"Nuovi utenti\" group, which grants nothing: assigning other groups requires the Groups permission."
     },
     "keys": {
       "title": "API keys · {{name}}",
@@ -2979,18 +2985,6 @@
       "invalid_expiration": "The expiry must be between 1 and {{days}} days.",
       "api_key_quota_exceeded": "This account already has {{max}} active keys."
     },
-    "profiles": {
-      "title": "Profile access",
-      "body": "Choose which profiles {{name}} can use.",
-      "hint": "With nothing selected, the account can use every profile.",
-      "clear": "Clear selection",
-      "selected": "{{count}} selected",
-      "all": "All profiles",
-      "none": "No profiles exist yet.",
-      "cancel": "Cancel",
-      "save": "Save",
-      "saving": "Saving…"
-    },
     "delete": {
       "title": "Delete this service account?",
       "body": "{{name}} and all its API keys will be permanently removed. Integrations using it will stop working. This cannot be undone.",
@@ -3003,8 +2997,6 @@
       "load_failed": "Couldn't load the service accounts: {{error}}",
       "save_failed": "Couldn't save: {{error}}",
       "delete_failed": "Couldn't delete: {{error}}",
-      "profiles_load_failed": "Couldn't load profile access: {{error}}",
-      "profiles_saved": "Profile access saved",
       "created": "Service account created. Now create an API key for it.",
       "updated": "Service account updated",
       "deleted": "Service account deleted",
@@ -3013,12 +3005,14 @@
       "keys_load_failed": "Couldn't load the keys: {{error}}",
       "key_create_failed": "Couldn't create the key: {{error}}",
       "key_revoked": "Key \"{{name}}\" revoked",
-      "key_revoke_failed": "Couldn't revoke the key: {{error}}"
-    }
+      "key_revoke_failed": "Couldn't revoke the key: {{error}}",
+      "groups_saved": "Groups updated"
+    },
+    "groups_aria": "Groups"
   },
   "admin_groups": {
     "title": "Groups",
-    "subtitle": "Group users and service accounts and decide which profiles, skills, MCP servers and native tools they can use. Anyone in no group and without own rules has no limits.",
+    "subtitle": "Every user inherits permissions from their groups: for each profile, skill, MCP, tool or authorization a group allows, denies or says nothing. Deny always wins.",
     "add": "New group",
     "loading": "Loading groups…",
     "error": "Could not load the groups.",
@@ -3042,7 +3036,7 @@
     },
     "empty": {
       "title": "No groups",
-      "body": "Groups give the same rules to several people. Until a user is in a group with a rule (or has an own rule) they can use every profile.",
+      "body": "Groups give users their permissions: without a group that allows something, a user can use nothing.",
       "search": "No group matches the search.",
       "clear_filters": "Clear search"
     },
@@ -3051,180 +3045,59 @@
       "edit_title": "Edit group",
       "name": "Name",
       "name_placeholder": "E.g. Sales team",
-      "slug": "Identifier",
-      "slug_hint": "Lowercase letters, digits, - and _. Used by the API and logs.",
-      "slug_invalid": "Use only lowercase letters, digits, - and _ (max 64).",
-      "slug_taken": "A group with this identifier already exists.",
       "description": "Description",
       "cancel": "Cancel",
       "save": "Save",
-      "saving": "Saving…"
+      "saving": "Saving…",
+      "members_can_edit": "Members can edit this group",
+      "members_can_edit_hint": "When off, members holding the Groups permission can see the group but cannot change its permissions, members or name."
     },
     "members": {
       "title": "Members of {{name}}",
-      "body": "The group's rules apply to every selected account.",
+      "body": "Members get the group's permissions. Super-admins are never in groups.",
       "search": "Search users",
       "service": "Service account",
       "empty": "No account found.",
       "selected": "{{count}} selected",
       "cancel": "Cancel",
       "save": "Save members",
-      "saving": "Saving…"
+      "saving": "Saving…",
+      "close": "Close"
     },
     "rules": {
       "title": "Access rules of {{name}}",
-      "body": "Rules add up with those of the user's other groups and their own rules. A group without a rule on a type does not limit it.",
       "cancel": "Cancel",
       "save": "Save rules",
-      "saving": "Saving…"
-    },
-    "rule": {
-      "aria": "Rule type",
-      "mode_none": "No rule",
-      "no_rule_short": "no rule",
-      "tabs_aria": "Resource types",
-      "scope_note": "These rules never limit assigned profiles: a profile the user may use works in full. They decide what the user can turn on by themself (Integrations) and, later, use in their own private profiles.",
-      "not_in_catalog": "Not in the catalogue (pattern or removed item)",
-      "no_match": "No match."
+      "saving": "Saving…",
+      "close": "Close",
+      "changes_one": "{{count}} unsaved change",
+      "changes_other": "{{count}} unsaved changes",
+      "no_changes": "No changes"
     },
     "types": {
       "profile": {
         "tab": "Profiles",
-        "title": "Usable profiles",
-        "all": "All profiles",
-        "some": "Only some profiles",
-        "nothing": "No profile",
-        "all_hint": "Grants all profiles, even if other groups limit them.",
-        "some_hint": "Grants only the items selected below.",
-        "nothing_hint": "Has a rule, but grants nothing.",
-        "none_group": "The group sets no limit on this type.",
-        "none_user": "No personal rule: the groups decide (no rules, no limit).",
-        "search": "Search profiles",
-        "empty": "Nothing available yet.",
-        "selected": "{{count}} selected",
-        "summary_count": "{{count}} profiles",
-        "effective_title": "Usable profiles now",
-        "effective_unlimited": "All profiles (no rule).",
-        "effective_all": "All profiles.",
-        "effective_nothing": "No profile.",
-        "summary_all": "all profiles",
-        "summary_nothing": "no profile",
-        "some_empty_hint": "No profile selected: same as “No profile”."
+        "title": "Profiles"
       },
       "skill": {
         "tab": "Skills",
-        "title": "Usable skills",
-        "all": "All skills",
-        "some": "Only some skills",
-        "nothing": "No skill",
-        "all_hint": "Grants all skills, even if other groups limit them.",
-        "some_hint": "Grants only the items selected below.",
-        "nothing_hint": "Has a rule, but grants nothing.",
-        "none_group": "The group sets no limit on this type.",
-        "none_user": "No personal rule: the groups decide (no rules, no limit).",
-        "search": "Search skills",
-        "empty": "Nothing available yet.",
-        "selected": "{{count}} selected",
-        "summary_count": "{{count}} skills",
-        "effective_title": "Usable skills now",
-        "effective_unlimited": "All skills (no rule).",
-        "effective_all": "All skills.",
-        "effective_nothing": "No skill.",
-        "summary_all": "all skills",
-        "summary_nothing": "no skill",
-        "some_empty_hint": "No skill selected: same as “No skill”."
+        "title": "Skills"
       },
       "mcp_server": {
         "tab": "MCP",
-        "title": "Usable MCP servers",
-        "all": "All MCP servers",
-        "some": "Only some MCP servers",
-        "nothing": "No MCP server",
-        "all_hint": "Grants all MCP servers, even if other groups limit them.",
-        "some_hint": "Grants only the items selected below.",
-        "nothing_hint": "Has a rule, but grants nothing.",
-        "none_group": "The group sets no limit on this type.",
-        "none_user": "No personal rule: the groups decide (no rules, no limit).",
-        "search": "Search MCP servers",
-        "empty": "Nothing available yet.",
-        "selected": "{{count}} selected",
-        "summary_count": "{{count}} MCP servers",
-        "effective_title": "Usable MCP servers now",
-        "effective_unlimited": "All MCP servers (no rule).",
-        "effective_all": "All MCP servers.",
-        "effective_nothing": "No MCP server.",
-        "summary_all": "all MCP servers",
-        "summary_nothing": "no MCP server",
-        "some_empty_hint": "No MCP server selected: same as “No MCP server”."
+        "title": "MCP servers"
       },
       "native_tool_group": {
         "tab": "Native tools",
-        "title": "Usable native tools",
-        "all": "All native tools",
-        "some": "Only some native tools",
-        "nothing": "No native tool",
-        "all_hint": "Grants all native tools, even if other groups limit them.",
-        "some_hint": "Grants only the items selected below.",
-        "nothing_hint": "Has a rule, but grants nothing.",
-        "none_group": "The group sets no limit on this type.",
-        "none_user": "No personal rule: the groups decide (no rules, no limit).",
-        "search": "Search native tools",
-        "empty": "Nothing available yet.",
-        "selected": "{{count}} selected",
-        "summary_count": "{{count}} native tools",
-        "effective_title": "Usable native tools now",
-        "effective_unlimited": "All native tools (no rule).",
-        "effective_all": "All native tools.",
-        "effective_nothing": "No native tool.",
-        "summary_all": "all native tools",
-        "summary_nothing": "no native tool",
-        "some_empty_hint": "No native tool selected: same as “No native tool”."
-      },
-      "capability": {
-        "tab": "Features",
-        "title": "Usable features",
-        "all": "All features",
-        "some": "Only some features",
-        "nothing": "No feature",
-        "all_hint": "Grants every feature, even if other groups limit them.",
-        "some_hint": "Grants only the items selected below.",
-        "nothing_hint": "Has a rule, but grants nothing.",
-        "none_group": "The group sets no limit on this type.",
-        "none_user": "No personal rule: the groups decide (no rules, no limit).",
-        "search": "Search features",
-        "empty": "Nothing available yet.",
-        "selected": "{{count}} selected",
-        "summary_count": "{{count}} features",
-        "effective_title": "Usable features now",
-        "effective_unlimited": "All features (no rule).",
-        "effective_all": "All features.",
-        "effective_nothing": "No feature.",
-        "summary_all": "all features",
-        "summary_nothing": "no feature",
-        "some_empty_hint": "No feature selected: same as “No feature”."
+        "title": "Native tools"
       },
       "admin_section": {
-        "tab": "Admin panel",
-        "title": "Admin panel areas",
-        "all": "All areas",
-        "some": "Some areas",
-        "nothing": "No area",
-        "all_hint": "",
-        "some_hint": "",
-        "nothing_hint": "",
-        "none_group": "The group grants no panel area.",
-        "none_user": "No personal rule: the groups decide.",
-        "search": "Search",
-        "empty": "No area.",
-        "selected": "{{count}} areas",
-        "summary_count": "{{count}} permissions",
-        "effective_title": "Admin panel now",
-        "effective_unlimited": "No area: only the dashboard.",
-        "effective_all": "All areas.",
-        "effective_nothing": "No area.",
-        "summary_all": "all areas",
-        "summary_nothing": "no area",
-        "some_empty_hint": "No area selected."
+        "tab": "Authorizations",
+        "title": "Admin panel"
+      },
+      "chat_feature": {
+        "tab": "Authorizations",
+        "title": "Chat"
       }
     },
     "access": {
@@ -3232,14 +3105,18 @@
       "loading": "Loading…",
       "load_failed": "Could not load the user's access.",
       "groups": "Groups",
-      "no_groups": "There are no groups. Create them from the Groups page.",
-      "direct_rules": "Personal rules",
-      "effective_hint": "Saved state: unsaved changes are not included.",
-      "source_user": "Own rule",
-      "source_group": "Group {{name}}",
       "close": "Close",
-      "save": "Save",
-      "saving": "Saving…"
+      "save": "Save groups",
+      "saving": "Saving…",
+      "superadmin": "Super-admin: full access, belongs to no group.",
+      "effective": "Effective access",
+      "unsaved": "(groups not saved yet)",
+      "allowed_by": "Allowed by {{groups}}",
+      "denied_by": "Denied by {{groups}}",
+      "not_granted_one": "{{count}} not allowed",
+      "not_granted_other": "{{count}} not allowed",
+      "nothing": "Nothing allowed or denied by the groups.",
+      "not_granted_cell": "Not granted"
     },
     "delete": {
       "title": "Delete the group?",
@@ -3259,55 +3136,125 @@
       "members_saved": "Members updated.",
       "rules_saved": "Rules updated."
     },
-    "capabilities": {
-      "private_profiles_create": {
-        "name": "Private profiles",
-        "description": "Create personal agent profiles from the chat (My profiles)."
-      },
-      "admin_panel_access": {
-        "name": "Admin panel",
-        "description": "Open the admin panel (dashboard). Excluding it = chat UI only; areas granted by other rules stay visible."
-      },
-      "telegram_use": {
-        "name": "Telegram",
-        "description": "Create and link personal Telegram bots."
-      },
-      "whatsapp_use": {
-        "name": "WhatsApp",
-        "description": "Link one's WhatsApp number."
-      },
-      "api_keys_create": {
-        "name": "API keys",
-        "description": "Create personal API keys."
-      }
+    "system_badge": "System",
+    "state": {
+      "deny": "Denied",
+      "none": "None",
+      "allow": "Allowed"
     },
-    "areas": {
-      "access": {
-        "name": "Access management",
-        "description": "Access menu: users, login and SSO, groups, service accounts, security."
+    "editor": {
+      "tabs_aria": "Resource types",
+      "search": "Search",
+      "only_set": "Only set",
+      "bulk_aria": "Actions on visible rows",
+      "allow_all": "Allow all",
+      "deny_all": "Deny all",
+      "clear": "Reset",
+      "shown": "{{shown}} of {{total}}",
+      "empty": "No items.",
+      "no_match": "No results.",
+      "deny_wins": "Denied overrides Allowed from any other group of the user.",
+      "allowed_count": "{{count}} allowed",
+      "denied_count": "{{count}} denied"
+    },
+    "picker": {
+      "no_groups": "There are no groups."
+    },
+    "user_groups": {
+      "title": "Groups of {{name}}",
+      "cancel": "Cancel",
+      "save": "Save",
+      "saving": "Saving…"
+    },
+    "errors": {
+      "group_pick": "Choose at least one group.",
+      "group_required_one": "1 user would be left without a group: add them to another group first.",
+      "group_required_other": "{{count}} users would be left without a group: add them to another group first.",
+      "superadmin_no_groups": "Super-admins cannot be in a group.",
+      "group_not_found": "One of the chosen groups no longer exists. Reload the page.",
+      "system_group": "\"Nuovi utenti\" is a system group: it cannot be deleted and its slug cannot change.",
+      "groups_permission_required": "Assigning groups requires the Groups permission."
+    },
+    "conflicts": {
+      "title_one": "1 permission in conflict between groups",
+      "title_other": "{{count}} permissions in conflict between groups",
+      "subtitle": "Some users belong to several groups: one allows the permission and another denies it. Denied always wins, so these users cannot use it. To fix it, remove the deny from the group that sets it, or move the users.",
+      "show": "Show details",
+      "hide": "Hide details",
+      "col_permission": "Permission",
+      "col_allowed": "Allowed by",
+      "col_denied": "Denied by (wins)",
+      "col_users": "Affected users"
+    },
+    "own_locked": "Your group",
+    "own_locked_hint": "You belong to this group and its members cannot edit it.",
+    "authz": {
+      "intro": "Same resource, two panels: \"Admin panel\" enables managing it in the administration panel, \"Chat\" lets the user use it in the chat.",
+      "common_pages": "Overview, Memory and Security are visible to anyone with at least one admin panel permission.",
+      "col_resource": "Resource",
+      "col_admin": "Admin panel",
+      "col_chat": "Chat",
+      "not_available": "No such permission",
+      "bulk_aria": "Actions on the {{column}} column",
+      "sections": {
+        "agents": "Agents",
+        "channels": "Channels",
+        "users": "Users",
+        "platform": "Platform",
+        "other": "Other"
       },
-      "agents": {
-        "name": "Agent management",
-        "description": "Agents menu: profiles, skills, memory, scheduled jobs."
+      "profiles": {
+        "name": "Profiles",
+        "admin": "Creates profiles and edits only those allowed in the Profiles tab (plus the ones they created).",
+        "chat": "Creates and edits their own custom profiles in the chat."
+      },
+      "skills": {
+        "name": "Skills",
+        "admin": "Creates skills and edits only those allowed in the Skills tab (plus the ones they created)."
+      },
+      "mcp": {
+        "name": "MCP",
+        "admin": "MCP Hub: configures only the servers allowed in the MCP tab. Installing or removing servers stays with super-admins."
+      },
+      "schedules": {
+        "name": "Scheduled jobs",
+        "admin": "Scheduled jobs page: sees, creates and edits every job.",
+        "chat": "Creates their own jobs and automations from the chat."
+      },
+      "whatsapp": {
+        "name": "WhatsApp",
+        "admin": "WhatsApp page: channel configuration and linked numbers.",
+        "chat": "Links their own WhatsApp number."
+      },
+      "telegram": {
+        "name": "Telegram",
+        "admin": "Telegram page: channel configuration, bots and quotas.",
+        "chat": "Creates and links their own Telegram bots."
+      },
+      "accounts": {
+        "name": "Accounts",
+        "admin": "Accounts tab of the Users page: creates, edits and deletes users."
+      },
+      "groups": {
+        "name": "Groups",
+        "admin": "Groups tab: groups, members and permissions, and assigning users to groups."
+      },
+      "signin": {
+        "name": "Sign-in",
+        "admin": "Sign-in tab: login mode, SSO, 2FA, new accounts and migration."
+      },
+      "service_accounts": {
+        "name": "Service accounts",
+        "admin": "Service accounts page and their API keys."
       },
       "settings": {
         "name": "Settings",
-        "description": "Settings page: models, memory, web, speech, sandbox, SMTP, file server. Affects the whole platform."
-      },
-      "external": {
-        "name": "External applications",
-        "description": "MCP Hub, WhatsApp and Telegram."
+        "admin": "Settings page: models, memory, web, voice, sandbox, SMTP, file server. Applies to the whole platform."
       },
       "observability": {
         "name": "Observability",
-        "description": "Metrics, feedback, diagnostics and system."
-      },
-      "hint": "Rules of the user and of their groups add up: the highest level per area wins. Without areas only the dashboard is visible; super-admins always have everything."
-    },
-    "levels": {
-      "none": "None",
-      "read": "Read",
-      "write": "Write"
+        "admin": "Metrics, feedback, diagnostics and system status."
+      }
     }
   }
 }

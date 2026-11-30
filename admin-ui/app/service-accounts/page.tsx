@@ -8,14 +8,15 @@
  * password, SSO or 2FA: they authenticate only with API keys created here,
  * which always expire. From this page an admin lists, creates, edits,
  * disables and deletes accounts, manages their keys (`KeysDialog`) and the
- * agent profiles they may use (`ProfilesDialog`, shared with the Users page).
+ * groups they inherit their permissions from (`UserGroupsDialog`; an account
+ * created without groups lands in the system group "Nuovi utenti").
  *
- * Backend: `/admin/service-accounts*` and `/admin/users/{id}/profiles`.
+ * Backend: `/admin/service-accounts*`, `/admin/groups` and `PUT /admin/users/{id}/groups`.
  * Layout and patterns mirror `app/users/page.tsx`.
  */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Bot, Brain, KeyRound, Loader2, Pencil, Plus, Trash2, UserCog } from "lucide-react";
+import { Bot, Brain, KeyRound, Loader2, Pencil, Plus, Trash2, UsersRound } from "lucide-react";
 import { apiBase } from "@/lib/api";
 import { apiFetch } from "@/lib/api/headers";
 import { cn } from "@/lib/cn";
@@ -27,7 +28,8 @@ import { SearchField } from "@/components/ui/SearchField";
 import { Switch } from "@/components/settings/ui";
 import { ColumnFilter, type ColumnFilterLabels } from "@/components/ui/ColumnFilter";
 import { DeleteDialog } from "@/components/ui/ConfirmDialogs";
-import { ProfilesDialog, type ProfileRow } from "@/components/users/ProfilesDialog";
+import { UserGroupsDialog } from "@/components/groups/UserGroupsDialog";
+import type { Group } from "@/components/groups/shared";
 import { AccountFormDialog, type AccountFormValues } from "@/components/service-accounts/AccountFormDialog";
 import { KeysDialog } from "@/components/service-accounts/KeysDialog";
 import { StatusBadge, formatDate, k, nameOf, readError, type ServiceAccount } from "@/components/service-accounts/shared";
@@ -94,13 +96,15 @@ function EmptyState({ t, onCreate }: { t: (key: string, vars?: Record<string, st
 /** Route component for `/service-accounts`. */
 export default function ServiceAccountsPage() {
   const t = useT();
-  // Read-only users ("access" at read level) see accounts and their keys, without
-  // create / edit / delete / enable-disable / profile-assignment controls.
-  const canWrite = useCanWrite("access");
+  // The "service_accounts" permission opens the page with every control; changing an
+  // account's groups additionally needs "groups" (Phase 6 anti-escalation).
+  const canWrite = useCanWrite("service_accounts");
+  const canAssignGroups = useCanWrite("groups");
 
   const [accounts, setAccounts] = useState<ServiceAccount[]>([]);
   const [listState, setListState] = useState<ListState>("loading");
-  const [allProfiles, setAllProfiles] = useState<ProfileRow[]>([]);
+  // Every group of the tenant, for the create form and the groups dialog.
+  const [allGroups, setAllGroups] = useState<Group[]>([]);
   const [query, setQuery] = useState("");
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [toast, setToast] = useState<ToastState>(null);
@@ -112,7 +116,7 @@ export default function ServiceAccountsPage() {
   const [toggling, setToggling] = useState<string | null>(null);
   const [keysAccount, setKeysAccount] = useState<ServiceAccount | null>(null);
   const [deleteAccount, setDeleteAccount] = useState<ServiceAccount | null>(null);
-  const [profileAccount, setProfileAccount] = useState<{ account: ServiceAccount; initial: string[] } | null>(null);
+  const [groupsAccount, setGroupsAccount] = useState<ServiceAccount | null>(null);
 
   const fail = useCallback(
     (key: string, err: unknown) => setToast({ message: t(`${k}.toast.${key}`, { error: err instanceof Error ? err.message : String(err) }), variant: "error" }),
@@ -135,10 +139,10 @@ export default function ServiceAccountsPage() {
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch on mount
     void loadAccounts();
-    // Profiles only feed the access dialog: a failure just leaves the list empty.
-    apiFetch(`${apiBase()}/admin/profiles`)
+    // Groups only feed the pickers: a failure just leaves the list empty.
+    apiFetch(`${apiBase()}/admin/groups`)
       .then((res) => (res.ok ? res.json() : Promise.reject(res)))
-      .then((data) => setAllProfiles(data || []))
+      .then((data) => setAllGroups(data.items || []))
       .catch(() => {});
   }, [loadAccounts]);
 
@@ -187,7 +191,8 @@ export default function ServiceAccountsPage() {
       const res = await apiFetch(editing ? `${apiBase()}/admin/service-accounts/${(formAccount as ServiceAccount).id}` : `${apiBase()}/admin/service-accounts`, {
         method: editing ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(editing ? common : { slug: v.slug, ...common }),
+        // Groups are optional on create (none -> "Nuovi utenti"); later changes go through the groups dialog.
+        body: JSON.stringify(editing ? common : { slug: v.slug, ...common, ...(v.group_ids.length ? { group_ids: v.group_ids } : {}) }),
       });
       if (!res.ok) {
         const err = await readError(res);
@@ -240,37 +245,6 @@ export default function ServiceAccountsPage() {
       void loadAccounts();
     } catch (err) {
       fail("delete_failed", err);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const openProfiles = async (a: ServiceAccount) => {
-    try {
-      const res = await apiFetch(`${apiBase()}/admin/users/${a.id}/profiles`);
-      if (!res.ok) throw new Error((await readError(res)).message);
-      const data = await res.json();
-      setProfileAccount({ account: a, initial: data.allowed_profiles || [] });
-    } catch (err) {
-      fail("profiles_load_failed", err);
-    }
-  };
-
-  const saveProfiles = async (slugs: string[]) => {
-    if (!profileAccount) return;
-    setSaving(true);
-    try {
-      const res = await apiFetch(`${apiBase()}/admin/users/${profileAccount.account.id}/profiles`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ allowed_profiles: slugs }),
-      });
-      if (!res.ok) throw new Error((await readError(res)).message);
-      setProfileAccount(null);
-      setToast({ message: t(`${k}.toast.profiles_saved`), variant: "success" });
-      void loadAccounts();
-    } catch (err) {
-      fail("save_failed", err);
     } finally {
       setSaving(false);
     }
@@ -370,6 +344,16 @@ export default function ServiceAccountsPage() {
                               {a.display_name && a.description && " · "}
                               {a.description}
                             </div>
+                            {/* Groups the account inherits its permissions from. */}
+                            {!!a.groups?.length && (
+                              <div className="mt-1 flex flex-wrap gap-1" aria-label={t(`${k}.groups_aria`)}>
+                                {a.groups.map((g) => (
+                                  <span key={g.id} className="rounded-full border border-border px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                                    {g.name}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
                           </div>
                         </div>
 
@@ -377,13 +361,16 @@ export default function ServiceAccountsPage() {
                           <IconAction label={t(`${k}.row.keys`, { name })} onClick={() => setKeysAccount(a)}>
                             <KeyRound className="h-4 w-4" aria-hidden />
                           </IconAction>
-                          {/* Edit-only actions; the status badge still shows enabled/disabled.
-                              ProfilesDialog has no read-only mode, so its trigger is hidden too. */}
+                          {/* Edit-only actions; the status badge still shows enabled/disabled
+                              and the group chips stay visible under the name. */}
                           {canWrite && (
                             <>
-                              <IconAction label={t(`${k}.row.profiles`, { name })} onClick={() => void openProfiles(a)}>
-                                <UserCog className="h-4 w-4" aria-hidden />
-                              </IconAction>
+                              {/* Changing groups needs the "groups" permission too (Phase 6). */}
+                              {canAssignGroups && (
+                                <IconAction label={t(`${k}.row.groups`, { name })} onClick={() => setGroupsAccount(a)}>
+                                  <UsersRound className="h-4 w-4" aria-hidden />
+                                </IconAction>
+                              )}
                               <IconAction label={t(`${k}.row.edit`, { name })} onClick={() => setFormAccount(a)}>
                                 <Pencil className="h-4 w-4" aria-hidden />
                               </IconAction>
@@ -439,6 +426,8 @@ export default function ServiceAccountsPage() {
       {formAccount && (
         <AccountFormDialog
           account={formAccount === "new" ? null : (accounts.find((a) => a.id === formAccount.id) ?? formAccount)}
+          groups={allGroups}
+          canAssignGroups={canAssignGroups}
           busy={saving}
           slugError={slugError}
           t={t}
@@ -457,16 +446,20 @@ export default function ServiceAccountsPage() {
         />
       )}
 
-      {profileAccount && (
-        <ProfilesDialog
-          name={nameOf(profileAccount.account)}
-          profiles={allProfiles}
-          initial={profileAccount.initial}
-          busy={saving}
+      {groupsAccount && (
+        <UserGroupsDialog
+          userId={groupsAccount.id}
+          name={nameOf(groupsAccount)}
+          groups={allGroups}
+          initial={(groupsAccount.groups ?? []).map((g) => g.id)}
           t={t}
-          ns={`${k}.profiles`}
-          onSave={saveProfiles}
-          onClose={() => !saving && setProfileAccount(null)}
+          onSaved={() => {
+            setGroupsAccount(null);
+            setToast({ message: t(`${k}.toast.groups_saved`), variant: "success" });
+            void loadAccounts();
+          }}
+          onError={(message) => setToast({ message, variant: "error" })}
+          onClose={() => setGroupsAccount(null)}
         />
       )}
 

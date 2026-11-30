@@ -1,12 +1,12 @@
-"""Phase 5 of the access-control plan: admin panel areas (read / write).
+"""Admin panel permissions granted by groups (allow / deny, full access each).
 
 Covers:
 - the route table: every ``/admin/*`` route of the app is mapped to an area,
   the dashboard or super-admin only;
-- the policy: no rule = no area, rules add up (highest level per area, areas
-  from different groups), "chat-ui only" vs areas granted elsewhere;
+- the policy: no area by default, an area allowed by any group and denied
+  by none gives full access, no area = no admin panel;
 - the HTTP guard ``require_admin_role`` end to end with real chat tokens
-  (read vs write, other areas, dashboard, super-admin only routes, API keys);
+  (granted area, other areas, dashboard, super-admin only routes, API keys);
 - the anti-escalation rules (self, own group, super-admin targets, admin
   role reserved) and the validation of ``admin_section`` rules.
 
@@ -20,7 +20,7 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException
 
 from src.access import store
 from src.access.principal import load_principal
-from test_access_groups import ADMIN, ANNA, BRUNO, _admin, _setup
+from test_access_groups import ADMIN, ANNA, BRUNO, _admin, _group, _setup
 
 
 def _ctx(row_id: str, ident: str, roles=()):
@@ -54,95 +54,113 @@ def test_every_admin_route_is_mapped():
 
 
 def test_route_table_samples():
-    """Spot checks of the decisions in the plan (areas, overrides, dashboard)."""
+    """Spot checks of the Phase 6 route table (permissions, shared reads,
+    panel pages, super-admin only MCP installation)."""
     from src.access.admin_areas import route_requirement as r
 
-    assert r("GET", "/admin/users/u1").areas == ("access",)
-    # The bare user list is also read by the Metrics user filter.
-    assert set(r("GET", "/admin/users").areas) == {"access", "observability"}
-    assert r("POST", "/admin/users").areas == ("access",)
-    assert r("PUT", "/admin/auth/login-mode").areas == ("access",)
-    assert r("POST", "/admin/cron-jobs").areas == ("agents",)
+    # Users page: one permission per tab.
+    assert r("GET", "/admin/users/u1").areas == ("accounts",)
+    assert r("POST", "/admin/users").areas == ("accounts",)
+    assert set(r("GET", "/admin/users").areas) == {
+        "accounts",
+        "groups",
+        "observability",
+    }
+    assert r("PUT", "/admin/users/u1/groups").areas == ("groups",)
+    assert set(r("GET", "/admin/users/u1/groups").areas) == {"groups", "accounts"}
+    assert r("DELETE", "/admin/auth/users/u1/2fa").areas == ("accounts",)
+    assert r("PUT", "/admin/groups/g1/rules").areas == ("groups",)
+    assert set(r("GET", "/admin/groups").areas) == {
+        "groups",
+        "accounts",
+        "service_accounts",
+    }
+    assert r("PUT", "/admin/auth/login-mode").areas == ("signin",)
+    assert r("PUT", "/admin/sso/providers/x").areas == ("signin",)
+    assert r("POST", "/admin/service-accounts").areas == ("service_accounts",)
+    # Agents.
+    assert r("GET", "/admin/profiles/x").areas == ("profiles",)
+    assert r("GET", "/admin/profiles").kind == "panel"
+    assert set(r("GET", "/admin/skills").areas) == {"skills", "profiles"}
+    assert r("POST", "/admin/skills").areas == ("skills",)
+    assert r("PUT", "/admin/mcp/x").areas == ("mcp",)
+    assert r("GET", "/admin/mcp/x/secret/KEY").action == "write"
+    assert set(r("GET", "/admin/registry").areas) == {"profiles", "mcp"}
+    for method, path in (
+        ("POST", "/admin/mcp/install"),
+        ("POST", "/admin/mcp/install-from-catalog"),
+        ("DELETE", "/admin/mcp/x"),
+        ("POST", "/admin/market/install-zero"),
+        ("DELETE", "/admin/mcp-integrations/x"),
+        ("POST", "/admin/update/start"),
+    ):
+        assert r(method, path).kind == "superadmin", path
+    assert r("PATCH", "/admin/mcp-integrations/x").areas == ("mcp",)
+    assert r("POST", "/admin/cron-jobs").areas == ("schedules",)
     assert r("POST", "/admin/cron-jobs").action == "write"
+    # Channels, settings, observability.
+    assert r("GET", "/admin/telegram/settings").areas == ("telegram",)
+    assert r("PUT", "/admin/whatsapp").areas == ("whatsapp",)
     assert r("GET", "/admin/settings").kind == "panel"
     assert set(r("POST", "/admin/settings").areas) == {
         "settings",
-        "agents",
+        "schedules",
         "observability",
     }
-    # The Settings page is an area of its own, apart from "agents".
     assert r("GET", "/admin/settings/fs-policy").areas == ("settings",)
     assert r("PUT", "/admin/smtp").areas == ("settings",)
-    assert r("POST", "/admin/llm-providers").areas == ("settings",)
     assert r("POST", "/admin/smb/servers").areas == ("settings",)
-    assert r("GET", "/admin/profiles/x").areas == ("agents",)
-    assert r("GET", "/admin/mcp/x/secret/KEY").action == "write"
-    assert set(r("GET", "/admin/registry").areas) == {"agents", "external"}
-    assert r("POST", "/admin/mcp/install").areas == ("external",)
-    assert r("GET", "/admin/telegram/settings").areas == ("external",)
     assert r("GET", "/admin/metrics/overview").areas == ("observability",)
     assert r("GET", "/admin/diagnostics/run-tests").action == "write"
-    assert r("GET", "/admin/security/investigate").action == "write"
-    assert r("GET", "/admin/stats").kind == "panel"
-    assert r("POST", "/admin/update/start").kind == "superadmin"
+    # Pages of every panel user: dashboard, memory, security.
+    for method, path in (
+        ("GET", "/admin/stats"),
+        ("GET", "/admin/memory/facts"),
+        ("POST", "/admin/ltm/compress"),
+        ("GET", "/admin/security/investigate"),
+        ("POST", "/admin/mcp/scan"),
+    ):
+        assert r(method, path).kind == "panel", path
 
 
 # --- policy ------------------------------------------------------------------------
 
 
 @pytest.mark.anyio
-async def test_areas_default_to_none_and_add_up(monkeypatch, tmp_path):
-    """No rule = no area; read + write of the same area = write; areas from
-    different groups add up; super-admins hold every area."""
+async def test_areas_come_from_groups_and_deny_wins(monkeypatch, tmp_path):
+    """No permission by default; a permission allowed by any group is full
+    access; a deny from any group removes it; super-admins hold all of them."""
     await _setup(monkeypatch, tmp_path)
+    from src.access.admin_areas import AREAS
     from src.access.policy import admin_areas, can, can_enter_admin_panel
 
     anna = await load_principal(ANNA)
     assert admin_areas(anna) == {}
-    assert can_enter_admin_panel(anna)  # base panel access (dashboard only)
-    assert not can(anna, "read", "admin_section", "agents")
+    assert not can_enter_admin_panel(anna)  # no permission = chat UI only
+    assert not can(anna, "read", "admin_section", "profiles")
 
-    g1 = await store.create_group(slug="readers", name="Readers")
-    g2 = await store.create_group(slug="ops", name="Ops")
-    await store.set_members(g1.id, [ANNA])
-    await store.set_members(g2.id, [ANNA])
-    await store.set_rules(
-        store.SUBJECT_GROUP, g1.id, {"admin_section": ["agents:read"]}
-    )
-    await store.set_rules(
-        store.SUBJECT_GROUP, g2.id, {"admin_section": ["agents:write", "external:read"]}
-    )
+    await _group("ops", [ANNA], allow=["profiles", "telegram"], rt="admin_section")
+    await _group("interns", [ANNA], deny=["telegram"], rt="admin_section")
     anna = await load_principal(ANNA)
-    assert admin_areas(anna) == {"agents": "write", "external": "read"}
-    assert can(anna, "write", "admin_section", "agents")
-    assert not can(anna, "write", "admin_section", "external")
+    assert admin_areas(anna) == {"profiles": "write"}
+    assert can(anna, "write", "admin_section", "profiles")
+    assert not can(anna, "read", "admin_section", "telegram")
+    assert can_enter_admin_panel(anna)
 
-    assert admin_areas(await load_principal(ADMIN)) == {
-        "access": "write",
-        "agents": "write",
-        "settings": "write",
-        "external": "write",
-        "observability": "write",
-    }
+    assert admin_areas(await load_principal(ADMIN)) == {a: "write" for a in AREAS}
 
 
 @pytest.mark.anyio
-async def test_chat_only_loses_to_granted_areas(monkeypatch, tmp_path):
-    """ "Solo chat UI" (capability rule without admin_panel.access) closes the
-    panel, unless another rule grants an area: permissions add up."""
+async def test_no_area_means_no_admin_panel(monkeypatch, tmp_path):
+    """Rules on other types never open the panel; one area does."""
     await _setup(monkeypatch, tmp_path)
+    from src.access.catalog import resource_ids
     from src.access.policy import can_enter_admin_panel
 
-    await store.set_rules(
-        store.SUBJECT_USER, BRUNO, {"capability": ["private_profiles.create"]}
-    )
     assert not can_enter_admin_panel(await load_principal(BRUNO))
-
-    g = await store.create_group(slug="watchers", name="Watchers")
-    await store.set_members(g.id, [BRUNO])
-    await store.set_rules(
-        store.SUBJECT_GROUP, g.id, {"admin_section": ["observability:read"]}
-    )
+    await _group("skills", [BRUNO], allow=resource_ids("skill")[:1], rt="skill")
+    assert not can_enter_admin_panel(await load_principal(BRUNO))
+    await _group("watchers", [BRUNO], allow=["observability"], rt="admin_section")
     assert can_enter_admin_panel(await load_principal(BRUNO))
 
 
@@ -182,9 +200,9 @@ def _mini_app():
 
 @pytest.mark.anyio
 async def test_admin_guard_over_http(monkeypatch, tmp_path):
-    """Real chat tokens through ``require_admin_role``: area and level are
-    enforced per route; super-admin only routes stay closed; API keys of a
-    super-admin never open the panel."""
+    """Real chat tokens through ``require_admin_role``: a granted area opens
+    its routes (read and write), other areas stay closed, super-admin only
+    routes stay closed; API keys of a super-admin never open the panel."""
     await _setup(monkeypatch, tmp_path)
     monkeypatch.setenv("AION_CHAT_PASSWORD_AUTH", "1")
     monkeypatch.setenv("AION_ADMIN_PASSWORD_AUTH", "1")
@@ -193,7 +211,7 @@ async def test_admin_guard_over_http(monkeypatch, tmp_path):
 
     from src.api.auth_login import issue_chat_token
 
-    await store.set_rules(store.SUBJECT_USER, ANNA, {"admin_section": ["agents:read"]})
+    await _group("skills", [ANNA], allow=["skills"], rt="admin_section")
     anna = {
         "Authorization": "Bearer "
         + issue_chat_token(user_row_id=ANNA, user_identifier="anna")
@@ -205,10 +223,10 @@ async def test_admin_guard_over_http(monkeypatch, tmp_path):
     transport = httpx.ASGITransport(app=_mini_app())
     async with httpx.AsyncClient(transport=transport, base_url="http://t") as c:
         assert (await c.get("/admin/skills", headers=anna)).status_code == 200
-        denied = await c.post("/admin/skills", headers=anna)
+        assert (await c.post("/admin/skills", headers=anna)).status_code == 200
+        denied = await c.get("/admin/users", headers=anna)
         assert denied.status_code == 403
-        assert denied.json()["detail"]["action"] == "write"
-        assert (await c.get("/admin/users", headers=anna)).status_code == 403
+        assert "skills" not in denied.json()["detail"]["areas"]
         assert (await c.get("/admin/stats", headers=anna)).status_code == 200
         assert (await c.get("/admin/update/status", headers=anna)).status_code == 403
         for path in ("/admin/users", "/admin/update/status"):
@@ -226,16 +244,16 @@ async def test_admin_guard_over_http(monkeypatch, tmp_path):
 
 
 def test_settings_keys_follow_their_area():
-    """``/admin/settings`` is shared by the Settings page (own "settings"
-    area), the observability dialog of Metrics and the scheduler switch of
-    Scheduled jobs (agents): each changed key needs write on its own area,
-    unchanged keys are ignored, reads are filtered per area."""
+    """``/admin/settings`` is shared by the Settings page ("settings"), the
+    observability dialog of Metrics and the scheduler switch of Scheduled jobs
+    ("schedules"): each changed key needs its own permission, unchanged keys
+    are ignored, reads are filtered per permission."""
     from src.access.admin_areas import readable_setting, setting_area
     from src.api.settings_api import _ensure_can_write_settings
 
     assert setting_area("AION_OTEL_ENDPOINT") == "observability"
     assert setting_area("OPIK_API_KEY") == "observability"
-    assert setting_area("AION_CRON_ENABLED") == "agents"
+    assert setting_area("AION_CRON_ENABLED") == "schedules"
     assert setting_area("AION_MODEL") == "settings"
 
     existing = {"AION_OTEL_ENABLED": "0", "AION_MODEL": "m1", "AION_CRON_ENABLED": "1"}
@@ -252,13 +270,15 @@ def test_settings_keys_follow_their_area():
         {"AION_OTEL_ENABLED": "0", "AION_MODEL": "m2"},
         existing,
     )
-    # "Gestione agenti" alone no longer opens the Settings page keys ...
+    # "Job pianificati" alone does not open the Settings page keys ...
     with pytest.raises(HTTPException) as exc:
-        _ensure_can_write_settings({"agents": "write"}, {"AION_MODEL": "m2"}, existing)
+        _ensure_can_write_settings(
+            {"schedules": "write"}, {"AION_MODEL": "m2"}, existing
+        )
     assert exc.value.detail["areas"] == ["settings"]
-    # ... but still drives the scheduler switch of its own page.
+    # ... but drives the scheduler switch of its own page.
     _ensure_can_write_settings(
-        {"agents": "write"}, {"AION_CRON_ENABLED": "0"}, existing
+        {"schedules": "write"}, {"AION_CRON_ENABLED": "0"}, existing
     )
     # Observability writer cannot change other settings through the dialog.
     with pytest.raises(HTTPException):
@@ -277,7 +297,7 @@ def test_settings_keys_follow_their_area():
     assert readable_setting("AION_SANDBOX_BACKEND", obs)
     assert not readable_setting("AION_API_URL", obs)
     assert readable_setting("AION_API_URL", {"settings": "read"})
-    assert not readable_setting("AION_API_URL", {"agents": "write"})
+    assert not readable_setting("AION_API_URL", {"schedules": "write"})
 
 
 @pytest.mark.anyio
@@ -313,40 +333,47 @@ async def test_partial_settings_post_keeps_other_overrides(monkeypatch, tmp_path
 
 @pytest.mark.anyio
 async def test_access_writers_cannot_escalate(monkeypatch, tmp_path):
-    """A non-super-admin with access:write manages others but never
-    themself, their own groups, super-admins or the admin role."""
+    """A non-super-admin with the accounts and groups permissions manages
+    others but never themself, their own groups, super-admins or the admin
+    role."""
     await _setup(monkeypatch, tmp_path)
     monkeypatch.setenv("AION_ADMIN_PASSWORD_AUTH", "1")
     from src.api import admin as admin_api
     from src.api import admin_groups as api
 
-    await store.set_rules(store.SUBJECT_USER, ANNA, {"admin_section": ["access:write"]})
+    own = await _group(
+        "access-team", [ANNA], allow=["accounts", "groups"], rt="admin_section"
+    )
     anna = _ctx(ANNA, "anna")
 
     def reason(exc_info):
         return exc_info.value.detail["reason"]
 
-    # Others: allowed, including giving every area.
-    await api.set_user_rules(
-        BRUNO,
-        api.RulesUpdate(rules={"admin_section": ["access:write", "agents:write"]}),
+    # Other groups: allowed, including giving every area.
+    g = await api.create_group(api.GroupCreate(slug="team", name="Team"), auth=anna)
+    await api.set_group_members(g["id"], api.MembersUpdate(user_ids=[BRUNO]), auth=anna)
+    await api.set_group_rules(
+        g["id"],
+        api.RulesUpdate(
+            rules={"admin_section": api.RuleIn(allow=["groups", "profiles"])}
+        ),
         auth=anna,
     )
     # Self.
     with pytest.raises(HTTPException) as exc:
-        await api.set_user_rules(
-            ANNA, api.RulesUpdate(rules={"admin_section": ["agents:write"]}), auth=anna
+        await api.set_user_groups(
+            ANNA, api.UserGroupsUpdate(group_ids=[g["id"]]), auth=anna
         )
     assert reason(exc) == "self"
     # Super-admin targets.
     with pytest.raises(HTTPException) as exc:
-        await api.set_user_rules(
-            ADMIN, api.RulesUpdate(rules={"profile": None}), auth=anna
+        await admin_api.update_user(
+            ADMIN, admin_api.UserUpdate(display_name="x"), auth=anna
         )
     assert reason(exc) == "superadmin_target"
     with pytest.raises(HTTPException) as exc:
-        await admin_api.update_user(
-            ADMIN, admin_api.UserUpdate(display_name="x"), auth=anna
+        await api.set_group_members(
+            g["id"], api.MembersUpdate(user_ids=[BRUNO, ADMIN]), auth=anna
         )
     assert reason(exc) == "superadmin_target"
     # Admin role reserved.
@@ -355,35 +382,26 @@ async def test_access_writers_cannot_escalate(monkeypatch, tmp_path):
             BRUNO, admin_api.UserUpdate(roles=["admin"]), auth=anna
         )
     assert reason(exc) == "admin_role_reserved"
-    # Groups: joining one, editing an own group, a group with a super-admin.
-    g = await api.create_group(api.GroupCreate(slug="team", name="Team"), auth=anna)
+    # Joining a group, editing an own group.
     with pytest.raises(HTTPException) as exc:
         await api.set_group_members(
-            g["id"], api.MembersUpdate(user_ids=[ANNA]), auth=anna
+            g["id"], api.MembersUpdate(user_ids=[BRUNO, ANNA]), auth=anna
         )
     assert reason(exc) == "own_group"
     with pytest.raises(HTTPException) as exc:
-        await api.set_group_members(
-            g["id"], api.MembersUpdate(user_ids=[ADMIN]), auth=anna
-        )
-    assert reason(exc) == "superadmin_target"
-    await api.set_group_members(g["id"], api.MembersUpdate(user_ids=[BRUNO]), auth=anna)
-    await api.set_group_rules(
-        g["id"], api.RulesUpdate(rules={"admin_section": ["external:write"]}), auth=anna
-    )
-    await store.set_members(g["id"], [BRUNO, ANNA])  # e.g. done by a super-admin
-    with pytest.raises(HTTPException) as exc:
         await api.set_group_rules(
-            g["id"],
-            api.RulesUpdate(rules={"admin_section": ["access:write"]}),
+            own.id,
+            api.RulesUpdate(
+                rules={"admin_section": api.RuleIn(allow=["groups", "settings"])}
+            ),
             auth=anna,
         )
     assert reason(exc) == "own_group"
 
     # A super-admin may do all of it.
     await api.set_group_rules(
-        g["id"],
-        api.RulesUpdate(rules={"admin_section": ["access:read"]}),
+        own.id,
+        api.RulesUpdate(rules={"admin_section": api.RuleIn(allow=["settings"])}),
         auth=_admin(),
     )
     await admin_api.update_user(
@@ -393,23 +411,34 @@ async def test_access_writers_cannot_escalate(monkeypatch, tmp_path):
 
 @pytest.mark.anyio
 async def test_admin_section_rule_validation(monkeypatch, tmp_path):
-    """Exact ids only (no "*", no patterns); read + write of one area keeps write."""
+    """Permission ids only (no levels, no "*", no patterns, no Phase-5 area
+    names)."""
     await _setup(monkeypatch, tmp_path)
     from src.api import admin_groups as api
 
     auth = _admin()
-    res = await api.set_user_rules(
-        BRUNO,
+    g = await api.create_group(api.GroupCreate(slug="ops", name="Ops"), auth=auth)
+    res = await api.set_group_rules(
+        g["id"],
         api.RulesUpdate(
-            rules={"admin_section": ["agents:read", "agents:write", "access:read"]}
+            rules={
+                "admin_section": api.RuleIn(
+                    allow=["profiles", "accounts"], deny=["settings"]
+                )
+            }
         ),
         auth=auth,
     )
-    assert sorted(res["rules"]["admin_section"]) == ["access:read", "agents:write"]
-    for bad in (["*"], ["agents:*"], ["agents"], ["billing:read"]):
+    assert res["rules"]["admin_section"] == {
+        "allow": ["profiles", "accounts"],
+        "deny": ["settings"],
+    }
+    for bad in (["*"], ["profiles:write"], ["agents"], ["access"], ["billing"]):
         with pytest.raises(HTTPException) as exc:
-            await api.set_user_rules(
-                BRUNO, api.RulesUpdate(rules={"admin_section": bad}), auth=auth
+            await api.set_group_rules(
+                g["id"],
+                api.RulesUpdate(rules={"admin_section": api.RuleIn(allow=bad)}),
+                auth=auth,
             )
         assert exc.value.status_code == 422
 
@@ -444,7 +473,7 @@ async def test_chat_ui_handoff_opens_admin_panel_without_login(monkeypatch, tmp_
     from src.api import auth_sso
     from src.api.auth_login import ChatAuthIdentity
 
-    await store.set_rules(store.SUBJECT_USER, ANNA, {"admin_section": ["agents:write"]})
+    await _group("skills", [ANNA], allow=["skills"], rt="admin_section")
     res = await auth_sso.admin_handoff(
         _request(),
         auth_sso.AdminHandoffBody(return_to="/skills"),
@@ -457,7 +486,7 @@ async def test_chat_ui_handoff_opens_admin_panel_without_login(monkeypatch, tmp_
     with pytest.raises(HTTPException):  # one-time code
         await auth_sso.sso_exchange(auth_sso.ExchangeBody(code=code))
 
-    await store.set_rules(store.SUBJECT_USER, BRUNO, {"capability": []})
+    # Bruno has no admin permission: the button does not open the panel.
     with pytest.raises(HTTPException) as exc:
         await auth_sso.admin_handoff(
             _request(), auth_sso.AdminHandoffBody(), auth=_ctx(BRUNO, "bruno")

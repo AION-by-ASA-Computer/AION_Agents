@@ -1058,13 +1058,39 @@ export type ScheduledRunRow = {
   conversation_id?: string;
 };
 
-async function cronApiErrorMessage(r: Response): Promise<string> {
-  try {
-    const j = (await r.json()) as { detail?: string };
-    return j.detail || r.statusText;
-  } catch {
-    return r.statusText || "Request failed";
+/**
+ * Error thrown by the scheduled-jobs client; `code` mirrors `detail.code` when
+ * the backend sends a structured detail (e.g. `feature_not_allowed` when the
+ * user's groups do not allow the `schedules` chat feature).
+ */
+export class CronApiError extends Error {
+  code?: string;
+  status: number;
+
+  constructor(message: string, status: number, code?: string) {
+    super(message);
+    this.name = "CronApiError";
+    this.status = status;
+    this.code = code;
   }
+}
+
+/** Build a `CronApiError` from a failed `/v1/cron-jobs*` response (string or object `detail`). */
+async function cronApiError(r: Response): Promise<CronApiError> {
+  try {
+    const j = (await r.json()) as { detail?: unknown };
+    const d = j.detail;
+    if (typeof d === "string" && d) return new CronApiError(d, r.status);
+    if (d && typeof d === "object" && !Array.isArray(d)) {
+      const obj = d as Record<string, unknown>;
+      const code = typeof obj.code === "string" ? obj.code : undefined;
+      const message = typeof obj.message === "string" ? obj.message : code || r.statusText;
+      return new CronApiError(message || `HTTP ${r.status}`, r.status, code);
+    }
+  } catch {
+    /* non-JSON error body */
+  }
+  return new CronApiError(r.statusText || "Request failed", r.status);
 }
 
 export type CronJobsStatus = {
@@ -1089,7 +1115,7 @@ export async function listCronJobs(
 ): Promise<ScheduledJobRow[]> {
   const r = await fetch(`${apiBase()}/v1/cron-jobs`, { headers: jsonHeaders(userId, token) });
   if (!r.ok) {
-    throw new Error(await cronApiErrorMessage(r));
+    throw await cronApiError(r);
   }
   const j = (await r.json()) as { jobs?: ScheduledJobRow[] };
   return j.jobs || [];
@@ -1115,7 +1141,7 @@ export async function createCronJob(
     body: JSON.stringify(body),
   });
   if (!r.ok) {
-    throw new Error(await cronApiErrorMessage(r));
+    throw await cronApiError(r);
   }
   return r.json();
 }

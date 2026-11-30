@@ -57,8 +57,8 @@ export function TelegramBotsList({ t, notify, rev }: { t: T; notify: Notify; rev
   const [showDeleted, setShowDeleted] = useState(false);
   const [busy, setBusy] = useState<number | null>(null);
   const [deleting, setDeleting] = useState<AdminBot | null>(null);
-  // Suspend / resume / reassign / delete need "external" write: hidden for read-only users.
-  const canWrite = useCanWrite("external");
+  // Suspend / resume / reassign / delete need the "telegram" permission: hidden for read-only users.
+  const canWrite = useCanWrite("telegram");
 
   const load = useCallback(async () => {
     try {

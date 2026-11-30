@@ -42,8 +42,31 @@ export type CurrentUser = {
   permissions: string[];
   /** May the user open the admin panel (Phase 5: super-admin, any area, or not "chat-ui only"). */
   admin_access?: boolean;
+  /**
+   * Chat-ui functions the user's groups allow (`src/access/policy.py:chat_features`):
+   * ids of `CHAT_FEATURES` below. Missing on older backends (= everything allowed).
+   */
+  chat_features?: string[];
   metadata?: { avatar_url?: string; profile_color?: string; language?: string };
 };
+
+/**
+ * Chat-ui functions gated by `chat_feature` group rules (Phase 6 of the access
+ * plan). Mirrors `CHAT_FEATURES` in `src/access/policy.py`; the backend answers
+ * `403 feature_not_allowed` when one is used without permission.
+ */
+export const CHAT_FEATURES = ["private_profiles", "schedules", "whatsapp", "telegram"] as const;
+export type ChatFeature = (typeof CHAT_FEATURES)[number];
+
+/**
+ * True if `user` may use `feature`. Safe fallbacks: no user (auth disabled,
+ * logged out, still loading) or a backend that does not send `chat_features`
+ * allow everything, so the UI never hides a function the server would accept.
+ */
+export function chatFeatureAllowed(user: CurrentUser | null, feature: ChatFeature): boolean {
+  if (!user || !Array.isArray(user.chat_features)) return true;
+  return user.chat_features.includes(feature);
+}
 
 type CurrentUserContextValue = {
   /** `null` while loading, when logged out or when auth is disabled. */
@@ -53,6 +76,8 @@ type CurrentUserContextValue = {
   isAdmin: boolean;
   /** Permission check mirroring `src.access.policy.can` (UI hint only). */
   can: (resourceType: string, action: string, resourceId?: string) => boolean;
+  /** May the user use this chat-ui function (`chat_features`, UI hint only)? */
+  hasFeature: (feature: ChatFeature) => boolean;
   /** Force a refetch of `/auth/me`. */
   reload: () => void;
 };
@@ -150,6 +175,7 @@ export function CurrentUserProvider({ children }: { children: React.ReactNode })
           : user.roles.includes("admin") || hasPermission(perms, "admin_section", "read")),
       can: (resourceType, action, resourceId) =>
         hasPermission(perms, resourceType, action, resourceId),
+      hasFeature: (feature) => chatFeatureAllowed(user, feature),
       reload: load,
     };
   }, [user, loading, load]);

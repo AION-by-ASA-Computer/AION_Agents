@@ -3,7 +3,7 @@
 import { CheckCircle2, FileSearch, Loader2, ShieldAlert, ShieldCheck } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { outlineBtn, ghostBtn } from "@/components/ui/classes";
-import { useCanWrite } from "@/lib/auth/admin-access";
+import { usePageCanWrite } from "@/lib/auth/admin-access";
 import { baseName, highestSeverity, type ScanResult, type Severity } from "./report";
 
 type T = (key: string, vars?: Record<string, string | number>) => string;
@@ -37,8 +37,8 @@ export function FindingsList({
   t: T;
 }) {
   // Investigating (an agent run that saves a report) and trusting a file change
-  // state: only users with "access" write see those buttons.
-  const canWrite = useCanWrite("access");
+  // state: the Security page is open to every panel user, so true for all of them.
+  const canWrite = usePageCanWrite();
   if (!scan) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center px-6 py-16 text-center">

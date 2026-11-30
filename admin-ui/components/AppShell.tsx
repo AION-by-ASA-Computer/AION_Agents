@@ -13,7 +13,7 @@ import { VersionUpdateBanner } from "@/components/VersionUpdateBanner";
 import { UpdateProgressOverlay } from "@/components/update/UpdateProgressOverlay";
 import { useT } from "@/lib/i18n/use-t";
 import { cn } from "@/lib/cn";
-import { isNavActive, navItemFor, visibleNav } from "@/lib/admin-nav";
+import { isNavActive, itemLevel, navItemFor, visibleNav } from "@/lib/admin-nav";
 import { useAdminAccess, useIsSuperadmin } from "@/lib/auth/admin-access";
 import { areaLevel, type AdminArea } from "@/lib/auth/permissions";
 import { setTheme, useTheme } from "@/lib/theme";
@@ -32,14 +32,14 @@ function initials(id: string | null): string {
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() || "";
   const t = useT();
-  // Admin areas of the user (Phase 5): menu filtering, page gate, read-only banner.
+  // Admin permissions of the user (Phase 6): menu filtering, page gate, read-only banner.
   // Without access info (admin auth off) everything is open, as on the backend.
   const me = useAdminAccess();
   const isSuperadmin = useIsSuperadmin();
   const level = React.useCallback((area: AdminArea) => (me ? areaLevel(me, area) : "write"), [me]);
   const nav = React.useMemo(() => visibleNav(level), [level]);
   const pageItem = navItemFor(pathname);
-  const pageLevel = pageItem?.area ? level(pageItem.area) : "write";
+  const pageLevel = pageItem ? itemLevel(pageItem, level) : "write";
   const theme = useTheme();
   const readEmbedded = () =>
     typeof window !== "undefined" && new URLSearchParams(window.location.search).get("embedded") === "1";

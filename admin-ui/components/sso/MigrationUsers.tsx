@@ -52,8 +52,8 @@ export function MigrationUsers({ onChanged }: { onChanged?: () => void } = {}) {
   // Senza SMTP il backend genera password temporanee invece dei link: mostrate una sola volta.
   const [smtpMissing, setSmtpMissing] = useState(false);
   const [tempPasswords, setTempPasswords] = useState<TempPassword[] | null>(null);
-  // Send link / exempt / reinstate / unlink are "access" writes: read-only users only browse the lists.
-  const canWrite = useCanWrite("access");
+  // Send link / exempt / reinstate / unlink are "signin" writes: read-only users only browse the lists.
+  const canWrite = useCanWrite("signin");
 
   useEffect(() => {
     apiFetch(`${apiBase()}/admin/smtp`)

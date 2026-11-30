@@ -29,7 +29,12 @@ import {
   type ProfilePart,
 } from "@/lib/api/my-profiles";
 import { useT } from "@/lib/i18n/use-t";
-import { BlockPicker, filterBlocks, PickerToolbar } from "./BlockPicker";
+import {
+  BlockPicker,
+  filterBlocks,
+  MergedBlockPicker,
+  PickerToolbar,
+} from "./BlockPicker";
 import { fieldCls, ModalShell, primaryBtn, secondaryBtn } from "./ModalShell";
 import { describeSaveError } from "./errors";
 
@@ -113,17 +118,18 @@ export function MyProfileEditorDialog({
     }
   };
 
+  // Tools (MCP servers + native tools, one count) come before skills: they matter more to users.
   const tabs: { id: Tab; label: string; count?: number }[] = [
     { id: "instructions", label: t("myProfilesPage.tab_instructions") },
-    {
-      id: "skills",
-      label: t("myProfilesPage.tab_skills"),
-      count: form.skills.length,
-    },
     {
       id: "tools",
       label: t("myProfilesPage.tab_tools"),
       count: form.mcp_servers.length + form.native_tool_groups.length,
+    },
+    {
+      id: "skills",
+      label: t("myProfilesPage.tab_skills"),
+      count: form.skills.length,
     },
   ];
 
@@ -345,44 +351,49 @@ export function MyProfileEditorDialog({
               onAttachedOnly={setToolsAttachedOnly}
               placeholder={t("myProfilesPage.search_tools")}
             />
-            {/* Same order as the admin-ui editor: built-in tools first, then MCP servers. */}
-            {blocks.native_tool_groups.length > 0 ? (
-              <section className="space-y-2">
-                <h3 className="px-1 text-sm font-semibold">
-                  {t("myProfilesPage.section_native")}
-                </h3>
-                <BlockPicker
-                  items={blocks.native_tool_groups}
-                  selected={form.native_tool_groups}
-                  unavailable={profile.unavailable.native_tool_groups}
-                  onChange={(next) => setPart("native_tool_groups", next)}
-                  query={toolQuery}
-                  attachedOnly={toolsAttachedOnly}
-                />
-              </section>
-            ) : null}
+            {/* MCP servers and native tools are separate in the profile but one list for the user. */}
             {blocks.mcp_servers.length > 0 ? (
-              <section className="space-y-2">
-                <h3 className="px-1 text-sm font-semibold">
-                  {t("myProfilesPage.section_mcp")}
-                </h3>
-                <p className="px-1 text-xs text-muted-foreground">
-                  {t("myProfilesPage.section_mcp_hint")}
-                </p>
-                <BlockPicker
-                  items={blocks.mcp_servers}
-                  selected={form.mcp_servers}
-                  unavailable={profile.unavailable.mcp_servers}
-                  onChange={(next) => setPart("mcp_servers", next)}
-                  query={toolQuery}
-                  attachedOnly={toolsAttachedOnly}
-                />
-              </section>
+              <p className="px-1 text-xs text-muted-foreground">
+                {t("myProfilesPage.section_mcp_hint")}
+              </p>
             ) : null}
-            {blocks.native_tool_groups.length === 0 &&
-            blocks.mcp_servers.length === 0 ? (
+            <MergedBlockPicker
+              sources={[
+                {
+                  items: blocks.mcp_servers,
+                  selected: form.mcp_servers,
+                  unavailable: profile.unavailable.mcp_servers,
+                  onChange: (next) => setPart("mcp_servers", next),
+                },
+                {
+                  items: blocks.native_tool_groups,
+                  selected: form.native_tool_groups,
+                  unavailable: profile.unavailable.native_tool_groups,
+                  onChange: (next) => setPart("native_tool_groups", next),
+                },
+              ]}
+              query={toolQuery}
+              attachedOnly={toolsAttachedOnly}
+            />
+            {/* Nothing to pick at all, or nothing matching the search / filter. */}
+            {filterBlocks(
+              blocks.mcp_servers,
+              form.mcp_servers,
+              toolQuery,
+              toolsAttachedOnly,
+            ).length +
+              filterBlocks(
+                blocks.native_tool_groups,
+                form.native_tool_groups,
+                toolQuery,
+                toolsAttachedOnly,
+              ).length ===
+            0 ? (
               <p className="py-10 text-center text-sm text-muted-foreground">
-                {t("myProfilesPage.no_tools")}
+                {blocks.native_tool_groups.length === 0 &&
+                blocks.mcp_servers.length === 0
+                  ? t("myProfilesPage.no_tools")
+                  : t("myProfilesPage.no_match")}
               </p>
             ) : null}
           </div>

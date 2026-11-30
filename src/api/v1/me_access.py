@@ -20,7 +20,7 @@ from fastapi import APIRouter, Depends
 
 from src.access.catalog import resource_ids
 from src.access.mcp_filter import configurable_mcp_servers
-from src.access.policy import filter_allowed
+from src.access.policy import chat_features, filter_allowed
 from src.access.principal import load_principal_for
 from src.access.store import EDITABLE_RESOURCE_TYPES
 from src.api.auth_login import ChatAuthIdentity, require_chat_auth
@@ -46,4 +46,9 @@ async def get_my_access(
         }
     scope = await configurable_mcp_servers(principal)
     out["mcp_server"]["configurable"] = sorted(scope) if scope is not None else None
-    return {"groups": list(principal.groups), "access": out}
+    return {
+        "groups": list(principal.groups),
+        "access": out,
+        # chat-ui functions the caller may use (same list as /auth/me).
+        "chat_features": chat_features(principal),
+    }

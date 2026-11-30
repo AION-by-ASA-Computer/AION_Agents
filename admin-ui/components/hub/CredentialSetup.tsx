@@ -39,7 +39,7 @@ export function SchemaSuggestion({
         ))}
       </ul>
       <div className="flex flex-wrap items-center gap-3">
-        <WriteOnly area="external">
+        <WriteOnly area="mcp">
           <button type="button" className={outlineBtn} onClick={() => onAdd(missing)}>
             <Plus className="h-3.5 w-3.5" aria-hidden />
             {t("admin_hub.editors.suggest.add", { count: missing.length })}
@@ -136,8 +136,8 @@ export function RegistryEnvPanel({
             {copied ? <Check className="h-3.5 w-3.5" aria-hidden /> : <Copy className="h-3.5 w-3.5" aria-hidden />}
             <span role="status">{copied ? t(`${k}.copied`) : t(`${k}.copy`)}</span>
           </button>
-          {/* Applying writes the registry env: "external" write level only. */}
-          <WriteOnly area="external">
+          {/* Applying writes the registry env: "mcp" permission only. */}
+          <WriteOnly area="mcp">
             <button type="button" className={solidBtn} disabled={busy || dirty} onClick={apply}>
               {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <Upload className="h-3.5 w-3.5" aria-hidden />}
               {t(`${k}.apply`)}

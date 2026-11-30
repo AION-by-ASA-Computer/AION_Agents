@@ -385,29 +385,40 @@ or `AION_2FA_FORCE_DISABLE=1`. See `docs/security/two-factor-auth.md`.
 ### Access control (groups and rules)
 
 Single decision point in `src/access/` (`principal.py` caller + cached rules,
-`policy.py` decisions, `store.py` writes); never query `access_grants` /
-`user_profile_access` directly. Admin-managed `user_groups` + members carry
-rules in `access_grants` (`/admin/groups*`, `/admin/users/{id}/rules|groups|effective-access`
-in `src/api/admin_groups.py`). "No rule = no limit" per resource type, union of
-the subjects that have a rule; no default group. Roles are read from the DB
-per request (cache `AION_ACCESS_CACHE_TTL_SEC`). Rule types: `profile`, `skill`,
-`mcp_server`, `native_tool_group` (catalogue in `src/access/catalog.py`,
-`GET /admin/access/catalog`, user view `GET /v1/me/access`). Skill/MCP/tool
-rules never strip an assigned profile: they gate only what users turn on
-themselves (`/v1/integrations` via `configurable_mcp_servers`, private profiles
-later). Private profiles (Phase 3): table `user_profiles`, logic in
-`src/access/private_profiles.py`, API `/v1/me/profiles*`, chat-ui page `/profiles`;
-`usr_*` slugs are owner-only, mirrored in `profile_manager` (overlay loaded at
-startup) and filtered by the owner's current rules in `get_agent`. Capability
-rules (`capability:private_profiles.create`) gate creation. Admin panel
-(Phase 5): 5 areas `access`/`agents`/`settings`/`external`/`observability` × read/write
-(`admin_section` rules, ids `<area>:<level>`, no rule = no area, sum of rules,
-`admin` role = everything); every `/admin/*` route must be in the table of
+`policy.py` decisions, `store.py` writes); never query `access_grants` directly.
+Permissions come **only from groups** (`user_groups` + members): for each item
+(profile, skill, MCP server, native tool group, admin permission, chat feature) a group **allows**
+or **denies** it (`access_grants.action` `allow`/`deny`, exact ids); a user can
+use an item when one group allows it and none denies it (deny always wins);
+by default nothing. Every non-super-admin user is in at least one group; the
+system group `new-users` ("Nuovi utenti", not deletable, grants nothing)
+receives SSO-created users, service accounts and demoted admins; super-admins
+(`admin` role) are in no group and unrestricted. API in
+`src/api/admin_groups.py` (`/admin/groups*`, `/admin/users/{id}/groups|effective-access`,
+`/admin/access/catalog`); `POST /admin/users` requires `group_ids` when the
+caller holds `groups` (else the user joins `new-users`). Roles are
+read from the DB per request (cache `AION_ACCESS_CACHE_TTL_SEC`). Skill/MCP/tool
+rules never strip an assigned profile: they gate only what users add
+themselves (private profiles, `/v1/integrations` via `configurable_mcp_servers`).
+Private profiles: table `user_profiles`, logic in `src/access/private_profiles.py`,
+API `/v1/me/profiles*`, chat-ui page `/profiles`; `usr_*` slugs are owner-only,
+mirrored in `profile_manager` (overlay loaded at startup) and filtered by the
+owner's current permissions in `get_agent`. Permissions come in pairs on the
+same resource, shown in the admin-ui "Autorizzazioni" tab (columns "Pannello
+admin" / "Chat"): `admin_section` ids `profiles`/`skills`/`mcp`/`schedules`/
+`whatsapp`/`telegram`/`accounts`/`groups`/`signin`/`service_accounts`/
+`settings`/`observability` (each full access; none = no admin panel;
+dashboard, memory and security open to every panel user) and `chat_feature`
+ids `private_profiles`/`schedules`/`whatsapp`/`telegram` (gate in
+`src/api/chat_features.py`, `403 feature_not_allowed`; `/auth/me` sends
+`chat_features`). `profiles`/`skills`/`mcp` only manage the items allowed in
+the matching tab or created by the user (`src/access/manage.py`, table
+`managed_resources`); installing/removing MCP servers is super-admin only;
+assigning groups needs `groups`. Every `/admin/*` route must be in the table of
 `src/access/admin_areas.py` (checked by `require_admin_role`, test
-`test_admin_rbac.py`); anti-escalation in `src/access/escalation.py`;
-capabilities `admin_panel.access` ("chat UI only"), `telegram.use`,
-`whatsapp.use`, `api_keys.create`. Roadmap in
-`PLAN_access_control.md`. See `docs/security/groups-and-permissions.md` and
+`test_admin_rbac.py`); anti-escalation in `src/access/escalation.py`. API keys
+are a per-user setting (`users.can_create_api_keys`). Migration `m1j2p3h041`
+reset the old rules. See `docs/security/groups-and-permissions.md` and
 `docs/clients/private-profiles.md`.
 
 ### Service accounts

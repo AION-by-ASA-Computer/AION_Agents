@@ -74,9 +74,9 @@ export function WhatsAppConfigPanel({ notify }: { notify: Notify }) {
   const [toggling, setToggling] = useState(false);
   const [checks, setChecks] = useState<CheckResult[] | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
-  // Read-only users ("external" at read level) see the configuration and the
+  // Read-only users (without the "whatsapp" permission) see the configuration and the
   // channel status, but not save / token generation / verification / toggle.
-  const canWrite = useCanWrite("external");
+  const canWrite = useCanWrite("whatsapp");
 
   const sync = useCallback((c: WhatsAppChannel) => {
     setCfg(c);

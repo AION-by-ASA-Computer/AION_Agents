@@ -143,8 +143,8 @@ export function WhatsAppIdentitiesTable({ notify }: { notify: Notify }) {
                   <td className={td}><When v={i.linked_at} /></td>
                   <td className={td}><When v={i.last_inbound_at} /></td>
                   <td className={cn(td, "text-right")}>
-                    {/* Unlinking deletes the identity: "external" write level only. */}
-                    <WriteOnly area="external">
+                    {/* Unlinking deletes the identity: "whatsapp" permission only. */}
+                    <WriteOnly area="whatsapp">
                       <button
                         type="button"
                         className={cn(ghostBtn, "hover:text-destructive")}

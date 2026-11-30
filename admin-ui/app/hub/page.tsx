@@ -17,7 +17,7 @@ import { Catalog } from "@/components/hub/Catalog";
 import { ConfigDialog } from "@/components/hub/ConfigDialog";
 import { ServerList } from "@/components/hub/ServerList";
 import { useHub, type HubTab, type StatusFilter } from "@/components/hub/useHub";
-import { WriteOnly } from "@/lib/auth/admin-access";
+import { SuperadminOnly, useIsSuperadmin } from "@/lib/auth/admin-access";
 
 function chatUiAdvisorUrl(slug: string): string {
   if (typeof window === "undefined") return "/";
@@ -43,9 +43,11 @@ export default function HubPage() {
     } catch {}
   };
 
+  // The catalogue (market) only installs servers: super-admin only, hidden for delegated users.
+  const isSuper = useIsSuperadmin();
   const tabs: { id: HubTab; label: string; count?: number }[] = [
     { id: "installed", label: t(`${k}.tabs.installed`), count: hub.counts.all },
-    { id: "catalog", label: t(`${k}.tabs.catalog`) },
+    ...(isSuper ? [{ id: "catalog" as const, label: t(`${k}.tabs.catalog`) }] : []),
   ];
 
   const statusChips: { id: StatusFilter; label: string; count: number }[] = [
@@ -69,8 +71,8 @@ export default function HubPage() {
             </p>
           )}
         </div>
-        {/* Install entry points: hidden for read-only users of the "external" area. */}
-        <WriteOnly area="external">
+        {/* Install entry points: installing MCP servers is super-admin only (Phase 6). */}
+        <SuperadminOnly>
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" className={outlineBtn} onClick={() => hub.setGithubOpen(true)}>
             <GitBranch className="h-3.5 w-3.5" aria-hidden />
@@ -87,7 +89,7 @@ export default function HubPage() {
             </button>
           )}
         </div>
-        </WriteOnly>
+        </SuperadminOnly>
       </header>
 
       <div role="tablist" aria-label={t(`${k}.tabs.aria`)} className="flex gap-1 border-b border-border">
@@ -126,7 +128,7 @@ export default function HubPage() {
               <Package className="mb-4 h-8 w-8 text-muted-foreground" strokeWidth={1.5} aria-hidden />
               <h2 className="text-lg font-semibold tracking-[-0.015em]">{t(`${k}.empty.title`)}</h2>
               <p className="mt-1.5 max-w-[46ch] text-sm text-muted-foreground">{t(`${k}.empty.body`)}</p>
-              <WriteOnly area="external">
+              <SuperadminOnly>
               <div className="mt-6 flex flex-wrap justify-center gap-2">
                 <button type="button" className={solidBtn} onClick={() => hub.setTab("catalog")}>
                   <Plus className="h-4 w-4" aria-hidden />
@@ -141,7 +143,7 @@ export default function HubPage() {
                   {t(`${k}.add_remote`)}
                 </button>
               </div>
-              </WriteOnly>
+              </SuperadminOnly>
             </div>
           ) : (
             <>

@@ -7,8 +7,8 @@
  * a switch, the id in monospace and a one-line description.
  *
  * Search text and the "attached only" filter are owned by the editor
- * (`PickerToolbar`, one per tab) so the tools tab filters MCP servers and
- * native tools together, as in the admin-ui.
+ * (`PickerToolbar`, one per tab). The tools tab shows MCP servers and native
+ * tools as one list (`MergedBlockPicker`): for the user they are both tools.
  *
  * Items saved in the profile that the user may no longer use (an admin
  * revoked them) come from `unavailable`: they are listed first with a badge
@@ -61,96 +61,147 @@ export function filterBlocks(
   );
 }
 
-export function BlockPicker({
-  items,
-  selected,
-  unavailable,
-  onChange,
-  query,
-  attachedOnly,
-}: {
+/** One kind of item fed to the picker, with its own selection (e.g. MCP servers). */
+export interface PickerSource {
   items: BuildingBlock[];
   selected: string[];
+  /** Ids saved in the profile that the user may no longer use. */
   unavailable: string[];
   onChange: (next: string[]) => void;
+}
+
+/** Switch list of a single kind of item (skills). */
+export function BlockPicker({
+  query,
+  attachedOnly,
+  ...source
+}: PickerSource & {
   /** Search text of the tab toolbar. */
   query: string;
   /** "Collegate" filter of the tab toolbar. */
   attachedOnly: boolean;
 }) {
+  return (
+    <MergedBlockPicker
+      sources={[source]}
+      query={query}
+      attachedOnly={attachedOnly}
+    />
+  );
+}
+
+/**
+ * Switch list over several kinds of item shown as one list. Used by the
+ * "Strumenti" tab: MCP servers and native tool groups are different things
+ * in the profile (and in the API), but for the user they are both "tools",
+ * so they appear as a single alphabetical list; each switch still writes to
+ * its own source. Revoked items of every source come first.
+ */
+export function MergedBlockPicker({
+  sources,
+  query,
+  attachedOnly,
+}: {
+  sources: PickerSource[];
+  query: string;
+  attachedOnly: boolean;
+}) {
   const t = useT();
 
-  // Revoked items still saved in the profile come first, then the catalogue.
   const rows = useMemo(() => {
-    const revoked = unavailable
-      .filter((id) => selected.includes(id))
-      .map((id) => ({
-        id,
-        name: id,
-        description: t("myProfilesPage.revoked_hint_short"),
-        revoked: true,
-      }));
-    const shown = filterBlocks(items, selected, query, attachedOnly).map(
-      (i) => ({ ...i, revoked: false }),
-    );
+    const revoked: Row[] = [];
+    const shown: Row[] = [];
+    sources.forEach((src, si) => {
+      const toggle = (id: string) =>
+        src.onChange(
+          src.selected.includes(id)
+            ? src.selected.filter((s) => s !== id)
+            : [...src.selected, id],
+        );
+      for (const id of src.unavailable.filter((u) => src.selected.includes(u)))
+        revoked.push({
+          key: `${si}:${id}`,
+          id,
+          description: t("myProfilesPage.revoked_hint_short"),
+          revoked: true,
+          on: true,
+          toggle: () => toggle(id),
+        });
+      for (const i of filterBlocks(
+        src.items,
+        src.selected,
+        query,
+        attachedOnly,
+      ))
+        shown.push({
+          key: `${si}:${i.id}`,
+          id: i.id,
+          description: i.description,
+          revoked: false,
+          on: src.selected.includes(i.id),
+          toggle: () => toggle(i.id),
+        });
+    });
+    // One alphabetical list: the user should not see where an item comes from.
+    shown.sort((x, y) => x.id.localeCompare(y.id));
     return [...revoked, ...shown];
-  }, [items, selected, unavailable, query, attachedOnly, t]);
-
-  const toggle = (id: string) =>
-    onChange(
-      selected.includes(id)
-        ? selected.filter((s) => s !== id)
-        : [...selected, id],
-    );
+  }, [sources, query, attachedOnly, t]);
 
   if (rows.length === 0) return null;
 
   return (
     <ul className="divide-y divide-border/50 overflow-hidden rounded-2xl border border-border/70 bg-card">
-      {rows.map((it) => {
-        const on = selected.includes(it.id);
-        return (
-          <li key={it.id}>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={on}
-              onClick={() => toggle(it.id)}
-              className="focus-ring flex w-full min-w-0 items-center gap-3.5 px-4 py-3 text-left transition-colors hover:bg-secondary/50 focus-visible:bg-secondary/50"
-            >
-              <SwitchMark on={on} muted={it.revoked} />
-              <span className="min-w-0 flex-1">
-                <span className="flex items-center gap-2">
-                  <span
-                    className={cn(
-                      "truncate font-mono text-[13px] font-medium",
-                      it.revoked && "line-through opacity-70",
-                    )}
-                  >
-                    {it.id}
-                  </span>
-                  {it.revoked ? (
-                    <span className="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
-                      {t("myProfilesPage.revoked_badge")}
-                    </span>
-                  ) : null}
+      {rows.map((it) => (
+        <li key={it.key}>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={it.on}
+            onClick={it.toggle}
+            className="focus-ring flex w-full min-w-0 items-center gap-3.5 px-4 py-3 text-left transition-colors hover:bg-secondary/50 focus-visible:bg-secondary/50"
+          >
+            <SwitchMark on={it.on} muted={it.revoked} />
+            <span className="min-w-0 flex-1">
+              <span className="flex items-center gap-2">
+                <span
+                  className={cn(
+                    "truncate font-mono text-[13px] font-medium",
+                    it.revoked && "line-through opacity-70",
+                  )}
+                >
+                  {it.id}
                 </span>
-                {it.description ? (
-                  <span
-                    className="mt-0.5 block truncate text-xs text-muted-foreground"
-                    title={it.description}
-                  >
-                    {it.description}
+                {it.revoked ? (
+                  <span className="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                    {t("myProfilesPage.revoked_badge")}
                   </span>
                 ) : null}
               </span>
-            </button>
-          </li>
-        );
-      })}
+              {it.description ? (
+                <span
+                  className="mt-0.5 block truncate text-xs text-muted-foreground"
+                  title={it.description}
+                >
+                  {it.description}
+                </span>
+              ) : null}
+            </span>
+          </button>
+        </li>
+      ))}
     </ul>
   );
 }
+
+/** One row of the picker, already bound to the source it toggles. */
+type Row = {
+  key: string;
+  id: string;
+  description?: string;
+  revoked: boolean;
+  on: boolean;
+  toggle: () => void;
+};
 
 /** Search field + "Tutte / Collegate" filter on top of a picker tab (as in the admin-ui). */
 export function PickerToolbar({

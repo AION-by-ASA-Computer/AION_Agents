@@ -27,7 +27,7 @@ import { Dialog } from "@/components/profiles/Dialog";
 import { Select } from "@/components/ui/Select";
 import { DeleteDialog, nameSlot } from "@/components/ui/ConfirmDialogs";
 import { ghostBtn, inputCls, outlineBtn, solidBtn, dangerBtn } from "@/components/ui/classes";
-import { useCanWrite } from "@/lib/auth/admin-access";
+import { usePageCanWrite } from "@/lib/auth/admin-access";
 
 interface ProjectMember {
   user_identifier: string;
@@ -89,9 +89,9 @@ interface ProfileRow {
 
 export default function MemoryPage() {
   const t = useT();
-  // Read-only admins ("agents" area at read level) can list projects and open their details
-  // and members, but create / edit / delete / add-member / revoke controls are hidden.
-  const canWrite = useCanWrite("agents");
+  // Memoria is open to every panel user (memory permissions are out of scope until the
+  // memory redesign, Phase 6 D2): the page has no permission, so this is true for all of them.
+  const canWrite = usePageCanWrite();
   const [toast, setToast] = useState<ToastState>(null);
   const show = useCallback((message: string, variant: "success" | "error" = "success") => {
     setToast({ message, variant });

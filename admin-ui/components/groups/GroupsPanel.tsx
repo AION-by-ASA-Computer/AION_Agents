@@ -3,12 +3,14 @@
 /**
  * "Groups" tab of the Users page (Access → Users → Groups).
  *
- * A group bundles users (people and service accounts) and carries access
- * rules that apply to every member. There is no default group: a user in no
- * group and without direct rules has no limits; a rule on a group limits its
- * members to the union of the rules of their groups (and their own direct
- * rule). Rules cover agent profiles, skills, MCP servers and native tools
- * (see PLAN_access_control.md).
+ * A group bundles users (people and service accounts) and carries the
+ * access rules of its members: for each profile, skill, MCP server, native
+ * tool group, admin-panel permission and chat-ui feature it allows, denies or
+ * says nothing. Users have no personal rules; deny wins, and by default
+ * nobody can do anything.
+ * Every non-super-admin account belongs to at least one group; the system
+ * group "Nuovi utenti" (`is_system`) cannot be deleted. Group slugs are
+ * internal (derived by the backend from the name) and never shown here.
  *
  * From this tab an admin lists, creates, renames and deletes groups, edits
  * members (`GroupMembersDialog`) and rules (`GroupRulesDialog`).
@@ -20,10 +22,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Loader2,
+  Lock,
   Pencil,
   Plus,
   ShieldCheck,
   Trash2,
+  Settings2,
   UsersRound,
 } from "lucide-react";
 import { apiBase } from "@/lib/api";
@@ -44,17 +48,26 @@ import {
   type AccountOption,
 } from "@/components/groups/GroupMembersDialog";
 import { GroupRulesDialog } from "@/components/groups/GroupRulesDialog";
-import { useCanWrite } from "@/lib/auth/admin-access";
+import { ConflictsBanner } from "@/components/groups/ConflictsBanner";
+import { Tag } from "@/components/ui/Tag";
+import {
+  useAdminAccess,
+  useCanWrite,
+  useIsSuperadmin,
+} from "@/lib/auth/admin-access";
 import {
   EMPTY_CATALOG,
   fetchCatalog,
   k,
+  type RuleConflict,
+  ensureOk,
+  groupErrorMessage,
   readError,
   rulesFrom,
   type Catalog,
   type Group,
   type GroupDetail,
-  type Rules,
+  type StoredRule,
 } from "@/components/groups/shared";
 
 /** Columns: group, members, actions (table from md up). */
@@ -89,7 +102,7 @@ function IconAction({
   );
 }
 
-/** Empty state: explains groups and the "no rule = no limit" model. */
+/** Empty state: explains what groups are for (normally never shown: the system group always exists). */
 function EmptyState({
   t,
   onCreate,
@@ -141,18 +154,29 @@ export function GroupsPanel({
   onChanged?: () => void;
 }) {
   const t = useT();
-  // Phase 5: with read-only "Gestione accessi" the list stays browsable but
-  // create / rename / delete are hidden (members and rules open read-only;
-  // the backend refuses any change).
-  const canWrite = useCanWrite("access");
+  // Phase 6: the "groups" permission manages groups; without it (revoked
+  // meanwhile) the list stays browsable but create / rename / delete are hidden
+  // (members and rules open read-only; the backend refuses any change).
+  const canWrite = useCanWrite("groups");
+  const me = useAdminAccess();
+  const isSuper = useIsSuperadmin();
+  /**
+   * A group the caller belongs to is read-only for them unless it lets its
+   * members edit it (`members_can_edit`): otherwise they could grant
+   * themself permissions. The backend refuses with `own_group` anyway.
+   */
+  const lockedForMe = (g: Group) =>
+    !isSuper && !!me?.groups?.includes(g.slug) && !g.members_can_edit;
   const [groups, setGroups] = useState<Group[]>([]);
+  // Items one group allows and another group of the same users denies.
+  const [conflicts, setConflicts] = useState<RuleConflict[]>([]);
   const [listState, setListState] = useState<ListState>("loading");
   const [catalog, setCatalog] = useState<Catalog>(EMPTY_CATALOG);
   const [query, setQuery] = useState("");
   const [saving, setSaving] = useState(false);
 
   const [formGroup, setFormGroup] = useState<Group | "new" | null>(null);
-  const [slugError, setSlugError] = useState<string | undefined>();
+  const [formError, setFormError] = useState<string | undefined>();
   const [membersOf, setMembersOf] = useState<{
     group: GroupDetail;
     accounts: AccountOption[];
@@ -160,12 +184,20 @@ export function GroupsPanel({
   const [rulesOf, setRulesOf] = useState<GroupDetail | null>(null);
   const [deleteGroup, setDeleteGroup] = useState<Group | null>(null);
 
+  /**
+   * Error toast; group errors (`group_required`, `superadmin_no_groups`,
+   * `system_group`…) get a plain explanation instead of the raw code.
+   *
+   * @param names id -> display name, to list the users a `group_required` concerns
+   */
   const fail = useCallback(
-    (key: string, err: unknown) =>
+    (key: string, err: unknown, names?: Map<string, string>) =>
       onToast({
-        message: t(`${k}.toast.${key}`, {
-          error: err instanceof Error ? err.message : String(err),
-        }),
+        message:
+          groupErrorMessage(t, err, names) ??
+          t(`${k}.toast.${key}`, {
+            error: err instanceof Error ? err.message : String(err),
+          }),
         variant: "error",
       }),
     [t, onToast],
@@ -178,6 +210,9 @@ export function GroupsPanel({
       const data = await res.json();
       setGroups(data.items || []);
       setListState("ready");
+      // Conflicts are informative: a failure just hides the banner.
+      const c = await apiFetch(`${apiBase()}/admin/access/conflicts`);
+      setConflicts(c.ok ? ((await c.json()).items ?? []) : []);
     } catch (err) {
       setListState("error");
       fail("load_failed", err);
@@ -195,9 +230,7 @@ export function GroupsPanel({
     const q = query.trim().toLowerCase();
     if (!q) return groups;
     return groups.filter((g) =>
-      [g.name, g.slug, g.description].some((v) =>
-        (v || "").toLowerCase().includes(q),
-      ),
+      [g.name, g.description].some((v) => (v || "").toLowerCase().includes(q)),
     );
   }, [groups, query]);
 
@@ -217,7 +250,7 @@ export function GroupsPanel({
   const saveGroup = async (v: GroupFormValues) => {
     const editing = formGroup !== null && formGroup !== "new";
     setSaving(true);
-    setSlugError(undefined);
+    setFormError(undefined);
     try {
       const res = await apiFetch(
         editing
@@ -226,21 +259,25 @@ export function GroupsPanel({
         {
           method: editing ? "PATCH" : "POST",
           headers: { "Content-Type": "application/json" },
+          // No slug: the backend derives it from the name and keeps it on edits.
           body: JSON.stringify({
             name: v.name,
-            slug: v.slug,
             description: v.description,
+            members_can_edit: v.membersCanEdit,
           }),
         },
       );
-      if (!res.ok) {
+      if (res.status === 409) {
         const err = await readError(res);
-        if (res.status === 409) {
-          setSlugError(t(`${k}.form.slug_taken`));
-          return;
-        }
-        throw new Error(err.message);
+        // Without a slug in the body only the system-group guard can answer 409.
+        setFormError(
+          err.code === "system_group"
+            ? t(`${k}.errors.system_group`)
+            : err.message,
+        );
+        return;
       }
+      await ensureOk(res);
       setFormGroup(null);
       onToast({
         message: t(`${k}.toast.${editing ? "updated" : "created"}`),
@@ -281,13 +318,17 @@ export function GroupsPanel({
           body: JSON.stringify({ user_ids: userIds }),
         },
       );
-      if (!res.ok) throw new Error((await readError(res)).message);
+      await ensureOk(res);
       setMembersOf(null);
       onToast({ message: t(`${k}.toast.members_saved`), variant: "success" });
       void loadGroups();
       onChanged?.();
     } catch (err) {
-      fail("save_failed", err);
+      // Name the accounts that would be left without a group.
+      const names = new Map(
+        membersOf.accounts.map((a) => [a.id, a.display_name || a.identifier]),
+      );
+      fail("save_failed", err, names);
     } finally {
       setSaving(false);
     }
@@ -301,7 +342,8 @@ export function GroupsPanel({
     }
   };
 
-  const saveRules = async (rules: Rules) => {
+  /** Saves the edited types (`{type: {allow, deny} | null}`). */
+  const saveRules = async (rules: Record<string, StoredRule | null>) => {
     if (!rulesOf) return;
     setSaving(true);
     try {
@@ -316,6 +358,8 @@ export function GroupsPanel({
       if (!res.ok) throw new Error((await readError(res)).message);
       setRulesOf(null);
       onToast({ message: t(`${k}.toast.rules_saved`), variant: "success" });
+      // Rules changed: refresh the conflicts banner.
+      void loadGroups();
     } catch (err) {
       fail("save_failed", err);
     } finally {
@@ -331,7 +375,7 @@ export function GroupsPanel({
         `${apiBase()}/admin/groups/${deleteGroup.id}`,
         { method: "DELETE" },
       );
-      if (!res.ok) throw new Error((await readError(res)).message);
+      await ensureOk(res);
       setDeleteGroup(null);
       onToast({ message: t(`${k}.toast.deleted`), variant: "success" });
       void loadGroups();
@@ -344,7 +388,7 @@ export function GroupsPanel({
   };
 
   const openCreate = () => {
-    setSlugError(undefined);
+    setFormError(undefined);
     setFormGroup("new");
   };
 
@@ -394,6 +438,11 @@ export function GroupsPanel({
             {t(`${k}.retry`)}
           </button>
         </div>
+      )}
+
+      {/* Some users get an item allowed by one group and denied by another (deny wins): explain and list them. */}
+      {listState === "ready" && conflicts.length > 0 && (
+        <ConflictsBanner conflicts={conflicts} catalog={catalog} t={t} />
       )}
 
       {listState === "ready" && groups.length === 0 && (
@@ -466,18 +515,43 @@ export function GroupsPanel({
                       <div className="flex min-w-0 items-center gap-3">
                         <span
                           aria-hidden
-                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-secondary text-muted-foreground"
+                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-secondary text-muted-foreground ring-1 ring-inset ring-border/70"
                         >
-                          <UsersRound className="h-4 w-4" />
+                          {g.is_system ? (
+                            <Settings2 className="h-4 w-4" />
+                          ) : (
+                            <UsersRound className="h-4 w-4" />
+                          )}
                         </span>
                         <div className="min-w-0">
-                          <div className="truncate text-sm font-medium">
-                            {g.name}
+                          <div className="flex min-w-0 items-center gap-2">
+                            <span className="truncate text-sm font-medium">
+                              {g.name}
+                            </span>
+                            {/* Tags: what kind of group it is (system), then whether the caller can change it. */}
+                            {g.is_system && (
+                              <Tag icon={Settings2}>
+                                {t(`${k}.system_badge`)}
+                              </Tag>
+                            )}
+                            {canWrite && lockedForMe(g) && (
+                              <Tag
+                                tone="warning"
+                                icon={Lock}
+                                title={t(`${k}.own_locked_hint`)}
+                              >
+                                {t(`${k}.own_locked`)}
+                              </Tag>
+                            )}
                           </div>
-                          <div className="truncate text-xs text-muted-foreground">
-                            <span className="font-mono">{g.slug}</span>
-                            {g.description && ` · ${g.description}`}
-                          </div>
+                          {g.description && (
+                            <div
+                              className="mt-0.5 truncate text-xs text-muted-foreground"
+                              title={g.description}
+                            >
+                              {g.description}
+                            </div>
+                          )}
                         </div>
                       </div>
                       <div className="flex items-center justify-end gap-0.5 md:order-last">
@@ -493,7 +567,7 @@ export function GroupsPanel({
                         >
                           <ShieldCheck className="h-4 w-4" aria-hidden />
                         </IconAction>
-                        {canWrite && (
+                        {canWrite && !lockedForMe(g) && (
                           <>
                             <IconAction
                               label={t(`${k}.row.edit`, { name: g.name })}
@@ -501,18 +575,34 @@ export function GroupsPanel({
                             >
                               <Pencil className="h-4 w-4" aria-hidden />
                             </IconAction>
-                            <IconAction
-                              label={t(`${k}.row.delete`, { name: g.name })}
-                              onClick={() => setDeleteGroup(g)}
-                              danger
-                            >
-                              <Trash2 className="h-4 w-4" aria-hidden />
-                            </IconAction>
+                            {/* The system group "Nuovi utenti" cannot be deleted. */}
+                            {!g.is_system && (
+                              <IconAction
+                                label={t(`${k}.row.delete`, { name: g.name })}
+                                onClick={() => setDeleteGroup(g)}
+                                danger
+                              >
+                                <Trash2 className="h-4 w-4" aria-hidden />
+                              </IconAction>
+                            )}
                           </>
                         )}
                       </div>
-                      <div className="col-span-2 pl-12 text-sm tabular-nums text-muted-foreground md:col-span-1 md:pl-0 md:text-foreground">
-                        {membersLabel(g.member_count)}
+                      <div className="col-span-2 pl-12 md:col-span-1 md:pl-0">
+                        <span
+                          className={cn(
+                            "inline-flex items-center gap-1.5 text-sm tabular-nums",
+                            g.member_count
+                              ? "text-foreground"
+                              : "text-muted-foreground",
+                          )}
+                        >
+                          <UsersRound
+                            className="h-3.5 w-3.5 text-muted-foreground"
+                            aria-hidden
+                          />
+                          {membersLabel(g.member_count)}
+                        </span>
                       </div>
                     </div>
                   </li>
@@ -527,7 +617,7 @@ export function GroupsPanel({
         <GroupFormDialog
           group={formGroup === "new" ? null : formGroup}
           busy={saving}
-          slugError={slugError}
+          formError={formError}
           t={t}
           onSubmit={(v) => void saveGroup(v)}
           onClose={() => !saving && setFormGroup(null)}
@@ -540,6 +630,7 @@ export function GroupsPanel({
           accounts={membersOf.accounts}
           initial={membersOf.group.members.map((m) => m.id)}
           busy={saving}
+          readOnly={!canWrite || lockedForMe(membersOf.group)}
           t={t}
           onSave={(ids) => void saveMembers(ids)}
           onClose={() => !saving && setMembersOf(null)}
@@ -552,6 +643,7 @@ export function GroupsPanel({
           catalog={catalog}
           initialRules={rulesFrom(rulesOf.rules)}
           busy={saving}
+          readOnly={!canWrite || lockedForMe(rulesOf)}
           t={t}
           onSave={(rules) => void saveRules(rules)}
           onClose={() => !saving && setRulesOf(null)}
@@ -560,7 +652,7 @@ export function GroupsPanel({
 
       {deleteGroup && (
         <DeleteDialog
-          name={deleteGroup.slug}
+          name={deleteGroup.name}
           busy={saving}
           ns={`${k}.delete`}
           t={t}

@@ -235,6 +235,23 @@ async def resolve_user(
         )
         session.add(new_identity)
 
+        # Every normal user belongs to a group (permissions come only from
+        # groups): new SSO accounts join "Nuovi utenti", which grants nothing
+        # until an admin moves them. Same transaction as the user row.
+        if "admin" not in (provider_config.get("default_roles") or []):
+            from src.access.store import default_group_id_in
+            from src.data.models import UserGroupMember
+
+            group_id = await default_group_id_in(session, tenant_id)
+            session.add(
+                UserGroupMember(
+                    group_id=group_id,
+                    user_id=user_id,
+                    tenant_id=tenant_id,
+                    added_by="sso",
+                )
+            )
+
         try:
             await session.commit()
         except IntegrityError:

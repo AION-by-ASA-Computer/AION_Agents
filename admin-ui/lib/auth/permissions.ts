@@ -1,34 +1,86 @@
 /**
- * Admin-panel permission helpers (access control, Phase 5).
+ * Admin-panel permission helpers (access control, Phase 6).
  *
- * The panel is split into four areas, each granted at `read` or `write`
- * (`write` includes `read`):
- * - `access`        menu "Accessi" (users, service accounts, security)
- * - `agents`        menu "Agenti" (except MCP Hub)
- * - `settings`      the Settings page (granted on its own)
- * - `external`      MCP Hub + menu "Piattaforma" (WhatsApp, Telegram)
- * - `observability` menu "Osservabilità"
- * The dashboard ("Panoramica") is open to everyone who may enter the panel.
+ * The panel is split into fine-grained permissions ("areas" in the code, a
+ * name kept from Phase 5). A granted permission is full access to what it
+ * covers (`src/access/admin_areas.py`, route table = source of truth):
+ * - `profiles`          page Profili (only the manageable profiles)
+ * - `skills`            page Skill (only the manageable skills)
+ * - `mcp`               MCP Hub (only the manageable servers; installing and
+ *                       removing servers is super-admin only)
+ * - `schedules`         page Job pianificati
+ * - `whatsapp`          page WhatsApp
+ * - `telegram`          page Telegram
+ * - `accounts`          tab Account of the Users page
+ * - `groups`            tab Gruppi of the Users page + assigning users to groups
+ * - `signin`            tab Accesso (and Migrazione) of the Users page
+ * - `service_accounts`  page Account di servizio
+ * - `settings`          page Impostazioni
+ * - `observability`     menu Osservabilità (metrics, feedback, diagnostics, system)
+ * Panoramica (dashboard), Memoria and Sicurezza are open to everyone who may
+ * enter the panel (at least one permission).
  *
- * `GET /auth/me` sends `admin_access` (may the user enter at all) and
- * `admin_areas` (`{area: "read" | "write"}`, sum of the user's and groups'
- * rules; every area in write for super-admins). These helpers turn them into
- * UI decisions (gate, menu, read-only pages). They are hints only: the
- * backend checks every `/admin/*` request (`src/access/admin_areas.py`).
+ * Besides the admin permissions, groups grant chat-ui features
+ * (`chat_feature`: private profiles, own scheduled jobs, WhatsApp and
+ * Telegram linking). They are edited in the same "Autorizzazioni" table of
+ * the group rules (column "Chat") and are not used by the admin panel itself.
+ *
+ * `GET /auth/me` sends `admin_access` (may the user enter at all),
+ * `admin_areas` (`{permission: "write"}`), `chat_features` and the flat
+ * `permissions` list. These helpers turn them into UI decisions (gate, menu,
+ * hidden controls). They are hints only: the backend checks every request.
  */
 
-export type AdminArea = "access" | "agents" | "settings" | "external" | "observability";
+export type AdminArea =
+  | "profiles"
+  | "skills"
+  | "mcp"
+  | "schedules"
+  | "whatsapp"
+  | "telegram"
+  | "accounts"
+  | "groups"
+  | "signin"
+  | "service_accounts"
+  | "settings"
+  | "observability";
 export type AreaLevel = "read" | "write";
-export const ADMIN_AREAS: AdminArea[] = ["access", "agents", "settings", "external", "observability"];
+/** Every admin permission, in the backend order (`AREAS` in `src/access/admin_areas.py`). */
+export const ADMIN_AREAS: AdminArea[] = [
+  "profiles",
+  "skills",
+  "mcp",
+  "schedules",
+  "whatsapp",
+  "telegram",
+  "accounts",
+  "groups",
+  "signin",
+  "service_accounts",
+  "settings",
+  "observability",
+];
+
+/** Permissions that open the Users page (each one shows its own tabs). */
+export const USERS_PAGE_AREAS: AdminArea[] = ["accounts", "groups", "signin"];
+
+/** Chat-ui features granted by groups (`CHAT_FEATURES` in `src/access/policy.py`). */
+export type ChatFeature = "private_profiles" | "schedules" | "whatsapp" | "telegram";
+export const CHAT_FEATURES: ChatFeature[] = ["private_profiles", "schedules", "whatsapp", "telegram"];
 
 /** The `/auth/me` fields the admin UI needs for access decisions. */
 export type AdminAccessInfo = {
   user_id?: string;
   identifier?: string;
   roles?: string[];
+  /** Flat `"<resource_type>:<id>:<action>"` list (super-admins get `*` ids). */
   permissions?: string[];
   admin_access?: boolean;
   admin_areas?: Partial<Record<AdminArea, AreaLevel>>;
+  /** Chat-ui features the user may use (informative in the admin panel). */
+  chat_features?: string[];
+  /** Slugs of the user's groups (used to lock the groups they belong to). */
+  groups?: string[];
 };
 
 /**
@@ -50,7 +102,7 @@ export function hasPermission(
   });
 }
 
-/** Holder of the `admin` role (every area in write, creates other admins). */
+/** Holder of the `admin` role (every permission, creates other admins). */
 export function isSuperadmin(me: AdminAccessInfo | null | undefined): boolean {
   return !!me && Array.isArray(me.roles) && me.roles.includes("admin");
 }
@@ -65,9 +117,34 @@ export function canAccessAdmin(me: AdminAccessInfo): boolean {
   return hasPermission(me.permissions, "admin_section", "read");
 }
 
-/** Level of one area for this user (`null` = no access). */
+/** Level of one permission for this user (`null` = not granted; granted = `write`). */
 export function areaLevel(me: AdminAccessInfo | null | undefined, area: AdminArea): AreaLevel | null {
   if (!me) return null;
   if (isSuperadmin(me)) return "write";
   return me.admin_areas?.[area] ?? null;
+}
+
+/**
+ * Best level among several permissions (any of them is enough), `null` when
+ * none is granted. Used by pages opened by more than one permission (Users).
+ */
+export function anyAreaLevel(me: AdminAccessInfo | null | undefined, areas: readonly AdminArea[]): AreaLevel | null {
+  let best: AreaLevel | null = null;
+  for (const a of areas) {
+    const l = areaLevel(me, a);
+    if (l === "write") return "write";
+    if (l) best = l;
+  }
+  return best;
+}
+
+/**
+ * May the user put `resourceId` of `resourceType` (`skill`, `mcp_server`,
+ * `native_tool_group`) in a profile? Super-admins always; others only items
+ * they may use themself (profile editor anti-escalation, `src/access/manage.py`).
+ * Without user info (admin auth off) everything is allowed, as on the backend.
+ */
+export function canUseResource(me: AdminAccessInfo | null | undefined, resourceType: string, resourceId: string): boolean {
+  if (!me || isSuperadmin(me)) return true;
+  return hasPermission(me.permissions, resourceType, "use", resourceId);
 }

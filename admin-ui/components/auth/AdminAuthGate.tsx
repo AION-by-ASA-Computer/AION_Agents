@@ -102,8 +102,8 @@ export function AdminAuthGate({ children }: { children: React.ReactNode }) {
           setLocale(me.metadata.language);
         }
         setMe(me);
-        // Super-admin, any admin area, or the base panel access not excluded
-        // ("Solo chat UI"); see lib/auth/permissions.ts.
+        // Super-admin or at least one admin permission (users without any use
+        // only the chat UI); see lib/auth/permissions.ts.
         if (!canAccessAdmin(me)) {
           setState("no_admin_role");
           return;

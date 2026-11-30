@@ -8,7 +8,7 @@ import { Select } from "@/components/ui/Select";
 
 /**
  * Read-only mode for the settings primitives below. The Settings page sets it when the
- * admin has only read access to its area ("settings"): inputs become `readOnly`, switches
+ * admin lacks the "settings" permission (e.g. revoked meanwhile): inputs become `readOnly`, switches
  * and choice rows are disabled and connection-test bars are hidden, so values stay
  * visible but nothing can be changed. The default (`false`) keeps every other page that
  * reuses these primitives (Telegram, WhatsApp, users, ...) unchanged.

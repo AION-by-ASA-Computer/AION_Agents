@@ -27,8 +27,8 @@ export function TelegramQuotasList({ t, notify, rev }: { t: T; notify: Notify; r
   const [def, setDef] = useState(0);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
-  // Read-only users ("external" at read level) see each quota but cannot change it.
-  const canWrite = useCanWrite("external");
+  // Read-only users (without the "telegram" permission) see each quota but cannot change it.
+  const canWrite = useCanWrite("telegram");
 
   const load = useCallback(async () => {
     try {

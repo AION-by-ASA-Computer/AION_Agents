@@ -42,9 +42,9 @@ export function McpToolsManageModal({
   const [tools, setTools] = useState<ToolItem[]>([]);
   const [selectedNames, setSelectedNames] = useState<Set<string>>(new Set());
   const [searchQuery, setSearchQuery] = useState("");
-  // Saving the tool selection needs "external" write; read-only users see the
+  // Saving the tool selection needs the "mcp" permission; read-only users see the
   // list but cannot change it (the Hub also hides the menu entry for them).
-  const canWrite = useCanWrite("external");
+  const canWrite = useCanWrite("mcp");
 
   useEffect(() => {
     if (!open || !serverSlug) {

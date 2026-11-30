@@ -7,7 +7,7 @@ import { inputCls, outlineBtn, solidBtn } from "@/components/ui/classes";
 import { MCP_CATEGORIES, type McpCategory } from "@/lib/mcpCategories";
 import { isAllowedGithubUrl } from "@/lib/githubUrl";
 import type { Hub } from "@/components/hub/useHub";
-import { useCanWrite } from "@/lib/auth/admin-access";
+import { useIsSuperadmin } from "@/lib/auth/admin-access";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -96,9 +96,9 @@ export function Catalog({ hub }: { hub: Hub }) {
   const { t } = hub;
   const k = "admin_hub.catalog";
   const busyInstall = hub.installingId !== null || hub.marketLoading;
-  // Read-only users ("external" at read level) browse the catalogue without
-  // install / uninstall buttons (the backend refuses those writes anyway).
-  const canWrite = useCanWrite("external");
+  // Installing / uninstalling servers is super-admin only (Phase 6); the page
+  // hides the catalogue tab from the others, this is a second guard.
+  const canWrite = useIsSuperadmin();
 
   /** Replaces the install button once the server is in the registry; uninstall reuses the in-use-by-profile checks. */
   const installedAction = (match: { slug: string; isBase: boolean }) => (

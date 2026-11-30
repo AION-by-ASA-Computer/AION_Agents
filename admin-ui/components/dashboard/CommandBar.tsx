@@ -7,18 +7,19 @@ import { ArrowRight, Search } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { visibleNav } from "@/lib/admin-nav";
 import { useAdminAccess } from "@/lib/auth/admin-access";
-import { areaLevel, type AdminArea } from "@/lib/auth/permissions";
+import { anyAreaLevel, areaLevel, isSuperadmin, USERS_PAGE_AREAS, type AdminArea } from "@/lib/auth/permissions";
 import { useT } from "@/lib/i18n/use-t";
 
 type Entry = { id: string; href: string; label: string; group: string; haystack: string; icon: ElementType };
 
 // Quick actions lead to write flows ("Configure models", "Install an MCP server"...):
-// each one is shown only to users with write on the area it changes.
-const QUICK: { id: string; href: string; area: AdminArea }[] = [
-  { id: "quick_models", href: "/settings", area: "settings" },
-  { id: "quick_mcp", href: "/hub", area: "external" },
-  { id: "quick_profiles", href: "/profiles", area: "agents" },
-  { id: "quick_users", href: "/users", area: "access" },
+// each one is shown only to users holding one of the permissions it needs
+// (`superadmin`: installing MCP servers is never delegated).
+const QUICK: { id: string; href: string; areas: AdminArea[]; superadmin?: boolean }[] = [
+  { id: "quick_models", href: "/settings", areas: ["settings"] },
+  { id: "quick_mcp", href: "/hub", areas: ["mcp"], superadmin: true },
+  { id: "quick_profiles", href: "/profiles", areas: ["profiles"] },
+  { id: "quick_users", href: "/users", areas: USERS_PAGE_AREAS },
 ];
 
 const noopSubscribe = () => () => {};
@@ -52,7 +53,7 @@ export function CommandBar() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // Only the pages the user may open (Phase 5 areas).
+  // Only the pages the user may open (Phase 6 permissions).
   const me = useAdminAccess();
   const entries: Entry[] = useMemo(
     () =>
@@ -76,7 +77,7 @@ export function CommandBar() {
   );
 
   // No user info (admin auth off) means everything is writable, as in `useAreaLevel`.
-  const quick = QUICK.filter((q) => !me || areaLevel(me, q.area) === "write");
+  const quick = QUICK.filter((q) => !me || (q.superadmin ? isSuperadmin(me) : anyAreaLevel(me, q.areas) === "write"));
 
   const results = useMemo(() => {
     const q = fold(query.trim());

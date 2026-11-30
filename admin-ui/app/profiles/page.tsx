@@ -28,7 +28,8 @@ import { DeleteDialog, LeaveDialog } from "@/components/ui/ConfirmDialogs";
 import { SkillPreview } from "@/components/skills/SkillPreview";
 import { PickerList, type PickerItem } from "@/components/profiles/PickerList";
 import { NATIVE_TOOL_BUNDLES, profileSlug, useProfiles } from "@/components/profiles/useProfiles";
-import { useCanWrite } from "@/lib/auth/admin-access";
+import { useAdminAccess, useCanWrite } from "@/lib/auth/admin-access";
+import { canUseResource } from "@/lib/auth/permissions";
 
 type Tab = "instructions" | "skills" | "tools";
 
@@ -74,9 +75,14 @@ export default function ProfilesPage() {
   const k = "admin_profiles";
   const p = useProfiles();
   const { selected, dirty, isPersisted } = p;
-  // Read-only admins ("agents" area at read level) can browse and export profiles but every
-  // create / edit / import / delete control is hidden and the editor fields are locked.
-  const canWrite = useCanWrite("agents");
+  // Users without the "profiles" permission never reach this page (AppShell gate); the
+  // check stays so the editor is locked if the permission is revoked meanwhile.
+  const canWrite = useCanWrite("profiles");
+  // Profile editor anti-escalation (Phase 6): a delegated user may add only the skills,
+  // MCP servers and native tool groups they may use themself; items already in the
+  // profile stay listed. Super-admins (and admin auth off) are never limited.
+  const me = useAdminAccess();
+  const offered = (rt: "skill" | "mcp_server" | "native_tool_group", id: string, on: boolean) => on || canUseResource(me, rt, id);
 
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState<Tab>("instructions");
@@ -146,6 +152,7 @@ export default function ProfilesPage() {
     }
     return Object.entries(map)
       .filter(([name, info]) => {
+        if (!offered("skill", name, selected.skills.includes(name))) return false;
         if (attachedOnly && !selected.skills.includes(name)) return false;
         if (!q) return true;
         return (
@@ -161,7 +168,8 @@ export default function ProfilesPage() {
         on: selected.skills.includes(name),
         critical: selected.critical_skills.includes(name),
       }));
-  }, [selected, p.skills, skillQuery, attachedOnly, t]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected, p.skills, skillQuery, attachedOnly, t, me]);
 
   const toolMatches = (id: string, desc: string, on: boolean) => {
     if (toolsAttachedOnly && !on) return false;
@@ -175,9 +183,9 @@ export default function ProfilesPage() {
       id,
       description: p.mcpDescriptions[id] || t(`${k}.tools.native_${id}`),
       on: selected.native_tool_groups.includes(id),
-    })).filter((it) => toolMatches(it.id, it.description, it.on));
+    })).filter((it) => offered("native_tool_group", it.id, it.on) && toolMatches(it.id, it.description, it.on));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected, p.mcpDescriptions, toolQuery, toolsAttachedOnly, t]);
+  }, [selected, p.mcpDescriptions, toolQuery, toolsAttachedOnly, t, me]);
 
   const mcpItems: PickerItem[] = useMemo(() => {
     if (!selected) return [];
@@ -194,9 +202,9 @@ export default function ProfilesPage() {
           blockedLabel: waiting ? t(`${k}.tools.setup_needed`) : undefined,
         };
       })
-      .filter((it) => (!it.blockedLabel || it.on) && toolMatches(it.id, it.description, it.on));
+      .filter((it) => offered("mcp_server", it.id, it.on) && (!it.blockedLabel || it.on) && toolMatches(it.id, it.description, it.on));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected, p.mcpDescriptions, p.mcpAwaitingSetup, toolQuery, toolsAttachedOnly, t]);
+  }, [selected, p.mcpDescriptions, p.mcpAwaitingSetup, toolQuery, toolsAttachedOnly, t, me]);
 
   const hasBlockedMcp = !!selected && selected.mcp_servers.some((s) => p.mcpAwaitingSetup(s));
 

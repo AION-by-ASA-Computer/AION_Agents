@@ -578,6 +578,11 @@
       }
     }
   },
+  "features": {
+    "not_allowed": "This function is not enabled for your account. Ask an administrator.",
+    "not_enabled_title": "Function not enabled",
+    "not_enabled_hint": "This function is not enabled for your account. Ask an administrator to enable it."
+  },
   "myProfilesPage": {
     "title": "My profiles",
     "subtitle": "Build personal assistants with the skills and tools you can use.",
@@ -586,14 +591,12 @@
     "list_title": "Personal profiles",
     "empty": "No personal profiles",
     "empty_hint": "A personal profile is a tailored assistant: write its instructions and pick skills and tools among those you can use. Only you can see it.",
-    "create_disabled": "Creating personal profiles is not enabled for your account. You can still edit or delete existing ones.",
+    "create_disabled": "Creating and editing personal profiles is not enabled for your account: ask an administrator. Existing profiles stay usable and you can delete them.",
     "limit_reached": "You reached the maximum number of personal profiles ({{max}}). Delete one to create another.",
     "edit": "Edit",
     "duplicate": "Duplicate",
     "delete": "Delete",
     "count_skills": "{{count}} skills",
-    "count_mcp": "{{count}} MCP",
-    "count_native": "{{count}} native tools",
     "card_revoked": "{{count}} items no longer available: they are ignored.",
     "badge_private": "Personal",
     "new_title": "New personal profile",
@@ -615,12 +618,8 @@
     "tab_skills": "Skills",
     "tab_tools": "Tools",
     "instructions_placeholder": "Describe how the assistant should behave: role, tone, what to do and what to avoid…",
-    "section_mcp": "Integrations (MCP)",
     "section_mcp_hint": "Some integrations need credentials: set them on the Integrations page.",
-    "section_native": "Native tools",
     "no_skills": "No skills available to you.",
-    "no_mcp": "No integrations available to you.",
-    "no_native": "No native tools available to you.",
     "no_match": "No match.",
     "selected_count": "{{count}} selected",
     "cancel": "Cancel",
@@ -656,7 +655,8 @@
     "filter_aria": "Filter items",
     "revoked_badge": "No longer available",
     "revoked_hint_short": "Access removed: ignored by the profile, dropped when you save.",
-    "no_tools": "No tools available to you."
+    "no_tools": "No tools available to you.",
+    "count_tools": "{{count}} tools"
   },
   "integrationsPage": {
     "title": "My integrations",
@@ -1062,7 +1062,9 @@
       },
       "rows": "{{count}} rows",
       "aria": "Chart: {{title}}"
-    }
+    },
+    "no_profiles_title": "No profiles available",
+    "no_profiles_body": "Your account has no profiles assigned yet. Contact your administrator to get access."
   },
   "login": {
     "btn": "Sign in",

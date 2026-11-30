@@ -75,8 +75,8 @@ export function KeysDialog({
   const [busy, setBusy] = useState(false);
   const [confirmRevoke, setConfirmRevoke] = useState<string | null>(null);
   const [created, setCreated] = useState<CreatedKey | null>(null);
-  // Read-only users ("access" at read level) see the keys but cannot create or revoke them.
-  const canWrite = useCanWrite("access");
+  // Read-only users (without the "service_accounts" permission) see the keys but cannot create or revoke them.
+  const canWrite = useCanWrite("service_accounts");
 
   const base = `${apiBase()}/admin/service-accounts/${account.id}/keys`;
 

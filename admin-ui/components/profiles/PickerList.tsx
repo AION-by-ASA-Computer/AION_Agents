@@ -34,7 +34,7 @@ function Switch({ on, disabled }: { on: boolean; disabled?: boolean }) {
 
 /**
  * One row per item: a single switch to attach it, an optional star to mark it critical.
- * With `readOnly` (admin with read-only access to the "agents" area) the switches only show
+ * With `readOnly` (admin without the "profiles" permission) the switches only show
  * the current state and the critical star is hidden; the preview button stays available.
  */
 export function PickerList({

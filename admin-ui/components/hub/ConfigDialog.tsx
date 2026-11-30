@@ -48,9 +48,9 @@ export function ConfigDialog({ hub }: { hub: Hub }) {
   const { t, editing, editingPolicy } = hub;
   const k = "admin_hub.config";
   const [section, setSection] = useState<"runtime" | "policy">("runtime");
-  // Read-only users ("external" at read level) may open the dialog to inspect
+  // Read-only users (without the "mcp" permission) may open the dialog to inspect
   // the configuration, but every field is disabled and Save is hidden.
-  const canWrite = useCanWrite("external");
+  const canWrite = useCanWrite("mcp");
   if (!editing) return null;
 
   const v = editing.values;

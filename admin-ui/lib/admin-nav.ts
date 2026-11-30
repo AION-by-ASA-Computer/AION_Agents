@@ -1,4 +1,4 @@
-import type { AdminArea } from "@/lib/auth/permissions";
+import { USERS_PAGE_AREAS, type AdminArea } from "@/lib/auth/permissions";
 import {
   BarChart3,
   Bot,
@@ -20,9 +20,13 @@ import {
 
 /**
  * Admin destinations, shared by the sidebar and the dashboard command bar.
- * Groups follow the permission areas: Agenti = `agents` (MCP Hub is the
- * exception, governed by `external`), Osservabilità = `observability`,
- * Accessi = `access`, Piattaforma = `external` (Settings is `agents`).
+ * Each page is governed by one or more admin permissions (Phase 6,
+ * `src/access/admin_areas.py`): Profili `profiles`, Skill `skills`, MCP Hub
+ * `mcp`, Job pianificati `schedules`, the Osservabilità menu `observability`,
+ * Utenti any of `accounts` / `groups` / `signin` (tabs filtered by the page),
+ * Account di servizio `service_accounts`, Impostazioni `settings`, WhatsApp
+ * `whatsapp`, Telegram `telegram`. Panoramica, Memoria and Sicurezza have no
+ * permission: every panel user sees them.
  */
 export type AdminNavItem = {
   id: string;
@@ -31,10 +35,10 @@ export type AdminNavItem = {
   /** i18n key for the label (admin_nav.*). */
   labelKey: string;
   /**
-   * Admin area that governs the page (Phase 5, `src/access/admin_areas.py`);
-   * absent = open to every panel user (dashboard).
+   * Admin permissions that open the page (any of them is enough);
+   * absent = open to every panel user (dashboard, memory, security).
    */
-  area?: AdminArea;
+  areas?: AdminArea[];
 };
 
 export type AdminNavGroup = {
@@ -54,51 +58,67 @@ export const ADMIN_NAV: AdminNavGroup[] = [
     id: "agents",
     labelKey: "admin_nav.groups.agents",
     items: [
-      { id: "profiles", href: "/profiles", icon: Bot, labelKey: "admin_nav.profiles", area: "agents" },
-      { id: "skills", href: "/skills", icon: Sparkles, labelKey: "admin_nav.skills", area: "agents" },
-      // MCP Hub stays in "Agenti" but is governed by "Applicazioni esterne".
-      { id: "hub", href: "/hub", icon: Server, labelKey: "admin_nav.hub", area: "external" },
-      { id: "memory", href: "/memory", icon: Brain, labelKey: "admin_nav.memory", area: "agents" },
-      { id: "schedules", href: "/schedules", icon: Clock, labelKey: "admin_nav.schedules", area: "agents" },
+      { id: "profiles", href: "/profiles", icon: Bot, labelKey: "admin_nav.profiles", areas: ["profiles"] },
+      { id: "skills", href: "/skills", icon: Sparkles, labelKey: "admin_nav.skills", areas: ["skills"] },
+      { id: "hub", href: "/hub", icon: Server, labelKey: "admin_nav.hub", areas: ["mcp"] },
+      // Memory permissions are out of scope until the memory redesign: open to every panel user.
+      { id: "memory", href: "/memory", icon: Brain, labelKey: "admin_nav.memory" },
+      { id: "schedules", href: "/schedules", icon: Clock, labelKey: "admin_nav.schedules", areas: ["schedules"] },
     ],
   },
   {
     id: "observability",
     labelKey: "admin_nav.groups.observability",
     items: [
-      { id: "metrics", href: "/metrics", icon: BarChart3, labelKey: "admin_nav.metrics", area: "observability" },
-      { id: "feedback", href: "/feedback", icon: ThumbsUp, labelKey: "admin_nav.feedback", area: "observability" },
-      { id: "diagnostics", href: "/diagnostics", icon: FlaskConical, labelKey: "admin_nav.diagnostics", area: "observability" },
-      { id: "system", href: "/system", icon: HeartPulse, labelKey: "admin_nav.system", area: "observability" },
+      { id: "metrics", href: "/metrics", icon: BarChart3, labelKey: "admin_nav.metrics", areas: ["observability"] },
+      { id: "feedback", href: "/feedback", icon: ThumbsUp, labelKey: "admin_nav.feedback", areas: ["observability"] },
+      { id: "diagnostics", href: "/diagnostics", icon: FlaskConical, labelKey: "admin_nav.diagnostics", areas: ["observability"] },
+      { id: "system", href: "/system", icon: HeartPulse, labelKey: "admin_nav.system", areas: ["observability"] },
     ],
   },
   {
     id: "access",
     labelKey: "admin_nav.groups.access",
     items: [
-      { id: "users", href: "/users", icon: Users, labelKey: "admin_nav.users", area: "access" },
-      { id: "service-accounts", href: "/service-accounts", icon: Bot, labelKey: "admin_nav.service_accounts", area: "access" },
-      { id: "security", href: "/security", icon: ShieldCheck, labelKey: "admin_nav.security", area: "access" },
+      { id: "users", href: "/users", icon: Users, labelKey: "admin_nav.users", areas: USERS_PAGE_AREAS },
+      { id: "service-accounts", href: "/service-accounts", icon: Bot, labelKey: "admin_nav.service_accounts", areas: ["service_accounts"] },
+      // Security scans and reports: open to every panel user.
+      { id: "security", href: "/security", icon: ShieldCheck, labelKey: "admin_nav.security" },
     ],
   },
   {
     id: "platform",
     labelKey: "admin_nav.groups.platform",
     items: [
-      // Settings (models, memory, SMTP, file server…) is an area of its own ("Impostazioni").
-      { id: "settings", href: "/settings", icon: Settings, labelKey: "admin_nav.settings", area: "settings" },
-      { id: "whatsapp", href: "/whatsapp", icon: MessageCircle, labelKey: "admin_nav.whatsapp", area: "external" },
-      { id: "telegram", href: "/telegram", icon: Send, labelKey: "admin_nav.telegram", area: "external" },
+      // Settings (models, memory, SMTP, file server…) is a permission of its own ("Impostazioni").
+      { id: "settings", href: "/settings", icon: Settings, labelKey: "admin_nav.settings", areas: ["settings"] },
+      { id: "whatsapp", href: "/whatsapp", icon: MessageCircle, labelKey: "admin_nav.whatsapp", areas: ["whatsapp"] },
+      { id: "telegram", href: "/telegram", icon: Send, labelKey: "admin_nav.telegram", areas: ["telegram"] },
     ],
   },
 ];
 
 /**
- * Menu filtered for one user: items whose area the user may at least read
- * (`level(area)` non-null), empty groups dropped.
+ * Level of one nav item for a user: the best level among its permissions
+ * (`level(area)`), `"write"` for items open to every panel user.
+ */
+export function itemLevel(item: AdminNavItem, level: (area: AdminArea) => "read" | "write" | null): "read" | "write" | null {
+  if (!item.areas?.length) return "write";
+  let best: "read" | "write" | null = null;
+  for (const a of item.areas) {
+    const l = level(a);
+    if (l === "write") return "write";
+    if (l) best = l;
+  }
+  return best;
+}
+
+/**
+ * Menu filtered for one user: items with at least one granted permission
+ * (or none needed), empty groups dropped.
  */
 export function visibleNav(level: (area: AdminArea) => "read" | "write" | null): AdminNavGroup[] {
-  return ADMIN_NAV.map((g) => ({ ...g, items: g.items.filter((i) => !i.area || level(i.area) !== null) })).filter(
+  return ADMIN_NAV.map((g) => ({ ...g, items: g.items.filter((i) => itemLevel(i, level) !== null) })).filter(
     (g) => g.items.length > 0,
   );
 }

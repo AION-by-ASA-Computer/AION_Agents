@@ -1,18 +1,23 @@
-"""Anti-escalation rules of the admin panel (access control, Phase 5).
+"""Anti-escalation rules of the admin panel (access control, Phases 5-6).
 
-Anybody with ``access:write`` may manage users, groups and rules and may give
-**any** permission to anyone, with these exceptions for non-super-admins
-(``PLAN_access_control.md`` §5.2):
+Holders of the ``accounts`` permission manage accounts; holders of
+``groups`` manage groups, their rules and who is in them, and may therefore
+give **any** permission to anyone, with these exceptions for non-super-admins
+(``PLAN_access_control.md`` §5.2, §6.3):
 
 - ``self``               never on their own account, rules or groups;
 - ``own_group``          never on a group they belong to (otherwise they could
-                         grant themselves permissions through the group), and
-                         they cannot join a group;
+                         grant themselves permissions through the group) unless
+                         that group has ``members_can_edit`` on, and they cannot
+                         join a group;
 - ``superadmin_target``  never on a super-admin (account, rules, groups,
                          password, 2FA, SSO identities), never on a group
                          containing a super-admin;
 - ``admin_role_reserved`` only super-admins give or remove the ``admin`` role
-                         (users are created as normal users).
+                         (users are created as normal users);
+- ``groups_permission_required`` choosing the groups of an account (also at
+                         creation) needs the ``groups`` permission; without
+                         it new accounts join "Nuovi utenti".
 
 Super-admins (and the ``AION_ADMIN_PASSWORD_AUTH=0`` dev escape hatch) are
 never limited. Endpoints call these guards *after* the route permission
@@ -38,6 +43,8 @@ REASON_SELF = "self"
 REASON_OWN_GROUP = "own_group"
 REASON_SUPERADMIN = "superadmin_target"
 REASON_ADMIN_ROLE = "admin_role_reserved"
+# Assigning accounts to groups needs the ``groups`` permission (Phase 6).
+REASON_GROUPS_PERMISSION = "groups_permission_required"
 
 
 def _deny(reason: str) -> HTTPException:
@@ -109,12 +116,23 @@ def ensure_can_set_roles(
         raise _deny(REASON_ADMIN_ROLE)
 
 
+async def _members_can_edit(group_id: str) -> bool:
+    """The group's ``members_can_edit`` flag (False when the group is missing)."""
+    from src.data.models import UserGroup
+
+    async with get_async_session_maker()() as session:
+        g = await session.get(UserGroup, group_id)
+    return bool(g is not None and g.members_can_edit)
+
+
 async def ensure_can_manage_group(auth, group_id: str) -> None:
-    """Refuse changes to a group the caller belongs to or that has a super-admin."""
+    """Refuse changes to a group with a super-admin, and to a group the caller
+    belongs to unless that group lets its members edit it
+    (``members_can_edit``, off by default)."""
     if _is_unrestricted(auth):
         return
     members = await _group_member_ids(group_id)
-    if auth.user_row_id in members:
+    if auth.user_row_id in members and not await _members_can_edit(group_id):
         raise _deny(REASON_OWN_GROUP)
     if await superadmin_ids(members):
         raise _deny(REASON_SUPERADMIN)
@@ -124,16 +142,45 @@ async def ensure_can_set_members(
     auth, group_id: Optional[str], new_member_ids: Iterable[str]
 ) -> None:
     """Membership changes: the group must be manageable and the new member
-    list must not add the caller or a super-admin."""
+    list must not add the caller (joining a group is never allowed; staying
+    in a group whose members may edit it is) or a super-admin."""
     if _is_unrestricted(auth):
         return
+    current: List[str] = []
     if group_id:
         await ensure_can_manage_group(auth, group_id)
+        current = await _group_member_ids(group_id)
     new_ids = set(new_member_ids)
-    if auth.user_row_id in new_ids:
+    if auth.user_row_id in new_ids and auth.user_row_id not in current:
         raise _deny(REASON_OWN_GROUP)
     if await superadmin_ids(new_ids):
         raise _deny(REASON_SUPERADMIN)
+
+
+async def can_assign_groups(auth) -> bool:
+    """True if the caller may put accounts into groups: super-admins and
+    holders of the ``groups`` admin permission (Phase 6). Accounts and
+    service accounts created by a caller without it join "Nuovi utenti"."""
+    from src.access.admin_areas import AREA_GROUPS, LEVEL_WRITE, level_allows
+    from src.api.auth_login import admin_caller_areas
+
+    if _is_unrestricted(auth):
+        return True
+    areas = await admin_caller_areas(auth)
+    return areas is None or level_allows(areas.get(AREA_GROUPS), LEVEL_WRITE)
+
+
+async def ensure_can_assign_groups(auth, group_ids: Iterable[str]) -> None:
+    """Choosing the groups of a new / existing account (users, service
+    accounts): needs the ``groups`` permission (``reason=groups_permission_required``)
+    and every chosen group must be manageable (no own group, no super-admin)."""
+    ids = [g for g in group_ids if g]
+    if not ids or _is_unrestricted(auth):
+        return
+    if not await can_assign_groups(auth):
+        raise _deny(REASON_GROUPS_PERMISSION)
+    for gid in ids:
+        await ensure_can_manage_group(auth, gid)
 
 
 async def ensure_can_set_user_groups(

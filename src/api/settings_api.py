@@ -142,7 +142,7 @@ async def get_settings(auth: ChatAuthIdentity = Depends(require_admin_role)):
     """Retrieve current .env settings (segreti mascherati).
 
     Open to every panel user (dashboard, Hub, Metrics read it), but a caller
-    without the ``agents`` area only gets the keys of their own areas plus a
+    who is not a super-admin only gets the keys of their own permissions plus a
     few non-secret keys shown on the dashboard (``readable_setting``).
     """
     env_dict = _parse_env()
@@ -159,12 +159,12 @@ async def get_settings(auth: ChatAuthIdentity = Depends(require_admin_role)):
 def _ensure_can_write_settings(
     areas: Dict[str, str] | None, updates: Dict[str, str], existing: Dict[str, str]
 ) -> None:
-    """403 unless the caller may write the area of every *changed* key.
+    """403 unless the caller may write the permission of every *changed* key.
 
     The Settings page re-sends all values it loaded, so unchanged keys are
     ignored: only keys whose value differs from the current one count.
     Observability keys need ``observability:write``, the scheduler switch
-    ``agents:write``, the rest ``settings:write`` (``setting_area``).
+    ``schedules``, the rest ``settings:write`` (``setting_area``).
     """
     if areas is None:
         return

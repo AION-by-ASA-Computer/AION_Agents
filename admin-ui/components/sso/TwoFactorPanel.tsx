@@ -21,8 +21,8 @@ export function TwoFactorPanel() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Read-only users ("access" at read level) see the setting as text, not as a switch.
-  const canWrite = useCanWrite("access");
+  // Read-only users (without the "signin" permission) see the setting as text, not as a switch.
+  const canWrite = useCanWrite("signin");
 
   const load = async () => {
     try {

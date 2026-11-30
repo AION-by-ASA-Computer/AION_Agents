@@ -222,9 +222,9 @@ function RunsDialog({ job, runs, loading, now, t, onClose }: { job: CronJob; run
 
 export default function SchedulesPage() {
   const t = useT();
-  // Read-only admins ("agents" area at read level) see jobs and their run history; the
+  // Read-only admins (without the "schedules" permission) see jobs and their run history; the
   // enable switches are shown locked and run / edit / delete actions are hidden.
-  const canWrite = useCanWrite("agents");
+  const canWrite = useCanWrite("schedules");
   const [jobs, setJobs] = useState<CronJob[]>([]);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
   const [now, setNow] = useState(() => Date.now());

@@ -36,8 +36,8 @@ import {
   type ToastState,
 } from "@/components/settings/ui";
 import { ShellSectionHeader } from "@/components/layout/ShellSectionHeader";
-import { useStoredToken, useStoredUserId } from "@/lib/auth/use-stored-auth";
 import { useCurrentUser } from "@/lib/auth/current-user";
+import { useStoredToken, useStoredUserId } from "@/lib/auth/use-stored-auth";
 import { getTelegramStatus } from "@/lib/api/telegram";
 import { getWhatsAppStatus } from "@/lib/api/whatsapp";
 import { apiBase } from "@/lib/config";
@@ -106,6 +106,11 @@ export default function SettingsPage() {
   const currentUserId = useStoredUserId();
   const currentToken = useStoredToken();
   const t = useT();
+  // Linking WhatsApp / Telegram also needs the matching chat feature from the
+  // user's groups (`chat_features`); without it the tabs stay hidden.
+  const { hasFeature } = useCurrentUser();
+  const whatsappAllowed = hasFeature("whatsapp");
+  const telegramAllowed = hasFeature("telegram");
 
   const [mounted, setMounted] = useState(false);
   const [activeTab, setActiveTab] = useState<SettingsTab>("profile");
@@ -130,14 +135,10 @@ export default function SettingsPage() {
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<ToastState>(null);
   // Channel tabs (WhatsApp, Telegram) show only once the backend confirms the channel is on
-  // (404 = not deployed), so users never land on a "not active on this server" dead end.
+  // (404 = not deployed) and the user's groups allow the feature (403 = not allowed),
+  // so users never land on a "not active on this server" dead end.
   const [whatsappEnabled, setWhatsappEnabled] = useState(false);
   const [telegramEnabled, setTelegramEnabled] = useState(false);
-  // Phase 5: admins may switch these chat-ui features off per user / group
-  // ("Funzioni" rules); the backend refuses linking anyway.
-  const { can } = useCurrentUser();
-  const whatsappAllowed = can("capability", "use", "whatsapp.use");
-  const telegramAllowed = can("capability", "use", "telegram.use");
 
   const navItems = useMemo(
     () => [
@@ -145,16 +146,16 @@ export default function SettingsPage() {
       { id: "appearance" as const, label: t("settings.tab.appearance"), icon: Palette },
       { id: "security" as const, label: t("settings.tab.security"), icon: ShieldCheck },
       ...(currentToken ? [{ id: "api-keys" as const, label: t("settings.tab.api_keys"), icon: KeyRound }] : []),
-      ...(currentToken && whatsappEnabled && whatsappAllowed
+      ...(currentToken && whatsappAllowed && whatsappEnabled
         ? [{ id: "whatsapp" as const, label: t("settings.tab.whatsapp"), icon: MessageCircle }]
         : []),
-      ...(currentToken && telegramEnabled && telegramAllowed
+      ...(currentToken && telegramAllowed && telegramEnabled
         ? [{ id: "telegram" as const, label: t("settings.tab.telegram"), icon: Send }]
         : []),
       { id: "instructions" as const, label: t("settings.tab.instructions"), icon: FileText },
       { id: "tunings" as const, label: t("settings.tab.tunings"), icon: SlidersHorizontal },
     ],
-    [t, currentToken, whatsappEnabled, telegramEnabled, whatsappAllowed, telegramAllowed],
+    [t, currentToken, whatsappAllowed, whatsappEnabled, telegramAllowed, telegramEnabled],
   );
 
   const showToast = useCallback((message: string, variant: "success" | "error" = "success") => {
@@ -233,6 +234,9 @@ export default function SettingsPage() {
     let cancelled = false;
     // A `?tab=whatsapp` deep link falls back to the profile when the channel is unavailable.
     const hide = () => setActiveTab((tab) => (tab === "whatsapp" ? "profile" : tab));
+    // Feature not allowed: no status call (it would answer 403); the tab and a
+    // `?tab=whatsapp` deep link are handled by `visibleTab` below.
+    if (!whatsappAllowed) return;
     getWhatsAppStatus(currentUserId, currentToken)
       .then((data) => {
         if (cancelled) return;
@@ -240,19 +244,22 @@ export default function SettingsPage() {
         if (!data.channel_enabled) hide();
       })
       .catch(() => {
-        // Endpoint missing (404) or unreachable: keep the tab hidden.
+        // Endpoint missing (404), feature not allowed (403) or unreachable: keep the tab hidden.
         if (!cancelled) hide();
       });
     return () => {
       cancelled = true;
     };
-  }, [mounted, currentToken, currentUserId]);
+  }, [mounted, currentToken, currentUserId, whatsappAllowed]);
 
   useEffect(() => {
     if (!mounted || !currentToken) return;
     let cancelled = false;
     // Same gating as WhatsApp: a `?tab=telegram` deep link falls back to the profile when the channel is off.
     const hide = () => setActiveTab((tab) => (tab === "telegram" ? "profile" : tab));
+    // Feature not allowed: no status call (it would answer 403); the tab and a
+    // `?tab=telegram` deep link are handled by `visibleTab` below.
+    if (!telegramAllowed) return;
     getTelegramStatus(currentUserId, currentToken)
       .then((data) => {
         if (cancelled) return;
@@ -260,13 +267,14 @@ export default function SettingsPage() {
         if (!data.enabled) hide();
       })
       .catch(() => {
-        // Endpoint missing, channel disabled (error) or unreachable: keep the tab hidden.
+        // Endpoint missing, channel disabled (error), feature not allowed (403) or
+        // unreachable: keep the tab hidden.
         if (!cancelled) hide();
       });
     return () => {
       cancelled = true;
     };
-  }, [mounted, currentToken, currentUserId]);
+  }, [mounted, currentToken, currentUserId, telegramAllowed]);
 
   useEffect(() => {
     if (!mounted) return;
@@ -452,6 +460,13 @@ export default function SettingsPage() {
   const setField = (key: keyof AccountFields) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setAccount((a) => ({ ...a, [key]: e.target.value }));
 
+  // Tab actually shown: a channel tab whose chat feature is not allowed (e.g.
+  // `?tab=whatsapp` deep link) falls back to the profile tab.
+  const visibleTab: SettingsTab =
+    (activeTab === "whatsapp" && !whatsappAllowed) || (activeTab === "telegram" && !telegramAllowed)
+      ? "profile"
+      : activeTab;
+
   const profileLabel = accountBase.display_name || accountBase.identifier || currentUserId;
 
   useLayoutEffect(() => {
@@ -487,7 +502,7 @@ export default function SettingsPage() {
         <div className="grid gap-6 lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-10">
           <SettingsNav
             label={t("settings.ui.nav")}
-            activeTab={activeTab}
+            activeTab={visibleTab}
             onChange={(tab) => {
               setActiveTab(tab);
               router.replace(`/settings?tab=${tab}`, { scroll: false });
@@ -496,7 +511,7 @@ export default function SettingsPage() {
           />
 
           <div className="flex min-w-0 flex-col gap-5">
-            {activeTab === "profile" && currentToken ? (
+            {visibleTab === "profile" && currentToken ? (
               <>
                 <SectionHead title={t("settings.profile.title")} description={t("settings.profile.desc")} />
                 <Group title={t("settings.profile.photo_title")} description={t("settings.profile.photo_hint")}>
@@ -569,9 +584,9 @@ export default function SettingsPage() {
               </>
             ) : null}
 
-            {activeTab === "appearance" ? <AppearanceSection onLanguageSaved={(msg) => showToast(msg)} /> : null}
+            {visibleTab === "appearance" ? <AppearanceSection onLanguageSaved={(msg) => showToast(msg)} /> : null}
 
-            {activeTab === "security" && currentToken ? (
+            {visibleTab === "security" && currentToken ? (
               <>
                 <SectionHead title={t("settings.tab.security")} description={t("settings.security.desc")} />
                 {mustChangePassword ? (
@@ -590,17 +605,17 @@ export default function SettingsPage() {
               </>
             ) : null}
 
-            {activeTab === "api-keys" && currentToken ? <ApiKeysSection onToast={showToast} /> : null}
+            {visibleTab === "api-keys" && currentToken ? <ApiKeysSection onToast={showToast} /> : null}
 
             {/* Messaging channels: each section renders only once the backend confirms its channel is on. */}
-            {activeTab === "whatsapp" && currentToken && whatsappEnabled && whatsappAllowed ? (
+            {visibleTab === "whatsapp" && currentToken && whatsappAllowed && whatsappEnabled ? (
               <WhatsAppSection onToast={showToast} />
             ) : null}
-            {activeTab === "telegram" && currentToken && telegramEnabled && telegramAllowed ? (
+            {visibleTab === "telegram" && currentToken && telegramAllowed && telegramEnabled ? (
               <TelegramSection onToast={showToast} />
             ) : null}
 
-            {activeTab === "instructions" ? (
+            {visibleTab === "instructions" ? (
               <UserMdSection
                 userId={currentUserId}
                 profiles={profiles}
@@ -620,7 +635,7 @@ export default function SettingsPage() {
               />
             ) : null}
 
-            {activeTab === "tunings" ? (
+            {visibleTab === "tunings" ? (
               <TuningsSettingsSection
                 initialTab={
                   searchParams.get("tab") === "presets" || searchParams.get("sub") === "presets"

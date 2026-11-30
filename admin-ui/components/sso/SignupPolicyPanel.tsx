@@ -54,8 +54,8 @@ export function SignupPolicyPanel({ onToast }: { onToast: (toast: ToastState) =>
   const [text, setText] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Read-only users ("access" at read level) see the policy and the allowlist without editing them.
-  const canWrite = useCanWrite("access");
+  // Read-only users (without the "signin" permission) see the policy and the allowlist without editing them.
+  const canWrite = useCanWrite("signin");
 
   const apply = useCallback((data: SignupPolicy) => {
     setSaved(data);

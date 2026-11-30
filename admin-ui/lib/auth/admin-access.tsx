@@ -1,10 +1,10 @@
 "use client";
 
 /**
- * React context with the signed-in user's admin-panel access (Phase 5).
+ * React context with the signed-in user's admin-panel access (Phase 6 permissions).
  *
  * Filled once by `AdminAuthGate` from `GET /auth/me` and read by the sidebar
- * (menu filtered by area), `AppShell` (page gate + "read only" banner) and
+ * (menu filtered by permission), `AppShell` (page gate) and
  * pages that hide write controls (`useAreaLevel`, `useCanWrite`). The backend
  * re-checks every request; this only shapes the UI.
  */
@@ -12,7 +12,7 @@
 import { createContext, useContext, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { navItemFor } from "@/lib/admin-nav";
-import { areaLevel, isSuperadmin, type AdminAccessInfo, type AdminArea, type AreaLevel } from "./permissions";
+import { anyAreaLevel, areaLevel, isSuperadmin, type AdminAccessInfo, type AdminArea, type AreaLevel } from "./permissions";
 
 const AdminAccessContext = createContext<AdminAccessInfo | null>(null);
 
@@ -26,8 +26,8 @@ export function useAdminAccess(): AdminAccessInfo | null {
 }
 
 /**
- * Level of an area for the current user. With no user info (dev escape hatch
- * `AION_ADMIN_PASSWORD_AUTH=0`) everything is writable, as on the backend.
+ * Level of a permission for the current user. With no user info (dev escape
+ * hatch `AION_ADMIN_PASSWORD_AUTH=0`) everything is writable, as on the backend.
  */
 export function useAreaLevel(area: AdminArea): AreaLevel | null {
   const me = useAdminAccess();
@@ -35,42 +35,50 @@ export function useAreaLevel(area: AdminArea): AreaLevel | null {
   return areaLevel(me, area);
 }
 
-/** True if the user may change things in `area`. */
+/** True if the user holds the admin permission `area` (granted = full access). */
 export function useCanWrite(area: AdminArea): boolean {
   return useAreaLevel(area) === "write";
 }
 
 /**
- * Admin area of the current page (from the nav item that owns the URL),
- * `undefined` on pages open to every panel user (dashboard).
+ * Permissions that open the current page (from the nav item that owns the
+ * URL), `undefined` on pages open to every panel user (dashboard, memory,
+ * security).
  */
-export function usePageArea(): AdminArea | undefined {
+export function usePageAreas(): AdminArea[] | undefined {
   const pathname = usePathname() || "/";
-  return navItemFor(pathname)?.area;
+  return navItemFor(pathname)?.areas;
 }
 
 /**
- * True if the user may change things on the current page: write level on the
- * page's area (pages without an area are writable). Components shared by
- * pages of different areas should pass their area to `useCanWrite` instead.
+ * True if the user may change things on the current page: one of the page's
+ * permissions (pages without permissions are writable by every panel user).
+ * Components shared by pages of different permissions should pass their
+ * permission to `useCanWrite` instead.
  */
 export function usePageCanWrite(): boolean {
-  const area = usePageArea();
-  const level = useAreaLevel(area ?? "agents");
-  return !area || level === "write";
+  const areas = usePageAreas();
+  const me = useAdminAccess();
+  if (!me || !areas?.length) return true;
+  return anyAreaLevel(me, areas) === "write";
 }
 
 /**
- * Renders `children` only when the user may write: in `area` if given, else
- * in the current page's area. Use it around create / edit / delete / save
- * controls so read-only users see data without actions (the backend refuses
- * the writes anyway with 403).
+ * Renders `children` only when the user may write: with the permission
+ * `area` if given, else with one of the current page's permissions. Use it
+ * around create / edit / delete / save controls (the backend refuses the
+ * writes anyway with 403).
  */
 export function WriteOnly({ area, children }: { area?: AdminArea; children: ReactNode }) {
   const pageCanWrite = usePageCanWrite();
-  const areaCanWrite = useCanWrite(area ?? "agents");
-  const allowed = area ? areaCanWrite : pageCanWrite;
+  const me = useAdminAccess();
+  const allowed = area ? !me || areaLevel(me, area) === "write" : pageCanWrite;
   return allowed ? <>{children}</> : null;
+}
+
+/** Renders `children` only for super-admins (or with admin auth off): e.g. installing MCP servers. */
+export function SuperadminOnly({ children }: { children: ReactNode }) {
+  return useIsSuperadmin() ? <>{children}</> : null;
 }
 
 /** True for super-admins (or with admin auth off). */
