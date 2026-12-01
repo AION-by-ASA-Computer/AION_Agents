@@ -1,26 +1,31 @@
 "use client";
 
 /**
- * Create / edit form of a user group (name, slug, description).
+ * Create / edit form of a user group: name, description and the
+ * "members can edit this group" flag (anti-escalation: off by default, so a
+ * member holding the "groups" permission cannot grant themself permissions through
+ * their own group).
  *
- * The slug is suggested from the name until the admin edits it by hand. The
- * dialog only validates and collects the values; the Groups page calls
- * `POST /admin/groups` or `PATCH /admin/groups/{id}` and passes back a
- * `slugError` when the slug is already taken (409).
+ * The group slug is an internal machine name: the backend derives it from the
+ * name at creation (`POST /admin/groups` without `slug`) and it is never
+ * shown or edited here. The dialog collects the values; the Groups page calls
+ * `POST /admin/groups` or `PATCH /admin/groups/{id}` and may pass back an
+ * error message (`formError`).
  */
 
 import { useState } from "react";
 import { Loader2 } from "lucide-react";
 import { Dialog } from "@/components/profiles/Dialog";
+import { Switch } from "@/components/settings/ui";
 import { ghostBtn, inputCls, solidBtn } from "@/components/ui/classes";
-import { GROUP_SLUG_RE, k, slugify, type Group, type T } from "./shared";
+import { k, type Group, type T } from "./shared";
 
-export type GroupFormValues = { name: string; slug: string; description: string };
+export type GroupFormValues = { name: string; description: string; membersCanEdit: boolean };
 
 export function GroupFormDialog({
   group,
   busy,
-  slugError,
+  formError,
   t,
   onSubmit,
   onClose,
@@ -28,19 +33,15 @@ export function GroupFormDialog({
   /** `null` = create. */
   group: Group | null;
   busy: boolean;
-  slugError?: string;
+  formError?: string;
   t: T;
   onSubmit: (v: GroupFormValues) => void;
   onClose: () => void;
 }) {
   const [name, setName] = useState(group?.name ?? "");
-  const [slug, setSlug] = useState(group?.slug ?? "");
-  const [slugTouched, setSlugTouched] = useState(!!group);
   const [description, setDescription] = useState(group?.description ?? "");
-
-  const effectiveSlug = slugTouched ? slug : slugify(name);
-  const slugInvalid = effectiveSlug.length > 0 && !GROUP_SLUG_RE.test(effectiveSlug);
-  const canSave = name.trim().length > 0 && GROUP_SLUG_RE.test(effectiveSlug) && !busy;
+  const [membersCanEdit, setMembersCanEdit] = useState(!!group?.members_can_edit);
+  const canSave = name.trim().length > 0 && !busy;
 
   return (
     <Dialog title={t(`${k}.form.${group ? "edit_title" : "create_title"}`)} closeLabel={t(`${k}.form.cancel`)} onClose={onClose}>
@@ -48,7 +49,7 @@ export function GroupFormDialog({
         className="flex flex-col gap-4"
         onSubmit={(e) => {
           e.preventDefault();
-          if (canSave) onSubmit({ name: name.trim(), slug: effectiveSlug, description: description.trim() });
+          if (canSave) onSubmit({ name: name.trim(), description: description.trim(), membersCanEdit });
         }}
       >
         <label className="flex flex-col gap-1.5 text-sm">
@@ -56,25 +57,17 @@ export function GroupFormDialog({
           <input className={inputCls} value={name} maxLength={128} autoFocus onChange={(e) => setName(e.target.value)} placeholder={t(`${k}.form.name_placeholder`)} />
         </label>
         <label className="flex flex-col gap-1.5 text-sm">
-          <span className="font-medium">{t(`${k}.form.slug`)}</span>
-          <input
-            className={`${inputCls} font-mono`}
-            value={effectiveSlug}
-            maxLength={64}
-            onChange={(e) => {
-              setSlugTouched(true);
-              setSlug(e.target.value.toLowerCase());
-            }}
-            aria-invalid={slugInvalid || !!slugError}
-          />
-          <span className={slugInvalid || slugError ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
-            {slugError || (slugInvalid ? t(`${k}.form.slug_invalid`) : t(`${k}.form.slug_hint`))}
-          </span>
-        </label>
-        <label className="flex flex-col gap-1.5 text-sm">
           <span className="font-medium">{t(`${k}.form.description`)}</span>
           <textarea className={`${inputCls} min-h-[5rem] resize-y`} value={description} maxLength={2000} onChange={(e) => setDescription(e.target.value)} />
         </label>
+        <div className="flex items-start justify-between gap-4 rounded-xl border border-border px-3 py-2.5">
+          <div className="min-w-0">
+            <p className="text-sm font-medium">{t(`${k}.form.members_can_edit`)}</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">{t(`${k}.form.members_can_edit_hint`)}</p>
+          </div>
+          <Switch checked={membersCanEdit} onChange={setMembersCanEdit} label={t(`${k}.form.members_can_edit`)} />
+        </div>
+        {formError && <p className="text-xs text-destructive">{formError}</p>}
         <div className="flex justify-end gap-2">
           <button type="button" className={ghostBtn} onClick={onClose}>
             {t(`${k}.form.cancel`)}

@@ -6,6 +6,11 @@
  * On create the admin picks a slug: the backend stores the identifier as
  * `svc-<slug>`, so the prefix is shown fixed in front of the input and cannot
  * be typed. The slug is immutable afterwards, so it is hidden when editing.
+ * On create the admin may also pick the account's groups (optional: without
+ * groups the backend puts it in the system group "Nuovi utenti", which grants
+ * nothing); afterwards groups change from the page's groups dialog. Picking
+ * groups needs the "groups" permission (Phase 6): without it the picker is
+ * replaced by a note and the account joins "Nuovi utenti".
  * The dialog only validates and collects values; the page sends the request.
  */
 
@@ -15,6 +20,8 @@ import { cn } from "@/lib/cn";
 import { Dialog } from "@/components/profiles/Dialog";
 import { ghostBtn, inputCls, solidBtn } from "@/components/ui/classes";
 import { Switch } from "@/components/settings/ui";
+import { GroupPicker } from "@/components/groups/GroupPicker";
+import type { Group } from "@/components/groups/shared";
 import { Field, KEY_TTL_DAYS, MAX_KEYS, SLUG_RE, SVC_PREFIX, k, nameOf, parseInRange, type ServiceAccount, type T } from "./shared";
 
 /** Values collected by the form; `slug` is only sent on create. */
@@ -25,6 +32,8 @@ export interface AccountFormValues {
   ltm_enabled: boolean;
   max_api_keys: number;
   api_key_max_ttl_days: number;
+  /** Groups chosen on create (may be empty); ignored on edit. */
+  group_ids: string[];
 }
 
 /** Suggested slug from the display name: "Nightly ETL bot" -> "nightly-etl-bot". */
@@ -48,6 +57,8 @@ function suggestSlug(displayName: string): string {
  */
 export function AccountFormDialog({
   account,
+  groups,
+  canAssignGroups = true,
   busy,
   slugError,
   t,
@@ -55,6 +66,10 @@ export function AccountFormDialog({
   onClose,
 }: {
   account: ServiceAccount | null;
+  /** Every group of the tenant (`GET /admin/groups`), for the optional picker on create. */
+  groups: Group[];
+  /** Super-admin or "groups" permission: may pick the groups on create. */
+  canAssignGroups?: boolean;
   busy: boolean;
   slugError?: string;
   t: T;
@@ -70,6 +85,7 @@ export function AccountFormDialog({
   const [ltm, setLtm] = useState(!!account?.ltm_enabled);
   const [maxKeys, setMaxKeys] = useState(String(account?.max_api_keys ?? MAX_KEYS.default));
   const [maxDays, setMaxDays] = useState(String(account?.api_key_max_ttl_days ?? KEY_TTL_DAYS.default));
+  const [groupIds, setGroupIds] = useState<string[]>([]);
 
   const effectiveSlug = slugTouched ? slug : suggestSlug(displayName);
   const slugOk = editing || SLUG_RE.test(effectiveSlug);
@@ -93,6 +109,7 @@ export function AccountFormDialog({
             ltm_enabled: ltm,
             max_api_keys: maxKeysValue!,
             api_key_max_ttl_days: maxDaysValue!,
+            group_ids: editing || !canAssignGroups ? [] : groupIds,
           });
         }}
       >
@@ -176,6 +193,20 @@ export function AccountFormDialog({
             />
           </Field>
         </div>
+
+        {!editing && !canAssignGroups && (
+          <p className="mt-6 rounded-xl bg-secondary/60 px-3 py-2 text-xs text-muted-foreground">{t(`${k}.form.default_group_note`)}</p>
+        )}
+        {!editing && canAssignGroups && (
+          <div className="mt-6 flex flex-col gap-2 border-t border-border/60 pt-5">
+            <span id="svc-form-groups" className="flex items-baseline justify-between gap-2 text-sm font-medium">
+              {t(`${k}.form.groups`)}
+              <span className="text-xs font-normal text-muted-foreground">{t(`${k}.form.optional`)}</span>
+            </span>
+            <GroupPicker groups={groups} value={groupIds} onChange={setGroupIds} labelledBy="svc-form-groups" t={t} />
+            <span className="text-xs text-muted-foreground">{t(`${k}.form.groups_hint`)}</span>
+          </div>
+        )}
 
         {/* Long-term memory: off by default, an integration rarely needs to remember across calls. */}
         <div className="mt-6 flex items-center gap-4 border-t border-border/60 pt-5">

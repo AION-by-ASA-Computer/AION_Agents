@@ -578,6 +578,11 @@
       }
     }
   },
+  "features": {
+    "not_allowed": "Diese Funktion ist für Ihr Konto nicht aktiviert. Wenden Sie sich an einen Administrator.",
+    "not_enabled_title": "Funktion nicht aktiviert",
+    "not_enabled_hint": "Diese Funktion ist für Ihr Konto nicht aktiviert. Bitten Sie einen Administrator, sie zu aktivieren."
+  },
   "myProfilesPage": {
     "title": "Meine Profile",
     "subtitle": "Erstellen Sie persönliche Assistenten mit den Skills und Tools, die Sie nutzen dürfen.",
@@ -586,14 +591,12 @@
     "list_title": "Persönliche Profile",
     "empty": "Keine persönlichen Profile",
     "empty_hint": "Ein persönliches Profil ist ein maßgeschneiderter Assistent: Schreiben Sie seine Anweisungen und wählen Sie Skills und Tools aus denen, die Sie nutzen dürfen. Nur Sie sehen es.",
-    "create_disabled": "Das Erstellen persönlicher Profile ist für Ihr Konto nicht aktiviert. Bestehende Profile können Sie weiterhin bearbeiten oder löschen.",
+    "create_disabled": "Das Erstellen und Bearbeiten persönlicher Profile ist für Ihr Konto nicht aktiviert: Wenden Sie sich an einen Administrator. Bestehende Profile bleiben nutzbar und können gelöscht werden.",
     "limit_reached": "Sie haben die maximale Anzahl persönlicher Profile erreicht ({{max}}). Löschen Sie eines, um ein neues zu erstellen.",
     "edit": "Bearbeiten",
     "duplicate": "Duplizieren",
     "delete": "Löschen",
     "count_skills": "{{count}} Skills",
-    "count_mcp": "{{count}} MCP",
-    "count_native": "{{count}} native Tools",
     "card_revoked": "{{count}} Einträge nicht mehr verfügbar: Sie werden ignoriert.",
     "badge_private": "Persönlich",
     "new_title": "Neues persönliches Profil",
@@ -615,12 +618,8 @@
     "tab_skills": "Skills",
     "tab_tools": "Tools",
     "instructions_placeholder": "Beschreiben Sie, wie sich der Assistent verhalten soll: Rolle, Ton, was er tun und lassen soll…",
-    "section_mcp": "Integrationen (MCP)",
     "section_mcp_hint": "Manche Integrationen brauchen Zugangsdaten: Sie richten sie auf der Seite Integrationen ein.",
-    "section_native": "Native Tools",
     "no_skills": "Keine Skills verfügbar.",
-    "no_mcp": "Keine Integrationen verfügbar.",
-    "no_native": "Keine nativen Tools verfügbar.",
     "no_match": "Keine Treffer.",
     "selected_count": "{{count}} ausgewählt",
     "cancel": "Abbrechen",
@@ -656,7 +655,8 @@
     "filter_aria": "Einträge filtern",
     "revoked_badge": "Nicht mehr verfügbar",
     "revoked_hint_short": "Zugriff entfernt: vom Profil ignoriert, wird beim Speichern entfernt.",
-    "no_tools": "Keine Tools verfügbar."
+    "no_tools": "Keine Tools verfügbar.",
+    "count_tools": "{{count}} Werkzeuge"
   },
   "integrationsPage": {
     "title": "Meine Integrationen",
@@ -1063,6 +1063,8 @@
       "rows": "{{count}} Zeilen",
       "aria": "Diagramm: {{title}}"
     },
+    "no_profiles_title": "Kein Profil verfügbar",
+    "no_profiles_body": "Deinem Konto sind noch keine Profile zugewiesen. Wende dich an den Administrator, um Zugriff zu erhalten.",
     "subagent": {
       "label": "Sub-Agent",
       "unknown_agent": "Profil",

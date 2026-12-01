@@ -282,6 +282,14 @@ async def _patch_sqlite_columns(engine: AsyncEngine, conn) -> None:
             "sql_query_project",
             "sql_query_project VARCHAR(128)",
         )
+    # Group anti-escalation flag (n2k3q4i042): same reason as the blocks above.
+    if await _sqlite_table_exists(conn, "user_groups"):
+        await _sqlite_add_column_if_missing(
+            conn,
+            "user_groups",
+            "members_can_edit",
+            "members_can_edit BOOLEAN NOT NULL DEFAULT 0",
+        )
 
 
 async def patch_sqlite_schema_drift(engine: AsyncEngine) -> None:

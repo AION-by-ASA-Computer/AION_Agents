@@ -578,6 +578,11 @@
       }
     }
   },
+  "features": {
+    "not_allowed": "Esta función no está habilitada para tu cuenta. Pide ayuda a un administrador.",
+    "not_enabled_title": "Función no habilitada",
+    "not_enabled_hint": "Esta función no está habilitada para tu cuenta. Pide a un administrador que la habilite."
+  },
   "myProfilesPage": {
     "title": "Mis perfiles",
     "subtitle": "Crea asistentes personales con las skills y herramientas que puedes usar.",
@@ -586,14 +591,12 @@
     "list_title": "Perfiles personales",
     "empty": "Ningún perfil personal",
     "empty_hint": "Un perfil personal es un asistente a medida: escribe sus instrucciones y elige skills y herramientas entre las que puedes usar. Solo tú lo ves.",
-    "create_disabled": "La creación de perfiles personales no está habilitada para tu cuenta. Aún puedes editar o eliminar los existentes.",
+    "create_disabled": "La creación y edición de perfiles personales no están habilitadas para tu cuenta: pide ayuda a un administrador. Los perfiles existentes siguen disponibles y puedes eliminarlos.",
     "limit_reached": "Has alcanzado el número máximo de perfiles personales ({{max}}). Elimina uno para crear otro.",
     "edit": "Editar",
     "duplicate": "Duplicar",
     "delete": "Eliminar",
     "count_skills": "{{count}} skills",
-    "count_mcp": "{{count}} MCP",
-    "count_native": "{{count}} herramientas nativas",
     "card_revoked": "{{count}} elementos ya no disponibles: se ignoran.",
     "badge_private": "Personal",
     "new_title": "Nuevo perfil personal",
@@ -615,12 +618,8 @@
     "tab_skills": "Skills",
     "tab_tools": "Herramientas",
     "instructions_placeholder": "Describe cómo debe comportarse el asistente: rol, tono, qué hacer y qué evitar…",
-    "section_mcp": "Integraciones (MCP)",
     "section_mcp_hint": "Algunas integraciones piden credenciales: configúralas en la página Integraciones.",
-    "section_native": "Herramientas nativas",
     "no_skills": "No tienes skills disponibles.",
-    "no_mcp": "No tienes integraciones disponibles.",
-    "no_native": "No tienes herramientas nativas disponibles.",
     "no_match": "Sin resultados.",
     "selected_count": "{{count}} seleccionados",
     "cancel": "Cancelar",
@@ -656,7 +655,8 @@
     "filter_aria": "Filtrar elementos",
     "revoked_badge": "Ya no disponible",
     "revoked_hint_short": "Acceso retirado: el perfil lo ignora y se quita al guardar.",
-    "no_tools": "No tienes herramientas disponibles."
+    "no_tools": "No tienes herramientas disponibles.",
+    "count_tools": "{{count}} herramientas"
   },
   "integrationsPage": {
     "title": "Mis integraciones",
@@ -1063,6 +1063,8 @@
       "rows": "{{count}} filas",
       "aria": "Gráfico: {{title}}"
     },
+    "no_profiles_title": "Ningún perfil disponible",
+    "no_profiles_body": "Tu cuenta aún no tiene perfiles asignados. Contacta con el administrador para obtener acceso.",
     "subagent": {
       "label": "Subagente",
       "unknown_agent": "perfil",

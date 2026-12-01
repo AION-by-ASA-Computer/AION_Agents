@@ -436,32 +436,424 @@ di approvazione nella chat‑ui tramite evento SSE, senza cambiare i tool.
   permesso, risorsa di un altro utente); test che un token `agt.` venga
   rifiutato su una route fuori allowlist.
 
-### Fase 5 — RBAC granulare sul pannello admin
+### Fase 5 — Permessi sul pannello admin (aree × lettura/scrittura) — ✅ implementata
 
-- Permessi `admin_section:<id>:read|write`, assegnabili a utenti e **gruppi**
-  (i gruppi fanno da “ruoli”: es. gruppo “Gestori profili” con
-  `profiles:write`, `skills:read`). Nessuna entità “ruolo” separata.
-- Catalogo sezioni = `id` di `admin-ui/lib/admin-nav.ts` + sotto‑sezioni di
-  Settings (`settings.smtp`, `settings.sso`, `settings.smb`, `settings.llm`…).
-  Catalogo definito **una volta** nel backend (`src/access/catalog.py`) ed
-  esposto via `GET /admin/permissions/catalog` (label i18n lato UI).
-- **Sezioni riservate al super‑admin** (non delegabili nella v1): gestione
-  gruppi/permessi, utenti admin, SSO/login mode, 2FA policy, aggiornamenti,
-  service account. Evita escalation di privilegi.
-- Regole anti‑escalation: chi ha `users:write` non può assegnare permessi che non
-  possiede, né modificare/disabilitare super‑admin.
-- Backend: sostituire la dependency router‑level `require_admin_role` con una
-  **mappa endpoint → (sezione, azione)** (GET = read, altri metodi = write, con
-  override espliciti). `admin.py` (~4400 righe, molte sezioni) richiede una
-  tabella di mapping per prefisso di path; test automatico che **ogni** route
-  `/admin/*` sia mappata (fallisce se se ne aggiunge una senza mapping → default
-  super‑admin).
-- Login `client=admin`: consentito se l'utente ha almeno un permesso
-  `admin_section`.
-- Admin UI: `AdminAuthGate` usa `permissions`; `ADMIN_NAV` filtrata; ogni pagina
-  in modalità sola lettura se manca `write` (hook `useCan(section, action)`).
-- Granularità per risorsa (es. “può modificare solo il profilo X”): lo schema la
-  supporta già (`resource_id`), ma **non** si implementa nella v1.
+Rivista il 2026‑11‑24 con le richieste di prodotto. Obiettivo: **tutti gli
+utenti possono entrare nel pannello admin** e vedono/modificano solo ciò che
+i loro permessi consentono; il super‑admin (ruolo `admin`) resta senza limiti.
+
+#### 5.1 Principi
+
+1. **Chat‑ui senza permessi.** Tutte le operazioni standard della chat restano
+   libere per tutti. Gli unici limiti sono le *funzioni* (`capability`,
+   tab “Funzioni” delle regole), es. profili personali; in questa fase si
+   aggiungono le funzioni dei canali (§5.6).
+2. **Quattro aree delegabili, ognuna con livello `read` o `write`**
+   (`write` include `read`):
+
+   | Area (`admin_section`) | Nome in UI | Cosa copre nel pannello |
+   |---|---|---|
+   | `access` | Gestione accessi | Tutto il menu **Accessi**: Utenti (tab Account, Accesso = SSO/2FA/nuovi account, Gruppi, Migrazione), Account di servizio, Sicurezza (scansioni MCP) |
+   | `agents` | Gestione agenti | Tutto il menu **Agenti** tranne MCP Hub: Profili, Skill, Memoria, **Job pianificati** (spostati qui) |
+   | `settings` | Impostazioni | La pagina **Impostazioni** (tutte le sue tab), separata da `agents` (2026‑11‑24) perché cambia tutta la piattaforma: si assegna da sola in lettura o scrittura |
+   | `external` | Applicazioni esterne | Tutto il menu **Piattaforma** tranne Impostazioni: WhatsApp, Telegram + la pagina **MCP Hub** (catalogo, installazione, configurazione server). MCP Hub **resta nel menu Agenti** (decisione 4) |
+| `observability` | Osservabilità | Tutto il menu **Osservabilità**: Metriche, Feedback, Diagnostica, Sistema, comprese le azioni (`write`, es. avvio test in Diagnostica) |
+
+3. **Panoramica aperta.** La pagina iniziale *Panoramica* è visibile a chiunque
+   entri nel pannello; ogni riquadro mostra solo i dati delle aree concesse
+   (le chiamate rifiutate con 403 vengono ignorate, non mostrate come errori).
+4. **Default = nessuna area.** Per `admin_section` *non* vale “nessuna regola =
+   nessun limite”: senza regole un utente entra nel pannello e vede solo la
+   Panoramica. Le aree vanno concesse esplicitamente (a utente o gruppo).
+5. **“Solo chat UI”.** Funzione `admin_panel.access` (tab “Funzioni”): una
+   regola che la esclude toglie l'accesso *di base* al pannello (la
+   Panoramica). Per la somma dei permessi (decisione 1), se un'altra regola
+   concede almeno un'area l'utente entra comunque e vede quell'area; senza
+   aree concesse il login `client=admin` è rifiutato e `AdminAuthGate`
+   mostra “Accesso negato”.
+6. **Permessi sovrapposti = somma.** I permessi effettivi sono l'unione di
+   regole dirette e di tutti i gruppi: `read` da un gruppo + `write` da un
+   altro = `write`; `agents` da un gruppo + `external` da un altro = entrambe.
+   La vista “Accessi effettivi” mostra ogni area con la regola che la concede.
+7. **Super‑admin** (`admin` in `users.roles`): tutte le aree in scrittura,
+   sempre, non revocabile con le regole; unico che crea altri super‑admin.
+
+#### 5.2 Regole anti‑escalation (chi ha `access:write` ma non è super‑admin)
+
+Può assegnare **qualsiasi permesso a chiunque**, comprese tutte e tre le aree
+in scrittura, con queste sole eccezioni:
+
+- **mai a se stesso**: non modifica le proprie regole, i propri gruppi, il
+  proprio account (ruoli, disattivazione, eliminazione); 
+- **niente scorciatoie indirette**: non modifica le regole di un gruppo di cui
+  è membro e non si aggiunge a un gruppo (altrimenti potrebbe darsi permessi
+  passando dal gruppo);
+- **mai ai super‑admin**: non modifica account, gruppi, regole, password, 2FA
+  di un utente con ruolo `admin`, non lo aggiunge né lo toglie da un gruppo;
+  i gruppi che contengono un super‑admin sono per lui in sola lettura;
+- **non crea super‑admin**: `POST /admin/users` crea sempre un utente normale;
+  il campo ruoli è accettato solo dal super‑admin (anche in `PATCH`).
+
+Il super‑admin può fare tutto, anche creare altri super‑admin.
+Il backend applica queste regole (errore `403 permission_denied` con
+`reason`: `self`, `superadmin_target`, `own_group`, `admin_role_reserved`);
+l'admin‑ui nasconde o disabilita i comandi corrispondenti.
+
+#### 5.3 Sicurezza delle API
+
+- La dependency di router `require_admin_role` viene sostituita da
+  `require_admin_area`: ogni route `/admin/*` è mappata in **una tabella**
+  (prefisso di path + metodo → area, azione). Regola base: `GET`/`HEAD` =
+  `read`, gli altri metodi = `write`; override espliciti dove serve.
+- Route **solo super‑admin** (non delegabili): aggiornamento one‑click
+  (`/admin/update/*`), primo setup, assegnazione del ruolo `admin`. La tab
+  *Accesso* (login mode, provider SSO, 2FA, nuovi account) segue invece
+  `access` come il resto del menu Accessi (decisione 2).
+- Route di **Osservabilità** (`metrics`, `feedback`, `diagnostics`, `system`,
+  `profiling`): area `observability` (`GET` = `read`, azioni = `write`).
+- Route della **Panoramica** (`/admin/dashboard`, `/admin/stats`): `read` per
+  chiunque entri nel pannello; i riquadri che leggono altre aree chiamano le
+  route di quelle aree e ricevono 403 se l'area non è concessa.
+- Letture condivise: l'editor dei profili (area `agents`) legge cataloghi
+  dell'area `external` (`/admin/registry`, `/admin/native-tools`,
+  `/admin/mcp-integrations`, `/admin/mcp/connector-catalog`): queste `GET`
+  accettano `agents:read` **oppure** `external:read`. Le risposte non devono
+  esporre segreti (verificare `env` del registry e `mcp/{name}/secret/{key}`,
+  che resta `external:write`).
+- **Test di copertura**: un test elenca tutte le route `/admin/*` dell'app e
+  fallisce se una non è nella tabella (una route nuova senza mappatura =
+  super‑admin only finché non viene mappata).
+- Ruoli e permessi letti dal DB a ogni richiesta (già così dalla Fase 0);
+  le API key non ereditano mai l'accesso al pannello.
+
+#### 5.4 Modello dati e API
+
+- Nessuna tabella nuova: righe `access_grants` con
+  `resource_type="admin_section"`, `resource_id` = `access` | `agents` |
+  `external` | `observability`, `action` = `read` | `write`.
+- Regola per soggetto e area: nessuna / `read` / `write`. Nell'API regole:
+  `{"admin_section": {"agents": "write", "external": "read"}}`
+  (`null` o assente = nessuna regola).
+- `Principal.admin_areas`: `{area: "read"|"write"}` effettivo (somma);
+  `can(principal, "read"|"write", "admin_section", area)`.
+- `GET /auth/me` → `permissions` include `admin_section:<area>:read|write` e
+  `capability:admin_panel.access:use`; `admin_access: true|false`.
+- Login `client=admin`: consentito a chi non è “solo chat UI” (oggi solo a chi
+  ha ruolo admin). Le regole SSO esistenti restano valide.
+
+#### 5.5 Admin UI
+
+- **Menu** (`admin-nav.ts`): si toglie il gruppo *Operatività*, *Job
+  pianificati* va sotto *Agenti*; MCP Hub resta sotto *Agenti* (area
+  `external`). Ogni voce dichiara la sua area; il menu mostra solo le voci
+  consentite (la Panoramica sempre).
+- **Gate**: `AdminAuthGate` usa `admin_access`; una pagina di un'area non
+  concessa mostra “Non hai accesso a questa sezione”.
+- **Sola lettura**: hook `useCan(area)` → `read`/`write`; con solo `read` la
+  pagina mostra un banner “Sola lettura” e i comandi di modifica (crea,
+  salva, elimina, attiva…) sono nascosti o disabilitati. Il backend rifiuta
+  comunque ogni scrittura.
+- **Editor regole**: nuova tab **Pannello admin** (4 aree × Nessuno /
+  Lettura / Scrittura) nei dialog regole di gruppo e “Accessi” utente;
+  “Solo chat UI” nella tab Funzioni. Vista effettiva con la fonte di ogni area.
+- **Utenti**: il campo “Super‑admin” nel form utente è visibile solo al
+  super‑admin; righe di super‑admin e del proprio account in sola lettura
+  per gli altri; idem gruppi che contengono super‑admin o se stessi.
+
+#### 5.6 Funzioni della chat‑ui (limiti generici)
+
+Nuove voci nella tab “Funzioni” (consentite a tutti finché nessuna regola le
+esclude), controllate dalle rispettive API:
+
+| Funzione | Cosa blocca |
+|---|---|
+| `admin_panel.access` | Ingresso nel pannello admin (“Solo chat UI”) |
+| `telegram.use` | Creazione/collegamento dei bot Telegram personali |
+| `whatsapp.use` | Collegamento del numero WhatsApp |
+| `api_keys.create` | Creazione di API key personali |
+| `private_profiles.create` | (già esistente) profili personali |
+
+#### 5.7 Decisioni (2026‑11‑24)
+
+1. “Solo chat UI” + un'area concessa da un altro gruppo → **vince la somma**:
+   l'utente entra e vede l'area concessa.
+2. Tab *Accesso* della pagina Utenti (login mode, SSO, 2FA, nuovi account) →
+   **`access:write`**, come il resto del menu Accessi (il break‑glass
+   `AION_SSO_FORCE_PASSWORD` resta la rete di sicurezza).
+3. Osservabilità → **nuova area `observability`** (read/write): senza area un
+   utente vede solo la Panoramica.
+4. MCP Hub → **resta nel menu Agenti**, governato da `external`.
+
+#### 5.8 Organizzazione del lavoro
+
+| Passo | Contenuto | Verifica |
+|---|---|---|
+| 5a | Modello `admin_section` read/write (4 aree) nel `Principal`, policy, store, catalogo aree, `/auth/me` | test policy (somma, default nessuna area, super‑admin) |
+| 5b | Tabella route → area/azione, `require_admin_area`, letture condivise, test di copertura di tutte le route | test che ogni `/admin/*` sia mappata; 403 per area mancante, 200 con `read`, 403 su write con solo `read` |
+| 5c | Anti‑escalation (§5.2) su utenti, gruppi, regole, service account, creazione admin | test per ogni `reason` |
+| 5d | Login `client=admin` per i non‑admin, funzione `admin_panel.access`, funzioni dei canali (§5.6) | test login, 403 sui canali |
+| 5e | Admin UI: menu riorganizzato e filtrato, gate, `useCan` + modalità sola lettura sulle pagine, tab “Pannello admin” nell'editor regole, form utenti | tsc + eslint |
+| 5f | Documentazione (`groups-and-permissions.md`, `admin-ui.md`), CLAUDE.md | — |
+
+Granularità per singola risorsa (“può modificare solo il profilo X”): lo
+schema la supporta (`resource_id`), ma resta fuori da questa fase.
+
+**Come è stata implementata (2026‑11‑24):**
+- Regole `admin_section` salvate come id `<area>:<livello>` con `action="use"`
+  (riusano il modello regole esistente); `*` e pattern rifiutati; lettura +
+  scrittura sulla stessa area → resta scrittura.
+- `src/access/admin_areas.py`: aree, somma dei livelli, **tabella route →
+  area/azione** (override per segreti MCP e avvio diagnostica, letture
+  condivise dei cataloghi `agents`/`external`, Panoramica aperta, update solo
+  super‑admin). `require_admin_role` la applica a tutti i router admin senza
+  modificarli; test di copertura su tutte le route.
+- `policy.admin_areas`, `can_enter_admin_panel` (somma vince su “Solo chat
+  UI”), `/auth/me` con `admin_access` e `admin_areas`; login `client=admin`
+  rifiutato (`admin_panel_not_allowed`) per chi non può entrare.
+- Anti‑escalation (`src/access/escalation.py`) su utenti (crea, modifica,
+  elimina, link password, regole legacy), gruppi (modifica, elimina, membri,
+  regole), gruppi di un utente, regole dirette, esenzione SSO, scollega SSO,
+  reset 2FA.
+- Funzioni chat‑ui: `admin_panel.access`, `telegram.use`, `whatsapp.use`,
+  `api_keys.create` (controllo negli endpoint di collegamento/creazione; in
+  chat‑ui le tab Telegram/WhatsApp spariscono se escluse).
+- Admin UI: menu senza *Operatività* (Job pianificati sotto Agenti), voci
+  filtrate per area, pagina “Non hai accesso” per aree non concesse, banner
+  *Sola lettura*, aggiornamento one‑click visibile solo al super‑admin, tab
+  **Pannello admin** nell'editor regole, nuove funzioni nella tab Funzioni,
+  pagina Utenti e Gruppi senza comandi di modifica in sola lettura e sulle
+  righe di se stessi / super‑admin, opzione super‑admin solo per i
+  super‑admin.
+- **Nuovo modello 2026‑11‑25 (supera i principi “nessuna regola = nessun
+  limite”, le regole personali e i livelli lettura/scrittura):** permessi
+  **solo dai gruppi**; per ogni singolo elemento (profilo, skill, server MCP,
+  gruppo di tool nativi, area admin) un gruppo **concede** o **vieta**; un
+  utente usa un elemento se un gruppo lo concede e nessuno lo vieta (il
+  divieto vince sempre); di base nulla. Ogni utente non super‑admin ha almeno
+  un gruppo; gruppo di sistema `new-users` (“Nuovi utenti”, non eliminabile,
+  non concede nulla) per account SSO, service account e admin declassati;
+  super‑admin fuori dai gruppi e senza limiti. Area admin concessa = accesso
+  completo. Migrazione `m1j2p3h041` (azzera le regole precedenti). Dettagli in
+  `docs/security/groups-and-permissions.md`.
+- **Revisione 2026‑11‑25 (supera §5.6, la decisione 1 e D2 dove in
+  conflitto):** tab “Funzioni” e tipo di regola `capability` **rimossi**
+  (migrazione `l0i1o2g040` cancella le regole). Nessuna area = niente
+  pannello admin (solo chat UI); profili personali sempre consentiti; API
+  key solo dall'impostazione dell'account (`users.can_create_api_keys`);
+  Telegram e WhatsApp senza permesso per ora (da definire). Editor regole:
+  tab Profili · Skill · MCP (server MCP + tool nativi) · Pannello admin;
+  tab Utenti in ordine Account · Gruppi · Accesso.
+- Comandi di modifica nascosti in tutte le pagine in sola lettura
+  (`WriteOnly` / `useCanWrite`); `/admin/settings` controllato per chiave
+  (le impostazioni di osservabilità richiedono `observability:write`).
+
+### Fase 6 — Permessi granulari (pannello admin + chat‑ui) — ✅ implementata (2026‑11‑26)
+
+Sostituisce le 5 aree della Fase 5 con permessi per singola funzione. Restano
+invariati: solo gruppi (nessuna regola personale), tre stati
+Concesso / Nessuno / Vietato, deny vince, default = niente, super‑admin
+senza limiti, gruppo **Nuovi utenti** che non concede nulla.
+
+#### 6.1 Catalogo dei permessi
+
+Una **risorsa** può avere due permessi distinti: uno per il **pannello
+admin** (`admin_section`) e uno per la **chat‑ui** (nuovo tipo
+`chat_feature`). Sono la stessa risorsa vista da due pannelli diversi.
+
+| Risorsa | Pannello admin (`admin_section`) | Chat‑ui (`chat_feature`) |
+|---|---|---|
+| Profili | `profiles` — crea profili e modifica quelli concessi nella tab Profili | `private_profiles` — crea/modifica i propri profili personalizzati |
+| Skill | `skills` — crea skill e modifica quelle concesse nella tab Skill | — |
+| MCP | `mcp` — MCP Hub: vede la tab e configura i server concessi nella tab MCP; **installare/disinstallare server resta solo super‑admin** | — |
+| Job pianificati | `schedules` — pagina Job pianificati (vede/crea/modifica tutti i job, switch scheduler) | `schedules` — crea i propri job/automazioni dalla chat‑ui |
+| WhatsApp | `whatsapp` — pagina WhatsApp | `whatsapp` — collega il proprio numero |
+| Telegram | `telegram` — pagina Telegram | `telegram` — crea/collega i propri bot |
+| Osservabilità | `observability` — metriche, feedback, diagnostica, sistema | — |
+| Account | `accounts` — tab Account della pagina Utenti | — |
+| Gruppi | `groups` — tab Gruppi (gruppi, membri, permessi, conflitti) e assegnazione degli utenti ai gruppi | — |
+| Accesso | `signin` — tab Accesso (login mode, SSO, 2FA, nuovi account, migrazione) | — |
+| Account di servizio | `service_accounts` — pagina Account di servizio | — |
+| Impostazioni | `settings` — pagina Impostazioni | — |
+
+**Pagine comuni**: Panoramica, Memoria e Sicurezza sono visibili a chiunque
+abbia almeno un permesso `admin_section` (route `KIND_PANEL`). Nuovi utenti
+continua a non vedere nulla. I permessi della Memoria sono **fuori scope**:
+la memoria cambierà e verrà sistemata in una fase successiva.
+
+Il punto 11 (profili personalizzati) diventa la colonna *Chat* della riga
+Profili: così è chiaro che “Profili” ha una parte admin e una parte chat.
+
+#### 6.2 Permessi “scoped” su Profili, Skill, MCP
+
+Il permesso admin non dà accesso a tutti gli elementi, ma solo a quelli
+**gestibili**:
+
+`gestibili(tipo) = concessi dalla tab corrispondente (profile / skill /
+mcp_server) ∪ creati dall'utente` (D1, approvata: vale per profili e skill;
+gli MCP non si creano, li installa solo il super‑admin).
+
+- `src/access/policy.py`: `manageable_ids(principal, type)` e
+  `can_manage(principal, type, id)`; super‑admin = tutto.
+- Liste admin (`GET /admin/profiles`, `/admin/skills`, `/admin/mcp*`)
+  filtrate sui gestibili; ogni scrittura per id (`PUT/DELETE
+  /admin/profiles/{name}`, skill rename/promote/edit, MCP config/secret)
+  controllata con `can_manage` → `403 resource_not_manageable`.
+- Creazione di profili e skill: consentita a chi ha il permesso admin del
+  tipo; il creatore è registrato in una nuova tabella
+  `managed_resources(resource_type, resource_id, created_by, created_at)`,
+  riga rimossa alla delete.
+- MCP: installazione / disinstallazione / import dal market =
+  `KIND_SUPERADMIN`; chi ha `mcp` vede l'Hub filtrato sui server concessi e
+  ne modifica configurazione e segreti.
+- **Anti‑escalation nell'editor profilo**: chi non è super‑admin può
+  aggiungere a un profilo solo skill / server MCP / gruppi di tool nativi
+  che lui stesso può usare; quelli già presenti restano
+  (`403 resource_not_allowed` solo sugli elementi aggiunti).
+  Stesso criterio di `private_profiles.py`.
+- Bozze del distiller (skill `draft`): visibili e promuovibili da chi ha
+  `skills`; la skill promossa è registrata come creata da lui.
+- Le letture condivise oggi (lista profili per editor regole, Telegram,
+  WhatsApp, Metriche; catalogo registry/tool nativi) restano letture
+  condivise, ma tra le nuove chiavi.
+
+#### 6.3 Route table (`src/access/admin_areas.py`)
+
+| Prefisso | Permesso |
+|---|---|
+| `dashboard`, `stats`, `version-check`, `memory`, `ltm`, `stm`, `profile-memory`, `query-memory`, `security` (+ `mcp/scan` da Sicurezza), `GET /admin/profiles` (lista con flag `manageable`) | `KIND_PANEL` (lettura e scrittura; memoria da rivedere) |
+| `profiles`, `subagents`, wizard profili | `profiles` (+ `can_manage` per id) |
+| `skills`, wizard skill | `skills` (+ `can_manage`) |
+| `mcp`, `mcp-integrations`, `registry` (letture e configurazione) | `mcp` (+ `can_manage`) |
+| installazione/rimozione server MCP, `market`, riparazione integrità, `mcp-integrations/sync-from-registry`, `DELETE mcp-integrations/{slug}` | super‑admin |
+| `cron-jobs`, chiave `AION_CRON_ENABLED` | `schedules` |
+| `whatsapp` / `telegram` | `whatsapp` / `telegram` |
+| `metrics`, `feedback`, `diagnostics`, `system`, `profiling`, chiavi osservabilità | `observability` |
+| `users` (CRUD, password‑link, SSO identity del singolo utente, reset 2FA del singolo, `effective-access` in lettura) | `accounts` |
+| `groups`, `users/{id}/groups`, `access/catalog`, `access/conflicts` | `groups` |
+| `auth/*` (login mode, signup policy, 2FA policy, setup‑links), `sso`, `admin/sso` | `signin` |
+| `service-accounts` | `service_accounts` |
+| `settings`, `llm-providers`, `stt`, `smtp`, `smb` | `settings` |
+| `update` | super‑admin |
+
+Letture incrociate necessarie: `GET /admin/groups` anche per `accounts` e
+`service_accounts` (mostrare i gruppi di un account); `GET /admin/users` anche per `groups`
+(membri) e `observability` (filtro); `GET /admin/access/catalog` anche per
+`accounts` (dialog Accessi); `GET /admin/smtp` anche per `accounts`.
+`test_admin_rbac.py` continua a fallire per ogni route non mappata.
+
+**Assegnazione gruppi (D5, deciso)**: dipende dal permesso `groups`, sia dal
+lato gruppo (membri) sia dal lato utente (dialog Accessi, step Permessi di
+“Nuovo utente”, gruppi di un service account).
+- Con `accounts` + `groups`: il form “Nuovo utente” mostra il picker gruppi.
+- Con solo `accounts`: picker nascosto, il nuovo utente entra in **Nuovi
+  utenti** (il backend accetta `group_ids` vuoto solo in questo caso e lo
+  riempie con il gruppo di sistema); i gruppi dell'utente sono visibili in
+  sola lettura.
+- Con solo `groups`: vede la lista utenti solo per scegliere i membri.
+
+**Anti‑escalation (invariata nella sostanza, ricollegata ai nuovi permessi)**:
+- nessuno, tranne il super‑admin, modifica il proprio account né i propri
+  gruppi (`reason=self`);
+- nessuno, tranne il super‑admin, modifica i **permessi** di un gruppo a cui
+  appartiene (`reason=own_group`): lo switch `members_can_edit` non copre più
+  i permessi, al massimo nome e membri (vedi D6);
+- super‑admin intoccabili e ruolo admin riservato, come oggi.
+
+#### 6.4 Chat‑ui: `chat_feature`
+
+| Feature | API bloccate (`403 feature_not_allowed`) | UI chat‑ui |
+|---|---|---|
+| `schedules` | `/v1/me/cron*` (`cron_user.py`) + eventuali tool agente che creano job | voce/pagina `/schedules` nascosta |
+| `whatsapp` | `/v1/me/whatsapp*` | tab WhatsApp delle Impostazioni nascosta |
+| `telegram` | `/v1/me/telegram*` | tab Telegram nascosta |
+| `private_profiles` | `POST/PATCH/DELETE /v1/me/profiles*` | pulsante “Nuovo profilo” nascosto |
+
+Nessuna gestione speciale dei dati esistenti alla revoca (D4: non serve): si
+bloccano solo le API e si nasconde la UI.
+
+Esposte in `/auth/me` (`chat_features: [...]`) e `/v1/me/access`
+(`chat_feature.allowed`). `Principal` aggiunge l'insieme usabile del nuovo
+tipo; `policy.can_use_feature(principal, id)`.
+
+#### 6.5 Admin UI — editor permessi
+
+Tab dell'editor regole e del dialog Accessi: **Profili · Skill · MCP ·
+Autorizzazioni** (sostituisce “Pannello admin”).
+
+La tab **Autorizzazioni** è una tabella con una riga per risorsa e due colonne
+fisse, ognuna con il selettore a tre stati:
+
+```
+                         [🖥 Pannello admin]        [💬 Chat]
+Agenti
+  Profili                 ○ Vietato ● Nessuno ○ Concesso   ○ … (profili personalizzati)
+  Skill                   ○ … ● … ○ …                      —
+  MCP                     ○ … ● … ○ …                      —
+  Job pianificati         ○ … ● … ○ …                      ○ … ● … ○ …
+Canali
+  WhatsApp                …                                …
+  Telegram                …                                …
+Utenti
+  Account / Gruppi / Accesso / Account di servizio   …     —
+Piattaforma
+  Impostazioni / Osservabilità                       …     —
+```
+
+- Intestazione: “Stessa risorsa, due pannelli: **Pannello admin** abilita
+  la gestione nel pannello di amministrazione, **Chat** abilita l'uso da
+  parte dell'utente nella chat”.
+- Ogni cella ha un tooltip/descrizione breve (i18n `admin_groups.features.<id>.admin|chat`);
+  le righe Profili/Skill/MCP ricordano “solo quelli concessi nella tab X”.
+- “—” dove il permesso non esiste. Bulk per colonna (“Concedi tutto admin”).
+- Dialog Accessi (effective access): stessa tabella in sola lettura, con
+  “concesso da / vietato da” per cella.
+- Conflitti (`/admin/access/conflicts`): includono `chat_feature`.
+- Nota in alto: “Panoramica, Memoria e Sicurezza sono visibili a chi ha
+  almeno un permesso del pannello admin”.
+
+Menu e pagine (`admin-nav.ts`, `permissions.ts`): `AdminArea` diventa
+l'elenco dei nuovi id; Memoria/Sicurezza senza area; pagina Utenti visibile
+con almeno uno tra `accounts`/`groups`/`signin`, tab filtrate; Profili,
+Skill, Hub mostrano solo i gestibili; “Nuovo” su Profili e Skill, mentre
+“Installa” nell'Hub compare solo ai super‑admin.
+
+#### 6.6 Dati esistenti
+
+Il branch non è ancora live: **nessuna migrazione di dati**. I vecchi id
+d'area (`access`, `agents`, `external`) spariscono; nei DB di sviluppo le
+regole `admin_section` rimaste vengono ignorate dal catalogo (si
+reimpostano dall'editor). Serve solo la nuova tabella `managed_resources`,
+aggiunta alle migrazioni del branch.
+
+#### 6.7 Decisioni
+
+- **D1 — Elementi creati** ✅: chi crea un profilo o una skill dal pannello
+  admin lo può gestire anche se nessun gruppo glielo concede
+  (`managed_resources`); per usarlo in chat serve comunque la tab Profili.
+  Gli MCP li installa solo il super‑admin.
+- **D2 — Memoria** ✅: fuori scope, verrà rivista con la nuova memoria.
+  Memoria e Sicurezza restano visibili a tutti gli utenti del pannello.
+- **D3 — Migrazione** ✅: non serve (branch non live).
+- **D4 — Revoca con dati esistenti** ✅: nessuna gestione speciale.
+- **D5 — Assegnazione gruppi** ✅: segue il permesso `groups` (§6.3).
+- **D6 — `members_can_edit`** ✅: lo switch resta com'è (spento di
+  default = i membri non toccano il proprio gruppo, permessi inclusi; acceso
+  = i membri con `groups` possono modificarlo). Passa dall'area `access` al
+  permesso `groups`.
+
+#### 6.8 Organizzazione del lavoro
+
+| Passo | Contenuto | Verifica |
+|---|---|---|
+| 6a | Nuovi id `admin_section`, tipo `chat_feature` in catalogo/store/principal/policy, `/auth/me`, `/v1/me/access` | pytest policy/principal |
+| 6b | Tabella `managed_resources` (migrazione del branch) | test store |
+| 6c | Route table nuova + letture incrociate + `KIND_PANEL` per Memoria/Sicurezza + MCP install solo super‑admin | `test_admin_rbac.py` aggiornato |
+| 6d | Scoping Profili/Skill/MCP (`can_manage`, liste filtrate, ownership, anti‑escalation editor profilo) | test per tipo: lista, 403 su non gestibile, creazione → gestibile |
+| 6e | Anti‑escalation su `groups`/`accounts` (assegnazione gruppi, self, own_group, D6), nuovo utente in Nuovi utenti senza `groups` | test per ogni `reason` |
+| 6f | Gate chat‑ui: cron utente, WhatsApp, Telegram, profili personalizzati (solo API) | test 403 |
+| 6g | Admin UI: tab Autorizzazioni a due colonne, dialog Accessi, menu/pagine/tab Utenti, picker gruppi condizionato, i18n 5 lingue | tsc + eslint |
+| 6h | Chat‑ui: nascondere schedules / tab canali / nuovo profilo in base a `chat_features`, i18n | tsc + eslint |
+| 6i | Docs (`groups-and-permissions.md`, `admin-ui.md`, `private-profiles.md`), CLAUDE.md | — |
 
 ---
 
@@ -496,7 +888,7 @@ Quando arriva la Fase 5 l'agente eredita automaticamente i permessi granulari.
 | D6 | Skill private create dall'utente | Fuori scope v1 (eventuale fase 6, stesso modello) |
 | D7 | Conferma azioni distruttive dell'agente | Obbligatoria per delete e per modifiche a risorse globali, a due passi con `confirm_token` (§4.4) |
 | D9 | Tool cron esistenti | Riscritti come wrapper su `/v1/cron-jobs`, stessi nomi |
-| D8 | Granularità RBAC admin | Sezione × read/write; per‑risorsa in futuro |
+| D8 | Granularità RBAC admin | ✅ **Deciso (2026‑11‑24)**: 5 aree (`access`, `agents`, `settings`, `external`, `observability`) × read/write, Panoramica aperta, “Solo chat UI” come funzione; per‑risorsa in futuro (§ Fase 5) |
 
 ---
 

@@ -6,10 +6,12 @@
  * (access control Phase 3, `/v1/me/profiles`).
  *
  * Layout and shell wiring follow `SchedulesPanel`: section header with the
- * "Nuovo profilo" action, cards, empty state, dialogs. Creation is blocked
- * (with an explanation) when the admin removed the
- * `private_profiles.create` capability or the per-user limit is reached;
- * existing profiles stay editable. Private profiles show up in every profile
+ * "Nuovo profilo" action, cards, empty state, dialogs. Creating, editing and
+ * duplicating need the `private_profiles` chat feature (`can_create` from the
+ * list endpoint, false without it): without it those actions are hidden and a
+ * note says to ask an administrator, while existing profiles stay listed,
+ * usable and deletable. Creation is also blocked (with an explanation) when
+ * the per-user limit is reached. Private profiles show up in every profile
  * picker of the chat because `GET /profiles` lists them (`private: true`).
  */
 
@@ -65,7 +67,8 @@ function MyProfileCard({
   onDelete,
 }: {
   profile: MyProfile;
-  onEdit: () => void;
+  /** Omitted when the user may not edit private profiles (feature not allowed). */
+  onEdit?: () => void;
   onDuplicate?: () => void;
   onDelete: () => void;
 }) {
@@ -95,15 +98,17 @@ function MyProfileCard({
           </div>
         </div>
         <div className="flex shrink-0 items-center">
-          <button
-            type="button"
-            className={iconBtn}
-            onClick={onEdit}
-            title={t("myProfilesPage.edit")}
-            aria-label={t("myProfilesPage.edit")}
-          >
-            <Pencil className="h-4 w-4" />
-          </button>
+          {onEdit ? (
+            <button
+              type="button"
+              className={iconBtn}
+              onClick={onEdit}
+              title={t("myProfilesPage.edit")}
+              aria-label={t("myProfilesPage.edit")}
+            >
+              <Pencil className="h-4 w-4" />
+            </button>
+          ) : null}
           {onDuplicate ? (
             <button
               type="button"
@@ -127,16 +132,15 @@ function MyProfileCard({
         </div>
       </div>
       <div className="mt-4 flex flex-wrap gap-1.5 text-[11px] font-semibold text-muted-foreground">
+        {/* Tools = MCP servers + native tools (one notion for the user), listed first. */}
+        <span className="rounded-full bg-muted px-2 py-0.5 dark:bg-zinc-800">
+          {t("myProfilesPage.count_tools", {
+            count:
+              profile.mcp_servers.length + profile.native_tool_groups.length,
+          })}
+        </span>
         <span className="rounded-full bg-muted px-2 py-0.5 dark:bg-zinc-800">
           {t("myProfilesPage.count_skills", { count: profile.skills.length })}
-        </span>
-        <span className="rounded-full bg-muted px-2 py-0.5 dark:bg-zinc-800">
-          {t("myProfilesPage.count_mcp", { count: profile.mcp_servers.length })}
-        </span>
-        <span className="rounded-full bg-muted px-2 py-0.5 dark:bg-zinc-800">
-          {t("myProfilesPage.count_native", {
-            count: profile.native_tool_groups.length,
-          })}
         </span>
       </div>
       {revoked > 0 ? (
@@ -201,7 +205,10 @@ export function MyProfilesPanel() {
   }, [load]);
 
   const atLimit = !!data && data.items.length >= data.limits.max_profiles;
-  const canCreate = !!data && data.can_create && !atLimit;
+  // `can_create` is the backend's `private_profiles` feature check: it gates
+  // editing too (PUT answers 403 feature_not_allowed without it).
+  const canEdit = !!data && data.can_create;
+  const canCreate = canEdit && !atLimit;
 
   const headerAction = useMemo(
     () =>
@@ -307,7 +314,7 @@ export function MyProfilesPanel() {
                 <MyProfileCard
                   key={p.slug}
                   profile={p}
-                  onEdit={() => setEditing(p)}
+                  onEdit={canEdit ? () => setEditing(p) : undefined}
                   onDuplicate={
                     canCreate
                       ? () =>
@@ -363,7 +370,7 @@ export function MyProfilesPanel() {
         />
       ) : null}
 
-      {editing && data ? (
+      {editing && data && canEdit ? (
         <MyProfileEditorDialog
           profile={editing}
           blocks={blocks}

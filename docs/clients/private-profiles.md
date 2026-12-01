@@ -6,10 +6,12 @@ description: Users build their own agent profiles in chat-ui from the skills and
 
 # Private profiles
 
-In chat-ui every user can build **private profiles**: personal assistants with
+In chat-ui users can build **private profiles**: personal assistants with
 their own instructions, skills and tools. Only the owner can see and use a
-private profile. Administrators decide which skills, MCP servers and native
-tools users may pick (see [User groups and access rules](../security/groups-and-permissions.md)).
+private profile. Administrators decide who may create them (the **Chat**
+column of the **Profili** row in the **Autorizzazioni** tab) and which skills,
+MCP servers and native tools users may pick (see
+[User groups and permissions](../security/groups-and-permissions.md#authorizations)).
 
 ## Create and edit a profile
 
@@ -56,10 +58,11 @@ access comes back before you save, the profile uses them again.
 - A user can have up to 10 private profiles and instructions of up to 20,000
   characters (`AION_PRIVATE_PROFILES_MAX`,
   `AION_PRIVATE_PROFILE_INSTRUCTIONS_MAX`).
-- An administrator can turn off profile creation for a user or a group:
-  **Accessi → Utenti**, tab **Funzioni** (*Features*) of the access rules,
-  item **Profili personali**. Users keep their existing profiles and can still
-  edit or delete them.
+- Creating and editing private profiles needs the **Profili** chat
+  authorization (nothing by default; `403 private_profiles_not_allowed`).
+  Profiles already created stay usable and can still be deleted when it is
+  taken away. What a profile can contain follows the user's skill and MCP
+  rules.
 - Deleting a profile pauses the scheduled jobs that used it; chats that used
   it continue with the default profile.
 
@@ -87,7 +90,7 @@ access comes back before you save, the profile uses them again.
 | `POST /v1/me/profiles` | Create (`name`, `description`, `instructions`, `skills`, `mcp_servers`, `native_tool_groups`) |
 | `GET` / `PUT` / `DELETE /v1/me/profiles/{slug}` | Read / replace / delete (delete returns `paused_jobs`) |
 | `POST /v1/me/profiles/{slug}/duplicate` | Copy any profile the caller may use (`{"name": ...}`) |
-| `POST /v1/me/profiles/wizard-generate` | AI draft of a new profile (`{"prompt": ...}`); needs the create capability |
+| `POST /v1/me/profiles/wizard-generate` | AI draft of a new profile (`{"prompt": ...}`) |
 | `POST /v1/me/profiles/wizard-refine` | AI update of the editor state (`{"prompt": ..., "current_profile": {...}}`) |
 
 Errors: `422 items_not_allowed` (with the offending ids per list),

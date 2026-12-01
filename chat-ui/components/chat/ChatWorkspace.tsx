@@ -742,6 +742,13 @@ export function ChatWorkspace({ conversationId: initialConversationId }: { conve
   }, []);
 
   const [profiles, setProfiles] = useState<ProfileRow[]>([]);
+  // True once GET /profiles answered: an empty list then means the user's
+  // groups grant no profile (shown as a banner, not while loading).
+  const [profilesLoaded, setProfilesLoaded] = useState(false);
+  // No usable profile: the banner explains why and the composer is hidden,
+  // so the user cannot send a turn the backend would refuse anyway.
+  // (Private profiles created by the user are handled separately later.)
+  const noProfiles = profilesLoaded && profiles.length === 0;
   const [profile, setProfile] = useState<string>(() => {
     return readStoredDefaultProfileSlug() || "generic_assistant";
   });
@@ -3061,6 +3068,7 @@ export function ChatWorkspace({ conversationId: initialConversationId }: { conve
     fetchProfiles(userId, token)
       .then((p) => {
         setProfiles(p);
+        setProfilesLoaded(true);
         if (p.length) {
           setProfile((curr) => {
             const matched = p.find((x) => x.slug === curr || x.name === curr);
@@ -4261,6 +4269,7 @@ export function ChatWorkspace({ conversationId: initialConversationId }: { conve
   }, [setDockOpen, setDock, dockTab, dockTabs, dockBody]);
 
   const renderComposer = () => {
+    if (noProfiles) return null;
     const profileSelectorNode = (
       <div ref={profileMenuRef} className="relative shrink-0">
         <button
@@ -4382,15 +4391,12 @@ export function ChatWorkspace({ conversationId: initialConversationId }: { conve
                         />
                       </button>
                     </div>
+                    {/* Profiles without a description show only their name (no placeholder line). */}
                     {p.description ? (
                       <p className="line-clamp-2 text-[0.68em] leading-snug text-muted-foreground">
                         {p.description}
                       </p>
-                    ) : (
-                      <p className="text-[0.68em] italic text-muted-foreground/50">
-                        {t("chat.profile.no_description") || "Nessuna descrizione"}
-                      </p>
-                    )}
+                    ) : null}
                   </div>
                 );
               })}
@@ -5581,6 +5587,23 @@ export function ChatWorkspace({ conversationId: initialConversationId }: { conve
             >
               <Loader2 className="size-3.5 shrink-0 animate-spin text-primary" aria-hidden />
               <ShimmerText>{t("chat.session_preparing")}</ShimmerText>
+            </div>
+          ) : null}
+
+          {/* No usable profile: the user's groups grant none (permissions come
+              only from groups), so the chat cannot answer. Point them to an admin. */}
+          {noProfiles ? (
+            <div
+              className="absolute top-3 left-1/2 z-30 w-[min(36rem,calc(100%-2rem))] -translate-x-1/2 rounded-xl border border-amber-500/40 bg-amber-50/95 px-4 py-2.5 text-sm shadow-xs backdrop-blur-md dark:bg-amber-950/80"
+              role="alert"
+            >
+              <div className="flex items-start gap-2">
+                <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden />
+                <div>
+                  <p className="font-medium text-amber-900 dark:text-amber-100">{t("chat.no_profiles_title")}</p>
+                  <p className="mt-0.5 text-xs text-amber-800/90 dark:text-amber-200/90">{t("chat.no_profiles_body")}</p>
+                </div>
+              </div>
             </div>
           ) : null}
 

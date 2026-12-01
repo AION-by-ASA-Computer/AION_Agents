@@ -3,6 +3,9 @@
 /**
  * Member picker of a user group: searchable checklist of every account
  * (people and service accounts). Selected members are listed first.
+ * Super-admins are never in a group (they have full access), so they are not
+ * offered. Every other account must keep at least one group: the backend
+ * refuses (409 `group_required`) a removal that would leave someone without.
  *
  * Collects the full member list; the Groups page persists it with
  * `PUT /admin/groups/{id}/members` (replace semantics).
@@ -23,6 +26,8 @@ export interface AccountOption {
   display_name?: string | null;
   email?: string | null;
   account_type?: string;
+  /** Roles of the account; `admin` = super-admin (never a group member). */
+  roles?: string[];
 }
 
 export function GroupMembersDialog({
@@ -30,6 +35,7 @@ export function GroupMembersDialog({
   accounts,
   initial,
   busy,
+  readOnly = false,
   t,
   onSave,
   onClose,
@@ -39,6 +45,8 @@ export function GroupMembersDialog({
   /** Current member ids. */
   initial: string[];
   busy: boolean;
+  /** The caller lacks the "groups" permission or the group is locked for them: members are only shown. */
+  readOnly?: boolean;
   t: T;
   onSave: (userIds: string[]) => void;
   onClose: () => void;
@@ -50,7 +58,8 @@ export function GroupMembersDialog({
   const ordered = useMemo(() => {
     const label = (a: AccountOption) => (a.display_name || a.identifier).toLowerCase();
     const isInitial = new Set(initial);
-    return [...accounts].sort((a, b) => Number(isInitial.has(b.id)) - Number(isInitial.has(a.id)) || label(a).localeCompare(label(b)));
+    // Super-admins cannot be members (409 `superadmin_no_groups`).
+    return accounts.filter((a) => !a.roles?.includes("admin")).sort((a, b) => Number(isInitial.has(b.id)) - Number(isInitial.has(a.id)) || label(a).localeCompare(label(b)));
   }, [accounts, initial]);
 
   const q = query.trim().toLowerCase();
@@ -68,7 +77,7 @@ export function GroupMembersDialog({
             return (
               <li key={a.id}>
                 <label className={cn("flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2", on ? "bg-secondary" : "hover:bg-secondary/60")}>
-                  <input type="checkbox" checked={on} onChange={() => toggle(a.id)} className="focus-ring h-4 w-4 shrink-0 accent-foreground" />
+                  <input type="checkbox" checked={on} disabled={readOnly} onChange={() => toggle(a.id)} className="focus-ring h-4 w-4 shrink-0 accent-foreground" />
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-1.5 truncate text-sm font-medium">
                       {a.account_type === "service" && <Bot className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-label={t(`${k}.members.service`)} />}
@@ -86,12 +95,14 @@ export function GroupMembersDialog({
           <span className="text-xs tabular-nums text-muted-foreground">{t(`${k}.members.selected`, { count: selected.length })}</span>
           <div className="flex gap-2">
             <button type="button" className={ghostBtn} onClick={onClose}>
-              {t(`${k}.members.cancel`)}
+              {t(`${k}.members.${readOnly ? "close" : "cancel"}`)}
             </button>
-            <button type="button" className={solidBtn} disabled={busy} onClick={() => onSave(selected)}>
-              {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />}
-              {busy ? t(`${k}.members.saving`) : t(`${k}.members.save`)}
-            </button>
+            {!readOnly && (
+              <button type="button" className={solidBtn} disabled={busy} onClick={() => onSave(selected)}>
+                {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />}
+                {busy ? t(`${k}.members.saving`) : t(`${k}.members.save`)}
+              </button>
+            )}
           </div>
         </div>
       </div>

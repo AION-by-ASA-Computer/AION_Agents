@@ -25,7 +25,6 @@
     "version_unknown": "Version inconnue",
     "groups": {
       "agents": "Agents",
-      "operations": "Opérations",
       "observability": "Observabilité",
       "access": "Accès",
       "platform": "Plateforme"
@@ -34,7 +33,10 @@
     "theme_dark": "Passer au thème sombre",
     "whatsapp": "WhatsApp",
     "telegram": "Telegram",
-    "service_accounts": "Comptes de service"
+    "service_accounts": "Comptes de service",
+    "no_access_title": "Vous n'avez pas accès à cette section",
+    "no_access_body": "Demandez à un administrateur l'autorisation pour cette section du panneau.",
+    "read_only": "Lecture seule : vous pouvez consulter cette section mais pas la modifier."
   },
   "admin_dashboard": {
     "title": "Vue d'ensemble",
@@ -49,7 +51,8 @@
       "warn": "À vérifier",
       "error": "En panne",
       "checking": "Vérification…",
-      "idle": "Non configuré"
+      "idle": "Non configuré",
+      "unchecked": "Non vérifié"
     },
     "command": {
       "label": "Rechercher dans l'administration",
@@ -389,7 +392,9 @@
       "generated": "Brouillon « {{name}} » créé. Relisez-le et enregistrez.",
       "generate_error": "Échec de la génération IA : {{error}}",
       "refined": "Modifications appliquées. Relisez-les et enregistrez.",
-      "refine_error": "Échec de l’affinage IA : {{error}}"
+      "refine_error": "Échec de l’affinage IA : {{error}}",
+      "resource_not_allowed": "Vous ne pouvez ajouter que des éléments que vous pouvez utiliser vous-même. Non autorisés : {{items}}",
+      "resource_not_manageable": "Vous ne pouvez pas modifier ce profil : il ne fait pas partie de ceux que vous gérez."
     },
     "leave": {
       "title": "Abandonner les modifications non enregistrées ?",
@@ -717,7 +722,8 @@
         "hide": "Masquer la valeur",
         "remove": "Supprimer la variable",
         "secret_tag": "Secret chiffré",
-        "dynamic_tag": "Variable par utilisateur"
+        "dynamic_tag": "Variable par utilisateur",
+        "secret_replace_ph": "Nouvelle valeur (laisser vide pour la conserver)"
       },
       "schema": {
         "title": "Champs demandés aux utilisateurs",
@@ -1293,7 +1299,8 @@
       "security": "Sécurité",
       "actions": "Actions",
       "access": "Connexion",
-      "migration": "Migration"
+      "migration": "Migration",
+      "groups": "Groupes"
     },
     "empty": {
       "title": "Aucun utilisateur",
@@ -1311,7 +1318,8 @@
       "link_expires": "Expire le {{date}}",
       "link_invite": "Invitation en attente",
       "link_reset": "Réinitialisation en attente",
-      "temp_password": "Mot de passe temporaire"
+      "temp_password": "Mot de passe temporaire",
+      "admin_hint": "Accès complet à tout, n'appartient à aucun groupe."
     },
     "row": {
       "profiles": "Accès aux profils de {{name}}",
@@ -1377,19 +1385,9 @@
       "issue_temp": "Générer un mot de passe temporaire",
       "temp_hint": "Sans SMTP, un mot de passe temporaire est généré, affiché une seule fois, et remplace immédiatement l'actuel. L'utilisateur doit le changer à la première connexion.",
       "temp_note": "Le serveur e-mail n'est pas configuré : un mot de passe temporaire sera généré, affiché une seule fois, à transmettre à l'utilisateur. À la première connexion, il devra en choisir un nouveau.",
-      "create_with_temp": "Créer et générer le mot de passe"
-    },
-    "profiles": {
-      "title": "Accès aux profils",
-      "body": "Choisissez les profils que {{name}} peut utiliser.",
-      "hint": "Sans sélection, l'utilisateur peut utiliser tous les profils.",
-      "clear": "Tout désélectionner",
-      "selected": "{{count}} sélectionnés",
-      "all": "Tous les profils",
-      "none": "Aucun profil n'existe encore.",
-      "cancel": "Annuler",
-      "save": "Enregistrer",
-      "saving": "Enregistrement…"
+      "create_with_temp": "Créer et générer le mot de passe",
+      "groups": "Groupes",
+      "groups_hint": "L'utilisateur reçoit les autorisations des groupes choisis (au moins un)."
     },
     "delete": {
       "title": "Supprimer cet utilisateur ?",
@@ -1417,10 +1415,8 @@
     "toast": {
       "updated": "Utilisateur mis à jour.",
       "deleted": "Utilisateur supprimé.",
-      "profiles_saved": "Accès aux profils mis à jour.",
       "reset": "2FA réinitialisée.",
       "load_failed": "Impossible de charger les utilisateurs : {{error}}",
-      "profiles_load_failed": "Impossible de charger les profils de l'utilisateur : {{error}}",
       "save_failed": "Impossible d'enregistrer l'utilisateur : {{error}}",
       "delete_failed": "Impossible de supprimer l'utilisateur : {{error}}",
       "reset_failed": "Impossible de réinitialiser la 2FA : {{error}}",
@@ -1650,7 +1646,18 @@
       "cancel": "Annuler",
       "confirm": "Générer un mot de passe temporaire"
     },
-    "groups_aria": "Groupes de l'utilisateur"
+    "groups_aria": "Groupes de l'utilisateur",
+    "wizard": {
+      "step_info": "Informations",
+      "step_permissions": "Autorisations",
+      "name": "Nom",
+      "next": "Suivant",
+      "back": "Retour",
+      "group": "Groupe",
+      "group_placeholder": "Choisissez un groupe",
+      "admin_no_group": "Les administrateurs n'appartiennent à aucun groupe : ils ont accès à tout.",
+      "default_group_note": "L'utilisateur rejoindra le groupe « Nuovi utenti », qui n'accorde rien : affecter d'autres groupes nécessite l'autorisation Groupes."
+    }
   },
   "admin_security": {
     "title": "Sécurité",
@@ -2945,11 +2952,11 @@
     },
     "row": {
       "keys": "Clés API de {{name}}",
-      "profiles": "Accès aux profils pour {{name}}",
       "edit": "Modifier {{name}}",
       "delete": "Supprimer {{name}}",
       "enable": "Activer {{name}}",
-      "disable": "Désactiver {{name}}"
+      "disable": "Désactiver {{name}}",
+      "groups": "Groupes de {{name}}"
     },
     "empty": {
       "title": "Aucun compte de service",
@@ -2984,7 +2991,10 @@
       "cancel": "Annuler",
       "save": "Enregistrer",
       "create": "Créer",
-      "saving": "Enregistrement…"
+      "saving": "Enregistrement…",
+      "groups": "Groupes",
+      "groups_hint": "Sans groupe, le compte va dans « Nuovi utenti », qui n'autorise rien.",
+      "default_group_note": "Le compte rejoindra le groupe « Nuovi utenti », qui n'accorde rien : affecter d'autres groupes nécessite l'autorisation Groupes."
     },
     "keys": {
       "title": "Clés API · {{name}}",
@@ -3042,18 +3052,6 @@
       "invalid_expiration": "L'expiration doit être comprise entre 1 et {{days}} jours.",
       "api_key_quota_exceeded": "Ce compte a déjà {{max}} clés actives."
     },
-    "profiles": {
-      "title": "Accès aux profils",
-      "body": "Choisissez les profils que {{name}} peut utiliser.",
-      "hint": "Sans sélection, le compte peut utiliser tous les profils.",
-      "clear": "Effacer la sélection",
-      "selected": "{{count}} sélectionnés",
-      "all": "Tous les profils",
-      "none": "Aucun profil pour l'instant.",
-      "cancel": "Annuler",
-      "save": "Enregistrer",
-      "saving": "Enregistrement…"
-    },
     "delete": {
       "title": "Supprimer ce compte de service ?",
       "body": "{{name}} et toutes ses clés API seront supprimés définitivement. Les intégrations qui l'utilisent cesseront de fonctionner. Action irréversible.",
@@ -3066,8 +3064,6 @@
       "load_failed": "Impossible de charger les comptes de service : {{error}}",
       "save_failed": "Impossible d'enregistrer : {{error}}",
       "delete_failed": "Impossible de supprimer : {{error}}",
-      "profiles_load_failed": "Impossible de charger l'accès aux profils : {{error}}",
-      "profiles_saved": "Accès aux profils enregistré",
       "created": "Compte de service créé. Créez maintenant une clé API.",
       "updated": "Compte de service mis à jour",
       "deleted": "Compte de service supprimé",
@@ -3076,12 +3072,14 @@
       "keys_load_failed": "Impossible de charger les clés : {{error}}",
       "key_create_failed": "Impossible de créer la clé : {{error}}",
       "key_revoked": "Clé « {{name}} » révoquée",
-      "key_revoke_failed": "Impossible de révoquer la clé : {{error}}"
-    }
+      "key_revoke_failed": "Impossible de révoquer la clé : {{error}}",
+      "groups_saved": "Groupes mis à jour"
+    },
+    "groups_aria": "Groupes"
   },
   "admin_groups": {
     "title": "Groupes",
-    "subtitle": "Regroupez utilisateurs et comptes de service et décidez quels profils, skills, MCP et outils natifs ils peuvent utiliser. Sans groupe ni règle propre, aucune limite.",
+    "subtitle": "Chaque utilisateur hérite des autorisations de ses groupes : pour chaque profil, skill, MCP, outil ou autorisation, un groupe autorise, interdit ou ne dit rien. L'interdiction l'emporte toujours.",
     "add": "Nouveau groupe",
     "loading": "Chargement des groupes…",
     "error": "Impossible de charger les groupes.",
@@ -3105,7 +3103,7 @@
     },
     "empty": {
       "title": "Aucun groupe",
-      "body": "Les groupes donnent les mêmes règles à plusieurs personnes. Tant qu'un utilisateur n'est pas dans un groupe avec une règle (ou n'a pas de règle propre), il peut utiliser tous les profils.",
+      "body": "Les groupes donnent leurs autorisations aux utilisateurs : sans groupe qui autorise quelque chose, un utilisateur ne peut rien utiliser.",
       "search": "Aucun groupe ne correspond à la recherche.",
       "clear_filters": "Effacer la recherche"
     },
@@ -3114,157 +3112,59 @@
       "edit_title": "Modifier le groupe",
       "name": "Nom",
       "name_placeholder": "Ex. Équipe commerciale",
-      "slug": "Identifiant",
-      "slug_hint": "Minuscules, chiffres, - et _. Utilisé par l'API et les journaux.",
-      "slug_invalid": "Utilisez uniquement des minuscules, chiffres, - et _ (64 max).",
-      "slug_taken": "Un groupe avec cet identifiant existe déjà.",
       "description": "Description",
       "cancel": "Annuler",
       "save": "Enregistrer",
-      "saving": "Enregistrement…"
+      "saving": "Enregistrement…",
+      "members_can_edit": "Les membres peuvent modifier ce groupe",
+      "members_can_edit_hint": "Désactivé, les membres ayant l'autorisation Groupes voient le groupe mais ne peuvent pas modifier ses autorisations, ses membres ni son nom."
     },
     "members": {
       "title": "Membres de {{name}}",
-      "body": "Les règles du groupe s'appliquent à tous les comptes sélectionnés.",
+      "body": "Les membres reçoivent les autorisations du groupe. Les super-admins ne sont jamais dans des groupes.",
       "search": "Rechercher des utilisateurs",
       "service": "Compte de service",
       "empty": "Aucun compte trouvé.",
       "selected": "{{count}} sélectionnés",
       "cancel": "Annuler",
       "save": "Enregistrer les membres",
-      "saving": "Enregistrement…"
+      "saving": "Enregistrement…",
+      "close": "Fermer"
     },
     "rules": {
       "title": "Règles d'accès de {{name}}",
-      "body": "Les règles s'ajoutent à celles des autres groupes de l'utilisateur et à ses règles propres. Un groupe sans règle sur un type ne le limite pas.",
       "cancel": "Annuler",
       "save": "Enregistrer les règles",
-      "saving": "Enregistrement…"
-    },
-    "rule": {
-      "aria": "Type de règle",
-      "mode_none": "Aucune règle",
-      "no_rule_short": "aucune règle",
-      "tabs_aria": "Types de ressource",
-      "scope_note": "Ces règles ne limitent jamais les profils attribués : un profil que l'utilisateur peut utiliser fonctionne entièrement. Elles décident ce que l'utilisateur peut activer lui-même (Intégrations) et, plus tard, utiliser dans ses profils privés.",
-      "not_in_catalog": "Absent du catalogue (motif ou élément supprimé)",
-      "no_match": "Aucun résultat."
+      "saving": "Enregistrement…",
+      "close": "Fermer",
+      "changes_one": "{{count}} modification non enregistrée",
+      "changes_other": "{{count}} modifications non enregistrées",
+      "no_changes": "Aucune modification"
     },
     "types": {
       "profile": {
         "tab": "Profils",
-        "title": "Profils utilisables",
-        "all": "Tous les profils",
-        "some": "Seulement certains profils",
-        "nothing": "Aucun profil",
-        "all_hint": "Accorde tous les profils, même si d'autres groupes les limitent.",
-        "some_hint": "Accorde seulement les éléments sélectionnés ci-dessous.",
-        "nothing_hint": "A une règle, mais n'accorde rien.",
-        "none_group": "Le groupe ne limite pas ce type.",
-        "none_user": "Aucune règle personnelle : les groupes décident (sans règles, aucune limite).",
-        "search": "Rechercher des profils",
-        "empty": "Aucun élément disponible.",
-        "selected": "{{count}} sélectionné(s)",
-        "summary_count": "{{count}} profils",
-        "effective_title": "Profils utilisables maintenant",
-        "effective_unlimited": "Tous les profils (aucune règle).",
-        "effective_all": "Tous les profils.",
-        "effective_nothing": "Aucun profil.",
-        "summary_all": "tous les profils",
-        "summary_nothing": "aucun profil",
-        "some_empty_hint": "Aucun profil sélectionné : équivaut à « Aucun profil »."
+        "title": "Profils"
       },
       "skill": {
         "tab": "Skills",
-        "title": "Skills utilisables",
-        "all": "Toutes les skills",
-        "some": "Seulement certaines skills",
-        "nothing": "Aucune skill",
-        "all_hint": "Accorde toutes les skills, même si d'autres groupes les limitent.",
-        "some_hint": "Accorde seulement les éléments sélectionnés ci-dessous.",
-        "nothing_hint": "A une règle, mais n'accorde rien.",
-        "none_group": "Le groupe ne limite pas ce type.",
-        "none_user": "Aucune règle personnelle : les groupes décident (sans règles, aucune limite).",
-        "search": "Rechercher des skills",
-        "empty": "Aucun élément disponible.",
-        "selected": "{{count}} sélectionné(s)",
-        "summary_count": "{{count}} skills",
-        "effective_title": "Skills utilisables maintenant",
-        "effective_unlimited": "Toutes les skills (aucune règle).",
-        "effective_all": "Toutes les skills.",
-        "effective_nothing": "Aucune skill.",
-        "summary_all": "toutes les skills",
-        "summary_nothing": "aucune skill",
-        "some_empty_hint": "Aucune skill sélectionnée : équivaut à « Aucune skill »."
+        "title": "Skills"
       },
       "mcp_server": {
         "tab": "MCP",
-        "title": "Serveurs MCP utilisables",
-        "all": "Tous les serveurs MCP",
-        "some": "Seulement certains serveurs MCP",
-        "nothing": "Aucun serveur MCP",
-        "all_hint": "Accorde tous les serveurs MCP, même si d'autres groupes les limitent.",
-        "some_hint": "Accorde seulement les éléments sélectionnés ci-dessous.",
-        "nothing_hint": "A une règle, mais n'accorde rien.",
-        "none_group": "Le groupe ne limite pas ce type.",
-        "none_user": "Aucune règle personnelle : les groupes décident (sans règles, aucune limite).",
-        "search": "Rechercher des serveurs MCP",
-        "empty": "Aucun élément disponible.",
-        "selected": "{{count}} sélectionné(s)",
-        "summary_count": "{{count}} serveurs MCP",
-        "effective_title": "Serveurs MCP utilisables maintenant",
-        "effective_unlimited": "Tous les serveurs MCP (aucune règle).",
-        "effective_all": "Tous les serveurs MCP.",
-        "effective_nothing": "Aucun serveur MCP.",
-        "summary_all": "tous les serveurs MCP",
-        "summary_nothing": "aucun serveur MCP",
-        "some_empty_hint": "Aucun serveur MCP sélectionné : équivaut à « Aucun serveur MCP »."
+        "title": "Serveurs MCP"
       },
       "native_tool_group": {
         "tab": "Outils natifs",
-        "title": "Outils natifs utilisables",
-        "all": "Tous les outils natifs",
-        "some": "Seulement certains outils natifs",
-        "nothing": "Aucun outil natif",
-        "all_hint": "Accorde tous les outils natifs, même si d'autres groupes les limitent.",
-        "some_hint": "Accorde seulement les éléments sélectionnés ci-dessous.",
-        "nothing_hint": "A une règle, mais n'accorde rien.",
-        "none_group": "Le groupe ne limite pas ce type.",
-        "none_user": "Aucune règle personnelle : les groupes décident (sans règles, aucune limite).",
-        "search": "Rechercher des outils natifs",
-        "empty": "Aucun élément disponible.",
-        "selected": "{{count}} sélectionné(s)",
-        "summary_count": "{{count}} outils natifs",
-        "effective_title": "Outils natifs utilisables maintenant",
-        "effective_unlimited": "Tous les outils natifs (aucune règle).",
-        "effective_all": "Tous les outils natifs.",
-        "effective_nothing": "Aucun outil natif.",
-        "summary_all": "tous les outils natifs",
-        "summary_nothing": "aucun outil natif",
-        "some_empty_hint": "Aucun outil natif sélectionné : équivaut à « Aucun outil natif »."
+        "title": "Outils natifs"
       },
-      "capability": {
-        "tab": "Fonctions",
-        "title": "Fonctions utilisables",
-        "all": "Toutes les fonctions",
-        "some": "Seulement certaines fonctions",
-        "nothing": "Aucune fonction",
-        "all_hint": "Accorde toutes les fonctions, même si d'autres groupes les limitent.",
-        "some_hint": "Accorde seulement les éléments sélectionnés ci-dessous.",
-        "nothing_hint": "A une règle, mais n'accorde rien.",
-        "none_group": "Le groupe ne limite pas ce type.",
-        "none_user": "Aucune règle personnelle : les groupes décident (sans règles, aucune limite).",
-        "search": "Rechercher des fonctions",
-        "empty": "Aucun élément disponible.",
-        "selected": "{{count}} sélectionnée(s)",
-        "summary_count": "{{count}} fonctions",
-        "effective_title": "Fonctions utilisables maintenant",
-        "effective_unlimited": "Toutes les fonctions (aucune règle).",
-        "effective_all": "Toutes les fonctions.",
-        "effective_nothing": "Aucune fonction.",
-        "summary_all": "toutes les fonctions",
-        "summary_nothing": "aucune fonction",
-        "some_empty_hint": "Aucune fonction sélectionnée : équivaut à « Aucune fonction »."
+      "admin_section": {
+        "tab": "Autorisations",
+        "title": "Panneau admin"
+      },
+      "chat_feature": {
+        "tab": "Autorisations",
+        "title": "Chat"
       }
     },
     "access": {
@@ -3272,14 +3172,18 @@
       "loading": "Chargement…",
       "load_failed": "Impossible de charger les accès de l'utilisateur.",
       "groups": "Groupes",
-      "no_groups": "Il n'y a pas de groupes. Créez-les depuis la page Groupes.",
-      "direct_rules": "Règles personnelles",
-      "effective_hint": "État enregistré : les modifications non enregistrées ne sont pas incluses.",
-      "source_user": "Règle propre",
-      "source_group": "Groupe {{name}}",
       "close": "Fermer",
-      "save": "Enregistrer",
-      "saving": "Enregistrement…"
+      "save": "Enregistrer les groupes",
+      "saving": "Enregistrement…",
+      "superadmin": "Super-admin : accès complet, n'appartient à aucun groupe.",
+      "effective": "Accès effectif",
+      "unsaved": "(groupes pas encore enregistrés)",
+      "allowed_by": "Autorisé par {{groups}}",
+      "denied_by": "Interdit par {{groups}}",
+      "not_granted_one": "{{count}} non autorisé",
+      "not_granted_other": "{{count}} non autorisés",
+      "nothing": "Rien d'autorisé ni d'interdit par les groupes.",
+      "not_granted_cell": "Non accordé"
     },
     "delete": {
       "title": "Supprimer le groupe ?",
@@ -3299,10 +3203,124 @@
       "members_saved": "Membres mis à jour.",
       "rules_saved": "Règles mises à jour."
     },
-    "capabilities": {
-      "private_profiles_create": {
-        "name": "Profils personnels",
-        "description": "Créer des profils d'agent personnels depuis le chat (Mes profils)."
+    "system_badge": "Système",
+    "state": {
+      "deny": "Interdit",
+      "none": "Aucun",
+      "allow": "Autorisé"
+    },
+    "editor": {
+      "tabs_aria": "Types de ressource",
+      "search": "Rechercher",
+      "only_set": "Seulement définis",
+      "bulk_aria": "Actions sur les lignes visibles",
+      "allow_all": "Tout autoriser",
+      "deny_all": "Tout interdire",
+      "clear": "Réinitialiser",
+      "shown": "{{shown}} sur {{total}}",
+      "empty": "Aucun élément.",
+      "no_match": "Aucun résultat.",
+      "deny_wins": "Interdit l'emporte sur Autorisé de tout autre groupe de l'utilisateur.",
+      "allowed_count": "{{count}} autorisés",
+      "denied_count": "{{count}} interdits"
+    },
+    "picker": {
+      "no_groups": "Aucun groupe."
+    },
+    "user_groups": {
+      "title": "Groupes de {{name}}",
+      "cancel": "Annuler",
+      "save": "Enregistrer",
+      "saving": "Enregistrement…"
+    },
+    "errors": {
+      "group_pick": "Choisissez au moins un groupe.",
+      "group_required_one": "1 utilisateur resterait sans groupe : ajoutez-le d'abord à un autre groupe.",
+      "group_required_other": "{{count}} utilisateurs resteraient sans groupe : ajoutez-les d'abord à un autre groupe.",
+      "superadmin_no_groups": "Les super-admins ne peuvent pas être dans un groupe.",
+      "group_not_found": "L'un des groupes choisis n'existe plus. Rechargez la page.",
+      "system_group": "« Nuovi utenti » est un groupe système : il ne peut être ni supprimé ni changer d'identifiant.",
+      "groups_permission_required": "L'affectation de groupes nécessite l'autorisation Groupes."
+    },
+    "conflicts": {
+      "title_one": "1 autorisation en conflit entre groupes",
+      "title_other": "{{count}} autorisations en conflit entre groupes",
+      "subtitle": "Certains utilisateurs appartiennent à plusieurs groupes : l'un accorde l'autorisation, un autre l'interdit. Interdit l'emporte toujours, ces utilisateurs ne peuvent donc pas l'utiliser. Pour corriger, retirez l'interdiction du groupe qui la pose, ou déplacez les utilisateurs.",
+      "show": "Afficher les détails",
+      "hide": "Masquer les détails",
+      "col_permission": "Autorisation",
+      "col_allowed": "Autorisé par",
+      "col_denied": "Interdit par (l'emporte)",
+      "col_users": "Utilisateurs concernés"
+    },
+    "own_locked": "Votre groupe",
+    "own_locked_hint": "Vous appartenez à ce groupe et ses membres ne peuvent pas le modifier.",
+    "authz": {
+      "intro": "Même ressource, deux panneaux : « Panneau admin » permet de la gérer dans le panneau d'administration, « Chat » permet à l'utilisateur de l'utiliser dans le chat.",
+      "common_pages": "Vue d'ensemble, Mémoire et Sécurité sont visibles par toute personne ayant au moins une autorisation du panneau admin.",
+      "col_resource": "Ressource",
+      "col_admin": "Panneau admin",
+      "col_chat": "Chat",
+      "not_available": "Autorisation non prévue",
+      "bulk_aria": "Actions sur la colonne {{column}}",
+      "sections": {
+        "agents": "Agents",
+        "channels": "Canaux",
+        "users": "Utilisateurs",
+        "platform": "Plateforme",
+        "other": "Autres"
+      },
+      "profiles": {
+        "name": "Profils",
+        "admin": "Crée des profils et modifie seulement ceux autorisés dans l'onglet Profils (plus ceux qu'il a créés).",
+        "chat": "Crée et modifie ses propres profils personnalisés dans le chat."
+      },
+      "skills": {
+        "name": "Skills",
+        "admin": "Crée des skills et modifie seulement celles autorisées dans l'onglet Skills (plus celles qu'il a créées)."
+      },
+      "mcp": {
+        "name": "MCP",
+        "admin": "MCP Hub : configure seulement les serveurs autorisés dans l'onglet MCP. Installer ou supprimer des serveurs reste réservé aux super-admins."
+      },
+      "schedules": {
+        "name": "Tâches planifiées",
+        "admin": "Page Tâches planifiées : voit, crée et modifie toutes les tâches.",
+        "chat": "Crée ses propres tâches et automatisations depuis le chat."
+      },
+      "whatsapp": {
+        "name": "WhatsApp",
+        "admin": "Page WhatsApp : configuration du canal et numéros liés.",
+        "chat": "Lie son propre numéro WhatsApp."
+      },
+      "telegram": {
+        "name": "Telegram",
+        "admin": "Page Telegram : configuration du canal, bots et quotas.",
+        "chat": "Crée et lie ses propres bots Telegram."
+      },
+      "accounts": {
+        "name": "Comptes",
+        "admin": "Onglet Comptes de la page Utilisateurs : crée, modifie et supprime des utilisateurs."
+      },
+      "groups": {
+        "name": "Groupes",
+        "admin": "Onglet Groupes : groupes, membres et autorisations, et affectation des utilisateurs aux groupes."
+      },
+      "signin": {
+        "name": "Connexion",
+        "admin": "Onglet Connexion : mode de connexion, SSO, 2FA, nouveaux comptes et migration."
+      },
+      "service_accounts": {
+        "name": "Comptes de service",
+        "admin": "Page Comptes de service et leurs clés API."
+      },
+      "settings": {
+        "name": "Paramètres",
+        "admin": "Page Paramètres : modèles, mémoire, web, voix, sandbox, SMTP, serveur de fichiers. S'applique à toute la plateforme."
+      },
+      "observability": {
+        "name": "Observabilité",
+        "admin": "Métriques, feedback, diagnostic et état du système."
       }
     }
   }

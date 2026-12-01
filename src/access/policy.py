@@ -2,22 +2,25 @@
 
 Rules (``PLAN_access_control.md`` principle 3):
 
-- ``profile``, ``skill``, ``mcp_server``, ``native_tool_group``,
-  ``capability`` / ``use``: "no rule = no limit" per resource type; otherwise
-  the union of the rules of the user and their groups (``Principal``). Admins
-  follow the same rule (decision D1: an admin is unrestricted unless they
-  restrict themself).
-- ``skill`` / ``mcp_server`` / ``native_tool_group`` (Phase 2) govern only
-  what a user may compose or turn on **by themself** (Integrations today,
-  private profiles in Phase 3). They never strip anything from a profile the
-  user may use: an admin-made profile works in full even if it contains a
-  skill or MCP server the user has no rule for (product rule, see the plan).
-  Rule ids may be glob patterns (``sql_*``), like profile skill lists.
+- Every resource (a profile, a skill, an MCP server, a native tool group, an
+  admin area) is usable when one of the user's groups **allows** it and none
+  **denies** it (``Principal``, ``src/access/store.py``). By default a user
+  can use nothing. Super-admins and identities without a ``users`` row
+  (anonymous / single-user mode) are unrestricted.
+- ``skill`` / ``mcp_server`` / ``native_tool_group`` govern only what a user
+  may compose or turn on **by themself** (private profiles, Integrations).
+  They never strip anything from a profile the user may use: an admin-made
+  profile works in full even if it contains a skill or MCP server the user
+  is not allowed to add (product rule). Ids are exact (no patterns).
 - Private profiles (Phase 3, ``usr_*`` slugs) are usable only by their owner,
   whatever the ``profile`` rules say; nobody else can use them, admins
   included. ``GET /profiles`` lists them next to the allowed global ones.
-- ``admin_section`` / any action: super-admin only (``admin`` role) until
-  Phase 5.
+- ``admin_section``: the admin panel permissions
+  (``src/access/admin_areas.py``); a usable permission gives full access to
+  what it covers. ``resource_id`` ``"*"`` / ``None`` = any permission.
+- ``chat_feature``: chat-ui functions a user may use by themself
+  (``CHAT_FEATURES``: private profiles, own scheduled jobs, WhatsApp and
+  Telegram linking). Same allow / deny rules, nothing by default.
 
 Unknown resource types are denied, so a typo never opens access.
 
@@ -27,10 +30,15 @@ Callers: ``src.api.profile_access`` (HTTP wrapper), ``src.main.get_agent``,
 
 from __future__ import annotations
 
-import fnmatch
 import logging
-from typing import Any, Iterable, List, Optional, Sequence
+from typing import Any, Dict, Iterable, List, Optional, Sequence
 
+from src.access.admin_areas import (
+    AREAS,
+    LEVEL_WRITE,
+    combine,
+    level_allows,
+)
 from src.access.principal import Principal
 
 logger = logging.getLogger("aion.access.policy")
@@ -44,16 +52,31 @@ RESOURCE_PROFILE = "profile"
 RESOURCE_SKILL = "skill"
 RESOURCE_MCP_SERVER = "mcp_server"
 RESOURCE_NATIVE_TOOL_GROUP = "native_tool_group"
-RESOURCE_CAPABILITY = "capability"
 RESOURCE_ADMIN_SECTION = "admin_section"
+RESOURCE_CHAT_FEATURE = "chat_feature"
 
-# "use" resources governed by user/group rules (besides profiles).
+# chat-ui functions governed by ``chat_feature`` rules (Phase 6). The admin
+# panel counterparts of the last three are the ``admin_section`` permissions
+# with the same id (``src/access/admin_areas.py``); private profiles pair with
+# the ``profiles`` admin permission. Order = order shown in the admin-ui.
+FEATURE_PRIVATE_PROFILES = "private_profiles"
+FEATURE_SCHEDULES = "schedules"
+FEATURE_WHATSAPP = "whatsapp"
+FEATURE_TELEGRAM = "telegram"
+CHAT_FEATURES = (
+    FEATURE_PRIVATE_PROFILES,
+    FEATURE_SCHEDULES,
+    FEATURE_WHATSAPP,
+    FEATURE_TELEGRAM,
+)
+
+# "use" resources governed by group rules (besides profiles).
 _RULE_GOVERNED = frozenset(
     {
         RESOURCE_SKILL,
         RESOURCE_MCP_SERVER,
         RESOURCE_NATIVE_TOOL_GROUP,
-        RESOURCE_CAPABILITY,
+        RESOURCE_CHAT_FEATURE,
     }
 )
 
@@ -116,8 +139,8 @@ def resolve_profile_for(principal: Principal, profile_name: str) -> str:
         logger.warning(
             "user %s denied access to private profile %s", principal.user_row_id, slug
         )
-        raise ProfileAccessDenied(profile_name, principal.profile_grants or [])
-    grants = principal.profile_grants
+        raise ProfileAccessDenied(profile_name, principal.allowed_ids("profile") or [])
+    grants = principal.allowed_ids("profile")
     if grants is None:
         return profile_name
     if slug in grants:
@@ -144,12 +167,8 @@ def filter_profiles(principal: Principal, profiles: Iterable[Any]) -> List[Any]:
 
 
 def _matches(resource_id: str, allowed: Sequence[str]) -> bool:
-    """True if ``resource_id`` is in ``allowed`` (exact or glob pattern)."""
-    if resource_id in allowed:
-        return True
-    return any(
-        ("*" in a or "?" in a) and fnmatch.fnmatchcase(resource_id, a) for a in allowed
-    )
+    """True if ``resource_id`` is one of the usable ids (exact match only)."""
+    return resource_id in allowed
 
 
 def filter_allowed(
@@ -198,13 +217,17 @@ def can(
     unknown resource types.
     """
     if resource_type == RESOURCE_ADMIN_SECTION:
-        return principal.is_superadmin
+        areas = admin_areas(principal)
+        if resource_id in (None, "*"):
+            return any(level_allows(lv, action) for lv in areas.values())
+        return level_allows(areas.get(resource_id), action)
     if resource_type == RESOURCE_PROFILE:
         if action != "use":
             return False
         if resource_id in (None, "*"):
             # "Can use at least one profile": unrestricted or non-empty grants.
-            return principal.profile_grants is None or bool(principal.profile_grants)
+            grants = principal.allowed_ids("profile")
+            return grants is None or bool(grants)
         return can_use_profile(principal, resource_id)
     if resource_type in _RULE_GOVERNED:
         if action != "use":
@@ -217,6 +240,50 @@ def can(
         return _matches(resource_id, allowed)
     logger.warning("can(): unknown resource type %r denied", resource_type)
     return False
+
+
+def can_use_feature(principal: Principal, feature: str) -> bool:
+    """True if the principal may use the chat-ui function ``feature`` (one of
+    ``CHAT_FEATURES``). Unrestricted principals always may; API keys act as
+    their owner. Checked by the ``/v1/me/*`` endpoints of private profiles,
+    scheduled jobs, WhatsApp and Telegram (``src/api/chat_features.py``)."""
+    return can(principal, "use", RESOURCE_CHAT_FEATURE, feature)
+
+
+def chat_features(principal: Principal) -> List[str]:
+    """The chat-ui functions the principal may use, in ``CHAT_FEATURES``
+    order (``/auth/me`` and ``/v1/me/access`` send it to chat-ui)."""
+    return [f for f in CHAT_FEATURES if can_use_feature(principal, f)]
+
+
+def admin_areas(principal: Principal) -> Dict[str, str]:
+    """Effective ``{permission: "write"}`` of the admin panel.
+
+    Super-admins get every area. Everybody else gets the areas allowed by one
+    of their groups and denied by none; identities without a ``users`` row
+    get none. API keys and internal calls never reach this with roles or
+    grants of their owner (see ``require_admin_role``).
+    """
+    if principal.is_superadmin:
+        return {a: LEVEL_WRITE for a in AREAS}
+    if not principal.exists:
+        return {}
+    return combine(principal.allowed_ids(RESOURCE_ADMIN_SECTION))
+
+
+def can_enter_admin_panel(principal: Principal) -> bool:
+    """True if the user may open the admin panel at all.
+
+    Super-admins always; others only when at least one admin area is granted
+    to them, directly or through a group. By default users have no area, so
+    they use only the chat UI. Identities without a ``users`` row (anonymous)
+    never enter.
+    """
+    if principal.is_superadmin:
+        return True
+    if not principal.exists:
+        return False
+    return bool(admin_areas(principal))
 
 
 def effective_permissions(principal: Principal) -> List[str]:
@@ -232,7 +299,9 @@ def effective_permissions(principal: Principal) -> List[str]:
             perms.append(f"{rt}:*:use")
         else:
             perms.extend(f"{rt}:{i}:use" for i in ids)
-    if principal.is_superadmin:
-        perms.append(f"{RESOURCE_ADMIN_SECTION}:*:read")
-        perms.append(f"{RESOURCE_ADMIN_SECTION}:*:write")
+    # Admin areas: "write" implies "read", so both strings are listed.
+    for area, level in sorted(admin_areas(principal).items()):
+        perms.append(f"{RESOURCE_ADMIN_SECTION}:{area}:read")
+        if level == LEVEL_WRITE:
+            perms.append(f"{RESOURCE_ADMIN_SECTION}:{area}:write")
     return perms

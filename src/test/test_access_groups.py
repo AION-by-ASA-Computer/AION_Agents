@@ -1,10 +1,11 @@
-"""Phase 1 of the access-control plan: user groups and access rules.
+"""Group-only allow / deny permissions (``src/access/store.py``).
 
-Covers the rule semantics ("no rule = no limit" per resource type, union of
-the subjects that have a rule, ``*`` and "nothing" rules, default-profile
-fallback order), the legacy ``user_profile_access`` compatibility, the
-``/admin/groups`` + ``/admin/users/{id}/...`` endpoints, principal cache
-invalidation on writes, user deletion cleanup and the Alembic data step.
+Covers the permission model (by default nothing, allow from any group,
+deny always wins, super-admins unrestricted and never in a group), the
+membership invariants (every normal user has a group, the system group
+"Nuovi utenti" cannot be deleted), the default-profile fallback, principal
+cache invalidation, the ``/admin/groups`` + ``/admin/users/{id}/...``
+endpoints, user creation / promotion / demotion and the Alembic data step.
 """
 
 from __future__ import annotations
@@ -26,7 +27,7 @@ P1, P2, P3 = "coding_workspace", "infra_sre", "data_agent"
 
 
 async def _setup(monkeypatch, tmp_path):
-    """Isolated SQLite DB with an admin and two plain users, no rules."""
+    """Isolated SQLite DB with a super-admin and two plain users, no groups."""
     monkeypatch.setenv("AION_DB_URL", f"sqlite+aiosqlite:///{tmp_path}/t.db")
     monkeypatch.setenv("AION_UNIFIED_DB", "1")
     monkeypatch.setenv("AION_DEFAULT_TENANT_ID", "default")
@@ -64,270 +65,256 @@ def _admin():
     )
 
 
-async def _group(slug: str, members=(), profiles=None):
+async def _group(slug: str, members=(), allow=None, deny=None, rt="profile"):
+    """Group with members and one rule on ``rt``."""
     g = await store.create_group(slug=slug, name=slug.title())
     if members:
         await store.set_members(g.id, list(members))
-    if profiles is not None:
-        await store.set_rules(store.SUBJECT_GROUP, g.id, {"profile": profiles})
+    if allow or deny:
+        await store.set_rules(g.id, {rt: {"allow": allow or [], "deny": deny or []}})
     return g
 
 
-# --- rule semantics ----------------------------------------------------------
+# --- permission model ----------------------------------------------------------
 
 
 @pytest.mark.anyio
-async def test_no_groups_no_rules_means_no_limit(monkeypatch, tmp_path):
-    """A new user (no group, no rule) can use every profile; a group without
-    rules changes nothing."""
+async def test_by_default_a_user_can_do_nothing(monkeypatch, tmp_path):
+    """No group / no allow -> nothing usable; super-admins are unrestricted."""
     await _setup(monkeypatch, tmp_path)
-    assert (await load_principal(ANNA)).profile_grants is None
-    await _group("empty", members=[ANNA])
-    p = await load_principal(ANNA)
-    assert p.profile_grants is None and p.groups == ("empty",)
-
-
-@pytest.mark.anyio
-async def test_group_rule_limits_members_only(monkeypatch, tmp_path):
-    """A group's profile rule applies to its members and nobody else."""
-    await _setup(monkeypatch, tmp_path)
-    await _group("sales", members=[ANNA], profiles=[P1])
-    assert (await load_principal(ANNA)).profile_grants == (P1,)
-    assert (await load_principal(BRUNO)).profile_grants is None
-
-
-@pytest.mark.anyio
-async def test_union_of_groups_with_a_rule(monkeypatch, tmp_path):
-    """Union across groups that have a rule; groups without one do not count;
-    a ``*`` rule lifts the limit."""
-    await _setup(monkeypatch, tmp_path)
-    await _group("a", members=[ANNA], profiles=[P1])
-    await _group("b", members=[ANNA], profiles=[P2])
-    await _group("c", members=[ANNA])  # no profile rule
-    assert set((await load_principal(ANNA)).profile_grants) == {P1, P2}
-    await _group("all", members=[ANNA], profiles=["*"])
-    assert (await load_principal(ANNA)).profile_grants is None
-
-
-@pytest.mark.anyio
-async def test_nothing_rule_blocks_every_profile(monkeypatch, tmp_path):
-    """``[]`` is a rule granting no profile: even the default one is denied."""
-    await _setup(monkeypatch, tmp_path)
-    await _group("none", members=[ANNA], profiles=[])
-    p = await load_principal(ANNA)
-    assert p.profile_grants == ()
+    anna = await load_principal(ANNA)
+    assert anna.profile_grants == () and anna.allowed_ids("skill") == ()
     with pytest.raises(ProfileAccessDenied):
-        resolve_profile_for(p, "aion_std")
-    rules = await store.get_rules(
-        store.SUBJECT_GROUP, (await store.list_groups())[0].id
-    )
-    assert rules == {"profile": []}
+        resolve_profile_for(anna, P1)
+    boss = await load_principal(ADMIN)
+    assert boss.allowed_ids("profile") is None and boss.allowed_ids("skill") is None
 
 
 @pytest.mark.anyio
-async def test_fallback_prefers_direct_rule_then_groups(monkeypatch, tmp_path):
-    """The default profile falls back to the user's direct rule first."""
+async def test_allow_from_any_group_and_deny_always_wins(monkeypatch, tmp_path):
+    """Allowed by one group -> usable; denied by any group -> never usable."""
     await _setup(monkeypatch, tmp_path)
-    await _group("g", members=[ANNA], profiles=[P1])
-    await store.set_rules(store.SUBJECT_USER, ANNA, {"profile": [P2]})
-    p = await load_principal(ANNA)
-    assert p.profile_grants == (P2, P1)
-    assert resolve_profile_for(p, "aion_std") == P2
+    await _group("sales", [ANNA, BRUNO], allow=[P1, P2])
+    await _group("interns", [BRUNO], deny=[P1])
+    await _group("ops", [ANNA], allow=[P3], rt="skill")
+
+    anna = await load_principal(ANNA)
+    assert anna.profile_grants == (P1, P2)
+    assert anna.allowed_ids("skill") == (P3,)
+    bruno = await load_principal(BRUNO)
+    assert bruno.profile_grants == (P2,)
+    assert bruno.denied["profile"] == (P1,)
+    # Allow and deny inside the same group: stored as deny only.
+    g = await _group("mixed", [ANNA])
+    await store.set_rules(g.id, {"profile": {"allow": [P2], "deny": [P2]}})
+    assert await store.get_rules(g.id) == {"profile": {"allow": [], "deny": [P2]}}
+    assert (await load_principal(ANNA)).profile_grants == (P1,)
 
 
 @pytest.mark.anyio
-async def test_legacy_rows_still_count_and_are_replaced_on_write(monkeypatch, tmp_path):
-    """``user_profile_access`` rows act as a direct rule until rewritten."""
-    sm = await _setup(monkeypatch, tmp_path)
-    from src.data.models import UserProfileAccess
-
-    async with sm() as session:
-        session.add(
-            UserProfileAccess(user_id=ANNA, tenant_id="default", profile_slug=P3)
-        )
-        await session.commit()
-    assert (await load_principal(ANNA)).profile_grants == (P3,)
-    await store.set_rules(store.SUBJECT_USER, ANNA, {"profile": None})
-    assert (await load_principal(ANNA)).profile_grants is None
-    async with sm() as session:
-        assert await session.get(UserProfileAccess, 1) is None
+async def test_default_profile_falls_back_to_first_allowed(monkeypatch, tmp_path):
+    """Asking for ``aion_std`` without access -> first allowed profile, in
+    group membership order; nothing allowed -> denied."""
+    await _setup(monkeypatch, tmp_path)
+    await _group("first", [ANNA], allow=[P2])
+    await _group("second", [ANNA], allow=[P1])
+    assert resolve_profile_for(await load_principal(ANNA), "aion_std") == P2
+    with pytest.raises(ProfileAccessDenied):
+        resolve_profile_for(await load_principal(BRUNO), "aion_std")
 
 
-# --- cache invalidation ------------------------------------------------------
+@pytest.mark.anyio
+async def test_membership_invariants(monkeypatch, tmp_path):
+    """Every normal user keeps a group; super-admins never join one; the
+    system group cannot be deleted or get another slug."""
+    await _setup(monkeypatch, tmp_path)
+    g = await _group("sales", [ANNA])
+    with pytest.raises(store.SuperadminNotAllowed):
+        await store.set_members(g.id, [ANNA, ADMIN])
+    with pytest.raises(store.SuperadminNotAllowed):
+        await store.set_user_groups(ADMIN, [g.id])
+    with pytest.raises(store.GroupRequired):
+        await store.set_user_groups(ANNA, [])
+    with pytest.raises(store.GroupRequired) as exc:
+        await store.set_members(g.id, [])
+    assert exc.value.user_ids == [ANNA]
+    with pytest.raises(store.GroupRequired):
+        await store.delete_group(g.id)
+
+    default_id = await store.ensure_default_group()
+    await store.set_user_groups(ANNA, [g.id, default_id])
+    await store.set_members(g.id, [])  # Anna still has "Nuovi utenti"
+    await store.delete_group(g.id)
+    with pytest.raises(store.SystemGroupProtected):
+        await store.delete_group(default_id)
+    with pytest.raises(store.SystemGroupProtected):
+        await store.update_group(default_id, slug="other")
+    listed = {x.slug: x for x in await store.list_groups()}
+    assert listed[store.DEFAULT_GROUP_SLUG].is_system
 
 
 @pytest.mark.anyio
 async def test_writes_invalidate_member_principals(monkeypatch, tmp_path):
-    """Rule, membership and group deletion changes apply at the next request
-    even with a long cache TTL."""
-    monkeypatch.setenv("AION_ACCESS_CACHE_TTL_SEC", "300")
+    """Rule and membership writes apply at once (cached principals dropped)."""
     await _setup(monkeypatch, tmp_path)
-    g = await _group("ops", members=[ANNA])
-    assert (await load_principal(ANNA)).profile_grants is None  # cached
-    await store.set_rules(store.SUBJECT_GROUP, g.id, {"profile": [P1]})
+    g = await _group("sales", [ANNA], allow=[P1])
     assert (await load_principal(ANNA)).profile_grants == (P1,)
-    await store.set_members(g.id, [BRUNO])
-    assert (await load_principal(ANNA)).profile_grants is None
-    assert (await load_principal(BRUNO)).profile_grants == (P1,)
-    await store.delete_group(g.id)
-    assert (await load_principal(BRUNO)).profile_grants is None
+    await store.set_rules(g.id, {"profile": {"allow": [P2]}})
+    assert (await load_principal(ANNA)).profile_grants == (P2,)
+    await store.set_rules(g.id, {"profile": None})
+    assert (await load_principal(ANNA)).profile_grants == ()
 
 
-# --- admin API ---------------------------------------------------------------
+# --- admin API -------------------------------------------------------------------
 
 
 @pytest.mark.anyio
-async def test_admin_api_group_lifecycle_and_effective_access(monkeypatch, tmp_path):
-    """Create, populate, restrict, inspect and delete a group via the API."""
+async def test_admin_api_rules_validation_and_effective_access(monkeypatch, tmp_path):
+    """Rules are validated against the catalogue; effective access says which
+    group allows or denies each resource."""
     await _setup(monkeypatch, tmp_path)
     from src.api import admin_groups as api
 
     auth = _admin()
     g = await api.create_group(api.GroupCreate(slug="sales", name="Sales"), auth=auth)
-    with pytest.raises(HTTPException) as exc:
-        await api.create_group(api.GroupCreate(slug="sales", name="X"), auth=auth)
-    assert exc.value.status_code == 409
-    with pytest.raises(HTTPException) as exc:
-        await api.create_group(api.GroupCreate(slug="Bad Slug!", name="X"), auth=auth)
-    assert exc.value.status_code == 422
-
-    await api.set_group_members(g["id"], api.MembersUpdate(user_ids=[ANNA]), auth=auth)
-    with pytest.raises(HTTPException) as exc:
-        await api.set_group_members(
-            g["id"], api.MembersUpdate(user_ids=["ghost"]), auth=auth
-        )
-    assert exc.value.status_code == 422
-
-    await api.set_group_rules(
-        g["id"], api.RulesUpdate(rules={"profile": [P1]}), auth=auth
+    i = await api.create_group(
+        api.GroupCreate(slug="interns", name="Interns"), auth=auth
     )
-    for bad in ({"profile": ["no_such_profile"]}, {"capability": ["x"]}):
+    await api.set_group_members(g["id"], api.MembersUpdate(user_ids=[ANNA]), auth=auth)
+    await api.set_group_members(i["id"], api.MembersUpdate(user_ids=[ANNA]), auth=auth)
+
+    for bad in (
+        {"profile": api.RuleIn(allow=["no_such_profile"])},
+        {"admin_section": api.RuleIn(allow=["profiles:write"])},
+        {"capability": api.RuleIn(allow=["x"])},
+    ):
         with pytest.raises(HTTPException) as exc:
             await api.set_group_rules(g["id"], api.RulesUpdate(rules=bad), auth=auth)
         assert exc.value.status_code == 422
 
-    detail = await api.get_group(g["id"])
-    assert detail["member_count"] == 1 and detail["members"][0]["identifier"] == "anna"
-    assert detail["rules"] == {"profile": [P1]}
-
+    await api.set_group_rules(
+        g["id"],
+        api.RulesUpdate(
+            rules={
+                "profile": api.RuleIn(allow=[P1, P2]),
+                "admin_section": api.RuleIn(allow=["profiles"]),
+            }
+        ),
+        auth=auth,
+    )
+    await api.set_group_rules(
+        i["id"], api.RulesUpdate(rules={"profile": api.RuleIn(deny=[P1])}), auth=auth
+    )
     eff = await api.get_effective_access(ANNA)
-    prof = eff["access"]["profile"]
-    assert prof["limited"] and prof["allowed"] == [P1]
-    assert [s["kind"] for s in prof["sources"]] == ["user", "group"]
-    assert prof["sources"][0]["rule"] is None
-
-    eff_bruno = await api.get_effective_access(BRUNO)
-    assert eff_bruno["access"]["profile"] == {
-        "limited": False,
-        "allowed": None,
-        "sources": [{"kind": "user", "id": BRUNO, "name": None, "rule": None}],
+    items = {x["id"]: x for x in eff["access"]["profile"]["items"]}
+    assert items[P1] == {
+        "id": P1,
+        "allowed_by": ["Sales"],
+        "denied_by": ["Interns"],
+        "state": "denied",
     }
+    assert items[P2]["state"] == "allowed"
+    assert eff["access"]["profile"]["allowed"] == [P2]
+    assert eff["access"]["admin_section"]["allowed"] == ["profiles"]
+    assert (await api.get_effective_access(ADMIN))["superadmin"] is True
 
-    await api.delete_group(g["id"], auth=auth)
-    assert (await load_principal(ANNA)).profile_grants is None
+    # Membership errors become 409 with the affected users.
     with pytest.raises(HTTPException) as exc:
-        await api.get_group(g["id"])
-    assert exc.value.status_code == 404
-
-
-@pytest.mark.anyio
-async def test_admin_api_user_groups_and_rules(monkeypatch, tmp_path):
-    """User-side endpoints: replace groups, direct rules, audit entries."""
-    sm = await _setup(monkeypatch, tmp_path)
-    from sqlalchemy import select
-
-    from src.api import admin_groups as api
-    from src.data.models import AuditLog
-
-    auth = _admin()
-    g1 = await _group("one", profiles=[P1])
-    g2 = await _group("two", profiles=[P2])
-    await api.set_user_groups(
-        ANNA, api.UserGroupsUpdate(group_ids=[g1.id, g2.id]), auth=auth
-    )
-    assert [g["slug"] for g in (await api.get_user_groups(ANNA))["items"]] == [
-        "one",
-        "two",
-    ]
-    with pytest.raises(HTTPException) as exc:
-        await api.set_user_groups(
-            ANNA, api.UserGroupsUpdate(group_ids=["nope"]), auth=auth
+        await api.set_group_members(
+            g["id"], api.MembersUpdate(user_ids=[ADMIN]), auth=auth
         )
-    assert exc.value.status_code == 422
-
-    await api.set_user_rules(ANNA, api.RulesUpdate(rules={"profile": [P3]}), auth=auth)
-    assert (await api.get_user_rules(ANNA))["rules"] == {"profile": [P3]}
-    assert set((await load_principal(ANNA)).profile_grants) == {P1, P2, P3}
-
+    assert exc.value.detail["code"] == "superadmin_no_groups"
     with pytest.raises(HTTPException) as exc:
-        await api.get_user_rules("ghost")
-    assert exc.value.status_code == 404
-
-    async with sm() as session:
-        ops = set((await session.execute(select(AuditLog.operation))).scalars())
-    assert {"user.groups.update", "user.rules.update"} <= ops
+        await api.set_user_groups(ANNA, api.UserGroupsUpdate(group_ids=[]), auth=auth)
+    assert exc.value.detail["code"] == "group_required"
+    default = next(x for x in (await api.list_groups())["items"] if x["is_system"])
+    with pytest.raises(HTTPException) as exc:
+        await api.delete_group(default["id"], auth=auth)
+    assert exc.value.detail["code"] == "system_group"
 
 
 @pytest.mark.anyio
-async def test_legacy_profiles_endpoint_is_a_shim(monkeypatch, tmp_path):
-    """``/admin/users/{id}/profiles`` reads/writes the direct profile rule;
-    an empty list removes the rule (legacy "all profiles")."""
+async def test_user_creation_promotion_and_demotion(monkeypatch, tmp_path):
+    """A new normal user needs a group; super-admins get none; a promotion
+    drops the groups and a demotion puts the user in "Nuovi utenti"."""
     await _setup(monkeypatch, tmp_path)
-    from src.api.admin import (
-        UserProfilesUpdate,
-        get_user_profiles,
-        update_user_profiles,
-    )
+    from src.api.admin import UserCreate, UserUpdate, create_user, update_user
 
-    await update_user_profiles(
-        ANNA, UserProfilesUpdate(allowed_profiles=[P1]), auth=_admin()
+    g = await _group("sales")
+    with pytest.raises(HTTPException) as exc:
+        await create_user(
+            UserCreate(identifier="mario", email="m@x.io"), request=None, auth=_admin()
+        )
+    assert exc.value.detail == {"code": "group_required"}
+    res = await create_user(
+        UserCreate(identifier="mario", email="m@x.io", group_ids=[g.id]),
+        request=None,
+        auth=_admin(),
     )
-    assert (await get_user_profiles(ANNA)) == {"allowed_profiles": [P1]}
-    assert (await load_principal(ANNA)).profile_grants == (P1,)
-    await update_user_profiles(
-        ANNA, UserProfilesUpdate(allowed_profiles=[]), auth=_admin()
+    assert [x.id for x in await store.list_user_groups(res["id"])] == [g.id]
+    root = await create_user(
+        UserCreate(identifier="root2", email="r@x.io", roles=["admin"]),
+        request=None,
+        auth=_admin(),
     )
-    assert (await load_principal(ANNA)).profile_grants is None
+    assert await store.list_user_groups(root["id"]) == []
+
+    await update_user(res["id"], UserUpdate(roles=["admin"]), auth=_admin())
+    assert await store.list_user_groups(res["id"]) == []
+    await update_user(res["id"], UserUpdate(roles=[]), auth=_admin())
+    assert [x.slug for x in await store.list_user_groups(res["id"])] == [
+        store.DEFAULT_GROUP_SLUG
+    ]
 
 
 @pytest.mark.anyio
 async def test_delete_user_access_cleans_memberships(monkeypatch, tmp_path):
-    """Deleting a user removes memberships and direct rules."""
+    """Deleting a user drops their memberships."""
     await _setup(monkeypatch, tmp_path)
-    g = await _group("g", members=[ANNA, BRUNO])
-    await store.set_rules(store.SUBJECT_USER, ANNA, {"profile": [P1]})
+    g = await _group("sales", [ANNA, BRUNO])
     await store.delete_user_access(ANNA)
     assert await store.list_member_ids(g.id) == [BRUNO]
-    assert await store.get_rules(store.SUBJECT_USER, ANNA) == {}
 
 
 # --- Alembic data step -------------------------------------------------------
 
 
 @pytest.mark.anyio
-async def test_migration_copies_legacy_profile_access(monkeypatch, tmp_path):
-    """j8g9m0e038 copies ``user_profile_access`` rows into ``access_grants``
-    as direct user rules, in order, and is idempotent."""
+async def test_migration_resets_rules_and_assigns_default_group(monkeypatch, tmp_path):
+    """m1j2p3h041 deletes the old rules, creates "Nuovi utenti", removes
+    super-admins from groups and gives every other user a group."""
     sm = await _setup(monkeypatch, tmp_path)
     from alembic.operations import Operations
     from alembic.runtime.migration import MigrationContext
-    from sqlalchemy import create_engine, select
+    from sqlalchemy import create_engine, func, select
 
-    from src.data.models import AccessGrant, UserProfileAccess
+    from src.data.models import AccessGrant, UserGroupMember, UserProfileAccess
 
+    g = await _group("sales", [ANNA], allow=[P1])
     async with sm() as session:
-        for slug in (P2, P1):
-            session.add(
-                UserProfileAccess(user_id=ANNA, tenant_id="default", profile_slug=slug)
+        # Old-model leftovers: personal rule, legacy allow-list, admin member.
+        session.add(
+            AccessGrant(
+                tenant_id="default",
+                subject_type="user",
+                subject_id=BRUNO,
+                resource_type="profile",
+                resource_id=P1,
+                action="use",
             )
+        )
+        session.add(
+            UserProfileAccess(user_id=BRUNO, tenant_id="default", profile_slug=P2)
+        )
+        session.add(UserGroupMember(group_id=g.id, user_id=ADMIN, tenant_id="default"))
         await session.commit()
 
     mod = importlib.import_module(
-        "migrations.versions.j8g9m0e038_user_groups_access_grants"
+        "migrations.versions.m1j2p3h041_group_allow_deny_rules"
     )
     sync_engine = create_engine(f"sqlite:///{tmp_path}/t.db")
     try:
-        for _ in range(2):  # second run must not duplicate rows
+        for _ in range(2):  # idempotent
             with sync_engine.begin() as conn:
                 with Operations.context(MigrationContext.configure(conn)):
                     mod.upgrade()
@@ -335,37 +322,101 @@ async def test_migration_copies_legacy_profile_access(monkeypatch, tmp_path):
         sync_engine.dispose()
 
     async with sm() as session:
-        rows = (
-            (await session.execute(select(AccessGrant).order_by(AccessGrant.id)))
-            .scalars()
-            .all()
-        )
-    assert [
-        (r.subject_type, r.subject_id, r.resource_type, r.resource_id) for r in rows
-    ] == [
-        ("user", ANNA, "profile", P2),
-        ("user", ANNA, "profile", P1),
+        assert (await session.execute(select(func.count(AccessGrant.id)))).scalar() == 0
+        assert (
+            await session.execute(select(func.count(UserProfileAccess.id)))
+        ).scalar() == 0
+    assert [x.slug for x in await store.list_user_groups(ANNA)] == ["sales"]
+    assert [x.slug for x in await store.list_user_groups(BRUNO)] == [
+        store.DEFAULT_GROUP_SLUG
     ]
-    assert (await load_principal(ANNA)).profile_grants == (P2, P1)
+    assert await store.list_user_groups(ADMIN) == []
+    assert (await load_principal(BRUNO)).profile_grants == ()
 
 
 @pytest.mark.anyio
-async def test_principal_falls_back_when_group_tables_are_missing(
-    monkeypatch, tmp_path
-):
-    """A database not migrated yet (no group tables) must not break every
-    request: the legacy per-user allowlist still applies."""
+async def test_principal_without_group_tables_gets_nothing(monkeypatch, tmp_path):
+    """A database not migrated yet (no group tables) must not break requests:
+    the user simply gets nothing."""
     sm = await _setup(monkeypatch, tmp_path)
     from sqlalchemy import text
 
-    from src.data.models import UserProfileAccess
-
     async with sm() as session:
-        session.add(
-            UserProfileAccess(user_id=ANNA, tenant_id="default", profile_slug=P1)
-        )
         for table in ("access_grants", "user_group_members", "user_groups"):
             await session.execute(text(f"DROP TABLE {table}"))
         await session.commit()
     p = await load_principal(ANNA)
-    assert p.profile_grants == (P1,) and p.groups == ()
+    assert p.profile_grants == () and p.groups == ()
+
+
+@pytest.mark.anyio
+async def test_group_slug_is_derived_from_the_name(monkeypatch, tmp_path):
+    """The admin-ui never sends a slug: it is derived from the name (accents
+    folded) and made unique with a numeric suffix."""
+    await _setup(monkeypatch, tmp_path)
+    from src.api import admin_groups as api
+
+    auth = _admin()
+    first = await api.create_group(api.GroupCreate(name="Vendite Nord è"), auth=auth)
+    second = await api.create_group(api.GroupCreate(name="Vendite Nord è"), auth=auth)
+    assert first["slug"] == "vendite-nord-e"
+    assert second["slug"] == "vendite-nord-e-2"
+    odd = await api.create_group(api.GroupCreate(name="!!!"), auth=auth)
+    assert odd["slug"] == "group"
+
+
+@pytest.mark.anyio
+async def test_rule_conflicts_list_items_and_affected_users(monkeypatch, tmp_path):
+    """An item allowed by one group and denied by another group of the same
+    user is reported with the groups involved and the affected users; groups
+    without shared members are not a conflict."""
+    await _setup(monkeypatch, tmp_path)
+    await _group("sales", [ANNA, BRUNO], allow=[P1, P2])
+    await _group("interns", [BRUNO], deny=[P1])
+    await _group("audit", [], deny=[P2])  # no member in common: no conflict
+
+    items = await store.rule_conflicts()
+    assert items == [
+        {
+            "resource_type": "profile",
+            "resource_id": P1,
+            "allowed_by": ["Sales"],
+            "denied_by": ["Interns"],
+            "users": [{"id": BRUNO, "identifier": "bruno", "display_name": None}],
+        }
+    ]
+    from src.api import admin_groups as api
+
+    assert (await api.get_rule_conflicts())["items"] == items
+
+
+@pytest.mark.anyio
+async def test_members_can_edit_flag_controls_own_group_edits(monkeypatch, tmp_path):
+    """A member with the access area cannot edit their own group unless the
+    group has ``members_can_edit``; they still cannot add themself anywhere."""
+    await _setup(monkeypatch, tmp_path)
+    monkeypatch.setenv("AION_ADMIN_PASSWORD_AUTH", "1")
+    from src.api import admin_groups as api
+    from src.api.auth_login import ChatAuthIdentity
+
+    anna = ChatAuthIdentity(
+        user_row_id=ANNA, identifier="anna", via="chat_token", roles=[]
+    )
+    own = await _group("team", [ANNA, BRUNO], allow=["access"], rt="admin_section")
+    rules = api.RulesUpdate(rules={"profile": api.RuleIn(allow=[P1])})
+    with pytest.raises(HTTPException) as exc:
+        await api.set_group_rules(own.id, rules, auth=anna)
+    assert exc.value.detail["reason"] == "own_group"
+
+    await api.update_group(
+        own.id, api.GroupUpdate(members_can_edit=True), auth=_admin()
+    )
+    assert (await api.get_group(own.id))["members_can_edit"] is True
+    await api.set_group_rules(own.id, rules, auth=anna)
+    other = await _group("other", [BRUNO])  # Bruno keeps a group when removed below
+    await api.set_group_members(own.id, api.MembersUpdate(user_ids=[ANNA]), auth=anna)
+    with pytest.raises(HTTPException) as exc:
+        await api.set_group_members(
+            other.id, api.MembersUpdate(user_ids=[BRUNO, ANNA]), auth=anna
+        )
+    assert exc.value.detail["reason"] == "own_group"

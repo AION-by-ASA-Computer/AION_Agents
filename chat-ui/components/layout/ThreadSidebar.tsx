@@ -210,7 +210,7 @@ export function ThreadSidebar({
   const activeParentId = parentLookup?.id === currentId ? parentLookup.parentId : null;
   // Account data comes from the shared current-user context (one /auth/me
   // fetch for the whole app, reloaded on "aion-profile-updated").
-  const { user: me, isAdmin } = useCurrentUser();
+  const { user: me, isAdmin, hasFeature } = useCurrentUser();
   const profileLabel = me?.display_name || me?.identifier || userId;
   const profileSubtitle = me?.email || me?.identifier || "";
   const avatarUrl = me?.metadata?.avatar_url || "";
@@ -300,8 +300,12 @@ export function ThreadSidebar({
   }> = [
       { section: "chat", href: chatHomeHref, icon: MessageSquare, label: t("sidebar.chat") },
       { section: "integrations", href: "/integrations", icon: Plug, label: t("sidebar.integrations") },
-      { section: "schedules", href: "/schedules", icon: Clock, label: t("sidebar.schedules") },
-      // Private agent profiles (access control Phase 3).
+      // Own scheduled jobs: only with the `schedules` chat feature (group rule).
+      ...(hasFeature("schedules")
+        ? [{ section: "schedules" as const, href: "/schedules", icon: Clock, label: t("sidebar.schedules") }]
+        : []),
+      // Private agent profiles (access control Phase 3). Always listed: existing
+      // profiles stay usable/deletable even without the `private_profiles` feature.
       { section: "profiles", href: "/profiles", icon: UserRound, label: t("sidebar.my_profiles") },
     ];
 
