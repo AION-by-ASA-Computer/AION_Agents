@@ -130,6 +130,12 @@ flowchart LR
 All services talk to each other on the internal bridge network `aion_net`.
 Only Caddy exposes ports 80/443 to the customer.
 
+Extra modules on the same domain (e.g. AION Meets on `/meets` and `/meets-api`)
+bring their own routes as `*.caddy` files in `docker/caddy/sites.d/`, which the
+Caddyfile imports before the chat-ui catch-all: adding a module never edits the
+Caddyfile. Copy the snippet there, attach the module's containers to `aion_net`
+and reload Caddy. Details in `docker/caddy/sites.d/README.md`.
+
 ## Containerized components
 
 | Container  | Base image          | Notes                                       |
@@ -311,6 +317,7 @@ docker/
 ├── Dockerfile.admin-ui    # Next.js standalone + basePath=/admin
 ├── Dockerfile.website     # Docusaurus build + nginx static
 ├── Caddyfile              # path-based routing + SSE-friendly /api/*
+├── caddy/sites.d/         # extra modules' routes (*.caddy, e.g. AION Meets), imported by the Caddyfile
 └── nginx-website.conf     # cache headers for Docusaurus assets
 
 docker-compose.yml         # production: caddy + 4 apps + redis

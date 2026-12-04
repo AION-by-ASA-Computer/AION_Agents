@@ -305,3 +305,7 @@ evals/agent_smoke_tests/outputs/*
 # Tunnel Cloudflare temporaneo (scripts/whatsapp-tunnel.sh)
 .aion-tunnel/
 aion-agent/
+
+# Snippet Caddy dei moduli (es. AION Meets): appartengono all'installazione,
+# il repo tiene solo la cartella e il suo README (docker/caddy/sites.d/README.md)
+docker/caddy/sites.d/*.caddy

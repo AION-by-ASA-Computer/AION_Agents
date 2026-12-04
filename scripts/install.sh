@@ -821,6 +821,9 @@ print(json.dumps({
                 echo "[warning] Impossibile aggiornare $SRC per ${NEXT_REF} — si usa la versione esistente."
             fi
         done
+        # Il nuovo compose monta docker/caddy/sites.d (rotte dei moduli): va
+        # creata sulle installazioni che non l'hanno, senza toccarne il contenuto.
+        mkdir -p docker/caddy/sites.d
 
         # 7b. Immagine del backend per il container di migrazione:
         #     build dal clone (hop locale) oppure pull da GHCR.
@@ -1113,6 +1116,10 @@ fetch ".env.example" ".env.example"
 fetch "scripts/setup-podman-sandbox.sh" "scripts/setup-podman-sandbox.sh"
 fetch "scripts/setup_podman_sandbox.py" "scripts/setup_podman_sandbox.py"
 chmod +x scripts/setup-podman-sandbox.sh
+# Cartella delle rotte Caddy dei moduli (es. AION Meets), montata da compose.
+# Creata qui perché sia dell'utente: se la creasse Docker al bind mount,
+# su Linux sarebbe di root e copiarci uno snippet richiederebbe sudo.
+mkdir -p docker/caddy/sites.d
 
 echo "[ok] Files downloaded."
 

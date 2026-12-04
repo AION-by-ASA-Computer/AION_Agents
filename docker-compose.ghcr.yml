@@ -34,6 +34,9 @@ services:
       LETS_ENCRYPT_EMAIL: ${LETS_ENCRYPT_EMAIL:-admin@example.com}
     volumes:
       - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      # Rotte dei moduli aggiuntivi (es. AION Meets), importate dal Caddyfile.
+      # Gli aggiornamenti non toccano questa cartella: i file dei moduli restano.
+      - ./docker/caddy/sites.d:/etc/caddy/sites.d:ro
       - caddy_data:/data
       - caddy_config:/config
     networks: [ aion_net ]

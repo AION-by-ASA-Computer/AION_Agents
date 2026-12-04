@@ -6,6 +6,11 @@
 #   /docs/*   -> website Docusaurus (baseUrl="/docs/" baked nell'immagine)
 #   /         -> chat-ui Next.js
 #
+# Moduli aggiuntivi (es. AION Meets su /meets e /meets-api) portano le proprie
+# rotte come file *.caddy in docker/caddy/sites.d/, importati qui sotto prima
+# del catch-all verso chat-ui: aggiungere un modulo non richiede di modificare
+# questo file. Vedi docker/caddy/sites.d/README.md.
+#
 # Variabili attese:
 #   {$DOMAIN}              -> hostname pubblico (es. cliente.example.com)
 #   {$LETS_ENCRYPT_EMAIL}  -> contatto ACME per Let's Encrypt
@@ -62,6 +67,12 @@
 	handle /admin* {
 		reverse_proxy admin-ui:3870
 	}
+
+	# --- Moduli aggiuntivi ------------------------------------------------
+	# Snippet *.caddy montati da docker/caddy/sites.d/ (vedi README lì).
+	# Devono stare PRIMA del catch-all qui sotto, altrimenti chat-ui risponde
+	# anche ai loro path. Cartella vuota = nessun modulo, Caddy parte lo stesso.
+	import /etc/caddy/sites.d/*.caddy
 
 	# --- Chat UI (root) ---------------------------------------------------
 	handle {
