@@ -19,6 +19,7 @@ from . import (
     voice,
     me_telegram,
     telegram_webhook,
+    tools_web,
 )
 from src.api.cron_user import router as cron_user_router
 
@@ -30,6 +31,7 @@ api_v1_router.include_router(query_memory.router, tags=["v1-query-memory"])
 api_v1_router.include_router(project_memory.router, tags=["v1-project-memory"])
 api_v1_router.include_router(user_memory.router, tags=["v1-user-memory"])
 api_v1_router.include_router(files.router, tags=["v1-files"])
+api_v1_router.include_router(tools_web.router)
 api_v1_router.include_router(steps.router, tags=["v1-steps"])
 api_v1_router.include_router(mcp_integrations.router, tags=["v1-mcp-integrations"])
 api_v1_router.include_router(runtime_settings.router)
