@@ -4,7 +4,10 @@ Service accounts are non-human ``users`` rows (``account_type='service'``)
 used by integrations to call AION with API keys. Only admins manage them and
 their keys: the service account itself can never log in or create keys. The
 router is included by ``src/api/admin.py`` under the ``/admin`` router, so every
-route inherits ``require_admin_role`` (API keys are always refused there).
+route inherits ``require_admin_role``. A service-account key only reaches
+``/admin/*`` when it carries the ``admin:areas`` scope and its account's groups
+grant the area (see ``service_key_allows``); this router itself is never open
+to keys.
 
 Data helpers live in ``src/data/service_accounts.py``; key views and policy
 checks are shared with ``/v1/me/api-keys`` via ``src/api/auth/api_key_view.py``.
@@ -30,7 +33,7 @@ from src.api.auth.api_key_view import (
     serialize_key,
     validated_scopes,
 )
-from src.api.auth.scopes import Scope
+from src.api.auth.scopes import ALLOWED_SERVICE_SCOPES, Scope
 from src.api.auth_login import ChatAuthIdentity, require_admin_role
 from src.data import api_keys as api_keys_db
 from src.data import service_accounts as svc
@@ -342,7 +345,7 @@ async def list_service_account_keys(account_id: str) -> Dict[str, Any]:
         u = await _load_or_404(session, account_id)
         rows = await api_keys_db.list_user_keys(session, u.id)
         active = await api_keys_db.count_active(session, u.id)
-        policy = key_policy(u, active)
+        policy = key_policy(u, active, ALLOWED_SERVICE_SCOPES)
     return {"policy": policy, "keys": [serialize_key(r, now) for r in rows]}
 
 
@@ -359,7 +362,7 @@ async def create_service_account_key(
     account is disabled (the key just won't authenticate until re-enabled).
     """
     tenant = _tenant_id()
-    scopes = validated_scopes(body.scopes)
+    scopes = validated_scopes(body.scopes, ALLOWED_SERVICE_SCOPES)
     async with get_async_session_maker()() as session:
         u = await _load_or_404(session, account_id)
         active = await api_keys_db.count_active(session, u.id)

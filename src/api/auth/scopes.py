@@ -4,6 +4,10 @@ class Scope:
     CHAT = "chat"
     FILES_READ = "files:read"
     FILES_WRITE = "files:write"
+    # Service accounts only: lets the key call the ``/admin/*`` routes of the
+    # delegable areas the account's groups grant (``service_key_allows`` in
+    # ``src/access/admin_areas.py``). Never assignable to personal keys.
+    ADMIN_AREAS = "admin:areas"
 
 
 # Scope assegnabili a una API key personale. Nessuno scope apre ``/admin/*``:
@@ -16,3 +20,7 @@ ALLOWED_USER_SCOPES: tuple[str, ...] = (
     Scope.FILES_READ,
     Scope.FILES_WRITE,
 )
+
+# Scope assegnabili a una chiave di un account di servizio: quelli utente piu'
+# ``admin:areas`` (opt-in esplicito: senza, la chiave non apre mai ``/admin/*``).
+ALLOWED_SERVICE_SCOPES: tuple[str, ...] = (*ALLOWED_USER_SCOPES, Scope.ADMIN_AREAS)

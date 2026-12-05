@@ -54,21 +54,34 @@ def serialize_key(row: ApiKey, now: datetime) -> dict:
     }
 
 
-def key_policy(user: User, active: int) -> dict:
-    """Key policy of the owner as shown to clients (limits + allowed scopes)."""
+def key_policy(
+    user: User, active: int, allowed_scopes: Iterable[str] = ALLOWED_USER_SCOPES
+) -> dict:
+    """Key policy of the owner as shown to clients (limits + allowed scopes).
+
+    ``allowed_scopes`` defaults to the personal-key scopes; service accounts
+    pass ``ALLOWED_SERVICE_SCOPES`` (adds ``admin:areas``).
+    """
     return {
         "enabled": bool(user.can_create_api_keys),
         "max_keys": int(user.max_api_keys),
         "active_count": active,
         "max_ttl_days": int(user.api_key_max_ttl_days),
-        "allowed_scopes": list(ALLOWED_USER_SCOPES),
+        "allowed_scopes": list(allowed_scopes),
     }
 
 
-def validated_scopes(scopes: Iterable[str]) -> List[str]:
-    """Deduplicate and check scopes; 422 ``invalid_scopes`` on unknown ones."""
+def validated_scopes(
+    scopes: Iterable[str], allowed: Iterable[str] = ALLOWED_USER_SCOPES
+) -> List[str]:
+    """Deduplicate and check scopes; 422 ``invalid_scopes`` on unknown ones.
+
+    ``allowed`` is the scope set of the key owner type: personal keys never
+    accept ``admin:areas``, service-account keys do.
+    """
+    permitted = set(allowed)
     out = sorted(set(scopes))
-    invalid = [s for s in out if s not in ALLOWED_USER_SCOPES]
+    invalid = [s for s in out if s not in permitted]
     if invalid:
         raise HTTPException(
             422,

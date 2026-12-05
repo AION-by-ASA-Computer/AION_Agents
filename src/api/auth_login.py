@@ -914,8 +914,53 @@ async def _resolve_api_key_identity(
 # --- Admin role guard -------------------------------------------------------
 
 
+async def _admin_identity(
+    authorization: Optional[str] = Header(None),
+    x_api_key: Optional[str] = Header(None, alias="X-Api-Key"),
+    x_chat_ui_secret: Optional[str] = Header(None, alias="X-AION-Chat-Ui-Secret"),
+    access_token: Optional[str] = Query(None),
+) -> ChatAuthIdentity:
+    """Identity dependency of ``require_admin_role``.
+
+    Like ``require_chat_auth``, but an API key is accepted when it carries the
+    ``admin:areas`` scope (service accounts only; the scope is stripped from
+    any other key by ``authenticate_api_key``). A key without it keeps the
+    historical ``403 api_key_not_allowed``. Which routes the key may then
+    call is decided by ``require_admin_role``, never here.
+    """
+    from src.api.auth.scopes import Scope
+
+    try:
+        return await _resolve_chat_identity(
+            authorization,
+            x_api_key,
+            x_chat_ui_secret,
+            access_token,
+            enforce_user_gates=True,
+            api_key_scopes=(Scope.ADMIN_AREAS,),
+        )
+    except HTTPException as exc:
+        detail = exc.detail
+        if (
+            exc.status_code == 403
+            and isinstance(detail, dict)
+            and detail.get("code") == "missing_scope"
+        ):
+            raise HTTPException(
+                403,
+                detail={
+                    "code": "api_key_not_allowed",
+                    "message": (
+                        "This endpoint does not accept API keys without the "
+                        f"{Scope.ADMIN_AREAS} scope"
+                    ),
+                },
+            ) from exc
+        raise
+
+
 async def require_admin_role(
-    ctx: ChatAuthIdentity = Depends(require_chat_auth),
+    ctx: ChatAuthIdentity = Depends(_admin_identity),
     request: Request = None,  # type: ignore[assignment]
 ) -> ChatAuthIdentity:
     """Guard of every ``/admin/*`` router (admin panel permissions, Phase 5).
@@ -929,8 +974,11 @@ async def require_admin_role(
 
     - ``AION_ADMIN_PASSWORD_AUTH=0`` (dev escape hatch): no check at all.
     - Anonymous callers: 401.
-    - API keys and the internal BFF secret never inherit their owner's roles
-      or areas: only chat tokens can use the admin panel.
+    - The internal BFF secret never inherits roles or areas. API keys never
+      inherit their owner's roles either; the only keys that reach ``/admin``
+      are those of service accounts holding the ``admin:areas`` scope, limited
+      to the delegable areas (``SERVICE_KEY_AREAS``) their groups grant
+      (``_service_key_guard``); writes are audited with the account as actor.
     - Called without a request (direct calls in tests / helpers): super-admin.
 
     Endpoints also use it as a parameter dependency to get the caller's
@@ -963,6 +1011,9 @@ async def require_admin_role(
             path = path[len(root) :]
         requirement = route_requirement(request.method, path)
 
+    if ctx.via == "api_key":
+        return await _service_key_guard(ctx, request)
+
     principal = await _admin_principal(ctx)
     if _admin_allowed(principal, requirement):
         return ctx
@@ -988,9 +1039,94 @@ async def _admin_principal(ctx: ChatAuthIdentity):
 
     from src.access.principal import Principal, load_principal
 
-    if ctx.via != "chat_token" or not ctx.user_row_id:
+    from src.api.auth.scopes import Scope
+
+    # Service-account keys with ``admin:areas`` get the group grants of their
+    # account (roles stay empty: a key is never a super-admin).
+    is_admin_key = ctx.via == "api_key" and Scope.ADMIN_AREAS in (ctx.scopes or [])
+    if (ctx.via != "chat_token" and not is_admin_key) or not ctx.user_row_id:
         return Principal(user_row_id=ctx.user_row_id, roles=tuple(ctx.roles or []))
     return replace(await load_principal(ctx.user_row_id), roles=tuple(ctx.roles or []))
+
+
+async def _service_key_guard(
+    ctx: ChatAuthIdentity, request: Optional[Request]
+) -> ChatAuthIdentity:
+    """Authorize one ``/admin/*`` request made with a service-account key.
+
+    Deny by default: the key must carry ``admin:areas``, the route must map to
+    a delegable area (``service_key_allows``) and the account's groups must
+    grant it. Every refusal is a 403 ``permission_denied``. Permitted writes
+    are recorded in ``audit_log`` with the account as actor (see
+    ``_audit_service_key_write``).
+    """
+    from src.access.admin_areas import service_key_allows, service_key_requirement
+    from src.access.policy import admin_areas
+    from src.api.auth.scopes import Scope
+
+    deny = HTTPException(
+        403,
+        detail={"code": "permission_denied", "message": "Admin permission required"},
+    )
+    if request is None or Scope.ADMIN_AREAS not in (ctx.scopes or []):
+        raise deny
+    path = request.scope.get("path") or request.url.path
+    root = request.scope.get("root_path") or ""
+    if root and path.startswith(root):
+        path = path[len(root) :]
+    requirement = service_key_requirement(request.method, path)
+    principal = await _admin_principal(ctx)
+    if principal.is_superadmin or not service_key_allows(
+        requirement, admin_areas(principal)
+    ):
+        if requirement is not None and requirement.kind == "area":
+            deny.detail["areas"] = list(requirement.areas)
+            deny.detail["action"] = requirement.action
+        raise deny
+    if requirement is not None and requirement.action == "write":
+        await _audit_service_key_write(ctx, request, path, requirement)
+    return ctx
+
+
+async def _audit_service_key_write(
+    ctx: ChatAuthIdentity, request: Request, path: str, requirement
+) -> None:
+    """Record a permitted service-key write in ``audit_log`` (best effort).
+
+    Written when the request is authorized, before the endpoint runs, so it
+    also covers writes the endpoint later refuses on validation. The actor is
+    the service account (``svc-<slug>``); the payload carries method, path,
+    area, key id and, for ``POST`` bodies, only the target ``slug`` / ``name``
+    (never instructions or any other content).
+    """
+    from src.data.audit import record_admin_action
+
+    target: Optional[str] = None
+    if request.method.upper() == "POST":
+        try:
+            body = await request.json()
+            if isinstance(body, dict):
+                raw = body.get("slug") or body.get("name")
+                target = str(raw)[:200] if raw else None
+        except Exception:  # not JSON / empty body: no target to record
+            target = None
+    if target is None:
+        # ``/admin/profiles/<name>`` style paths carry the target themselves.
+        parts = [p for p in path.strip("/").split("/") if p]
+        target = parts[2][:200] if len(parts) > 2 else None
+    await record_admin_action(
+        tenant_id=(os.getenv("AION_DEFAULT_TENANT_ID") or "default").strip(),
+        actor=ctx.identifier,
+        operation="admin.service_key.write",
+        resource_type=requirement.areas[0] if requirement.areas else None,
+        resource_id=target,
+        payload={
+            "method": request.method.upper(),
+            "path": path,
+            "api_key_id": ctx.api_key_id,
+            "via": "api_key",
+        },
+    )
 
 
 async def admin_caller_areas(ctx: ChatAuthIdentity) -> Optional[Dict[str, str]]:

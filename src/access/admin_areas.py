@@ -317,3 +317,58 @@ def route_requirement(method: str, path: str) -> Optional[Requirement]:
         if rx.match(clean):
             return Requirement(kind, areas, action or _method_action(method))
     return None
+
+
+# --- service-account API keys ---------------------------------------------------
+
+# Areas a service-account API key (scope ``admin:areas``) may reach, with the
+# highest level each allows. Deliberately narrower than the people's table:
+# only the agent-authoring areas are delegable to automation, ``mcp`` is read
+# only (it never installs servers or reads secrets), and every other area
+# (accounts, groups, sign-in, service accounts, settings, channels, ...) stays
+# closed to keys whatever the groups grant. The key also needs the group grant
+# of its account for the area, exactly as a person does.
+SERVICE_KEY_AREAS: Dict[str, str] = {
+    AREA_PROFILES: LEVEL_WRITE,
+    AREA_SKILLS: LEVEL_WRITE,
+    AREA_MCP: LEVEL_READ,
+}
+
+
+def service_key_requirement(method: str, path: str) -> Optional[Requirement]:
+    """Requirement of an admin request made with a service-account key.
+
+    Same table as for people, with one exception: ``GET /admin/profiles`` (the
+    profile list) is open to every panel user for people, but a key has no
+    panel, so it is mapped to the ``profiles`` area. Everything else that is
+    not an area route (panel pages, super-admin only, unmapped) yields a
+    requirement no key can satisfy.
+    """
+    clean = "/" + path.strip("/")
+    if method.upper() == "GET" and clean == "/admin/profiles":
+        return Requirement(KIND_AREA, (AREA_PROFILES,), LEVEL_READ)
+    return route_requirement(method, path)
+
+
+def service_key_allows(
+    requirement: Optional[Requirement], granted: Dict[str, str]
+) -> bool:
+    """True if a key whose account holds the permissions ``granted`` may make
+    a request needing ``requirement``.
+
+    Every area listed by the route must be delegable to keys (a shared-read
+    route that also serves e.g. settings stays closed), and at least one of
+    them must be granted to the account at the needed action and within the
+    key cap of ``SERVICE_KEY_AREAS``.
+    """
+    if requirement is None or requirement.kind != KIND_AREA:
+        return False
+    if not requirement.areas or any(
+        a not in SERVICE_KEY_AREAS for a in requirement.areas
+    ):
+        return False
+    return any(
+        level_allows(granted.get(a), requirement.action)
+        and level_allows(SERVICE_KEY_AREAS[a], requirement.action)
+        for a in requirement.areas
+    )
