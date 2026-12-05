@@ -281,7 +281,9 @@ def test_exchange_nonexistent_and_disabled_user(env):
     from src.data.models import User
 
     reg = _register(env)
+    # Two assertions: each is single-use, one per scenario below.
     assertion = _assertion(env)
+    assertion2 = _assertion(env)
 
     async def _disable():
         async with get_async_session_maker()() as s:
@@ -297,7 +299,7 @@ def test_exchange_nonexistent_and_disabled_user(env):
             await s.commit()
 
     env["call"](_delete)
-    assert _exchange(env, reg["token"], assertion).status_code in (403, 404)
+    assert _exchange(env, reg["token"], assertion2).status_code in (403, 404)
 
 
 def test_exchange_profiles_are_intersection_with_user_access(env):
@@ -409,3 +411,54 @@ def test_obo_models_limited_to_app_profiles(env):
     res = env["client"].get("/v1/models", headers=_bearer(obo))
     assert res.status_code == 200
     assert {m["id"] for m in res.json()["data"]} <= {"aion_std"}
+
+
+# ----------------------------------------------------- narrowing / replay / limits
+
+
+def test_assertion_is_single_use(env):
+    """The same assertion cannot be exchanged twice (replay -> 401)."""
+    reg = _register(env)
+    assertion = _assertion(env)
+    assert _exchange(env, reg["token"], assertion).status_code == 200
+    res = _exchange(env, reg["token"], assertion)
+    assert res.status_code == 401
+    assert res.json()["detail"]["code"] == "assertion_replayed"
+
+
+def test_obo_scope_narrowing_applies_to_live_tokens(env):
+    """Removing a scope from the app disables it on already issued tokens."""
+    c = env["client"]
+    reg = _register(env)
+    obo = _exchange(env, reg["token"], _assertion(env)).json()["access_token"]
+    assert c.get("/v1/models", headers=_bearer(obo)).status_code == 200
+    res = c.patch(
+        f"/admin/apps/{reg['id']}",
+        headers=env["admin"],
+        json={"allowed_scopes": ["data:bridge"]},
+    )
+    assert res.status_code == 200, res.text
+    assert c.get("/v1/models", headers=_bearer(obo)).status_code == 403
+
+
+def test_obo_group_narrowing_applies_to_live_tokens(env):
+    """Adding a group restriction the user does not meet kills live tokens."""
+    c = env["client"]
+    reg = _register(env)
+    obo = _exchange(env, reg["token"], _assertion(env)).json()["access_token"]
+    assert c.get("/v1/models", headers=_bearer(obo)).status_code == 200
+    res = c.patch(
+        f"/admin/apps/{reg['id']}",
+        headers=env["admin"],
+        json={"allowed_groups": ["hr"]},
+    )
+    assert res.status_code == 200, res.text
+    assert c.get("/v1/models", headers=_bearer(obo)).status_code == 403
+
+
+def test_exchange_rate_limited(env, monkeypatch):
+    """/v1/apps/token is throttled (429) once the per-minute budget is spent."""
+    monkeypatch.setenv("AION_APP_TOKEN_RATE_LIMIT_PER_MIN", "2")
+    reg = _register(env)
+    codes = [_exchange(env, reg["token"], "aionasr.x.y").status_code for _ in range(4)]
+    assert 429 in codes

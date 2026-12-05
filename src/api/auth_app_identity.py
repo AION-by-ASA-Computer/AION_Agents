@@ -20,13 +20,14 @@ import re
 from typing import Dict, List, Optional
 from urllib.parse import quote
 
-from fastapi import APIRouter, Header, HTTPException, Query, Response
+from fastapi import APIRouter, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
 from src.api.auth_login import verify_chat_token
 from src.auth import app_identity as ai
 from src.data.audit import record_admin_action
 from src.data.user_password import get_roles
+from src.runtime.redis_client import rate_limiter_check
 
 logger = logging.getLogger("aion.api.auth_app_identity")
 
@@ -94,7 +95,8 @@ async def verify(
         if gate:
             raise gate
         user = await ai.load_user(user_row_id)
-        assert user is not None
+        if user is None:
+            raise ai.AppAuthError(403, "user_unknown", "User not available")
         groups: List[str] = get_roles(user)
 
         app_row = None
@@ -133,19 +135,38 @@ class AppTokenRequest(BaseModel):
     ttl_sec: Optional[int] = Field(None, ge=30, le=3600)
 
 
+def _client_ip(request: Request) -> str:
+    fwd = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+    if fwd:
+        return fwd
+    return request.client.host if request.client else "unknown"
+
+
+async def _rate_limit(bucket: str) -> None:
+    """Fixed-window limit (``AION_APP_TOKEN_RATE_LIMIT_PER_MIN``, default 60)."""
+    limit = max(1, int(os.getenv("AION_APP_TOKEN_RATE_LIMIT_PER_MIN", "60")))
+    allowed, *_ = await rate_limiter_check(bucket, limit, 60)
+    if not allowed:
+        raise HTTPException(429, detail={"code": "rate_limited"})
+
+
 @token_router.post("/token")
 async def exchange_token(
     body: AppTokenRequest,
+    request: Request,
     authorization: Optional[str] = Header(None),
 ) -> Dict[str, object]:
     """On-behalf-of exchange: app credential + user assertion -> OBO token."""
     _require_enabled()
+    # Throttle per client first (credential guessing), then per app below.
+    await _rate_limit(f"appobo:ip:{_client_ip(request)}")
     cred = ""
     if authorization and authorization.lower().startswith("bearer "):
         cred = authorization.split(" ", 1)[1].strip()
     app_row = None
     try:
         app_row = await ai.authenticate_app(cred)
+        await _rate_limit(f"appobo:app:{app_row.id}")
         result = await ai.exchange_assertion(
             app_row, body.assertion, scopes=body.scopes, ttl_sec=body.ttl_sec
         )

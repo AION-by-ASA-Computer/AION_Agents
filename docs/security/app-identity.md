@@ -45,31 +45,48 @@ Caddy:
 app.example.com {
   forward_auth backend:8001 {
     uri /auth/verify?app=crm
-    copy_headers X-AION-User-Id X-AION-User-Identifier X-AION-User-Email X-AION-User-Name X-AION-User-Groups X-AION-App-Assertion
+    copy_headers X-AION-User-Id X-AION-User-Identifier X-AION-User-Email X-AION-User-Name X-AION-User-Groups X-AION-App X-AION-App-Assertion
   }
   reverse_proxy crm:3000
 }
 ```
 
-nginx:
+`forward_auth` removes any client-sent header it copies, so a client cannot
+inject `X-AION-*` values. Make sure the list covers every `X-AION-*` header the
+upstream trusts.
+
+nginx (every `X-AION-*` header is **set** from the verify response, so a value
+sent by the client is always overwritten, even when empty):
 
 ```nginx
 location / {
   auth_request /_aion_verify;
-  auth_request_set $aion_user $upstream_http_x_aion_user_id;
-  auth_request_set $aion_asr  $upstream_http_x_aion_app_assertion;
-  proxy_set_header X-AION-User-Id $aion_user;
-  proxy_set_header X-AION-App-Assertion $aion_asr;
+  auth_request_set $aion_id    $upstream_http_x_aion_user_id;
+  auth_request_set $aion_ident $upstream_http_x_aion_user_identifier;
+  auth_request_set $aion_email $upstream_http_x_aion_user_email;
+  auth_request_set $aion_name  $upstream_http_x_aion_user_name;
+  auth_request_set $aion_grp   $upstream_http_x_aion_user_groups;
+  auth_request_set $aion_app   $upstream_http_x_aion_app;
+  auth_request_set $aion_asr   $upstream_http_x_aion_app_assertion;
+  proxy_set_header X-AION-User-Id         $aion_id;
+  proxy_set_header X-AION-User-Identifier $aion_ident;
+  proxy_set_header X-AION-User-Email      $aion_email;
+  proxy_set_header X-AION-User-Name       $aion_name;
+  proxy_set_header X-AION-User-Groups     $aion_grp;
+  proxy_set_header X-AION-App             $aion_app;
+  proxy_set_header X-AION-App-Assertion   $aion_asr;
   proxy_pass http://crm:3000;
 }
 location = /_aion_verify {
   internal;
   proxy_pass http://backend:8001/auth/verify?app=crm;
   proxy_set_header Authorization $http_authorization;
+  proxy_pass_request_body off;
+  proxy_set_header Content-Length "";
 }
 ```
 
-The proxy must strip any client-supplied `X-AION-*` headers before forwarding.
+Any new `X-AION-*` header must be added to the list above; never forward a client-supplied one.
 
 ## Admin routes (`/admin/apps`, admin role)
 
@@ -90,14 +107,15 @@ Returns `access_token`, `token_type`, `expires_in`, `scope`, `profiles`,
 `user`. Rules:
 
 - `scopes` must be a subset of the app's granted scopes (403 `scope_not_allowed`).
-- The assertion must be unexpired and issued for **this** app.
+- The assertion must be unexpired, issued for **this** app and **unused**: it is single-use (`jti` replay cache, 401 `assertion_replayed`). The user must still satisfy the app's group restriction.
 - The user is re-checked (exists, active); `profiles` = app profiles ∩ the
   user's own access rules (groups) (403 `no_profiles_available` if empty). The
   token can never exceed what the real user may do.
 
 The OBO token is validated on **every** request: signature, expiry, app still
 active, credential version unchanged (rotate/revoke/disable kill it at once),
-user still active. It is accepted only by endpoints guarded by
+user still active and still in the app's allowed groups, and scopes intersected
+with the app's *current* grant (narrowing applies to live tokens at once). It is accepted only by endpoints guarded by
 `require_chat_scope` for a scope it carries (e.g. `chat`); `require_chat_auth`
 and `/admin/*` refuse it. Chat and OpenAI-compatible endpoints also enforce the
 app's profile list.
@@ -115,16 +133,16 @@ signing key or by calling AION.
 | Variable | Default | Purpose |
 |---|---|---|
 | `AION_APP_IDENTITY_ENABLED` | `0` | master switch (routes return 404 when off) |
-| `AION_APP_ASSERTION_TTL_SEC` | `120` | user assertion lifetime |
-| `AION_APP_OBO_TTL_SEC` | `900` | maximum OBO token lifetime |
+| `AION_APP_ASSERTION_TTL_SEC` | `60` | user assertion lifetime |
+| `AION_APP_OBO_TTL_SEC` | `600` | maximum OBO token lifetime |
+| `AION_APP_TOKEN_RATE_LIMIT_PER_MIN` | `60` | `/v1/apps/token` requests/min, per IP and per app |
 
 Signing uses `AION_CHAT_AUTH_SECRET`; without it the exchange returns 503.
 
 ## Limitations / follow-ups
 
-- Assertions are short-lived but not single-use.
+- The assertion replay cache is in-process (the backend runs a single worker); horizontal scaling would need a shared store.
 - No cookie/redirect session flow for browsers; the proxy forwards the Bearer token.
 - No dedicated external-user account type and no per-app roles.
-- No rate limiting on `/v1/apps/token`.
 - OBO tokens are not accepted on `/v1/integrations` (MCP credential management);
   agent runs started through chat use the user's own MCP connections.

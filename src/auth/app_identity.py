@@ -248,8 +248,29 @@ def issue_assertion(*, user_row_id: str, app: AppIdentityApp) -> str:
             "ver": app.token_version,
             "iat": now,
             "exp": now + assertion_ttl_sec(),
+            # Unique id so the exchange can refuse a replayed assertion.
+            "jti": secrets.token_hex(12),
         },
     )
+
+
+# jti -> expiry (epoch). Makes assertions single-use. In-process on purpose: the
+# backend runs with a single worker (see CLAUDE.md), and the check-and-set below
+# is atomic there, unlike a get-then-set against Redis.
+_USED_ASSERTIONS: Dict[str, int] = {}
+
+
+def consume_assertion(claims: Dict[str, Any]) -> bool:
+    """Mark an assertion as used; ``False`` if it was already exchanged."""
+    now = int(time.time())
+    # Drop expired entries so the cache stays bounded by the assertion TTL.
+    for jti in [j for j, exp in _USED_ASSERTIONS.items() if exp <= now]:
+        _USED_ASSERTIONS.pop(jti, None)
+    jti = str(claims.get("jti") or "")
+    if not jti or jti in _USED_ASSERTIONS:
+        return False
+    _USED_ASSERTIONS[jti] = int(claims.get("exp", now)) + 1
+    return True
 
 
 def verify_assertion(token: str) -> Dict[str, Any]:
@@ -297,6 +318,14 @@ async def user_gate_error(tenant_id: str, user_row_id: str) -> Optional[AppAuthE
         logger.warning("app identity gate check failed: %s", exc)
         return AppAuthError(503, "gate_check_failed")
     return None
+
+
+def user_in_app_groups(app: AppIdentityApp, user: User) -> bool:
+    """Group gate of an app: empty allow-list = any authenticated user."""
+    from src.data.user_password import get_roles
+
+    allowed = set(json_list(app.allowed_groups_json))
+    return not allowed or bool(allowed & set(get_roles(user)))
 
 
 async def load_user(user_row_id: str) -> Optional[User]:
@@ -350,12 +379,19 @@ async def exchange_assertion(
             401, "token_invalid", "Assertion predates credential rotation"
         )
 
+    # Single use: a captured assertion cannot be exchanged twice.
+    if not consume_assertion(claims):
+        raise AppAuthError(401, "assertion_replayed", "Assertion already used")
+
     user_row_id = str(claims["sub"])
     gate = await user_gate_error(app.tenant_id, user_row_id)
     if gate:
         raise gate
     user = await load_user(user_row_id)
-    assert user is not None  # guaranteed by the gate check above
+    if user is None:
+        raise AppAuthError(403, "user_unknown", "User not available")
+    if not user_in_app_groups(app, user):
+        raise AppAuthError(403, "app_access_denied", "Not allowed for app")
 
     granted = set(json_list(app.allowed_scopes_json))
     requested = list(dict.fromkeys(scopes)) if scopes else sorted(granted)
@@ -436,6 +472,11 @@ async def authenticate_obo(token: str) -> OboPrincipal:
     if gate:
         raise gate
     user = await load_user(user_row_id)
+    if user is None:
+        raise AppAuthError(403, "user_unknown", "User not available")
+    # Narrowing the app (groups, scopes) takes effect on already issued tokens.
+    if not user_in_app_groups(app, user):
+        raise AppAuthError(403, "app_access_denied", "Not allowed for app")
     live = await effective_profiles(app, user_row_id)
     token_prf = [str(p) for p in claims.get("prf", [])]
     if ANY_PROFILE in live:
@@ -446,9 +487,15 @@ async def authenticate_obo(token: str) -> OboPrincipal:
         profiles = [p for p in token_prf if p in live]
     return OboPrincipal(
         user_row_id=user_row_id,
-        identifier=user.identifier if user else str(claims.get("uid", "")),
+        identifier=user.identifier,
         app_id=app.id,
         app_slug=app.slug,
-        scopes=[s for s in claims.get("scp", []) if s in APP_SCOPES],
+        # Token scopes ∩ the app's *current* grant: removing a scope from the
+        # app disables it on live tokens immediately.
+        scopes=[
+            s
+            for s in claims.get("scp", [])
+            if s in APP_SCOPES and s in set(json_list(app.allowed_scopes_json))
+        ],
         profiles=profiles,
     )
