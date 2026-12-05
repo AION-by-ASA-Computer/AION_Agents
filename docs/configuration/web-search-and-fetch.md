@@ -96,6 +96,22 @@ The instance must have the output `format=json` enabled (see [SearXNG API docume
 - `./scripts/setup-aion-env.sh` (wizard): optional **Web search** block after OCR.
 - `./scripts/upgrade-aion.sh`: append of missing keys via `upgrade_core.py` (`_ensure_web_search_env_keys`), visible with `--dry-run`.
 
+## Integration API (`/v1/tools/web-*`)
+
+Extensions such as AION Apps can search and read the web through AION Agents with **the same providers, fallback order and allow-lists** configured above, so the admin sets them up once. Provider keys never leave AION Agents. Nothing is configured separately for this API.
+
+| Endpoint | Body | Response |
+|---|---|---|
+| `POST /v1/tools/web-search` | `{query, max_results?, restrict_hosts?}` | `{provider, results: [{title, url, snippet, provider}]}` |
+| `POST /v1/tools/web-fetch` | `{url, max_chars?}` | `{url, mode, chars, truncated, text}` (cleaned, truncated text) |
+| `GET /v1/tools/web-search/availability` | — | `200` `{any_enabled, enabled, default_provider}`; `404 web_search_not_configured` if no provider is enabled (404, not 503: the endpoint is a probe, an unconfigured provider is not a server fault) |
+
+**Authentication.** `X-Api-Key` (or Bearer) with the dedicated scope `tools:web`; deny by default (`403 missing_scope` without it). Create the key from chat-ui or, for integrations, as a service account key in Admin → Service accounts (see [API keys](../security/api-keys.md)).
+
+**Fetch safety (SSRF).** Only `http`/`https`, no credentials in the URL, ports 80/443 (`AION_TOOLS_WEB_FETCH_PORTS`). The host is resolved by the server and every address must be public: loopback, private, link-local (cloud metadata `169.254.169.254`), CGNAT, multicast, reserved, NAT64 (`64:ff9b::/96`) and IPv4-compatible (`::/96`) forms are refused, as are IPv4-mapped IPv6 addresses whose embedded IPv4 is non-public (`400 blocked_address`). The connection is pinned to the validated IP (no DNS rebinding), redirects are followed manually (max 5) and re-checked at each hop, and the org allow-list (`AION_WEB_SEARCH_ALLOWED_HOSTS`) and `AION_WEB_FETCH_ALLOWLIST_REGEX` apply to the URL and every redirect. Only `gzip`/`deflate` content encodings are accepted and decompression is capped at the byte limit (bomb-safe). Size and time are bounded by `AION_WEB_FETCH_MAX_BYTES` and `AION_WEB_FETCH_TIMEOUT_SEC`; env proxies are ignored. PDFs and binary content answer `415`.
+
+**Rate limit and audit.** `AION_TOOLS_WEB_RATE_LIMIT_PER_MIN` calls per key (default 30, `429` + `Retry-After`; in-process, the backend runs a single worker). Each call writes an `audit_log` row (`tools.web_search` / `tools.web_fetch`) with query length, provider, result count or target host and outcome — never the key, the query text or the full URL.
+
 ## Legal notes
 
 Respect ToS of providers and target sites; the tool does not replace human judgment on what is lawful to scrape in a given context.

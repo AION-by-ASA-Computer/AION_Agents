@@ -1703,6 +1703,97 @@ class PasswordSetupToken(Base):
     consumed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
 
 
+class Extension(Base):
+    """Registered extension of AION Agents, e.g. AION Apps (migration i7n8o9p037).
+
+    Agents is the control plane; an extension is a separate product (own URL)
+    that is shown in the navigation and acts on Agents through a dedicated
+    service account. The row never holds a secret: the extension's API key
+    lives in ``api_keys`` (hash only) and is shown once at pairing time.
+    """
+
+    __tablename__ = "extensions"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("tenants.id"), nullable=False
+    )
+    # Stable machine name; also the suffix of the service account (svc-ext-<slug>).
+    slug: Mapped[str] = mapped_column(String(64), nullable=False)
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    url: Mapped[str] = mapped_column(String(512), nullable=False)
+    # Lucide icon name or a short emoji; rendered by the UIs, never fetched.
+    icon: Mapped[Optional[str]] = mapped_column(String(64))
+    # pending (registered, not paired) | active | disabled
+    status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="pending", server_default="pending"
+    )
+    # Who sees the navigation entry: "admins" or "all" (signed-in users).
+    visible_to: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="admins", server_default="admins"
+    )
+    # Service account created at pairing; SET NULL if an admin deletes it.
+    service_account_id: Mapped[Optional[str]] = mapped_column(
+        String(64), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    # Scopes minted into the extension key at pairing/rotation (JSON list).
+    scopes_json: Mapped[str] = mapped_column(
+        "scopes", Text, nullable=False, default="[]", server_default="[]"
+    )
+    created_by: Mapped[Optional[str]] = mapped_column(String(256))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    paired_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        Index("ux_extensions_tenant_slug", "tenant_id", "slug", unique=True),
+    )
+
+
+class ExtensionPairingCode(Base):
+    """One-time pairing code issued by an admin for an extension (migration i7n8o9p037).
+
+    Only the SHA-256 of the secret part is stored. A code is single use, short
+    lived and burns after ``max_attempts`` wrong guesses.
+    """
+
+    __tablename__ = "extension_pairing_codes"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("tenants.id"), nullable=False
+    )
+    extension_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("extensions.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    # Public lookup part of the code (``aionpair_<prefix>_<secret>``).
+    prefix: Mapped[str] = mapped_column(String(16), nullable=False)
+    code_hash: Mapped[str] = mapped_column(String(128), nullable=False)
+    created_by: Mapped[Optional[str]] = mapped_column(String(256))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    used_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    attempts: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    max_attempts: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=5, server_default="5"
+    )
+    # Set when the code is invalidated early (admin revoke, too many attempts).
+    revoked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (Index("ux_ext_pairing_prefix", "prefix", unique=True),)
+
+
 class BrandingSettings(Base):
     """Tenant branding colours shown by chat-ui and admin-ui (migration b7r8n9d038).
 
