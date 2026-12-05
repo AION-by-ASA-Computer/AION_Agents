@@ -10,6 +10,7 @@ MODULES=(
   src/test/test_session_env.py
   src/test/test_session_sandbox_escape.py
   src/test/test_mcp_catalog_install.py
+  src/test/test_data_bridge.py
   src/test/test_data_git_tracking.py
   src/test/test_api_contract_routes.py
   src/test/test_api_contract_responses.py

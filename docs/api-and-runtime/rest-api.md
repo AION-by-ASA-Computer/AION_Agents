@@ -22,7 +22,7 @@ Required for managing conversations (`/v1/conversations/*`) and their related fi
   ```
   *(or via `Authorization: Bearer aion_..._...`)*
 - Each key belongs to a user, who creates it from chat-ui → Settings → API keys (see [User API keys](#user-api-keys) and [API keys](../security/api-keys.md)). The key acts **as its owner**: same conversations, same allowed profiles, never the `admin` role.
-- Keys have scopes: `chat`, `conversations:read`, `conversations:write`, `files:read`, `files:write`. Access is **deny by default**: an endpoint that does not explicitly accept API keys answers `403 api_key_not_allowed`; a key without the endpoint's scope gets `403 missing_scope`. The endpoint-to-scope map is in [API keys → Scopes](../security/api-keys.md#scopes).
+- Keys have scopes: `chat`, `conversations:read`, `conversations:write`, `files:read`, `files:write`, `connections:read`, `connections:call`. Access is **deny by default**: an endpoint that does not explicitly accept API keys answers `403 api_key_not_allowed`; a key without the endpoint's scope gets `403 missing_scope`. The endpoint-to-scope map is in [API keys → Scopes](../security/api-keys.md#scopes).
 - Keys are validated even when `AION_CHAT_PASSWORD_AUTH=0`.
 
 ### 2. Chat Authentication (User and BFF)

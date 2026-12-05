@@ -69,6 +69,8 @@ Unknown or legacy scopes stored on a key are ignored. `last_used_at` is updated 
 | `conversations:write` | `POST/PATCH/DELETE /chat-ui/conversations*`; `POST/PATCH/DELETE /v1/conversations*`, `POST` steps |
 | `files:read` | `/sessions/{id}/files`, `/sessions/{id}/download`; `GET /v1/conversations/{id}/files` |
 | `files:write` | `/sessions/{id}/upload`; file uploads under `/v1/conversations/{id}/files` |
+| `connections:read` | `GET /v1/connections`, `/v1/connections/{slug}/tools`, `/resources`, `/resources/read` (data bridge, see [Data bridge](../mcp/data-bridge.md)) |
+| `connections:call` | `POST /v1/connections/{slug}/tools/{tool}/call` (data bridge) |
 
 Every other endpoint **rejects** API keys with `403 api_key_not_allowed`, including user memory, MCP integrations and credentials, cron jobs, runtime settings, `/v1/me/api-keys` (a key cannot create keys) and the whole `/admin/*` router. There is no `admin` scope.
 
