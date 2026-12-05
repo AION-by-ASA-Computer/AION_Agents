@@ -25,7 +25,7 @@ from src.api.ownership import (
     claim_conversation_for_write,
     effective_user_id,
 )
-from src.api.profile_access import enforce_profile_access
+from src.api.profile_access import enforce_auth_profile_access
 from src.chart_queue import chart_queue
 from src.main import get_agent, set_event_loop
 from src.runtime.reasoning_effort import resolve_turn_reasoning
@@ -424,7 +424,7 @@ async def chat_prepare(
     uid = _resolve_chat_user_id(
         auth, body_user_id=body.user_id, x_aion_user_id=x_aion_user_id
     )
-    body.profile = await enforce_profile_access(auth.user_row_id, body.profile)
+    body.profile = await enforce_auth_profile_access(auth, body.profile)
     await assert_conversation_access(body.conversation_id, uid, allow_missing=True)
     dedupe_key = _prepare_dedupe_key(body.conversation_id, body.profile, uid)
 
@@ -620,7 +620,7 @@ async def chat_stream(
         body_user_id=body.user_id,
         x_aion_user_id=x_aion_user_id,
     )
-    body.profile = await enforce_profile_access(auth.user_row_id, body.profile)
+    body.profile = await enforce_auth_profile_access(auth, body.profile)
 
     from src.runtime.agent_mode_resolve import resolve_agent_mode
 
@@ -909,7 +909,7 @@ async def chat_sync(
         body_user_id=body.user_id,
         x_aion_user_id=x_aion_user_id,
     )
-    body.profile = await enforce_profile_access(auth.user_row_id, body.profile)
+    body.profile = await enforce_auth_profile_access(auth, body.profile)
     if (body.conversation_id or "").strip():
         try:
             conversation_id = normalize_session_id(body.conversation_id)

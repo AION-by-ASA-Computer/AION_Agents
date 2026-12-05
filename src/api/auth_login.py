@@ -617,6 +617,10 @@ class ChatAuthIdentity(BaseModel):
     # Solo per via="api_key": la chiave usata e i suoi scope (già filtrati).
     api_key_id: Optional[str] = None
     scopes: List[str] = Field(default_factory=list)
+    # Solo per via="app_obo" (issue #197): app terza che agisce per l'utente e
+    # profili che quell'app può raggiungere (``["*"]`` = nessun limite d'app).
+    app_id: Optional[str] = None
+    app_profiles: List[str] = Field(default_factory=list)
 
 
 # Lista di ruoli ottenuta dal contesto auth (le API key non hanno mai ruoli).
@@ -754,6 +758,15 @@ async def _resolve_chat_identity(
             api_key_raw = bearer
     if api_key_raw:
         return await _resolve_api_key_identity(api_key_raw, api_key_scopes)
+
+    # Token on-behalf-of di un'app terza (issue #197): validato SEMPRE (come le
+    # API key) e accettato solo da endpoint che dichiarano uno scope.
+    obo_raw = ""
+    if authorization and authorization.lower().startswith("bearer "):
+        obo_raw = authorization.split(" ", 1)[1].strip()
+    obo_raw = obo_raw or (access_token or "").strip()
+    if obo_raw.startswith("aionobo."):
+        return await _resolve_obo_identity(obo_raw, api_key_scopes)
 
     # 1. Auth NON richiesta -> identita' anonima (modalita' default user).
     if not password_auth_enabled():
@@ -908,6 +921,51 @@ async def _resolve_api_key_identity(
         roles=[],
         api_key_id=principal.api_key_id,
         scopes=list(principal.scopes),
+    )
+
+
+async def _resolve_obo_identity(
+    token: str, accepted_scopes: tuple[str, ...]
+) -> ChatAuthIdentity:
+    """Valida un token OBO di app terza (401) e lo scope richiesto (403).
+
+    Deny-by-default come le API key: gli endpoint senza scope dichiarato
+    (``require_chat_auth``, tutto ``/admin/*``) rispondono 403
+    ``app_token_not_allowed``. Vedi ``src/auth/app_identity.py``.
+    """
+    from src.auth import app_identity as ai
+
+    try:
+        principal = await ai.authenticate_obo(token)
+    except ai.AppAuthError as exc:
+        raise HTTPException(
+            exc.status, detail={"code": exc.code, "message": exc.message}
+        )
+    if not accepted_scopes:
+        raise HTTPException(
+            403,
+            detail={
+                "code": "app_token_not_allowed",
+                "message": "This endpoint does not accept app tokens",
+            },
+        )
+    if not any(sc in principal.scopes for sc in accepted_scopes):
+        raise HTTPException(
+            403,
+            detail={
+                "code": "missing_scope",
+                "scope": " | ".join(accepted_scopes),
+                "message": f"App token is missing scope {' or '.join(accepted_scopes)}",
+            },
+        )
+    return ChatAuthIdentity(
+        via="app_obo",
+        user_row_id=principal.user_row_id,
+        identifier=principal.identifier,
+        roles=[],  # l'app non eredita mai i ruoli (admin incluso) dell'utente
+        scopes=list(principal.scopes),
+        app_id=principal.app_id,
+        app_profiles=list(principal.profiles),
     )
 
 
