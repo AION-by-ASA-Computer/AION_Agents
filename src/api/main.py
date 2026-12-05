@@ -39,7 +39,7 @@ from .ownership import (
     claim_conversation_for_write,
     effective_user_id,
 )
-from .profile_access import enforce_profile_access
+from .profile_access import enforce_auth_profile_access
 from .web_search_params import normalize_web_search_restrict_hosts
 from src.version import __version__
 
@@ -579,6 +579,8 @@ from .admin_update import router as admin_update_router
 from .admin_smb import router as admin_smb_router
 from .auth_password_setup import router as auth_password_setup_router
 from .chat_ui import router as chat_ui_router
+from .auth_app_identity import token_router as app_token_router
+from .auth_app_identity import verify_router as app_verify_router
 
 app.include_router(auth_login_router)
 app.include_router(auth_mfa_router)
@@ -589,6 +591,8 @@ app.include_router(admin_smtp_router)
 app.include_router(admin_update_router)
 app.include_router(admin_smb_router)
 app.include_router(auth_password_setup_router)
+app.include_router(app_verify_router)
+app.include_router(app_token_router, prefix="/v1")
 app.include_router(chat_ui_router)
 
 
@@ -759,7 +763,7 @@ async def chat(
     user_id = effective_user_id(
         auth, header_user_id=x_aion_user_id, body_user_id=request.user_id
     )
-    request.profile = await enforce_profile_access(auth.user_row_id, request.profile)
+    request.profile = await enforce_auth_profile_access(auth, request.profile)
 
     from src.runtime.agent_mode_resolve import resolve_agent_mode
 

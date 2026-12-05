@@ -84,3 +84,33 @@ async def enforce_profile_access(user_row_id: Optional[str], profile_name: str) 
             "message": f"Profile '{profile_name}' is not allowed for this user",
         },
     )
+
+
+async def enforce_auth_profile_access(auth, profile_name: str) -> str:
+    """Come ``enforce_profile_access`` ma rispetta anche il limite dell'app.
+
+    Per un token OBO (``auth.via == "app_obo"``, issue #197) il profilo deve stare
+    nell'allowlist dell'app *e* in quella dell'utente reale; per ogni altra via
+    equivale a ``enforce_profile_access(auth.user_row_id, ...)``.
+    """
+    if getattr(auth, "via", None) == "app_obo":
+        app_profiles = list(getattr(auth, "app_profiles", []) or [])
+        if "*" not in app_profiles:
+            from src.agent_profile import ProfileNotFoundError, profile_manager
+
+            try:
+                slug = profile_manager.resolve_profile(profile_name).slug
+            except ProfileNotFoundError:
+                slug = profile_name
+            if slug not in app_profiles:
+                if slug == _DEFAULT_PROFILE_SLUG and app_profiles:
+                    profile_name = app_profiles[0]
+                else:
+                    logger.warning(
+                        "app %s denied access to profile %s", auth.app_id, slug
+                    )
+                    raise HTTPException(
+                        status_code=403,
+                        detail={"code": "profile_not_allowed", "profile": slug},
+                    )
+    return await enforce_profile_access(auth.user_row_id, profile_name)

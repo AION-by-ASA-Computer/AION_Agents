@@ -58,7 +58,9 @@ def effective_user_id(
         return sanitize_user_id(auth.identifier or auth.user_row_id)
     if header_identity_trusted(auth):
         return sanitize_user_id(body_user_id or header_user_id)
-    if auth.via == "api_key":
+    if auth.via in ("api_key", "app_obo"):
+        # La chiave (o il token OBO di un'app) agisce come l'utente reale: stesso
+        # principal del chat token, cosi' le conversazioni restano isolate per utente.
         # La chiave agisce come il proprietario: stesso principal del chat token.
         return sanitize_user_id(auth.identifier or auth.user_row_id)
     # Vie non previste (es. orch_secret): mai fidarsi dell'header.

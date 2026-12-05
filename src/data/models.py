@@ -145,6 +145,61 @@ class ApiKey(Base):
     __table_args__ = (Index("ux_api_keys_hash", "hash", unique=True),)
 
 
+class AppIdentityApp(Base):
+    """Third-party application registered to use AION identity (issue #197).
+
+    The app holds its own credential (``aionapp_<prefix>_<secret>``, only the
+    SHA-256 is stored) and can exchange a user assertion for a short-lived,
+    scope-limited on-behalf-of token. The credential never grants anything on
+    its own: no chat, no admin, no impersonation. See
+    ``docs/security/app-identity.md`` and ``src/auth/app_identity.py``.
+    """
+
+    __tablename__ = "app_identity_apps"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("tenants.id"), nullable=False
+    )
+    # Stable audience of the tokens issued for this app (``aud`` claim).
+    slug: Mapped[str] = mapped_column(String(64), nullable=False)
+    name: Mapped[str] = mapped_column(String(256), nullable=False)
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    # Display-only prefix; lookup goes through ``token_hash``.
+    token_prefix: Mapped[str] = mapped_column(String(16), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(128), nullable=False)
+    # Bumped on rotate/revoke: every assertion/OBO token minted before the bump
+    # (they embed the version) stops working immediately.
+    token_version: Mapped[int] = mapped_column(
+        Integer, default=1, server_default="1", nullable=False
+    )
+    # JSON lists. Scopes: subset of ``APP_SCOPES``. Profiles: slugs the app may
+    # reach (``["*"]`` = any profile of the user). Groups: roles a user needs to
+    # be let in by forward-auth (empty = any authenticated user).
+    allowed_scopes_json: Mapped[str] = mapped_column(
+        "allowed_scopes", Text, default="[]", server_default="[]", nullable=False
+    )
+    allowed_profiles_json: Mapped[str] = mapped_column(
+        "allowed_profiles", Text, default="[]", server_default="[]", nullable=False
+    )
+    allowed_groups_json: Mapped[str] = mapped_column(
+        "allowed_groups", Text, default="[]", server_default="[]", nullable=False
+    )
+    created_by: Mapped[Optional[str]] = mapped_column(String(256), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    rotated_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    last_used_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    # Reversible switch (credential kept) vs. permanent revocation.
+    disabled_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "slug", name="uq_app_identity_tenant_slug"),
+        Index("ux_app_identity_token_hash", "token_hash", unique=True),
+    )
+
+
 class Conversation(Base):
     __tablename__ = "conversations"
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
