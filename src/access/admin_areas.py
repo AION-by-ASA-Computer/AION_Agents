@@ -191,6 +191,8 @@ _RULES: Tuple[
 ] = (
     # Never delegable: one-click update of the whole stack.
     (None, r"/admin/update(/.*)?", _SUPER, (), None),
+    # Extension registry (pairing codes, service-account keys): never delegable.
+    (None, r"/admin/extensions(/.*)?", _SUPER, (), None),
     # Installing / removing MCP servers (Hub, market, integrity repair,
     # integrations catalogue) is reserved to super-admins: a delegated user
     # only configures the servers already installed and allowed to them.

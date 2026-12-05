@@ -156,3 +156,5 @@ curl -X POST -H "X-Api-Key: $AION_KEY" -H 'Content-Type: application/json' \
 - areas that stay closed even when granted;
 - revoked keys and disabled accounts;
 - the audit rows written for key writes.
+
+External apps that register in AION Agents get a dedicated service account (`svc-ext-<slug>`) through a one-time pairing code: see [Extensions](./extensions.md).

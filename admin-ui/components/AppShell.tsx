@@ -13,6 +13,7 @@ import { VersionUpdateBanner } from "@/components/VersionUpdateBanner";
 import { UpdateProgressOverlay } from "@/components/update/UpdateProgressOverlay";
 import { useT } from "@/lib/i18n/use-t";
 import { cn } from "@/lib/cn";
+import { ExtensionNavLinks } from "@/components/extensions/ExtensionNavLinks";
 import { isNavActive, itemLevel, navItemFor, visibleNav } from "@/lib/admin-nav";
 import { useAdminAccess, useIsSuperadmin } from "@/lib/auth/admin-access";
 import { areaLevel, type AdminArea } from "@/lib/auth/permissions";
@@ -37,7 +38,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const me = useAdminAccess();
   const isSuperadmin = useIsSuperadmin();
   const level = React.useCallback((area: AdminArea) => (me ? areaLevel(me, area) : "write"), [me]);
-  const nav = React.useMemo(() => visibleNav(level), [level]);
+  const nav = React.useMemo(() => visibleNav(level, isSuperadmin), [level, isSuperadmin]);
   const pageItem = navItemFor(pathname);
   const pageLevel = pageItem ? itemLevel(pageItem, level) : "write";
   const theme = useTheme();
@@ -201,6 +202,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             </ul>
           </div>
         ))}
+        <ExtensionNavLinks rail={rail} />
       </nav>
 
       <div className={cn("shrink-0 border-t border-sidebar-border/60", rail ? "space-y-1 p-2" : "p-3")}>

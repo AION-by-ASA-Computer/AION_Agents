@@ -57,7 +57,7 @@ export function CommandBar() {
   const me = useAdminAccess();
   const entries: Entry[] = useMemo(
     () =>
-      visibleNav((area) => (me ? areaLevel(me, area) : "write")).flatMap((g) =>
+      visibleNav((area) => (me ? areaLevel(me, area) : "write"), !me || isSuperadmin(me)).flatMap((g) =>
         g.items
           .filter((i) => i.href !== "/")
           .map((i) => {
