@@ -1058,7 +1058,7 @@ async def _service_key_guard(
     a delegable area (``service_key_allows``) and the account's groups must
     grant it. Every refusal is a 403 ``permission_denied``. Permitted writes
     are recorded in ``audit_log`` with the account as actor (see
-    ``_audit_service_key_write``).
+    ``_audit_service_key_event``).
     """
     from src.access.admin_areas import service_key_allows, service_key_requirement
     from src.access.policy import admin_areas
@@ -1082,19 +1082,52 @@ async def _service_key_guard(
         if requirement is not None and requirement.kind == "area":
             deny.detail["areas"] = list(requirement.areas)
             deny.detail["action"] = requirement.action
+        # Denied attempts are audited too: a key probing areas it was not
+        # granted is something an admin wants to see.
+        await _audit_service_key_event(
+            ctx, request, path, requirement, operation="admin.service_key.denied"
+        )
         raise deny
     if requirement is not None and requirement.action == "write":
-        await _audit_service_key_write(ctx, request, path, requirement)
+        await _audit_service_key_event(
+            ctx, request, path, requirement, operation="admin.service_key.write"
+        )
     return ctx
 
 
-async def _audit_service_key_write(
-    ctx: ChatAuthIdentity, request: Request, path: str, requirement
-) -> None:
-    """Record a permitted service-key write in ``audit_log`` (best effort).
+async def _account_tenant(ctx: ChatAuthIdentity) -> str:
+    """Tenant of the service account behind ``ctx`` (falls back to the env
+    default when the row cannot be read), so audit rows land in its own tenant."""
+    fallback = (os.getenv("AION_DEFAULT_TENANT_ID") or "default").strip()
+    if not ctx.user_row_id:
+        return fallback
+    try:
+        from src.data.engine import get_async_session_maker
+        from src.data.models import User
 
-    Written when the request is authorized, before the endpoint runs, so it
-    also covers writes the endpoint later refuses on validation. The actor is
+        async with get_async_session_maker()() as session:
+            row = await session.get(User, ctx.user_row_id)
+            return (row.tenant_id if row else None) or fallback
+    except Exception:  # audit must never break the request
+        return fallback
+
+
+async def _audit_service_key_event(
+    ctx: ChatAuthIdentity,
+    request: Request,
+    path: str,
+    requirement,
+    *,
+    operation: str,
+) -> None:
+    """Record a service-key admin event in ``audit_log`` (best effort).
+
+    ``operation`` is ``admin.service_key.write`` (permitted write, written when
+    the request is authorized, before the endpoint runs, so it also covers
+    writes the endpoint later refuses on validation) or
+    ``admin.service_key.denied`` (refused attempt, any method). Routes whose
+    path contains ``wizard-`` call the LLM and are flagged ``expensive`` in the
+    payload so cost spikes are traceable to the key. The actor is
     the service account (``svc-<slug>``); the payload carries method, path,
     area, key id and, for ``POST`` bodies, only the target ``slug`` / ``name``
     (never instructions or any other content).
@@ -1114,18 +1147,23 @@ async def _audit_service_key_write(
         # ``/admin/profiles/<name>`` style paths carry the target themselves.
         parts = [p for p in path.strip("/").split("/") if p]
         target = parts[2][:200] if len(parts) > 2 else None
+    payload: Dict[str, Any] = {
+        "method": request.method.upper(),
+        "path": path,
+        "api_key_id": ctx.api_key_id,
+        "via": "api_key",
+    }
+    if "wizard-" in path:
+        payload["expensive"] = True
     await record_admin_action(
-        tenant_id=(os.getenv("AION_DEFAULT_TENANT_ID") or "default").strip(),
+        tenant_id=await _account_tenant(ctx),
         actor=ctx.identifier,
-        operation="admin.service_key.write",
-        resource_type=requirement.areas[0] if requirement.areas else None,
+        operation=operation,
+        resource_type=(
+            requirement.areas[0] if requirement and requirement.areas else None
+        ),
         resource_id=target,
-        payload={
-            "method": request.method.upper(),
-            "path": path,
-            "api_key_id": ctx.api_key_id,
-            "via": "api_key",
-        },
+        payload=payload,
     )
 
 

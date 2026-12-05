@@ -73,7 +73,7 @@ def profiles_dir(monkeypatch, tmp_path):
     profile_manager.invalidate()
 
 
-def _audit_rows(env):
+def _audit_rows(env, operation="admin.service_key.write"):
     from sqlalchemy import select
 
     from src.data.engine import get_async_session_maker
@@ -84,16 +84,20 @@ def _audit_rows(env):
             rows = (
                 (
                     await s.execute(
-                        select(AuditLog).where(
-                            AuditLog.operation == "admin.service_key.write"
-                        )
+                        select(AuditLog).where(AuditLog.operation == operation)
                     )
                 )
                 .scalars()
                 .all()
             )
             return [
-                (r.actor, r.resource_type, r.resource_id, json.loads(r.payload))
+                (
+                    r.actor,
+                    r.resource_type,
+                    r.resource_id,
+                    json.loads(r.payload),
+                    r.tenant_id,
+                )
                 for r in rows
             ]
 
@@ -364,3 +368,80 @@ def test_unauthenticated_and_invalid_key(env, profiles_dir):
     assert c.get("/admin/profiles").status_code == 401
     res = c.get("/admin/profiles", headers=_key("aion_notakey"))
     assert res.status_code == 401
+
+
+def test_delete_missing_profile_is_404_not_403(env, profiles_dir):
+    """DELETE of a profile that does not exist answers 404 (existence is checked
+    before the manageable-resource rule), while another agent's profile is 403."""
+    _, key, _ = _account_with_key(env, areas=["profiles"])
+    c = env["client"]
+    res = c.delete("/admin/profiles/does_not_exist", headers=_key(key))
+    assert res.status_code == 404, res.text
+
+
+def _seed_registry(monkeypatch):
+    """Registry with one server holding credentials (no file reads)."""
+    from src.mcp_manager import mcp_manager
+
+    monkeypatch.setattr(mcp_manager, "load_registry", lambda *a, **k: None)
+    monkeypatch.setattr(
+        mcp_manager,
+        "_registry",
+        {
+            "demo": {
+                "command": "npx",
+                "env": {"API_TOKEN": "super-secret-value"},
+                "headers": {"Authorization": "Bearer super-secret-value"},
+            }
+        },
+    )
+
+
+def test_mcp_catalogue_routes_need_the_mcp_grant(env, profiles_dir, monkeypatch):
+    """Registry, connector catalogue and server preview expose MCP server config:
+    a profiles-only key is refused (403), a key with ``mcp`` reads them, and the
+    registry output hides env/header values from keys."""
+    _seed_registry(monkeypatch)
+    c = env["client"]
+    _, prof_key, _ = _account_with_key(env, areas=["profiles"], slug="only-prof")
+    _, mcp_key, _ = _account_with_key(env, areas=["mcp"], slug="with-mcp")
+
+    for path in (
+        "/admin/registry",
+        "/admin/mcp/connector-catalog",
+        "/admin/mcp-integrations/demo/preview",
+    ):
+        res = c.get(path, headers=_key(prof_key))
+        assert res.status_code == 403, (path, res.text)
+        assert res.json()["detail"]["code"] == "permission_denied"
+        assert res.json()["detail"]["areas"] == ["mcp"]
+
+    # The shared catalogues the profile editor needs stay open to ``profiles``.
+    assert c.get("/admin/native-tools", headers=_key(prof_key)).status_code == 200
+
+    res = c.get("/admin/registry", headers=_key(mcp_key))
+    assert res.status_code == 200, res.text
+    assert "super-secret-value" not in res.text
+    assert res.json()["demo"]["env"] == {"API_TOKEN": "***"}
+    assert res.json()["demo"]["headers"] == {"Authorization": "***"}
+    assert res.json()["demo"]["command"] == "npx"
+
+
+def test_denied_attempts_are_audited_and_wizard_is_expensive(env, profiles_dir):
+    """A refused request is audited as ``admin.service_key.denied`` in the
+    account's own tenant; LLM-backed ``wizard-*`` routes carry ``expensive``."""
+    acc, key, key_id = _account_with_key(env, areas=[], slug="no-grant")
+    c = env["client"]
+    assert c.get("/admin/profiles", headers=_key(key)).status_code == 403
+    res = c.post(
+        "/admin/profiles/wizard-generate", headers=_key(key), json={"prompt": "x"}
+    )
+    assert res.status_code == 403
+
+    rows = _audit_rows(env, "admin.service_key.denied")
+    assert len(rows) == 2
+    assert {r[0] for r in rows} == {"svc-no-grant"}
+    assert {r[3]["api_key_id"] for r in rows} == {key_id}
+    assert {r[4] for r in rows} == {"default"}  # the account's tenant
+    flags = {r[3]["path"]: r[3].get("expensive", False) for r in rows}
+    assert flags == {"/admin/profiles": False, "/admin/profiles/wizard-generate": True}

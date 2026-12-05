@@ -335,6 +335,12 @@ SERVICE_KEY_AREAS: Dict[str, str] = {
 }
 
 
+# GET routes that expose MCP server configuration (see ``service_key_requirement``).
+_MCP_ONLY_FOR_KEYS = re.compile(
+    r"/admin/(registry(/.*)?|mcp/connector-catalog(/.*)?|mcp-integrations/[^/]+/preview)"
+)
+
+
 def service_key_requirement(method: str, path: str) -> Optional[Requirement]:
     """Requirement of an admin request made with a service-account key.
 
@@ -347,6 +353,12 @@ def service_key_requirement(method: str, path: str) -> Optional[Requirement]:
     clean = "/" + path.strip("/")
     if method.upper() == "GET" and clean == "/admin/profiles":
         return Requirement(KIND_AREA, (AREA_PROFILES,), LEVEL_READ)
+    # Raw MCP server config (registry), the connector catalogue and the
+    # per-server preview are MCP Hub material: for a key they need the ``mcp``
+    # grant itself; the shared ``profiles|mcp`` catalogue rule of the people's
+    # table would let a profiles-only key read them.
+    if method.upper() == "GET" and _MCP_ONLY_FOR_KEYS.match(clean):
+        return Requirement(KIND_AREA, (AREA_MCP,), LEVEL_READ)
     return route_requirement(method, path)
 
 

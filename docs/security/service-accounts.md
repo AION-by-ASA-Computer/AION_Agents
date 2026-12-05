@@ -115,7 +115,7 @@ An integration such as AION Apps can create and update agents through the admin 
 |---|---|
 | `profiles` | `GET/POST/DELETE /admin/profiles*` (list, read, create or update, delete) |
 | `skills` | `/admin/skills*` read and write |
-| `mcp` | **Read only**: `GET /admin/mcp-integrations*`, `/admin/native-tools`, `/admin/registry*`. Installing or removing servers stays super-admin only. |
+| `mcp` | **Read only**: `GET /admin/mcp-integrations*`, `/admin/native-tools`, `/admin/registry*`, `/admin/mcp/connector-catalog`. The registry, the connector catalogue and `/admin/mcp-integrations/{slug}/preview` need the `mcp` grant itself (`profiles` alone is not enough), and the registry hides `env` and header values from keys. Installing or removing servers stays super-admin only. |
 
 Every other area (`accounts`, `groups`, `signin`, `service_accounts`, `settings`, channels, observability) stays closed to keys even if the group grants it, as do super-admin routes. The existing per-item rule still applies: the account can manage only the profiles, skills and servers its groups allow or that it created itself.
 
@@ -127,9 +127,9 @@ Errors the client can rely on:
 | 403 | `api_key_not_allowed` | The key lacks the `admin:areas` scope. |
 | 403 | `permission_denied` | Scope present but the account has no grant for the area, or the area is not delegable. The body lists `areas` and `action`. |
 | 403 | `resource_not_manageable` | The area is granted but the profile or skill is not one the account may manage. |
-| 404 | (plain message `Profile not found`) | The profile does not exist. |
+| 404 | (plain message `Profile not found`) | The profile does not exist (also for `DELETE`, checked before the manageable rule). |
 
-Writes made with a key are written to `audit_log` as `admin.service_key.write`: the actor is the service account (`svc-<slug>`), the resource is the area plus the profile slug or name, and the payload holds only the method, path and key id (never the request body or a secret). Revoking the key or disabling the account stops access immediately.
+Writes made with a key are written to `audit_log` as `admin.service_key.write`, and refused attempts as `admin.service_key.denied` (any method, in the account's own tenant); LLM-backed `wizard-*` routes carry `expensive: true` in the payload. For writes: the actor is the service account (`svc-<slug>`), the resource is the area plus the profile slug or name, and the payload holds only the method, path and key id (never the request body or a secret). Revoking the key or disabling the account stops access immediately.
 
 ```bash
 curl -X POST -H "X-Api-Key: $AION_KEY" -H 'Content-Type: application/json' \

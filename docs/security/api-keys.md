@@ -70,11 +70,13 @@ Unknown or legacy scopes stored on a key are ignored. `last_used_at` is updated 
 | `files:read` | `/sessions/{id}/files`, `/sessions/{id}/download`; `GET /v1/conversations/{id}/files` |
 | `files:write` | `/sessions/{id}/upload`; file uploads under `/v1/conversations/{id}/files` |
 
-Every other endpoint **rejects** API keys with `403 api_key_not_allowed`, including user memory, MCP integrations and credentials, cron jobs, runtime settings, `/v1/me/api-keys` (a key cannot create keys) and the whole `/admin/*` router. There is no `admin` scope.
+Every other endpoint **rejects** API keys with `403 api_key_not_allowed`, including user memory, MCP integrations and credentials, cron jobs, runtime settings, `/v1/me/api-keys` (a key cannot create keys) and the whole `/admin/*` router.
+
+The only way for a key to reach `/admin/*` is the `admin:areas` scope, which exists **only for [service-account](./service-accounts.md#managing-agents-with-a-key) keys** (never for personal keys, which cannot be created with it). Even then it opens just the delegable areas (`profiles`, `skills`, read-only `mcp`) that the account's groups grant; every other admin route still answers `403`. There is no `admin` scope.
 
 ## Identity and profiles
 
-A key resolves to `ChatAuthIdentity(via="api_key", user_row_id=<owner id>, identifier=<owner identifier>, roles=[])`. `effective_user_id` returns the owner's identifier, so conversations created through a key appear in the owner's chat-ui sidebar. The key never carries the `admin` role, even if the owner is an admin.
+A key resolves to `ChatAuthIdentity(via="api_key", user_row_id=<owner id>, identifier=<owner identifier>, roles=[])`. `effective_user_id` returns the owner's identifier, so conversations created through a key appear in the owner's chat-ui sidebar. The key never carries the `admin` role, even if the owner is an admin. Service-account keys with `admin:areas` get the group grants of their account, never super-admin rights.
 
 If the owner is restricted to some profiles (`user_profile_access`), the same restriction applies to the key. A request for the default profile `aion_std` falls back to the first allowed profile; any other disallowed profile gets `403 profile_not_allowed`.
 
