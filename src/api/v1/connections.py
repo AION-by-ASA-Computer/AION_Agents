@@ -12,10 +12,11 @@ See ``docs/mcp/data-bridge.md``.
 
 from __future__ import annotations
 
-from typing import Any, Dict
+import json
+from typing import Any, Dict, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import BaseModel, Field, ValidationError
 
 from src.api.auth.scopes import Scope
 from src.api.auth_login import ChatAuthIdentity, require_chat_scope
@@ -33,12 +34,18 @@ class ToolCallBody(BaseModel):
     arguments: Dict[str, Any] = Field(default_factory=dict)
 
 
-def _identity(auth: ChatAuthIdentity) -> bridge.BridgeIdentity:
-    """Resolve the execution identity; 404 when the feature is switched off."""
+async def _identity(
+    auth: ChatAuthIdentity, profile: Optional[str] = None
+) -> bridge.BridgeIdentity:
+    """Resolve the execution identity; 404 when the feature is switched off.
+
+    ``profile`` optionally selects one of the caller's agent profiles (default: the
+    deployment default); a profile the caller may not use is refused (403).
+    """
     if not bridge.bridge_enabled():
         raise HTTPException(status_code=404, detail="Not Found")
     try:
-        return bridge.resolve_bridge_identity(auth)
+        return await bridge.resolve_bridge_identity(auth, profile)
     except bridge.BridgeError as exc:
         raise _http(exc)
 
@@ -55,25 +62,70 @@ def _http(exc: bridge.BridgeError) -> HTTPException:
     )
 
 
+async def _read_call_body(request: Request) -> ToolCallBody:
+    """Read and validate the call body WITHOUT buffering more than the argument cap.
+
+    Declared as a manual read (instead of a pydantic body parameter) because FastAPI
+    would buffer and parse the whole body before the handler runs, i.e. before any
+    size limit could apply. Oversized bodies are refused (413) from ``Content-Length``
+    or, for chunked uploads, as soon as the cap is crossed.
+    """
+    limit = bridge.max_argument_bytes() + 4096  # envelope: {"arguments": ...}
+    too_large = HTTPException(
+        status_code=413,
+        detail={
+            "code": "arguments_too_large",
+            "message": f"Request body exceeds {limit} bytes.",
+        },
+    )
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > limit:
+        raise too_large
+    chunks: list[bytes] = []
+    total = 0
+    async for chunk in request.stream():
+        total += len(chunk)
+        if total > limit:
+            raise too_large
+        chunks.append(chunk)
+    raw = b"".join(chunks)
+    if not raw.strip():
+        return ToolCallBody()
+    try:
+        return ToolCallBody.model_validate(json.loads(raw))
+    except (ValueError, ValidationError):
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "invalid_body", "message": "Invalid JSON body."},
+        )
+
+
+_PROFILE_Q = Query(
+    None, max_length=128, description="Agent profile to act under (default profile)."
+)
+
+
 @router.get("")
 async def list_connections(
+    profile: Optional[str] = _PROFILE_Q,
     auth: ChatAuthIdentity = Depends(_read),
 ) -> Dict[str, Any]:
-    """MCP connections available to the caller."""
-    identity = _identity(auth)
+    """MCP connections available to the caller (within its profile)."""
+    identity = await _identity(auth, profile)
     try:
-        await bridge.enforce_rate_limit(identity)
-        return {"connections": await bridge.list_connections(identity)}
+        return await bridge.op_list_connections(identity)
     except bridge.BridgeError as exc:
         raise _http(exc)
 
 
 @router.get("/{slug}/tools")
 async def list_tools(
-    slug: str, auth: ChatAuthIdentity = Depends(_read)
+    slug: str,
+    profile: Optional[str] = _PROFILE_Q,
+    auth: ChatAuthIdentity = Depends(_read),
 ) -> Dict[str, Any]:
     """Tool descriptions and JSON schemas of a connection (build-time discovery)."""
-    identity = _identity(auth)
+    identity = await _identity(auth, profile)
     try:
         return await bridge.op_list_tools(identity, slug)
     except bridge.BridgeError as exc:
@@ -82,10 +134,12 @@ async def list_tools(
 
 @router.get("/{slug}/resources")
 async def list_resources(
-    slug: str, auth: ChatAuthIdentity = Depends(_read)
+    slug: str,
+    profile: Optional[str] = _PROFILE_Q,
+    auth: ChatAuthIdentity = Depends(_read),
 ) -> Dict[str, Any]:
-    """Resources exposed by a connection."""
-    identity = _identity(auth)
+    """Resources exposed by a connection (only those the bridge lets the caller read)."""
+    identity = await _identity(auth, profile)
     try:
         return await bridge.op_list_resources(identity, slug)
     except bridge.BridgeError as exc:
@@ -97,10 +151,11 @@ async def read_resource(
     slug: str,
     uri: str = Query(..., min_length=1, max_length=2048),
     offset: int = Query(0, ge=0, description="Byte offset for paged reads."),
+    profile: Optional[str] = _PROFILE_Q,
     auth: ChatAuthIdentity = Depends(_read),
 ) -> Dict[str, Any]:
     """Read one resource (text is capped; ``truncated`` + ``offset`` page it)."""
-    identity = _identity(auth)
+    identity = await _identity(auth, profile)
     try:
         return await bridge.op_read_resource(identity, slug, uri, offset)
     except bridge.BridgeError as exc:
@@ -111,11 +166,17 @@ async def read_resource(
 async def call_tool(
     slug: str,
     tool: str,
-    body: ToolCallBody,
+    request: Request,
+    profile: Optional[str] = _PROFILE_Q,
     auth: ChatAuthIdentity = Depends(_call),
 ) -> Dict[str, Any]:
-    """Execute a tool with the caller's credentials (audited, rate limited)."""
-    identity = _identity(auth)
+    """Execute a tool with the caller's credentials (audited, rate limited).
+
+    Body: ``{"arguments": {...}}`` (size-capped before parsing, see
+    :func:`_read_call_body`). Auth and profile checks run BEFORE the body is read.
+    """
+    identity = await _identity(auth, profile)
+    body = await _read_call_body(request)
     try:
         return await bridge.op_call_tool(identity, slug, tool, body.arguments)
     except bridge.BridgeError as exc:
