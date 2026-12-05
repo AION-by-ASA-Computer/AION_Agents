@@ -4,6 +4,8 @@ class Scope:
     CHAT = "chat"
     FILES_READ = "files:read"
     FILES_WRITE = "files:write"
+    # Read-only, secret-free shared settings for extensions (GET /v1/extensions/settings).
+    EXTENSIONS_READ = "extensions:read"
 
 
 # Scope assegnabili a una API key personale. Nessuno scope apre ``/admin/*``:
@@ -15,4 +17,5 @@ ALLOWED_USER_SCOPES: tuple[str, ...] = (
     Scope.CONVERSATIONS_WRITE,
     Scope.FILES_READ,
     Scope.FILES_WRITE,
+    Scope.EXTENSIONS_READ,
 )

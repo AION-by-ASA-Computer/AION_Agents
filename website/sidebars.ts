@@ -73,6 +73,7 @@ const sidebars: SidebarsConfig = {
         'api-and-runtime/sse-events',
         'security/api-keys',
         'api-and-runtime/session-charts',
+        'api-and-runtime/extensions-settings',
         'api-and-runtime/mcp-integrations-api',
       ],
     },

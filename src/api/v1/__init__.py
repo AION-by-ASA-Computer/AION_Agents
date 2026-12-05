@@ -3,6 +3,7 @@ from fastapi import APIRouter
 from . import (
     chat,
     conversations,
+    extensions_settings,
     files,
     mcp_integrations,
     openai_compat,
@@ -34,6 +35,7 @@ api_v1_router.include_router(steps.router, tags=["v1-steps"])
 api_v1_router.include_router(mcp_integrations.router, tags=["v1-mcp-integrations"])
 api_v1_router.include_router(runtime_settings.router)
 api_v1_router.include_router(llm_providers.router)
+api_v1_router.include_router(extensions_settings.router)
 api_v1_router.include_router(cron_user_router, tags=["v1-cron-jobs"])
 api_v1_router.include_router(me_api_keys.router)
 api_v1_router.include_router(me_access.router)
