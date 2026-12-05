@@ -85,6 +85,7 @@ SCOPES = (
     "files:write",
     "connections:read",
     "connections:call",
+    "extensions:read",
 )
 ALL = "all"
 KEY_SCOPES: dict[str, tuple[str, ...]] = {**{s: (s,) for s in SCOPES}, ALL: SCOPES}
@@ -100,6 +101,7 @@ API_KEYS: dict[str, str] = {
     # Data bridge scopes (#201): create these keys in chat-ui before a live run.
     "connections:read": "",
     "connections:call": "",
+    "extensions:read": "",  # paste a key created with only this scope
     ALL: "aion_bb5qhpr5_fi5voo4m47bj7q9a28vdkdobb3ugxw9m",
 }
 # Opzionale: una chiave dello stesso utente gia' revocata da chat-ui.
@@ -122,6 +124,7 @@ EXPECTED_SCOPE: dict[tuple[str, str], str] = {
     ("POST", "/v1/chat/stream"): "chat",
     ("GET", "/v1/chat/stream/reconnect/{conversation_id}"): "chat",
     ("GET", "/v1/llm-providers"): "chat",
+    ("GET", "/v1/extensions/settings"): "extensions:read",
     ("GET", "/v1/models"): "chat",
     ("GET", "/v1/models/{model_id}"): "chat",
     # conversations:read
@@ -201,6 +204,7 @@ _SHORT = {
     "files:write": "f:w",
     "connections:read": "x:r",
     "connections:call": "x:c",
+    "extensions:read": "e:r",
     ALL: "all",
     "bearer": "all(bearer)",
     "anon": "anon",
@@ -568,6 +572,7 @@ _SCOPE_PROBES: dict[str, tuple[str, str]] = {
     "conversations:write": ("DELETE", "/v1/conversations/{id}"),
     "files:read": ("GET", "/sessions/{id}/files"),
     "files:write": ("POST", "/sessions/{id}/upload"),
+    "extensions:read": ("GET", "/v1/extensions/settings"),
 }
 
 
