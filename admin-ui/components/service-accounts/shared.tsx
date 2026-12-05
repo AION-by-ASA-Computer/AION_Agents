@@ -33,7 +33,8 @@ export interface ServiceAccount {
   last_used_at?: string | null;
   created_at?: string | null;
   created_by?: string | null;
-  profiles?: string[];
+  /** Groups the account inherits its permissions from (at least one). */
+  groups?: { id: string; name: string }[];
 }
 
 /** Key policy returned next to the key list by `GET /admin/service-accounts/{id}/keys`. */

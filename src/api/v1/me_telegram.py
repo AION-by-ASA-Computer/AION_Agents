@@ -14,6 +14,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 
 from src.api.auth_login import ChatAuthIdentity, require_chat_auth
+from src.api.chat_features import require_chat_feature
 from src.channels.telegram import runtime
 from src.channels.telegram.accounts import LinkInfo, TelegramAccounts
 from src.channels.telegram.config import get_telegram_settings
@@ -77,7 +78,7 @@ def _require_enabled() -> None:
         )
 
 
-@router.get("")
+@router.get("", dependencies=[Depends(require_chat_feature("telegram"))])
 async def get_my_telegram(auth: ChatAuthIdentity = Depends(_me)):
     settings = get_telegram_settings()
     bot_username = runtime.manager_username() if settings.enabled else None
@@ -97,7 +98,9 @@ async def get_my_telegram(auth: ChatAuthIdentity = Depends(_me)):
     }
 
 
-@router.post("/link", status_code=201)
+@router.post(
+    "/link", status_code=201, dependencies=[Depends(require_chat_feature("telegram"))]
+)
 async def create_my_telegram_link(auth: ChatAuthIdentity = Depends(_me)):
     _require_enabled()
     settings = get_telegram_settings()
@@ -150,7 +153,7 @@ async def delete_my_telegram_link(auth: ChatAuthIdentity = Depends(_me)):
     return {"ok": True, "suspended_bots": len(suspended)}
 
 
-@router.get("/bots")
+@router.get("/bots", dependencies=[Depends(require_chat_feature("telegram"))])
 async def list_my_telegram_bots(auth: ChatAuthIdentity = Depends(_me)):
     """Assistenti personali dell'utente (creati con /newbot), esclusi gli eliminati."""
     settings = get_telegram_settings()

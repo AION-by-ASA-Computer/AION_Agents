@@ -936,6 +936,35 @@ async def _realign_session_profile(
     )
 
 
+async def evict_session_agents(session_id: str) -> int:
+    """Drop every in-process artefact built for a chat session.
+
+    Two callers:
+
+    * ``src/runtime/conversation_purge.py`` when a conversation is deleted;
+    * the sub-agent runner (``src.runtime.subagent_orchestrator``) once a child
+      conversation's single turn ends: those agents will never be reused.
+
+    Removes the cached agents of the session (all profiles) and the
+    module-level MCP wrapper functions registered for it. Without this the LRU
+    cache would keep the session's agent (and its tool closures) alive until
+    evicted by size, pushing live sessions out. In-flight builds are left
+    alone: their leader resolves and removes its own future (popping it here
+    would strand waiters). Returns the number of cached agents removed.
+    """
+    sid = (session_id or "").strip()
+    if not sid:
+        return 0
+    # Cache keys are "<session>\0<profile>\0<...>" (see get_agent).
+    prefix = f"{sid}\0"
+    async with _AGENT_CACHE_LOCK:
+        stale = [k for k in _AGENT_CACHE if k.startswith(prefix)]
+        for key in stale:
+            _AGENT_CACHE.pop(key, None)
+    _purge_aion_mcp_tool_functions(sid)
+    return len(stale)
+
+
 def clear_agent_cache() -> None:
     """Drop cached agents (e.g. after LLM provider or token limit changes)."""
     _AGENT_CACHE.clear()
@@ -1007,12 +1036,17 @@ async def build_all_tools(
     user_id: str = "default",
     timings: Optional[Dict[str, Any]] = None,
     agent_mode: Optional[str] = None,
+    llm_provider_name: Optional[str] = None,
 ):
-    """Build tools: delegation legacy, tool nativi da registry, poi MCP.
+    """Build tools: sub-agent delegation, tool nativi da registry, poi MCP.
 
     ``agent_mode`` is the resolved agent mode of the agent being built; it only
     affects the Deep Research tools, which Deep Research mode adds for every
     profile (``merge_builtin_deep_research_tools``).
+
+    ``llm_provider_name`` is the LLM provider of the chat building this agent;
+    it is handed to ``delegate_to_agent`` so sub-agents run on the same
+    provider as the parent instead of the env default.
     """
     from .runtime.orchestration_tools import (
         ORCHESTRATION_BUILTIN_SERVER,
@@ -1026,10 +1060,29 @@ async def build_all_tools(
     from src.runtime.tool_exposure import resident_mcp_servers
 
     resident_slugs = set(resident_mcp_servers(profile.mcp_servers or []))
-    if "aion_subagents" in resident_slugs:
-        from .runtime.subagent_tools import get_delegation_tool
 
-        all_tools.append(get_delegation_tool(session_id, user_id))
+    # Claude-style sub-agents: profiles with a ``subagents`` allowlist get the
+    # native ``delegate_to_agent`` tool. Child sessions (``sub_*``) never get
+    # it, which enforces delegation depth 1. See docs/agents/subagents.md.
+    from .runtime.subagent_orchestrator import is_subagent_session
+
+    if getattr(profile, "subagents", None) and not is_subagent_session(session_id):
+        try:
+            from .runtime.native_tools.factory_table import (
+                build_delegate_to_agent_tool,
+            )
+
+            all_tools.append(
+                build_delegate_to_agent_tool(
+                    session_id,
+                    user_id,
+                    profile,
+                    llm_provider_name=llm_provider_name,
+                )
+            )
+        except ValueError as e:
+            # No existing sub-agent profile left in the allowlist.
+            logger.info("delegate_to_agent not built for %s: %s", profile.slug, e)
 
     from .runtime.native_tools import load_native_tools
 
@@ -1039,50 +1092,13 @@ async def build_all_tools(
 
     all_tools.extend(build_settlement_tools())
 
-    from .data.engine import get_async_session_maker
-    from .data.models import McpServerConfig
-    from sqlalchemy import select
-
-    skip_slugs: set[str] = set()
-    try:
-        from .runtime.mcp_integration_helpers import (
-            get_user_mcp_preference_map,
-            user_mcp_effective_active,
-        )
-
-        tenant = (os.getenv("AION_DEFAULT_TENANT_ID") or "default").strip()
-        pref_map = await get_user_mcp_preference_map(user_id, tenant_id=tenant)
-        async with get_async_session_maker()() as session:
-            cfg_rows = (
-                (
-                    await session.execute(
-                        select(McpServerConfig).where(
-                            McpServerConfig.server_slug.in_(profile.mcp_servers or [])
-                        )
-                    )
-                )
-                .scalars()
-                .all()
-            )
-        policy_by_slug = {r.server_slug: r for r in cfg_rows}
-        for server_name in profile.mcp_servers or []:
-            pol = policy_by_slug.get(server_name)
-            if pol and not user_mcp_effective_active(
-                server_name,
-                pref_map=pref_map,
-                user_may_disable=bool(getattr(pol, "user_may_disable", True)),
-            ):
-                skip_slugs.add(server_name)
-    except Exception as ex:
-        logger.debug("MCP user preference filter skipped: %s", ex)
-
-    profile_slugs = resident_slugs
-
+    # Servers the user switched off are already removed from ``profile`` by
+    # ``src.access.mcp_filter.effective_profile_for_user`` (called in
+    # get_agent); direct callers (tests) get the profile as given.
     mcp_discover_names = [
         server_name
-        for server_name in profile_slugs
+        for server_name in resident_slugs
         if server_name not in (ORCHESTRATION_BUILTIN_SERVER, CRON_BUILTIN_SERVER)
-        and server_name not in skip_slugs
     ]
 
     async def _discover_mcp_server(server_name: str) -> list:
@@ -1180,39 +1196,49 @@ async def get_agent(
 
     try:
         if user_id and user_id != "default":
-            from .api.profile_access import allowed_profile_slugs, user_row_id_for
+            from .access.policy import ProfileAccessDenied, resolve_profile_for
+            from .access.principal import load_principal_for
 
-            # ``user_profile_access.user_id`` è ``users.id``, non l'identificativo.
-            allowed_slugs = await allowed_profile_slugs(
-                await user_row_id_for(user_id, tenant_id)
-            )
-
-            if allowed_slugs:
-                try:
-                    resolved_p = profile_manager.resolve_profile(profile_name)
-                    resolved_slug = resolved_p.slug
-                except ProfileNotFoundError:
-                    resolved_slug = profile_name
-
-                if resolved_slug not in allowed_slugs:
-                    if resolved_slug == "aion_std":
-                        profile_name = allowed_slugs[0]
-                        logger.info(
-                            "Default profile aion_std not allowed. Falling back to %s for user %s",
-                            profile_name,
-                            user_id,
-                        )
-                    else:
-                        logger.warning(
-                            "User %s denied access to profile %s",
-                            user_id,
-                            resolved_slug,
-                        )
-                        raise ProfileNotFoundError(profile_name, allowed_slugs)
+            # Same rule as every HTTP endpoint (src.access): user_id may be the
+            # identifier or the row id; the default profile falls back to the
+            # first allowed one.
+            principal = await load_principal_for(user_id, tenant_id)
+            try:
+                profile_name = resolve_profile_for(principal, profile_name)
+            except ProfileAccessDenied as denied:
+                raise ProfileNotFoundError(profile_name, denied.allowed) from None
 
         profile = profile_manager.resolve_profile(profile_name)
     except ProfileNotFoundError:
         raise
+
+    # Per-user view of the MCP servers (integrations the user switched off),
+    # applied before profile_sig so it is part of the agent cache key and is
+    # honoured by resident, deferred and prompt-manifest paths alike.
+    from .access.mcp_filter import effective_profile_for_user
+
+    # Preferences are stored under the deployment tenant (as in
+    # /v1/integrations), not the per-call tenant_id.
+    profile = await effective_profile_for_user(
+        profile,
+        user_id,
+        (os.getenv("AION_DEFAULT_TENANT_ID") or "default").strip() or "default",
+    )
+
+    # Private profile (Phase 3): only its owner may run it, and only with the
+    # skills / MCP servers / native tools the owner's rules allow *now*
+    # (revocations apply at once). Global profiles are never filtered here.
+    if profile_manager.private_profile_owner(profile.slug) is not None:
+        from .access.policy import ProfileAccessDenied, resolve_profile_for
+        from .access.principal import load_principal_for
+        from .access.private_profiles import effective_private_profile
+
+        owner_principal = await load_principal_for(user_id, tenant_id)
+        try:
+            resolve_profile_for(owner_principal, profile.slug)
+        except ProfileAccessDenied as denied:
+            raise ProfileNotFoundError(profile.slug, denied.allowed) from None
+        profile = effective_private_profile(profile, owner_principal)
 
     skill_registry.reload_if_stale()
 
@@ -1232,8 +1258,14 @@ async def get_agent(
         + nt_groups
         + "|ntr:"
         + native_registry_content_hash()
+        # Sub-agent allowlist: the delegate_to_agent tool schema (enum +
+        # catalog) depends on it, so an edit must rebuild the agent.
+        + "|sub:"
+        + ",".join(getattr(profile, "subagents", None) or [])
     )
-    skills_hash = _skills_content_hash(profile.skills or [])
+    # Resolved list (globs + runtime system skills such as ``delegation``), so an
+    # edit to any skill body the prompt actually inlines rebuilds the agent.
+    skills_hash = _skills_content_hash(profile.resolved_skills())
     skill_prompt_mode = os.getenv("AION_SKILL_SYSTEM_PROMPT_MODE", "index").lower()
     critical_sig = ",".join(sorted(profile._resolved_critical_skill_names()))
 
@@ -1371,6 +1403,7 @@ async def _finish_get_agent_build(
         user_id=user_id,
         timings=build_timings,
         agent_mode=resolved_agent_mode,
+        llm_provider_name=llm_provider_name,
     )
 
     # 5. Plan Mode: rimuovi fisicamente i tool mutanti dalla lista passata al LLM.
