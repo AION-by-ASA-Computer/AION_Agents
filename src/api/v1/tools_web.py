@@ -42,7 +42,7 @@ from src.runtime.web_search_context import (
     reset_web_search_request_context,
     set_web_search_request_context,
 )
-from src.security.ssrf_fetch import FetchBlocked, FetchFailed, safe_fetch
+from src.security.ssrf_fetch import FetchBlocked, FetchFailed, safe_fetch, validate_url
 
 logger = logging.getLogger("aion.tools_web")
 
@@ -65,6 +65,12 @@ def _enforce_rate_limit(ctx: AuthContext) -> None:
     """Raise 429 when the calling key exceeded its per-minute budget."""
     key = ctx.api_key_id or ctx.user_id or "anon"
     now = time.monotonic()
+    # Evict idle keys so the table cannot grow with every key ever seen.
+    if len(_rate_hits) > 256:
+        for k in [
+            k for k, h in _rate_hits.items() if not h or now - h[-1] > _RATE_WINDOW_SEC
+        ]:
+            del _rate_hits[k]
     hits = _rate_hits.setdefault(key, deque())
     while hits and now - hits[0] > _RATE_WINDOW_SEC:
         hits.popleft()
@@ -105,11 +111,14 @@ class WebFetchBody(BaseModel):
 async def web_search_availability(
     ctx: AuthContext = Depends(require_scope(Scope.TOOLS_WEB)),
 ):
-    """200 with the enabled providers (no secrets); 503 when none is configured."""
+    """200 with the enabled providers (no secrets); 404 when none is configured.
+
+    404 (not 503) is the contract the AION Apps client reads as "feature absent".
+    """
     info = wp.web_search_availability()
     if not info["any_enabled"]:
         raise HTTPException(
-            503,
+            404,
             detail={
                 "code": "web_search_not_configured",
                 "message": "No web search provider is enabled by the admin",
@@ -200,7 +209,6 @@ async def web_fetch(
     ctx: AuthContext = Depends(require_scope(Scope.TOOLS_WEB)),
 ):
     """Download a public page and return cleaned, truncated text."""
-    _enforce_rate_limit(ctx)
     host = hostname_from_url(body.url) or ""
     try:
         timeout = float(os.getenv("AION_WEB_FETCH_TIMEOUT_SEC", "25"))
@@ -212,6 +220,9 @@ async def web_fetch(
         max_chars = min(max_chars, body.max_chars)
     outcome = "ok"
     try:
+        # Reject malformed URLs before spending the caller's rate-limit budget.
+        validate_url(body.url)
+        _enforce_rate_limit(ctx)
         page = await safe_fetch(
             body.url,
             timeout=timeout,
@@ -242,6 +253,9 @@ async def web_fetch(
             "truncated": page.truncated or len(raw) > max_chars,
             "text": text,
         }
+    except HTTPException:
+        outcome = "rate_limited"
+        raise
     except FetchBlocked as exc:
         outcome = exc.code
         raise HTTPException(

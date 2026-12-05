@@ -26,6 +26,7 @@ import ipaddress
 import os
 import socket
 import time
+import zlib
 from dataclasses import dataclass
 from typing import Callable, List, Optional
 from urllib.parse import urljoin, urlsplit, urlunsplit
@@ -62,6 +63,13 @@ class FetchedPage:
     truncated: bool
 
 
+_EMBEDDING_V6_NETS = (
+    ipaddress.ip_network("64:ff9b::/96"),
+    ipaddress.ip_network("64:ff9b:1::/48"),
+    ipaddress.ip_network("::/96"),
+)
+
+
 def _allowed_ports() -> set[int]:
     """Ports a fetch may target (default 80/443); override via env for special setups."""
     raw = (os.getenv("AION_TOOLS_WEB_FETCH_PORTS") or "80,443").split(",")
@@ -75,8 +83,14 @@ def ip_is_public(ip: str) -> bool:
         addr = ipaddress.ip_address(ip.split("%", 1)[0])
     except ValueError:
         return False
-    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
-        addr = addr.ipv4_mapped
+    if isinstance(addr, ipaddress.IPv6Address):
+        # NAT64 (64:ff9b::/96, 64:ff9b:1::/48) and IPv4-compatible (::/96) forms
+        # embed an IPv4 address that a translator could route to a private host:
+        # refuse them outright instead of trying to unwrap them.
+        if any(addr in net for net in _EMBEDDING_V6_NETS):
+            return False
+        if addr.ipv4_mapped is not None:
+            addr = addr.ipv4_mapped
     # ``is_global`` already excludes private, loopback, link-local (169.254.x,
     # which carries cloud metadata), CGNAT 100.64/10, reserved and unspecified.
     return addr.is_global and not addr.is_multicast
@@ -107,7 +121,7 @@ async def resolve_public_addresses(host: str, port: int) -> List[str]:
     return addrs
 
 
-def _validate_url(url: str) -> tuple[str, str, int]:
+def validate_url(url: str) -> tuple[str, str, int]:
     """Syntactic URL checks; returns ``(scheme, host, port)`` or raises ``FetchBlocked``."""
     try:
         parts = urlsplit(url.strip())
@@ -158,7 +172,7 @@ async def safe_fetch(
         transport=transport, trust_env=False, follow_redirects=False
     ) as client:
         for _ in range(max_redirects + 1):
-            scheme, host, port = _validate_url(current)
+            scheme, host, port = validate_url(current)
             if url_allowed is not None:
                 denied = url_allowed(current)
                 if denied:
@@ -168,7 +182,11 @@ async def safe_fetch(
             if remaining <= 0:
                 raise FetchFailed("timeout", "fetch time limit exceeded")
             req_url = _pinned_request_url(current, addrs[0], port)
-            headers = {"User-Agent": _USER_AGENT, "Host": urlsplit(current).netloc}
+            headers = {
+                "User-Agent": _USER_AGENT,
+                "Accept-Encoding": "gzip, deflate",
+                "Host": urlsplit(current).netloc,
+            }
             # sni_hostname keeps TLS SNI and certificate validation on the real host.
             ext = {"sni_hostname": host} if scheme == "https" else {}
             try:
@@ -188,16 +206,40 @@ async def safe_fetch(
                             raise FetchFailed(
                                 "upstream_http_error", f"HTTP {resp.status_code}"
                             )
-                        chunks: List[bytes] = []
-                        size = 0
+                        enc = (
+                            (resp.headers.get("content-encoding") or "").strip().lower()
+                        )
+                        if enc not in ("", "identity", "gzip", "x-gzip", "deflate"):
+                            raise FetchFailed(
+                                "unsupported_encoding", f"content-encoding {enc}"
+                            )
+                        # Read the raw (still compressed) stream and inflate it
+                        # ourselves with a hard output cap, so a decompression
+                        # bomb can never expand beyond ``max_bytes`` in memory.
+                        inflater = zlib.decompressobj(47) if enc else None
+                        out = bytearray()
+                        raw_size = 0
                         truncated = False
-                        async for chunk in resp.aiter_bytes():
-                            size += len(chunk)
-                            chunks.append(chunk)
-                            if size > max_bytes:
+                        async for chunk in resp.aiter_raw():
+                            raw_size += len(chunk)
+                            if inflater is None:
+                                out += chunk
+                            else:
+                                try:
+                                    data = chunk
+                                    while data and len(out) <= max_bytes:
+                                        out += inflater.decompress(
+                                            data, max_bytes + 1 - len(out)
+                                        )
+                                        data = inflater.unconsumed_tail
+                                except zlib.error as exc:
+                                    raise FetchFailed(
+                                        "bad_encoding", "invalid compressed body"
+                                    ) from exc
+                            if len(out) > max_bytes or raw_size > max_bytes * 4:
                                 truncated = True
                                 break
-                        body = b"".join(chunks)[:max_bytes]
+                        body = bytes(out[:max_bytes])
                         return FetchedPage(
                             url=current,
                             content_type=(

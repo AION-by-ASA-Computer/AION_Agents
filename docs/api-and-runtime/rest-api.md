@@ -387,7 +387,7 @@ Require an API key with the `tools:web` scope (personal or service account). The
 
 - `POST /v1/tools/web-search` — body `{query, max_results?, restrict_hosts?}` → `{provider, results: [{title, url, snippet, provider}]}`
 - `POST /v1/tools/web-fetch` — body `{url, max_chars?}` → `{url, mode, chars, truncated, text}`
-- `GET /v1/tools/web-search/availability` — `200` with the enabled providers, `503` when none is configured
+- `GET /v1/tools/web-search/availability` — `200` with the enabled providers, `404 web_search_not_configured` when none is configured
 
 ---
 

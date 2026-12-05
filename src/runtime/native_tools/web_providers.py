@@ -312,7 +312,11 @@ def web_search_data(
                     return {"query": query, "provider_used": prov, "results": rows}
                 errors.append(f"{prov}: zero risultati")
             except Exception as e:
-                logger.warning("web_search provider %s failed: %s", prov, e)
+                # Log only the exception type: Brave/SearXNG put the query in the
+                # GET URL, so ``str(e)`` would leak it into the logs.
+                logger.warning(
+                    "web_search provider %s failed: %s", prov, type(e).__name__
+                )
                 errors.append(f"{prov}: {e}")
     return {
         "query": query,
