@@ -163,6 +163,10 @@ EXPECTED_SCOPE: dict[tuple[str, str], str] = {
     ("GET", "/v1/conversations/{conversation_id}/files"): "files:read",
     ("POST", "/sessions/{session_id}/upload"): "files:write",
     ("POST", "/v1/conversations/{conversation_id}/files"): "files:write",
+    # tools:web
+    ("GET", "/v1/tools/web-search/availability"): "tools:web",
+    ("POST", "/v1/tools/web-fetch"): "tools:web",
+    ("POST", "/v1/tools/web-search"): "tools:web",
 }
 
 # Endpoint che verificano il chat token dentro l'handler: la matrice (body
