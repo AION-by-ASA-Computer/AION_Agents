@@ -25,7 +25,6 @@
     "version_unknown": "Versione sconosciuta",
     "groups": {
       "agents": "Agenti",
-      "operations": "Operatività",
       "observability": "Osservabilità",
       "access": "Accessi",
       "platform": "Piattaforma"
@@ -35,7 +34,10 @@
     "whatsapp": "WhatsApp",
     "telegram": "Telegram",
     "service_accounts": "Account di servizio",
-    "extensions": "Estensioni"
+    "extensions": "Estensioni",
+    "no_access_title": "Non hai accesso a questa sezione",
+    "no_access_body": "Chiedi a un amministratore di darti il permesso per questa sezione del pannello.",
+    "read_only": "Sola lettura: puoi consultare questa sezione ma non modificarla."
   },
   "admin_dashboard": {
     "title": "Panoramica",
@@ -50,7 +52,8 @@
       "warn": "Da verificare",
       "error": "Non funzionante",
       "checking": "Verifica in corso…",
-      "idle": "Non configurato"
+      "idle": "Non configurato",
+      "unchecked": "Non verificato"
     },
     "command": {
       "label": "Cerca nelle pagine di amministrazione",
@@ -274,6 +277,8 @@
       "meta_skills_other": "{{count}} skill",
       "meta_tools_one": "{{count}} strumento",
       "meta_tools_other": "{{count}} strumenti",
+      "meta_subagents_one": "{{count}} sub-agent",
+      "meta_subagents_other": "{{count}} sub-agent",
       "back": "Tutti i profili"
     },
     "empty": {
@@ -293,6 +298,7 @@
       "tab_instructions": "Istruzioni",
       "tab_skills": "Skill",
       "tab_tools": "Strumenti",
+      "tab_subagents": "Sub-agent",
       "instructions_placeholder": "Sei un assistente esperto che…",
       "save": "Salva",
       "saving": "Salvataggio…",
@@ -342,6 +348,17 @@
       "filter_all": "Tutti",
       "filter_attached": "Collegati"
     },
+    "subagents": {
+      "title": "Sub-agent",
+      "hint": "L'agente può delegare a questi profili un compito autonomo con il tool delegate_to_agent. Ogni sub-agent lavora in una propria conversazione in sola lettura e non può delegare a sua volta. Gli utenti raggiungono solo i profili che possono usare.",
+      "no_description": "Nessuna descrizione: aggiungila, l'agente la usa per scegliere a chi delegare.",
+      "missing": "Mancante",
+      "missing_hint": "Questo profilo non esiste più: rimuovilo prima di salvare.",
+      "search": "Cerca profili",
+      "filter_aria": "Filtra sub-agent",
+      "none": "Nessun profilo corrisponde alla ricerca.",
+      "no_profiles": "Non ci sono altri profili: creane uno per poterlo usare come sub-agent."
+    },
     "wizard": {
       "title": "Crea un profilo con l’IA",
       "body": "Descrivi l’agente che vuoi. L’IA sceglie skill e server MCP adatti e prepara le istruzioni, che potrai rivedere prima di salvare.",
@@ -376,7 +393,9 @@
       "generated": "Bozza “{{name}}” creata. Controllala e salva.",
       "generate_error": "Generazione IA non riuscita: {{error}}",
       "refined": "Modifiche applicate. Controllale e salva.",
-      "refine_error": "Affinamento IA non riuscito: {{error}}"
+      "refine_error": "Affinamento IA non riuscito: {{error}}",
+      "resource_not_allowed": "Puoi aggiungere solo elementi che tu stesso puoi usare. Non consentiti: {{items}}",
+      "resource_not_manageable": "Non puoi modificare questo profilo: non è tra quelli che gestisci."
     },
     "leave": {
       "title": "Scartare le modifiche non salvate?",
@@ -1272,6 +1291,7 @@
       "aria": "Sezioni utenti",
       "accounts": "Account",
       "signin": "Accesso",
+      "groups": "Gruppi",
       "migration": "Migrazione"
     },
     "cols": {
@@ -1280,7 +1300,8 @@
       "security": "Sicurezza",
       "actions": "Azioni",
       "access": "Accesso",
-      "migration": "Migrazione"
+      "migration": "Migrazione",
+      "groups": "Gruppi"
     },
     "empty": {
       "title": "Nessun utente",
@@ -1298,7 +1319,8 @@
       "link_expires": "Scade il {{date}}",
       "link_invite": "Invito in attesa",
       "link_reset": "Reset in corso",
-      "temp_password": "Password temporanea"
+      "temp_password": "Password temporanea",
+      "admin_hint": "Accesso completo a tutto, non appartiene a gruppi."
     },
     "row": {
       "profiles": "Accesso ai profili di {{name}}",
@@ -1307,7 +1329,8 @@
       "delete": "Elimina {{name}}",
       "send_reset": "Invia a {{name}} un link di reimpostazione password",
       "resend_invite": "Reinvia l'invito a {{name}}",
-      "issue_temp": "Genera una password temporanea per {{name}}"
+      "issue_temp": "Genera una password temporanea per {{name}}",
+      "access": "Accessi di {{name}}"
     },
     "form": {
       "title_new": "Nuovo utente",
@@ -1363,19 +1386,9 @@
       "issue_temp": "Genera password temporanea",
       "temp_hint": "Senza SMTP viene generata una password temporanea, mostrata una sola volta, che sostituisce subito quella attuale. L'utente deve cambiarla al primo accesso.",
       "temp_note": "Il server email non è configurato: verrà generata una password temporanea, mostrata una sola volta, da comunicare all'utente. Al primo accesso dovrà sceglierne una nuova.",
-      "create_with_temp": "Crea e genera password"
-    },
-    "profiles": {
-      "title": "Accesso ai profili",
-      "body": "Scegli quali profili può usare {{name}}.",
-      "hint": "Se non ne selezioni nessuno, l'utente può usare tutti i profili.",
-      "clear": "Deseleziona tutti",
-      "selected": "{{count}} selezionati",
-      "all": "Tutti i profili",
-      "none": "Non esistono ancora profili.",
-      "cancel": "Annulla",
-      "save": "Salva",
-      "saving": "Salvataggio…"
+      "create_with_temp": "Crea e genera password",
+      "groups": "Gruppi",
+      "groups_hint": "L'utente riceve i permessi dei gruppi scelti (almeno uno)."
     },
     "delete": {
       "title": "Eliminare questo utente?",
@@ -1403,10 +1416,8 @@
     "toast": {
       "updated": "Utente aggiornato.",
       "deleted": "Utente eliminato.",
-      "profiles_saved": "Accesso ai profili aggiornato.",
       "reset": "2FA reimpostato.",
       "load_failed": "Impossibile caricare gli utenti: {{error}}",
-      "profiles_load_failed": "Impossibile caricare i profili dell'utente: {{error}}",
       "save_failed": "Impossibile salvare l'utente: {{error}}",
       "delete_failed": "Impossibile eliminare l'utente: {{error}}",
       "reset_failed": "Impossibile reimpostare il 2FA: {{error}}",
@@ -1416,7 +1427,8 @@
       "invite_failed": "Utente creato, ma l'invito a {{email}} non è partito: {{error}}. Puoi reinviarlo dalla lista.",
       "link_failed": "Invio del link non riuscito: {{error}}",
       "link_sent_reset": "Link di reimpostazione inviato a {{email}}.",
-      "link_sent_invite": "Invito inviato a {{email}}."
+      "link_sent_invite": "Invito inviato a {{email}}.",
+      "access_saved": "Accessi aggiornati."
     },
     "filter": {
       "aria": "Filtra per {{col}}",
@@ -1634,6 +1646,18 @@
       "body": "La password attuale di {{name}} smetterà subito di funzionare e verrà generata una password temporanea da comunicargli. Al primo accesso dovrà sceglierne una nuova.",
       "cancel": "Annulla",
       "confirm": "Genera password temporanea"
+    },
+    "groups_aria": "Gruppi dell'utente",
+    "wizard": {
+      "step_info": "Dati",
+      "step_permissions": "Permessi",
+      "name": "Nome",
+      "next": "Avanti",
+      "back": "Indietro",
+      "group": "Gruppo",
+      "group_placeholder": "Scegli un gruppo",
+      "admin_no_group": "Gli amministratori non appartengono a gruppi: hanno accesso a tutto.",
+      "default_group_note": "L'utente entrerà nel gruppo «Nuovi utenti», che non concede nulla: per assegnare altri gruppi serve il permesso Gruppi."
     }
   },
   "admin_security": {
@@ -1722,7 +1746,8 @@
       "sandbox": "Sandbox",
       "retention": "Conservazione",
       "smtp": "Email (SMTP)",
-      "smb": "File server"
+      "smb": "File server",
+      "branding": "Brand"
     },
     "page": {
       "title": "Impostazioni",
@@ -2322,6 +2347,58 @@
         "confirm": "Rimuovi",
         "deleting": "Rimozione…"
       }
+    },
+    "branding": {
+      "title": "Brand",
+      "description": "Logo, favicon e colore principale della tua azienda nella chat, nel pannello admin e nelle email inviate agli utenti.",
+      "loading": "Caricamento impostazioni brand…",
+      "load_failed": "Impossibile caricare le impostazioni del brand.",
+      "powered_by_note": "Con un logo personalizzato, sotto il logo e nel piè delle email compare sempre \"Powered by AION\" (link ad aion-asa.com). Non è disattivabile.",
+      "logo": "Logo",
+      "logo_hint": "Mostrato nelle pagine di accesso, nelle sidebar e nelle email. Carica una versione per il tema scuro se quella chiara si vede male su sfondi scuri.",
+      "logo_light": "Logo tema chiaro",
+      "logo_dark": "Logo tema scuro",
+      "optional": "Facoltativo",
+      "logo_dark_fallback": "Viene usato il logo chiaro",
+      "logo_formats": "PNG, JPEG, WebP o SVG, fino a 1 MB. Funziona meglio un logo orizzontale con sfondo trasparente.",
+      "favicon": "Favicon",
+      "favicon_hint": "Icona della scheda del browser per la chat e il pannello admin.",
+      "favicon_formats": "PNG, ICO o SVG, fino a 256 KB. Quadrata, almeno 32×32.",
+      "email_svg_note": "Le email incorporano solo loghi PNG o JPEG: con questo formato mantengono l'intestazione predefinita. Carica un logo chiaro PNG/JPEG per mostrarlo anche nelle email.",
+      "no_image": "Nessuna immagine",
+      "upload": "Carica",
+      "replace": "Sostituisci",
+      "remove": "Rimuovi",
+      "uploaded": "Immagine salvata.",
+      "removed": "Immagine rimossa.",
+      "colors": "Colore principale",
+      "colors_hint": "Usato per pulsanti, link, bordi di focus ed evidenziazioni. Vuoto = rosso AION predefinito.",
+      "color_light": "Tema chiaro",
+      "color_dark": "Tema scuro",
+      "color_default": "Predefinito AION",
+      "color_dark_fallback": "Uguale al tema chiaro",
+      "low_contrast": "Contrasto basso con lo sfondo della pagina: pulsanti e link potrebbero vedersi poco.",
+      "preview": "Anteprima",
+      "preview_button": "Pulsante",
+      "preview_link": "Link",
+      "theme_light": "Chiaro",
+      "theme_dark": "Scuro",
+      "reset_colors": "Ripristina colori AION",
+      "unsaved": "Modifiche non salvate",
+      "save": "Salva colori",
+      "saving": "Salvataggio…",
+      "saved": "Colori salvati.",
+      "err_save": "Impossibile salvare le impostazioni del brand.",
+      "err_upload": "Impossibile caricare l'immagine.",
+      "err_network": "Errore di rete: riprova.",
+      "errors": {
+        "invalid_color": "Usa un colore esadecimale come #1d4ed8.",
+        "empty_file": "Il file è vuoto.",
+        "too_large": "Il file è troppo grande (max {{max}}).",
+        "unsupported_type": "Formato non supportato.",
+        "unsafe_svg": "Questo SVG contiene script o contenuti esterni e non può essere usato.",
+        "invalid_kind": "Tipo di immagine sconosciuto."
+      }
     }
   },
   "admin_feedback": {
@@ -2876,11 +2953,11 @@
     },
     "row": {
       "keys": "API key di {{name}}",
-      "profiles": "Accesso ai profili per {{name}}",
       "edit": "Modifica {{name}}",
       "delete": "Elimina {{name}}",
       "enable": "Attiva {{name}}",
-      "disable": "Disattiva {{name}}"
+      "disable": "Disattiva {{name}}",
+      "groups": "Gruppi di {{name}}"
     },
     "empty": {
       "title": "Nessun account di servizio",
@@ -2915,7 +2992,10 @@
       "cancel": "Annulla",
       "save": "Salva",
       "create": "Crea",
-      "saving": "Salvataggio…"
+      "saving": "Salvataggio…",
+      "groups": "Gruppi",
+      "groups_hint": "Senza gruppi l'account finisce in «Nuovi utenti», che non concede nulla.",
+      "default_group_note": "L'account entrerà nel gruppo «Nuovi utenti», che non concede nulla: per assegnare altri gruppi serve il permesso Gruppi."
     },
     "keys": {
       "title": "API key · {{name}}",
@@ -2973,18 +3053,6 @@
       "invalid_expiration": "La scadenza deve essere tra 1 e {{days}} giorni.",
       "api_key_quota_exceeded": "Questo account ha già {{max}} chiavi attive."
     },
-    "profiles": {
-      "title": "Accesso ai profili",
-      "body": "Scegli quali profili può usare {{name}}.",
-      "hint": "Senza selezione, l'account può usare tutti i profili.",
-      "clear": "Deseleziona tutto",
-      "selected": "{{count}} selezionati",
-      "all": "Tutti i profili",
-      "none": "Non esistono ancora profili.",
-      "cancel": "Annulla",
-      "save": "Salva",
-      "saving": "Salvataggio…"
-    },
     "delete": {
       "title": "Eliminare questo account di servizio?",
       "body": "{{name}} e tutte le sue API key verranno rimossi definitivamente. Le integrazioni che lo usano smetteranno di funzionare. L'operazione non è reversibile.",
@@ -2997,8 +3065,6 @@
       "load_failed": "Impossibile caricare gli account di servizio: {{error}}",
       "save_failed": "Impossibile salvare: {{error}}",
       "delete_failed": "Impossibile eliminare: {{error}}",
-      "profiles_load_failed": "Impossibile caricare l'accesso ai profili: {{error}}",
-      "profiles_saved": "Accesso ai profili salvato",
       "created": "Account di servizio creato. Ora crea una API key.",
       "updated": "Account di servizio aggiornato",
       "deleted": "Account di servizio eliminato",
@@ -3007,7 +3073,256 @@
       "keys_load_failed": "Impossibile caricare le chiavi: {{error}}",
       "key_create_failed": "Impossibile creare la chiave: {{error}}",
       "key_revoked": "Chiave \"{{name}}\" revocata",
-      "key_revoke_failed": "Impossibile revocare la chiave: {{error}}"
+      "key_revoke_failed": "Impossibile revocare la chiave: {{error}}",
+      "groups_saved": "Gruppi aggiornati"
+    },
+    "groups_aria": "Gruppi"
+  },
+  "admin_groups": {
+    "title": "Gruppi",
+    "subtitle": "Ogni utente eredita i permessi dai suoi gruppi: per ogni profilo, skill, MCP, tool o autorizzazione un gruppo concede, vieta o non dice nulla. Vietato vince sempre.",
+    "add": "Nuovo gruppo",
+    "loading": "Caricamento gruppi…",
+    "error": "Impossibile caricare i gruppi.",
+    "retry": "Riprova",
+    "search": "Cerca gruppi",
+    "count_one": "{{count}} gruppo",
+    "count_other": "{{count}} gruppi",
+    "count_filtered": "{{shown}} di {{total}}",
+    "members_count_one": "{{count}} membro",
+    "members_count_other": "{{count}} membri",
+    "cols": {
+      "group": "Gruppo",
+      "members": "Membri",
+      "actions": "Azioni"
+    },
+    "row": {
+      "members": "Membri di {{name}}",
+      "rules": "Regole di accesso di {{name}}",
+      "edit": "Modifica {{name}}",
+      "delete": "Elimina {{name}}"
+    },
+    "empty": {
+      "title": "Nessun gruppo",
+      "body": "I gruppi danno i permessi agli utenti: senza un gruppo che concede qualcosa, un utente non può usare nulla.",
+      "search": "Nessun gruppo corrisponde alla ricerca.",
+      "clear_filters": "Cancella ricerca"
+    },
+    "form": {
+      "create_title": "Nuovo gruppo",
+      "edit_title": "Modifica gruppo",
+      "name": "Nome",
+      "name_placeholder": "Es. Ufficio vendite",
+      "description": "Descrizione",
+      "cancel": "Annulla",
+      "save": "Salva",
+      "saving": "Salvataggio…",
+      "members_can_edit": "I membri possono modificare questo gruppo",
+      "members_can_edit_hint": "Se disattivo, chi è nel gruppo e ha il permesso Gruppi lo vede ma non può cambiarne permessi, membri o nome."
+    },
+    "members": {
+      "title": "Membri di {{name}}",
+      "body": "I membri ricevono i permessi del gruppo. I super-admin non stanno nei gruppi.",
+      "search": "Cerca utenti",
+      "service": "Account di servizio",
+      "empty": "Nessun account trovato.",
+      "selected": "{{count}} selezionati",
+      "cancel": "Annulla",
+      "save": "Salva membri",
+      "saving": "Salvataggio…",
+      "close": "Chiudi"
+    },
+    "rules": {
+      "title": "Regole di accesso di {{name}}",
+      "cancel": "Annulla",
+      "save": "Salva regole",
+      "saving": "Salvataggio…",
+      "close": "Chiudi",
+      "changes_one": "{{count}} modifica non salvata",
+      "changes_other": "{{count}} modifiche non salvate",
+      "no_changes": "Nessuna modifica"
+    },
+    "types": {
+      "profile": {
+        "tab": "Profili",
+        "title": "Profili"
+      },
+      "skill": {
+        "tab": "Skill",
+        "title": "Skill"
+      },
+      "mcp_server": {
+        "tab": "MCP",
+        "title": "Server MCP"
+      },
+      "native_tool_group": {
+        "tab": "Tool nativi",
+        "title": "Tool nativi"
+      },
+      "admin_section": {
+        "tab": "Autorizzazioni",
+        "title": "Pannello admin"
+      },
+      "chat_feature": {
+        "tab": "Autorizzazioni",
+        "title": "Chat"
+      }
+    },
+    "access": {
+      "title": "Accessi di {{name}}",
+      "loading": "Caricamento…",
+      "load_failed": "Impossibile caricare gli accessi dell'utente.",
+      "groups": "Gruppi",
+      "close": "Chiudi",
+      "save": "Salva gruppi",
+      "saving": "Salvataggio…",
+      "superadmin": "Super-admin: accesso completo, non appartiene a gruppi.",
+      "effective": "Accesso effettivo",
+      "unsaved": "(gruppi non ancora salvati)",
+      "allowed_by": "Concesso da {{groups}}",
+      "denied_by": "Vietato da {{groups}}",
+      "not_granted_one": "{{count}} non concesso",
+      "not_granted_other": "{{count}} non concessi",
+      "nothing": "Nessun elemento concesso o vietato dai gruppi.",
+      "not_granted_cell": "Non concesso"
+    },
+    "delete": {
+      "title": "Eliminare il gruppo?",
+      "body": "I membri perderanno subito le regole del gruppo {{name}}.",
+      "confirm_label": "Scrivi {{name}} per confermare",
+      "cancel": "Annulla",
+      "confirm": "Elimina",
+      "deleting": "Eliminazione…"
+    },
+    "toast": {
+      "load_failed": "Caricamento non riuscito: {{error}}",
+      "save_failed": "Salvataggio non riuscito: {{error}}",
+      "delete_failed": "Eliminazione non riuscita: {{error}}",
+      "created": "Gruppo creato.",
+      "updated": "Gruppo aggiornato.",
+      "deleted": "Gruppo eliminato.",
+      "members_saved": "Membri aggiornati.",
+      "rules_saved": "Regole aggiornate."
+    },
+    "system_badge": "Sistema",
+    "state": {
+      "deny": "Vietato",
+      "none": "Nessuno",
+      "allow": "Concesso"
+    },
+    "editor": {
+      "tabs_aria": "Tipi di risorsa",
+      "search": "Cerca",
+      "only_set": "Solo impostati",
+      "bulk_aria": "Azioni sulle righe visibili",
+      "allow_all": "Concedi tutti",
+      "deny_all": "Vieta tutti",
+      "clear": "Azzera",
+      "shown": "{{shown}} di {{total}}",
+      "empty": "Nessun elemento.",
+      "no_match": "Nessun risultato.",
+      "deny_wins": "Vietato prevale su Concesso di qualsiasi altro gruppo dell'utente.",
+      "allowed_count": "{{count}} concessi",
+      "denied_count": "{{count}} vietati"
+    },
+    "picker": {
+      "no_groups": "Non esistono gruppi."
+    },
+    "user_groups": {
+      "title": "Gruppi di {{name}}",
+      "cancel": "Annulla",
+      "save": "Salva",
+      "saving": "Salvataggio…"
+    },
+    "errors": {
+      "group_pick": "Scegli almeno un gruppo.",
+      "group_required_one": "1 utente resterebbe senza gruppo: aggiungilo prima a un altro gruppo.",
+      "group_required_other": "{{count}} utenti resterebbero senza gruppo: aggiungili prima a un altro gruppo.",
+      "superadmin_no_groups": "I super-admin non possono stare in un gruppo.",
+      "group_not_found": "Uno dei gruppi scelti non esiste più. Ricarica la pagina.",
+      "system_group": "«Nuovi utenti» è un gruppo di sistema: non si può eliminare né cambiarne l'identificativo.",
+      "groups_permission_required": "Per assegnare i gruppi serve il permesso Gruppi."
+    },
+    "conflicts": {
+      "title_one": "1 permesso in conflitto tra gruppi",
+      "title_other": "{{count}} permessi in conflitto tra gruppi",
+      "subtitle": "Alcuni utenti sono in più gruppi: uno concede il permesso e un altro lo vieta. Vale sempre il divieto, quindi questi utenti non possono usarlo. Per risolvere togli il divieto dal gruppo che lo vieta, oppure sposta gli utenti.",
+      "show": "Mostra dettagli",
+      "hide": "Nascondi dettagli",
+      "col_permission": "Permesso",
+      "col_allowed": "Concesso da",
+      "col_denied": "Vietato da (vince)",
+      "col_users": "Utenti coinvolti"
+    },
+    "own_locked": "Tuo gruppo",
+    "own_locked_hint": "Fai parte di questo gruppo e non è modificabile dai suoi membri.",
+    "authz": {
+      "intro": "Stessa risorsa, due pannelli: «Pannello admin» abilita la gestione nel pannello di amministrazione, «Chat» abilita l'uso da parte dell'utente nella chat.",
+      "common_pages": "Panoramica, Memoria e Sicurezza sono visibili a chi ha almeno un permesso del pannello admin.",
+      "col_resource": "Risorsa",
+      "col_admin": "Pannello admin",
+      "col_chat": "Chat",
+      "not_available": "Permesso non previsto",
+      "bulk_aria": "Azioni sulla colonna {{column}}",
+      "sections": {
+        "agents": "Agenti",
+        "channels": "Canali",
+        "users": "Utenti",
+        "platform": "Piattaforma",
+        "other": "Altro"
+      },
+      "profiles": {
+        "name": "Profili",
+        "admin": "Crea profili e modifica solo quelli concessi nella tab Profili (più quelli creati da lui).",
+        "chat": "Crea e modifica i propri profili personalizzati nella chat."
+      },
+      "skills": {
+        "name": "Skill",
+        "admin": "Crea skill e modifica solo quelle concesse nella tab Skill (più quelle create da lui)."
+      },
+      "mcp": {
+        "name": "MCP",
+        "admin": "MCP Hub: configura solo i server concessi nella tab MCP. Installare o rimuovere server resta ai super-admin."
+      },
+      "schedules": {
+        "name": "Job pianificati",
+        "admin": "Pagina Job pianificati: vede, crea e modifica tutti i job.",
+        "chat": "Crea i propri job e automazioni dalla chat."
+      },
+      "whatsapp": {
+        "name": "WhatsApp",
+        "admin": "Pagina WhatsApp: configurazione del canale e numeri collegati.",
+        "chat": "Collega il proprio numero WhatsApp."
+      },
+      "telegram": {
+        "name": "Telegram",
+        "admin": "Pagina Telegram: configurazione del canale, bot e quote.",
+        "chat": "Crea e collega i propri bot Telegram."
+      },
+      "accounts": {
+        "name": "Account",
+        "admin": "Tab Account della pagina Utenti: crea, modifica ed elimina utenti."
+      },
+      "groups": {
+        "name": "Gruppi",
+        "admin": "Tab Gruppi: gruppi, membri e permessi, e assegnazione degli utenti ai gruppi."
+      },
+      "signin": {
+        "name": "Accesso",
+        "admin": "Tab Accesso: modalità di login, SSO, 2FA, nuovi account e migrazione."
+      },
+      "service_accounts": {
+        "name": "Account di servizio",
+        "admin": "Pagina Account di servizio e relative chiavi API."
+      },
+      "settings": {
+        "name": "Impostazioni",
+        "admin": "Pagina Impostazioni: modelli, memoria, web, voce, sandbox, SMTP, file server. Vale per tutta la piattaforma."
+      },
+      "observability": {
+        "name": "Osservabilità",
+        "admin": "Metriche, feedback, diagnostica e stato del sistema."
+      }
     }
   },
   "admin_extensions": {

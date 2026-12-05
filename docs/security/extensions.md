@@ -66,12 +66,13 @@ account has no profile restriction beyond what is configured in
 Only scopes that exist today are accepted: `chat`, `conversations:read`,
 `conversations:write`, `files:read`, `files:write`.
 
-:::info Follow-up once `admin:areas` lands
-Area-scoped administration (scope `admin:areas`, PR #206) is not in `main` yet,
-so this feature does not depend on it. Once it is merged, an extension that
-needs to read or manage a specific admin area (for example, registering itself
-in the registry) should be granted that scope through the `scopes` field of the
-extension; no code change is needed here beyond adding it to the accepted list.
+:::info Admin areas
+Admin panel permissions (`admin:areas`) are now in `main`. The extension
+registry routes (`/admin/extensions*`) are **super-admin only** (they are not
+delegable through an area), and the admin-ui entry is hidden from delegated
+users. An extension key still cannot open `/admin/*`. If an extension later
+needs to administer a specific area, grant that area to its service account
+through the areas mechanism; this feature does not do it.
 :::
 
 ## Admin endpoints
@@ -121,4 +122,4 @@ key.
 | `AION_EXTENSION_KEY_TTL_DAYS` | `90` | Lifetime of the key issued at pairing or rotation |
 
 Data lives in the `extensions` and `extension_pairing_codes` tables (migration
-`i7n8o9p037`, which also merges the two previous alembic heads).
+`i7n8o9p037`, chained on the current head `p4m5s6k044`).

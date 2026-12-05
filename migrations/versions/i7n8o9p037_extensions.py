@@ -1,10 +1,10 @@
 """Extension registry and one-time pairing codes (AION Apps and other extensions).
 
 Revision ID: i7n8o9p037
-Revises: f3a4b5c034, h6m7r8g036
+Revises: p4m5s6k044
 
-Also merges the two heads present on main (smb_servers and the
-charts/service-accounts merge): ``alembic upgrade head`` needs a single head.
+Chains on the current single head of main (``p4m5s6k044``), so
+``alembic upgrade head`` keeps a single head.
 """
 
 from typing import Sequence, Union
@@ -14,7 +14,7 @@ import sqlalchemy as sa
 
 
 revision: str = "i7n8o9p037"
-down_revision: Union[str, Sequence[str], None] = ("f3a4b5c034", "h6m7r8g036")
+down_revision: Union[str, Sequence[str], None] = "p4m5s6k044"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

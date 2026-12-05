@@ -11,6 +11,7 @@ import {
   ScheduleJobRuns,
 } from "@/components/schedules/ScheduleJobDialog";
 import { SchedulesEmptyState } from "@/components/schedules/SchedulesEmptyState";
+import { FeatureNotEnabled } from "@/components/layout/FeatureNotEnabled";
 import {
   deleteCronJob,
   fetchCronJobsStatus,
@@ -19,6 +20,8 @@ import {
   runCronJobNow,
   type ScheduledJobRow,
 } from "@/lib/api/aion";
+import { isFeatureNotAllowed } from "@/lib/api/feature-errors";
+import { useCurrentUser } from "@/lib/auth/current-user";
 import { useStoredToken, useStoredUserId } from "@/lib/auth/use-stored-auth";
 import { useShellActions } from "@/lib/shell/shell-context";
 import { useT } from "@/lib/i18n/use-t";
@@ -26,11 +29,24 @@ import { cn } from "@/lib/cn";
 
 type FilterTab = "all" | "active" | "paused";
 
+/**
+ * "Automazioni" page (route `/schedules`): the user's own scheduled jobs.
+ *
+ * Gated by the `schedules` chat feature (group rule, `chat_features` from
+ * `/auth/me`): without it the sidebar entry is hidden and this panel shows
+ * `FeatureNotEnabled` instead of the jobs, also when the backend answers
+ * `403 feature_not_allowed` (permissions changed since `/auth/me` was read).
+ */
 export function SchedulesPanel() {
   const t = useT();
   const { setHeader, setDock, setDockOpen, clearChrome } = useShellActions();
   const userId = useStoredUserId();
   const token = useStoredToken();
+  const { hasFeature } = useCurrentUser();
+  // `forbidden` covers a 403 received after a stale `/auth/me` said "allowed".
+  const [forbidden, setForbidden] = useState(false);
+  const featureAllowed = hasFeature("schedules");
+  const allowed = featureAllowed && !forbidden;
   const [jobs, setJobs] = useState<ScheduledJobRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState<string | null>(null);
@@ -48,6 +64,11 @@ export function SchedulesPanel() {
 
   const load = useCallback(async () => {
     if (!userId) return;
+    // Not allowed: skip the calls (they would answer 403) and show the placeholder.
+    if (!featureAllowed) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setFetchError(null);
     try {
@@ -61,11 +82,12 @@ export function SchedulesPanel() {
       const j = await listCronJobs(userId, token);
       setJobs(j);
     } catch (e: unknown) {
-      setFetchError(e instanceof Error ? e.message : t("schedulesPage.load_error"));
+      if (isFeatureNotAllowed(e)) setForbidden(true);
+      else setFetchError(e instanceof Error ? e.message : t("schedulesPage.load_error"));
     } finally {
       setLoading(false);
     }
-  }, [userId, token, t]);
+  }, [userId, token, t, featureAllowed]);
 
   useEffect(() => {
     void load();
@@ -84,7 +106,7 @@ export function SchedulesPanel() {
     void load();
   }
 
-  const headerAction = cronEnabled ? (
+  const headerAction = cronEnabled && allowed ? (
     <button
       type="button"
       onClick={() => openCreate()}
@@ -161,6 +183,8 @@ export function SchedulesPanel() {
     await runCronJobNow(userId, jobId, token);
     await load();
   }
+
+  if (!allowed) return <FeatureNotEnabled />;
 
   if (loading) {
     return (

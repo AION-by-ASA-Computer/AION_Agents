@@ -204,6 +204,15 @@ async def test_post_too_large(wa_db, monkeypatch, tmp_path, enqueued):
 
 @pytest.mark.anyio
 async def test_me_endpoints(wa_db, monkeypatch, tmp_path):
+    """Link / status / unlink from chat-ui for a user allowed the "whatsapp"
+    chat feature; without it the status and link-code calls are refused."""
+    monkeypatch.setattr("src.access.policy.can_use_feature", lambda p, f: False)
+    async with _client(_app()) as c:
+        r = await c.get("/v1/me/whatsapp")
+        assert r.status_code == 403
+        assert r.json()["detail"]["code"] == "feature_not_allowed"
+        assert (await c.post("/v1/me/whatsapp/link-code")).status_code == 403
+    monkeypatch.setattr("src.access.policy.can_use_feature", lambda p, f: True)
 
     async with _client(_app()) as c:
         status = (await c.get("/v1/me/whatsapp")).json()

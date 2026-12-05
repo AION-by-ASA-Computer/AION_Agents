@@ -145,6 +145,45 @@ class ApiKey(Base):
     __table_args__ = (Index("ux_api_keys_hash", "hash", unique=True),)
 
 
+class ChatFolder(Base):
+    """Per-user folder that groups conversations in the chat-ui sidebar.
+
+    Purely organisational: a folder does not change the agent's context,
+    memory or profile (that is what ``Project`` is for). Conversations point
+    to a folder via ``Conversation.folder_id``; ``NULL`` means "no folder"
+    (the default for new chats, channel chats and every pre-existing chat).
+    Managed by the ``/chat-ui/folders`` endpoints in ``src/api/chat_ui.py``;
+    see ``docs/clients/chat-folders.md``.
+    """
+
+    __tablename__ = "chat_folders"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("tenants.id"), nullable=False, default="default"
+    )
+    # Same identity space as ``Conversation.user_id`` (chat user id, not users.id).
+    user_id: Mapped[str] = mapped_column(String(256), nullable=False)
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    # Manual ordering in the sidebar (ascending); new folders go last.
+    position: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+    __table_args__ = (
+        # Two folders with the same name would be indistinguishable in the sidebar.
+        UniqueConstraint(
+            "tenant_id", "user_id", "name", name="uq_chat_folders_tenant_user_name"
+        ),
+        Index("ix_chat_folders_tenant_user", "tenant_id", "user_id"),
+    )
+
+
 class Conversation(Base):
     __tablename__ = "conversations"
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
@@ -186,6 +225,22 @@ class Conversation(Base):
         String(64), nullable=True, index=True
     )
     fork_seq: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+
+    # Sub-agent run: set on the isolated child conversation created by the
+    # ``delegate_to_agent`` tool and pointing at the conversation that spawned it.
+    # Such rows are hidden from the sidebar and read-only (migration s9b1a2g039,
+    # docs/agents/subagents.md). Distinct from parent_conversation_id (side threads).
+    spawned_by_conversation_id: Mapped[Optional[str]] = mapped_column(
+        String(64), nullable=True, index=True
+    )
+    # Sidebar folder (migration i7f8l9d037). NULL = "no folder": shown under
+    # "Recent" in chat-ui. Deleting a folder sends its chats back to NULL.
+    folder_id: Mapped[Optional[str]] = mapped_column(
+        String(64),
+        ForeignKey("chat_folders.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
 
     messages: Mapped[list["Message"]] = relationship(
         back_populates="conversation", cascade="all, delete-orphan"
@@ -941,6 +996,212 @@ class UserProfileAccess(Base):
     )
 
 
+class UserGroup(Base):
+    """Admin-managed group of users (access control, Phase 1).
+
+    A group carries the access rules (``AccessGrant`` rows with
+    ``subject_type="group"``, action ``allow`` / ``deny``) of its members:
+    users have no personal rules. Every non-super-admin user is in at least
+    one group; the system group ``new-users`` ("Nuovi utenti") receives
+    accounts created without one. Managed via ``/admin/groups``
+    (``src/api/admin_groups.py``); see ``docs/security/groups-and-permissions.md``.
+    """
+
+    __tablename__ = "user_groups"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="default", server_default="default"
+    )
+    # Stable machine name (``[a-z0-9_-]+``), unique per tenant.
+    slug: Mapped[str] = mapped_column(String(64), nullable=False)
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    description: Mapped[Optional[str]] = mapped_column(Text)
+    # Anti-escalation: may members holding the "groups" admin permission edit this
+    # group (rules, members, name)? Off by default, so nobody can grant
+    # themself permissions through their own group (``src/access/escalation.py``).
+    members_can_edit: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="0", nullable=False
+    )
+    created_by: Mapped[Optional[str]] = mapped_column(String(256))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "slug", name="uq_user_groups_tenant_slug"),
+    )
+
+
+class UserGroupMember(Base):
+    """Membership of a user (``users.id``) in a ``UserGroup``.
+
+    Rows are removed explicitly when the user or the group is deleted (the FK
+    cascades are not enforced on patched SQLite databases).
+    """
+
+    __tablename__ = "user_group_members"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    group_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("user_groups.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    user_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="default", server_default="default"
+    )
+    added_by: Mapped[Optional[str]] = mapped_column(String(256))
+    added_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+    __table_args__ = (
+        UniqueConstraint("group_id", "user_id", name="uq_user_group_members"),
+    )
+
+
+class AccessGrant(Base):
+    """One access rule entry: a group allows or denies one resource.
+
+    ``subject_type`` is ``group`` (``subject_id`` = ``user_groups.id``); users
+    have no personal rules. ``action`` is ``allow`` or ``deny`` (deny always
+    wins across the user's groups). ``resource_type`` is one of the types in
+    ``src/access/store.py`` (``profile``, ``skill``, ``mcp_server``,
+    ``native_tool_group``, ``admin_section``) and ``resource_id`` an exact
+    slug / area name. No row = the group says nothing about that resource.
+    The autoincrement id gives a stable order (default-profile fallback).
+    Read by ``src/access/principal.py``, written by ``src/access/store.py``.
+    """
+
+    __tablename__ = "access_grants"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="default", server_default="default"
+    )
+    subject_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    subject_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    resource_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    resource_id: Mapped[str] = mapped_column(String(256), nullable=False)
+    action: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="use", server_default="use"
+    )
+    created_by: Mapped[Optional[str]] = mapped_column(String(256))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id",
+            "subject_type",
+            "subject_id",
+            "resource_type",
+            "resource_id",
+            "action",
+            name="uq_access_grants",
+        ),
+        Index("ix_access_grants_subject", "tenant_id", "subject_type", "subject_id"),
+    )
+
+
+class ManagedResource(Base):
+    """Who created a profile or a skill from the admin panel (Phase 6).
+
+    A user holding the ``profiles`` / ``skills`` admin permission may edit
+    the items their groups allow **or** that they created: without this row a
+    delegated admin would lose the profile they just created, since no group
+    allows it yet. ``resource_type`` is ``profile`` or ``skill``,
+    ``resource_id`` the slug / skill name, ``created_by`` the ``users.id``.
+    Written and read by ``src/access/manage.py``; the row is removed when the
+    item is deleted. Super-admin creations are recorded too (harmless).
+    """
+
+    __tablename__ = "managed_resources"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="default", server_default="default"
+    )
+    resource_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    resource_id: Mapped[str] = mapped_column(String(256), nullable=False)
+    created_by: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id",
+            "resource_type",
+            "resource_id",
+            name="uq_managed_resources",
+        ),
+    )
+
+
+class UserProfile(Base):
+    """Private agent profile created by an end user (access control, Phase 3).
+
+    Usable only by its owner. Stored in the DB (not YAML) so ownership,
+    backups and multi-container deployments work without files. ``slug`` is
+    generated by the backend (``usr_<owner hash>_<name>``) so it never
+    collides with the global YAML profiles; it is unique per tenant.
+    Skills, MCP servers and native tool groups are filtered against the
+    owner's *current* rules every time the profile is used, so a revoked
+    item disappears at once and comes back if re-granted
+    (``src/access/private_profiles.py``). Managed via ``/v1/me/profiles``.
+    """
+
+    __tablename__ = "user_profiles"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="default", server_default="default"
+    )
+    owner_user_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    slug: Mapped[str] = mapped_column(String(128), nullable=False)
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    description: Mapped[Optional[str]] = mapped_column(Text)
+    instructions: Mapped[Optional[str]] = mapped_column(Text)
+    # JSON lists of ids (skill names, MCP server slugs, native tool groups).
+    skills_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    mcp_servers_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    native_tool_groups_json: Mapped[str] = mapped_column(
+        Text, nullable=False, default="[]"
+    )
+    # Only "private" in v1; "group" / "tenant" reserved for sharing later.
+    visibility: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="private", server_default="private"
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "slug", name="uq_user_profiles_slug"),
+    )
+
+
 class SsoProvider(Base):
     """Configurazione provider SSO (Microsoft/Google) per tenant."""
 
@@ -1476,3 +1737,58 @@ class ExtensionPairingCode(Base):
     revoked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (Index("ux_ext_pairing_prefix", "prefix", unique=True),)
+
+
+class BrandingSettings(Base):
+    """Tenant branding colours shown by chat-ui and admin-ui (migration b7r8n9d038).
+
+    One row per tenant, edited from admin-ui (Settings -> Brand) via
+    ``/admin/branding`` and exposed pre-login by the public ``GET /branding``.
+    A NULL colour means "use the AION default" for that theme; the frontends
+    fall back from dark to light when only the light colour is set.
+    """
+
+    __tablename__ = "branding_settings"
+
+    tenant_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("tenants.id"), primary_key=True
+    )
+    # Hex colour "#rrggbb" applied to --primary & co. in the light theme.
+    primary_color_light: Mapped[Optional[str]] = mapped_column(String(7))
+    # Hex colour "#rrggbb" for the dark theme (NULL -> reuse the light one).
+    primary_color_dark: Mapped[Optional[str]] = mapped_column(String(7))
+    updated_by_user_id: Mapped[Optional[str]] = mapped_column(
+        String(64), ForeignKey("users.id"), nullable=True
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class BrandingAsset(Base):
+    """Tenant branding image (logo / favicon) stored as bytes (migration b7r8n9d038).
+
+    Images live in the DB rather than on the data volume so they are part of
+    every backup and need no path handling. They are small by construction
+    (size limits enforced in ``src/branding/service.py``).
+    ``kind`` is one of ``logo_light``, ``logo_dark``, ``favicon``.
+    """
+
+    __tablename__ = "branding_assets"
+
+    tenant_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("tenants.id"), primary_key=True
+    )
+    kind: Mapped[str] = mapped_column(String(16), primary_key=True)
+    # MIME type detected from the magic bytes at upload time, never the client header.
+    mime: Mapped[str] = mapped_column(String(64), nullable=False)
+    data: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    # Hex sha256 of ``data``: used as ETag and as cache-busting ``?v=`` in URLs.
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    size: Mapped[int] = mapped_column(Integer, nullable=False)
+    updated_by_user_id: Mapped[Optional[str]] = mapped_column(
+        String(64), ForeignKey("users.id"), nullable=True
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )

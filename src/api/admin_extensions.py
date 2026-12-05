@@ -328,7 +328,8 @@ async def delete_extension(
         await ext_data.revoke_extension(session, ext)
         await session.commit()
     if account_id:
-        await delete_user(account_id)
+        # Forward the caller so the escalation checks (not self / not super-admin) apply.
+        await delete_user(account_id, auth)
     async with get_async_session_maker()() as session:
         ext = await session.get(Extension, ext_id)
         if ext is not None:

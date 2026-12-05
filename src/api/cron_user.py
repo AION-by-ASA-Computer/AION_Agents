@@ -7,6 +7,7 @@ from typing import Optional
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query
 
 from src.api.auth_login import ChatAuthIdentity, require_chat_auth
+from src.api.chat_features import require_chat_feature
 from src.api.cron_schemas import (
     ScheduledJobCreate,
     ScheduledJobListResponse,
@@ -85,7 +86,11 @@ async def _get_owned(job_id: str, user_id: str) -> dict:
     return job
 
 
-@router.get("", response_model=ScheduledJobListResponse)
+@router.get(
+    "",
+    response_model=ScheduledJobListResponse,
+    dependencies=[Depends(require_chat_feature("schedules"))],
+)
 async def list_my_cron_jobs(
     enabled: bool | None = Query(None),
     limit: int = Query(100, ge=1, le=200),
@@ -96,14 +101,22 @@ async def list_my_cron_jobs(
     return ScheduledJobListResponse(jobs=[_out(j) for j in jobs], total=len(jobs))
 
 
-@router.get("/{job_id}", response_model=ScheduledJobOut)
+@router.get(
+    "/{job_id}",
+    response_model=ScheduledJobOut,
+    dependencies=[Depends(require_chat_feature("schedules"))],
+)
 async def get_my_cron_job(job_id: str, uid: str = Depends(_cron_user_id)):
     _require_cron()
     job = await _get_owned(job_id, uid)
     return _out(job)
 
 
-@router.post("", response_model=ScheduledJobOut)
+@router.post(
+    "",
+    response_model=ScheduledJobOut,
+    dependencies=[Depends(require_chat_feature("schedules"))],
+)
 async def create_my_cron_job(
     body: ScheduledJobCreate,
     uid: str = Depends(_cron_user_id),
@@ -143,7 +156,11 @@ async def create_my_cron_job(
     return _out(job)
 
 
-@router.patch("/{job_id}", response_model=ScheduledJobOut)
+@router.patch(
+    "/{job_id}",
+    response_model=ScheduledJobOut,
+    dependencies=[Depends(require_chat_feature("schedules"))],
+)
 async def patch_my_cron_job(
     job_id: str,
     body: ScheduledJobUpdate,
@@ -172,7 +189,7 @@ async def patch_my_cron_job(
     return _out(updated)
 
 
-@router.delete("/{job_id}")
+@router.delete("/{job_id}", dependencies=[Depends(require_chat_feature("schedules"))])
 async def delete_my_cron_job(job_id: str, uid: str = Depends(_cron_user_id)):
     _require_cron()
     await _get_owned(job_id, uid)
@@ -183,7 +200,9 @@ async def delete_my_cron_job(job_id: str, uid: str = Depends(_cron_user_id)):
     return {"ok": True, "job_id": job_id}
 
 
-@router.post("/{job_id}/run-now")
+@router.post(
+    "/{job_id}/run-now", dependencies=[Depends(require_chat_feature("schedules"))]
+)
 async def run_my_cron_job_now(
     job_id: str,
     background_tasks: BackgroundTasks,
@@ -195,7 +214,11 @@ async def run_my_cron_job_now(
     return {"ok": True, "job_id": job_id, "status": "running"}
 
 
-@router.get("/{job_id}/runs", response_model=ScheduledRunListResponse)
+@router.get(
+    "/{job_id}/runs",
+    response_model=ScheduledRunListResponse,
+    dependencies=[Depends(require_chat_feature("schedules"))],
+)
 async def list_my_cron_job_runs(
     job_id: str,
     limit: int = Query(50, ge=1, le=200),

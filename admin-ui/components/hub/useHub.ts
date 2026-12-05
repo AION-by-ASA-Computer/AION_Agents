@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiFetch } from "@/lib/api/headers";
 import { apiBase } from "@/lib/api";
 import { useT } from "@/lib/i18n/use-t";
+import { useIsSuperadmin } from "@/lib/auth/admin-access";
 import type { ToastState } from "@/components/PageToast";
 import { buildCredentialFields, matchConnectorRow } from "@/lib/mcpConnectorUi";
 import {
@@ -107,6 +108,7 @@ export const STATUS_RANK: Record<ServerStatus, number> = { attention: 0, oauth: 
 
 export function useHub() {
   const t = useT();
+  const isSuper = useIsSuperadmin();
   const k = "admin_hub";
 
   const [tab, setTab] = useState<HubTab>("installed");
@@ -262,20 +264,25 @@ export function useHub() {
   }, [tab]);
 
   // ───────── derived
+  // Delegated users (the "mcp" permission, not super-admin) see only the servers
+  // they may manage: registry entries carry `manageable` (Phase 6). The full
+  // registry stays in `installed` so the catalogue still recognises installed servers.
   const rows: McpItemRow[] = useMemo(
     () =>
-      Object.entries(installed).map(([name, config]) => ({
-        name,
-        config,
-        policy: integrationBySlug[name],
-        connector: matchConnectorRow(
+      Object.entries(installed)
+        .filter(([, config]) => isSuper || config?.manageable !== false)
+        .map(([name, config]) => ({
           name,
-          config.aion_connector_id || integrationBySlug[name]?.aion_connector_id || undefined,
-          connectorRows as Record<string, unknown>[],
-        ),
-        issues: integrityIssues.filter((i) => i.server_slug === name || i.from_slug === name),
-      })),
-    [installed, integrationBySlug, connectorRows, integrityIssues],
+          config,
+          policy: integrationBySlug[name],
+          connector: matchConnectorRow(
+            name,
+            config.aion_connector_id || integrationBySlug[name]?.aion_connector_id || undefined,
+            connectorRows as Record<string, unknown>[],
+          ),
+          issues: integrityIssues.filter((i) => i.server_slug === name || i.from_slug === name),
+        })),
+    [installed, integrationBySlug, connectorRows, integrityIssues, isSuper],
   );
 
   const counts = useMemo(() => {

@@ -25,7 +25,6 @@
     "version_unknown": "Version unknown",
     "groups": {
       "agents": "Agents",
-      "operations": "Operations",
       "observability": "Observability",
       "access": "Access",
       "platform": "Platform"
@@ -35,7 +34,10 @@
     "whatsapp": "WhatsApp",
     "telegram": "Telegram",
     "service_accounts": "Service accounts",
-    "extensions": "Extensions"
+    "extensions": "Extensions",
+    "no_access_title": "You do not have access to this section",
+    "no_access_body": "Ask an administrator to grant you the permission for this section of the panel.",
+    "read_only": "Read only: you can view this section but not change it."
   },
   "admin_dashboard": {
     "title": "Overview",
@@ -50,7 +52,8 @@
       "warn": "Needs a look",
       "error": "Not working",
       "checking": "Checking…",
-      "idle": "Not configured"
+      "idle": "Not configured",
+      "unchecked": "Not checked"
     },
     "command": {
       "label": "Search admin pages",
@@ -274,6 +277,8 @@
       "meta_skills_other": "{{count}} skills",
       "meta_tools_one": "{{count}} tool",
       "meta_tools_other": "{{count}} tools",
+      "meta_subagents_one": "{{count}} sub-agent",
+      "meta_subagents_other": "{{count}} sub-agents",
       "back": "All profiles"
     },
     "empty": {
@@ -293,6 +298,7 @@
       "tab_instructions": "Instructions",
       "tab_skills": "Skills",
       "tab_tools": "Tools",
+      "tab_subagents": "Sub-agents",
       "instructions_placeholder": "You are an expert assistant that…",
       "save": "Save",
       "saving": "Saving…",
@@ -342,6 +348,17 @@
       "filter_all": "All",
       "filter_attached": "Attached"
     },
+    "subagents": {
+      "title": "Sub-agents",
+      "hint": "The agent can delegate a self-contained task to these profiles with the delegate_to_agent tool. Each sub-agent runs in its own read-only conversation and cannot delegate further. Users only reach the profiles they are allowed to use.",
+      "no_description": "No description: add one, the agent uses it to choose whom to delegate to.",
+      "missing": "Missing",
+      "missing_hint": "This profile no longer exists: remove it before saving.",
+      "search": "Search profiles",
+      "filter_aria": "Filter sub-agents",
+      "none": "No profile matches the search.",
+      "no_profiles": "There are no other profiles yet: create one to use it as a sub-agent."
+    },
     "wizard": {
       "title": "Create a profile with AI",
       "body": "Describe the agent you want. AI picks matching skills and MCP servers and drafts the instructions, which you can review before saving.",
@@ -376,7 +393,9 @@
       "generated": "Draft “{{name}}” created. Review it and save.",
       "generate_error": "AI generation failed: {{error}}",
       "refined": "Changes applied. Review them and save.",
-      "refine_error": "AI refinement failed: {{error}}"
+      "refine_error": "AI refinement failed: {{error}}",
+      "resource_not_allowed": "You can add only items you may use yourself. Not allowed: {{items}}",
+      "resource_not_manageable": "You cannot edit this profile: it is not among the ones you manage."
     },
     "leave": {
       "title": "Discard unsaved changes?",
@@ -1272,6 +1291,7 @@
       "aria": "Users sections",
       "accounts": "Accounts",
       "signin": "Sign-in",
+      "groups": "Groups",
       "migration": "Migration"
     },
     "cols": {
@@ -1280,7 +1300,8 @@
       "security": "Security",
       "actions": "Actions",
       "access": "Sign-in",
-      "migration": "Migration"
+      "migration": "Migration",
+      "groups": "Groups"
     },
     "empty": {
       "title": "No users yet",
@@ -1298,7 +1319,8 @@
       "link_expires": "Expires {{date}}",
       "link_invite": "Invite pending",
       "link_reset": "Reset pending",
-      "temp_password": "Temporary password"
+      "temp_password": "Temporary password",
+      "admin_hint": "Full access to everything, belongs to no group."
     },
     "row": {
       "profiles": "Profile access for {{name}}",
@@ -1307,7 +1329,8 @@
       "delete": "Delete {{name}}",
       "send_reset": "Send {{name}} a password reset link",
       "resend_invite": "Resend the invite to {{name}}",
-      "issue_temp": "Generate a temporary password for {{name}}"
+      "issue_temp": "Generate a temporary password for {{name}}",
+      "access": "Access of {{name}}"
     },
     "form": {
       "title_new": "New user",
@@ -1363,19 +1386,9 @@
       "issue_temp": "Generate temporary password",
       "temp_hint": "Without SMTP a temporary password is generated, shown only once, and replaces the current one right away. The user must change it at first sign-in.",
       "temp_note": "The email server isn't configured: a temporary password will be generated, shown only once, for you to give the user. At first sign-in they must choose a new one.",
-      "create_with_temp": "Create and generate password"
-    },
-    "profiles": {
-      "title": "Profile access",
-      "body": "Choose which profiles {{name}} can use.",
-      "hint": "With nothing selected, the user can use every profile.",
-      "clear": "Clear selection",
-      "selected": "{{count}} selected",
-      "all": "All profiles",
-      "none": "No profiles exist yet.",
-      "cancel": "Cancel",
-      "save": "Save",
-      "saving": "Saving…"
+      "create_with_temp": "Create and generate password",
+      "groups": "Groups",
+      "groups_hint": "The user gets the permissions of the chosen groups (at least one)."
     },
     "delete": {
       "title": "Delete this user?",
@@ -1403,10 +1416,8 @@
     "toast": {
       "updated": "User updated.",
       "deleted": "User deleted.",
-      "profiles_saved": "Profile access updated.",
       "reset": "2FA reset.",
       "load_failed": "Couldn't load users: {{error}}",
-      "profiles_load_failed": "Couldn't load this user's profiles: {{error}}",
       "save_failed": "Couldn't save the user: {{error}}",
       "delete_failed": "Couldn't delete the user: {{error}}",
       "reset_failed": "Couldn't reset 2FA: {{error}}",
@@ -1416,7 +1427,8 @@
       "invite_failed": "User created, but the invite to {{email}} wasn't sent: {{error}}. You can resend it from the list.",
       "link_failed": "Couldn't send the link: {{error}}",
       "link_sent_reset": "Reset link sent to {{email}}.",
-      "link_sent_invite": "Invite sent to {{email}}."
+      "link_sent_invite": "Invite sent to {{email}}.",
+      "access_saved": "Access updated."
     },
     "filter": {
       "aria": "Filter by {{col}}",
@@ -1634,6 +1646,18 @@
       "body": "{{name}}'s current password will stop working right away and a temporary password will be generated for you to hand over. At first sign-in they must choose a new one.",
       "cancel": "Cancel",
       "confirm": "Generate temporary password"
+    },
+    "groups_aria": "User's groups",
+    "wizard": {
+      "step_info": "Details",
+      "step_permissions": "Permissions",
+      "name": "Name",
+      "next": "Next",
+      "back": "Back",
+      "group": "Group",
+      "group_placeholder": "Choose a group",
+      "admin_no_group": "Administrators belong to no group: they have access to everything.",
+      "default_group_note": "The user will join the \"Nuovi utenti\" group, which grants nothing: assigning other groups requires the Groups permission."
     }
   },
   "admin_security": {
@@ -1722,7 +1746,8 @@
       "sandbox": "Sandbox",
       "retention": "Retention",
       "smtp": "Email (SMTP)",
-      "smb": "File server"
+      "smb": "File server",
+      "branding": "Brand"
     },
     "page": {
       "title": "Settings",
@@ -2322,6 +2347,58 @@
         "confirm": "Remove",
         "deleting": "Removing…"
       }
+    },
+    "branding": {
+      "title": "Brand",
+      "description": "Your company logo, favicon and primary colour in the chat, the admin panel and the emails sent to users.",
+      "loading": "Loading brand settings…",
+      "load_failed": "Could not load the brand settings.",
+      "powered_by_note": "With a custom logo, \"Powered by AION\" (link to aion-asa.com) is always shown under it and in the email footer. It cannot be turned off.",
+      "logo": "Logo",
+      "logo_hint": "Shown on login pages, sidebars and emails. Upload a version for the dark theme if the light one is hard to see on dark backgrounds.",
+      "logo_light": "Light theme logo",
+      "logo_dark": "Dark theme logo",
+      "optional": "Optional",
+      "logo_dark_fallback": "Using the light logo",
+      "logo_formats": "PNG, JPEG, WebP or SVG, up to 1 MB. A wide logo with a transparent background works best.",
+      "favicon": "Favicon",
+      "favicon_hint": "Browser tab icon for the chat and the admin panel.",
+      "favicon_formats": "PNG, ICO or SVG, up to 256 KB. Square, at least 32×32.",
+      "email_svg_note": "Emails only embed PNG or JPEG logos: with this format they keep the default header. Upload a PNG/JPEG light logo to show it in emails too.",
+      "no_image": "No image",
+      "upload": "Upload",
+      "replace": "Replace",
+      "remove": "Remove",
+      "uploaded": "Image saved.",
+      "removed": "Image removed.",
+      "colors": "Primary colour",
+      "colors_hint": "Used for buttons, links, focus rings and highlights. Empty = AION default red.",
+      "color_light": "Light theme",
+      "color_dark": "Dark theme",
+      "color_default": "AION default",
+      "color_dark_fallback": "Same as the light theme",
+      "low_contrast": "Low contrast with the page background: buttons and links may be hard to see.",
+      "preview": "Preview",
+      "preview_button": "Button",
+      "preview_link": "Link",
+      "theme_light": "Light",
+      "theme_dark": "Dark",
+      "reset_colors": "Restore AION colours",
+      "unsaved": "Unsaved changes",
+      "save": "Save colours",
+      "saving": "Saving…",
+      "saved": "Colours saved.",
+      "err_save": "Could not save the brand settings.",
+      "err_upload": "Could not upload the image.",
+      "err_network": "Network error: try again.",
+      "errors": {
+        "invalid_color": "Use a hex colour like #1d4ed8.",
+        "empty_file": "The file is empty.",
+        "too_large": "The file is too large (max {{max}}).",
+        "unsupported_type": "Unsupported format.",
+        "unsafe_svg": "This SVG contains scripts or external content and cannot be used.",
+        "invalid_kind": "Unknown image type."
+      }
     }
   },
   "admin_feedback": {
@@ -2876,11 +2953,11 @@
     },
     "row": {
       "keys": "API keys of {{name}}",
-      "profiles": "Profile access for {{name}}",
       "edit": "Edit {{name}}",
       "delete": "Delete {{name}}",
       "enable": "Enable {{name}}",
-      "disable": "Disable {{name}}"
+      "disable": "Disable {{name}}",
+      "groups": "Groups of {{name}}"
     },
     "empty": {
       "title": "No service accounts yet",
@@ -2915,7 +2992,10 @@
       "cancel": "Cancel",
       "save": "Save",
       "create": "Create",
-      "saving": "Saving…"
+      "saving": "Saving…",
+      "groups": "Groups",
+      "groups_hint": "Without groups the account goes to \"Nuovi utenti\", which allows nothing.",
+      "default_group_note": "The account will join the \"Nuovi utenti\" group, which grants nothing: assigning other groups requires the Groups permission."
     },
     "keys": {
       "title": "API keys · {{name}}",
@@ -2973,18 +3053,6 @@
       "invalid_expiration": "The expiry must be between 1 and {{days}} days.",
       "api_key_quota_exceeded": "This account already has {{max}} active keys."
     },
-    "profiles": {
-      "title": "Profile access",
-      "body": "Choose which profiles {{name}} can use.",
-      "hint": "With nothing selected, the account can use every profile.",
-      "clear": "Clear selection",
-      "selected": "{{count}} selected",
-      "all": "All profiles",
-      "none": "No profiles exist yet.",
-      "cancel": "Cancel",
-      "save": "Save",
-      "saving": "Saving…"
-    },
     "delete": {
       "title": "Delete this service account?",
       "body": "{{name}} and all its API keys will be permanently removed. Integrations using it will stop working. This cannot be undone.",
@@ -2997,8 +3065,6 @@
       "load_failed": "Couldn't load the service accounts: {{error}}",
       "save_failed": "Couldn't save: {{error}}",
       "delete_failed": "Couldn't delete: {{error}}",
-      "profiles_load_failed": "Couldn't load profile access: {{error}}",
-      "profiles_saved": "Profile access saved",
       "created": "Service account created. Now create an API key for it.",
       "updated": "Service account updated",
       "deleted": "Service account deleted",
@@ -3007,7 +3073,256 @@
       "keys_load_failed": "Couldn't load the keys: {{error}}",
       "key_create_failed": "Couldn't create the key: {{error}}",
       "key_revoked": "Key \"{{name}}\" revoked",
-      "key_revoke_failed": "Couldn't revoke the key: {{error}}"
+      "key_revoke_failed": "Couldn't revoke the key: {{error}}",
+      "groups_saved": "Groups updated"
+    },
+    "groups_aria": "Groups"
+  },
+  "admin_groups": {
+    "title": "Groups",
+    "subtitle": "Every user inherits permissions from their groups: for each profile, skill, MCP, tool or authorization a group allows, denies or says nothing. Deny always wins.",
+    "add": "New group",
+    "loading": "Loading groups…",
+    "error": "Could not load the groups.",
+    "retry": "Retry",
+    "search": "Search groups",
+    "count_one": "{{count}} group",
+    "count_other": "{{count}} groups",
+    "count_filtered": "{{shown}} of {{total}}",
+    "members_count_one": "{{count}} member",
+    "members_count_other": "{{count}} members",
+    "cols": {
+      "group": "Group",
+      "members": "Members",
+      "actions": "Actions"
+    },
+    "row": {
+      "members": "Members of {{name}}",
+      "rules": "Access rules of {{name}}",
+      "edit": "Edit {{name}}",
+      "delete": "Delete {{name}}"
+    },
+    "empty": {
+      "title": "No groups",
+      "body": "Groups give users their permissions: without a group that allows something, a user can use nothing.",
+      "search": "No group matches the search.",
+      "clear_filters": "Clear search"
+    },
+    "form": {
+      "create_title": "New group",
+      "edit_title": "Edit group",
+      "name": "Name",
+      "name_placeholder": "E.g. Sales team",
+      "description": "Description",
+      "cancel": "Cancel",
+      "save": "Save",
+      "saving": "Saving…",
+      "members_can_edit": "Members can edit this group",
+      "members_can_edit_hint": "When off, members holding the Groups permission can see the group but cannot change its permissions, members or name."
+    },
+    "members": {
+      "title": "Members of {{name}}",
+      "body": "Members get the group's permissions. Super-admins are never in groups.",
+      "search": "Search users",
+      "service": "Service account",
+      "empty": "No account found.",
+      "selected": "{{count}} selected",
+      "cancel": "Cancel",
+      "save": "Save members",
+      "saving": "Saving…",
+      "close": "Close"
+    },
+    "rules": {
+      "title": "Access rules of {{name}}",
+      "cancel": "Cancel",
+      "save": "Save rules",
+      "saving": "Saving…",
+      "close": "Close",
+      "changes_one": "{{count}} unsaved change",
+      "changes_other": "{{count}} unsaved changes",
+      "no_changes": "No changes"
+    },
+    "types": {
+      "profile": {
+        "tab": "Profiles",
+        "title": "Profiles"
+      },
+      "skill": {
+        "tab": "Skills",
+        "title": "Skills"
+      },
+      "mcp_server": {
+        "tab": "MCP",
+        "title": "MCP servers"
+      },
+      "native_tool_group": {
+        "tab": "Native tools",
+        "title": "Native tools"
+      },
+      "admin_section": {
+        "tab": "Authorizations",
+        "title": "Admin panel"
+      },
+      "chat_feature": {
+        "tab": "Authorizations",
+        "title": "Chat"
+      }
+    },
+    "access": {
+      "title": "Access of {{name}}",
+      "loading": "Loading…",
+      "load_failed": "Could not load the user's access.",
+      "groups": "Groups",
+      "close": "Close",
+      "save": "Save groups",
+      "saving": "Saving…",
+      "superadmin": "Super-admin: full access, belongs to no group.",
+      "effective": "Effective access",
+      "unsaved": "(groups not saved yet)",
+      "allowed_by": "Allowed by {{groups}}",
+      "denied_by": "Denied by {{groups}}",
+      "not_granted_one": "{{count}} not allowed",
+      "not_granted_other": "{{count}} not allowed",
+      "nothing": "Nothing allowed or denied by the groups.",
+      "not_granted_cell": "Not granted"
+    },
+    "delete": {
+      "title": "Delete the group?",
+      "body": "Members immediately lose the rules of group {{name}}.",
+      "confirm_label": "Type {{name}} to confirm",
+      "cancel": "Cancel",
+      "confirm": "Delete",
+      "deleting": "Deleting…"
+    },
+    "toast": {
+      "load_failed": "Loading failed: {{error}}",
+      "save_failed": "Saving failed: {{error}}",
+      "delete_failed": "Deleting failed: {{error}}",
+      "created": "Group created.",
+      "updated": "Group updated.",
+      "deleted": "Group deleted.",
+      "members_saved": "Members updated.",
+      "rules_saved": "Rules updated."
+    },
+    "system_badge": "System",
+    "state": {
+      "deny": "Denied",
+      "none": "None",
+      "allow": "Allowed"
+    },
+    "editor": {
+      "tabs_aria": "Resource types",
+      "search": "Search",
+      "only_set": "Only set",
+      "bulk_aria": "Actions on visible rows",
+      "allow_all": "Allow all",
+      "deny_all": "Deny all",
+      "clear": "Reset",
+      "shown": "{{shown}} of {{total}}",
+      "empty": "No items.",
+      "no_match": "No results.",
+      "deny_wins": "Denied overrides Allowed from any other group of the user.",
+      "allowed_count": "{{count}} allowed",
+      "denied_count": "{{count}} denied"
+    },
+    "picker": {
+      "no_groups": "There are no groups."
+    },
+    "user_groups": {
+      "title": "Groups of {{name}}",
+      "cancel": "Cancel",
+      "save": "Save",
+      "saving": "Saving…"
+    },
+    "errors": {
+      "group_pick": "Choose at least one group.",
+      "group_required_one": "1 user would be left without a group: add them to another group first.",
+      "group_required_other": "{{count}} users would be left without a group: add them to another group first.",
+      "superadmin_no_groups": "Super-admins cannot be in a group.",
+      "group_not_found": "One of the chosen groups no longer exists. Reload the page.",
+      "system_group": "\"Nuovi utenti\" is a system group: it cannot be deleted and its slug cannot change.",
+      "groups_permission_required": "Assigning groups requires the Groups permission."
+    },
+    "conflicts": {
+      "title_one": "1 permission in conflict between groups",
+      "title_other": "{{count}} permissions in conflict between groups",
+      "subtitle": "Some users belong to several groups: one allows the permission and another denies it. Denied always wins, so these users cannot use it. To fix it, remove the deny from the group that sets it, or move the users.",
+      "show": "Show details",
+      "hide": "Hide details",
+      "col_permission": "Permission",
+      "col_allowed": "Allowed by",
+      "col_denied": "Denied by (wins)",
+      "col_users": "Affected users"
+    },
+    "own_locked": "Your group",
+    "own_locked_hint": "You belong to this group and its members cannot edit it.",
+    "authz": {
+      "intro": "Same resource, two panels: \"Admin panel\" enables managing it in the administration panel, \"Chat\" lets the user use it in the chat.",
+      "common_pages": "Overview, Memory and Security are visible to anyone with at least one admin panel permission.",
+      "col_resource": "Resource",
+      "col_admin": "Admin panel",
+      "col_chat": "Chat",
+      "not_available": "No such permission",
+      "bulk_aria": "Actions on the {{column}} column",
+      "sections": {
+        "agents": "Agents",
+        "channels": "Channels",
+        "users": "Users",
+        "platform": "Platform",
+        "other": "Other"
+      },
+      "profiles": {
+        "name": "Profiles",
+        "admin": "Creates profiles and edits only those allowed in the Profiles tab (plus the ones they created).",
+        "chat": "Creates and edits their own custom profiles in the chat."
+      },
+      "skills": {
+        "name": "Skills",
+        "admin": "Creates skills and edits only those allowed in the Skills tab (plus the ones they created)."
+      },
+      "mcp": {
+        "name": "MCP",
+        "admin": "MCP Hub: configures only the servers allowed in the MCP tab. Installing or removing servers stays with super-admins."
+      },
+      "schedules": {
+        "name": "Scheduled jobs",
+        "admin": "Scheduled jobs page: sees, creates and edits every job.",
+        "chat": "Creates their own jobs and automations from the chat."
+      },
+      "whatsapp": {
+        "name": "WhatsApp",
+        "admin": "WhatsApp page: channel configuration and linked numbers.",
+        "chat": "Links their own WhatsApp number."
+      },
+      "telegram": {
+        "name": "Telegram",
+        "admin": "Telegram page: channel configuration, bots and quotas.",
+        "chat": "Creates and links their own Telegram bots."
+      },
+      "accounts": {
+        "name": "Accounts",
+        "admin": "Accounts tab of the Users page: creates, edits and deletes users."
+      },
+      "groups": {
+        "name": "Groups",
+        "admin": "Groups tab: groups, members and permissions, and assigning users to groups."
+      },
+      "signin": {
+        "name": "Sign-in",
+        "admin": "Sign-in tab: login mode, SSO, 2FA, new accounts and migration."
+      },
+      "service_accounts": {
+        "name": "Service accounts",
+        "admin": "Service accounts page and their API keys."
+      },
+      "settings": {
+        "name": "Settings",
+        "admin": "Settings page: models, memory, web, voice, sandbox, SMTP, file server. Applies to the whole platform."
+      },
+      "observability": {
+        "name": "Observability",
+        "admin": "Metrics, feedback, diagnostics and system status."
+      }
     }
   },
   "admin_extensions": {
