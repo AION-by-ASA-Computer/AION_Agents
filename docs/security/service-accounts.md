@@ -41,11 +41,11 @@ Migration `g5b6c7d035` adds `account_type` and `disabled_at`. On SQLite the star
 | SSO login | An SSO identity is never linked to a service account. |
 | Password links / temp passwords / forgot password / recover CLI | Refused (`409 service_account_no_password`) or skipped silently. |
 | SSO migration | Always exempt; it does not count in the migration progress. |
-| `/admin/*` | Refused: API keys never reach the admin router, so there is no `admin` scope. |
+| `/admin/*` | Refused by default. Only keys carrying the opt-in `admin:areas` scope reach it, and only the delegable areas the account's groups grant (see [Managing agents with a key](#managing-agents-with-a-key)). Never people, groups, sign-in, settings or channels. |
 | `/v1/me/*` (API keys, memory, WhatsApp, Telegram, MCP integrations) | Refused: those endpoints need a chat token. |
 | People endpoints (`PUT /admin/users/{id}`) | `409 service_account_use_dedicated_endpoint`. |
 
-The available scopes are the user scopes (`chat`, `conversations:read|write`, `files:read|write`), with the same endpoint map as personal keys.
+The available scopes are the user scopes (`chat`, `conversations:read|write`, `files:read|write`), with the same endpoint map as personal keys, plus `admin:areas` (service-account keys only, see below).
 
 ## Admin API (`/admin/service-accounts`)
 
@@ -104,6 +104,39 @@ Keys always expire, after at most `api_key_max_ttl_days` (365 at most). To rotat
 
 `last_used_at` on each key shows whether the old key is still in use.
 
+## Managing agents with a key
+
+An integration such as AION Apps can create and update agents through the admin API with a service-account key, without a person's token. Access is **denied by default** and needs two things:
+
+1. the key carries the `admin:areas` scope (set when the admin creates the key; personal keys can never have it);
+2. a group the account belongs to is granted the admin **permission** of the area (admin-ui → Groups → Autorizzazioni, same as for people).
+
+| Area | What a key can do |
+|---|---|
+| `profiles` | `GET/POST/DELETE /admin/profiles*` (list, read, create or update, delete) |
+| `skills` | `/admin/skills*` read and write |
+| `mcp` | **Read only**: `GET /admin/mcp-integrations*`, `/admin/native-tools`, `/admin/registry*`, `/admin/mcp/connector-catalog`. The registry, the connector catalogue and `/admin/mcp-integrations/{slug}/preview` need the `mcp` grant itself (`profiles` alone is not enough), and the registry hides `env` and header values from keys. Installing or removing servers stays super-admin only. |
+
+Every other area (`accounts`, `groups`, `signin`, `service_accounts`, `settings`, channels, observability) stays closed to keys even if the group grants it, as do super-admin routes. The existing per-item rule still applies: the account can manage only the profiles, skills and servers its groups allow or that it created itself.
+
+Errors the client can rely on:
+
+| Status | Code | When |
+|---|---|---|
+| 401 | `api_key_invalid`, `api_key_revoked`, `api_key_expired`, `api_key_owner_disabled` | Missing, unknown, revoked or expired key, or disabled account. |
+| 403 | `api_key_not_allowed` | The key lacks the `admin:areas` scope. |
+| 403 | `permission_denied` | Scope present but the account has no grant for the area, or the area is not delegable. The body lists `areas` and `action`. |
+| 403 | `resource_not_manageable` | The area is granted but the profile or skill is not one the account may manage. |
+| 404 | (plain message `Profile not found`) | The profile does not exist (also for `DELETE`, checked before the manageable rule). |
+
+Writes made with a key are written to `audit_log` as `admin.service_key.write`, and refused attempts as `admin.service_key.denied` (any method, in the account's own tenant); LLM-backed `wizard-*` routes carry `expensive: true` in the payload. For writes: the actor is the service account (`svc-<slug>`), the resource is the area plus the profile slug or name, and the payload holds only the method, path and key id (never the request body or a secret). Revoking the key or disabling the account stops access immediately.
+
+```bash
+curl -X POST -H "X-Api-Key: $AION_KEY" -H 'Content-Type: application/json' \
+  -d '{"slug":"bi_assistant","name":"BI assistant","description":"…","instructions":"…","skills":[],"mcp_servers":[],"max_agent_steps":12}' \
+  https://aion.example.com/api/admin/profiles
+```
+
 ## Verification
 
 `src/test/test_service_accounts.py` covers:
@@ -115,3 +148,11 @@ Keys always expire, after at most `api_key_max_ttl_days` (365 at most). To rotat
 - `/admin/*` refusal for service keys;
 - the `/admin/users` separation and creation in SSO mode;
 - profile restrictions, deletion and LTM gating.
+
+`src/test/test_service_account_admin_keys.py` covers the `admin:areas` access:
+
+- allow and deny per area (`profiles`, `skills`, read-only `mcp`);
+- a key with no grant, or with no scope, refused everywhere;
+- areas that stay closed even when granted;
+- revoked keys and disabled accounts;
+- the audit rows written for key writes.

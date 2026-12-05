@@ -1,4 +1,4 @@
-"""API key personali: generazione, hash e validazione completa (unico punto di verità).
+"""API key (personali e di account di servizio): generazione, hash e validazione completa (unico punto di verità).
 
 Formato ``aion_<prefix8>_<secret32>``. Nel DB si salva solo lo SHA-256 della
 chiave completa: il segreto è casuale (~165 bit), quindi un hash lento come
@@ -21,7 +21,7 @@ from fastapi import HTTPException, status
 
 from src.security.api_key_parse import parse_api_key
 
-from .scopes import ALLOWED_USER_SCOPES
+from .scopes import ALLOWED_USER_SCOPES, Scope
 
 logger = logging.getLogger("aion.auth.api_key")
 
@@ -81,6 +81,16 @@ def _reject(code: str, message: str) -> HTTPException:
     )
 
 
+def _effective_scopes(raw: str | None, owner) -> List[str]:
+    """Scopes a key really carries: the user scopes, plus ``admin:areas`` only
+    when the owner is a service account (defense in depth: creation already
+    refuses it for personal keys, so a hand-edited row cannot grant it)."""
+    allowed = set(ALLOWED_USER_SCOPES)
+    if getattr(owner, "account_type", "human") == "service":
+        allowed.add(Scope.ADMIN_AREAS)
+    return [s for s in scopes_from_json(raw) if s in allowed]
+
+
 async def authenticate_api_key(token: str) -> ApiKeyPrincipal:
     """Valida la chiave in sé (formato, esistenza, revoca, scadenza, proprietario).
 
@@ -129,9 +139,7 @@ async def authenticate_api_key(token: str) -> ApiKeyPrincipal:
             user_row_id=owner.id,
             identifier=owner.identifier,
             tenant_id=owner.tenant_id,
-            scopes=[
-                s for s in scopes_from_json(row.scopes_json) if s in ALLOWED_USER_SCOPES
-            ],
+            scopes=_effective_scopes(row.scopes_json, owner),
         )
 
         if (

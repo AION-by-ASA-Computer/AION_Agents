@@ -910,7 +910,11 @@ async def delete_profile(
     name: str, auth: ChatAuthIdentity = Depends(require_admin_role)
 ):
     p = profile_manager.get_profile(name)
-    slug = p.slug if p else name
+    # Existence first: a missing profile is a 404 for every caller, not a 403
+    # "not manageable" (clients such as AION Apps tell the two apart).
+    if p is None:
+        raise HTTPException(status_code=404, detail="Profile not found")
+    slug = p.slug
     await manage.ensure_can_manage(auth, manage.RT_PROFILE, slug)
     if not profile_manager.delete_profile(name):
         raise HTTPException(status_code=404, detail="Profile not found")
@@ -1432,6 +1436,27 @@ async def import_skill_preview(file: UploadFile = File(...)):
 # --- MODULAR MCP HUB ---
 
 
+# Keys of a registry entry that may hold credentials: values are masked for
+# service-account keys, which only need to know which servers exist.
+_REGISTRY_SECRET_KEYS = ("env", "headers")
+_REGISTRY_REDACTED = "***"
+
+
+def _redact_registry_entry(cfg: Dict[str, Any]) -> Dict[str, Any]:
+    """Copy of a registry entry with env/header values (and any key that looks
+    like a secret) masked. Names are kept so the caller can see what is set."""
+    out: Dict[str, Any] = {}
+    for k, v in cfg.items():
+        low = str(k).lower()
+        if k in _REGISTRY_SECRET_KEYS and isinstance(v, dict):
+            out[k] = {name: _REGISTRY_REDACTED for name in v}
+        elif any(t in low for t in ("secret", "token", "password", "api_key")):
+            out[k] = _REGISTRY_REDACTED
+        else:
+            out[k] = v
+    return out
+
+
 @router.get("/registry")
 async def get_registry(auth: ChatAuthIdentity = Depends(require_admin_role)):
     """Merged MCP registry. Each server is flagged ``manageable`` (Phase 6):
@@ -1441,7 +1466,8 @@ async def get_registry(auth: ChatAuthIdentity = Depends(require_admin_role)):
     scope = await manage.manageable_ids(auth, manage.RT_MCP)
     res = {}
     for name, cfg in mcp_manager._registry.items():
-        c = dict(cfg)
+        # Service-account keys never see credential values (env, headers).
+        c = _redact_registry_entry(cfg) if auth.via == "api_key" else dict(cfg)
         c["is_base"] = name in mcp_manager._registry_base
         c["manageable"] = scope is None or name in scope
         res[name] = c
