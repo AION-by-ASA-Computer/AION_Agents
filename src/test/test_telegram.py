@@ -540,9 +540,14 @@ def me_client(tg_db, monkeypatch):  # noqa: F811
     runtime.set_gateway(gw)
     app = FastAPI()
     app.include_router(me_telegram.router, prefix="/v1")
-    app.dependency_overrides[me_telegram._me] = lambda: ChatAuthIdentity(
-        via="chat_token", user_row_id="u1", identifier="user-u1"
-    )
+    me = ChatAuthIdentity(via="chat_token", user_row_id="u1", identifier="user-u1")
+    app.dependency_overrides[me_telegram._me] = lambda: me
+    # The "telegram" chat feature (Phase 6) is checked on top of the auth:
+    # here the user is allowed (the gate itself is covered in test_access_phase6).
+    from src.api.auth_login import require_chat_auth
+
+    app.dependency_overrides[require_chat_auth] = lambda: me
+    monkeypatch.setattr("src.access.policy.can_use_feature", lambda p, f: True)
     with TestClient(app) as c:
         c.gateway = gw
         yield c

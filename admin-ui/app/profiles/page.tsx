@@ -28,8 +28,10 @@ import { DeleteDialog, LeaveDialog } from "@/components/ui/ConfirmDialogs";
 import { SkillPreview } from "@/components/skills/SkillPreview";
 import { PickerList, type PickerItem } from "@/components/profiles/PickerList";
 import { NATIVE_TOOL_BUNDLES, profileSlug, useProfiles } from "@/components/profiles/useProfiles";
+import { useAdminAccess, useCanWrite } from "@/lib/auth/admin-access";
+import { canUseResource } from "@/lib/auth/permissions";
 
-type Tab = "instructions" | "skills" | "tools";
+type Tab = "instructions" | "skills" | "tools" | "subagents";
 
 /** All / attached segmented control shared by the skills and tools pickers. */
 function AttachedFilter({
@@ -73,6 +75,14 @@ export default function ProfilesPage() {
   const k = "admin_profiles";
   const p = useProfiles();
   const { selected, dirty, isPersisted } = p;
+  // Users without the "profiles" permission never reach this page (AppShell gate); the
+  // check stays so the editor is locked if the permission is revoked meanwhile.
+  const canWrite = useCanWrite("profiles");
+  // Profile editor anti-escalation (Phase 6): a delegated user may add only the skills,
+  // MCP servers and native tool groups they may use themself; items already in the
+  // profile stay listed. Super-admins (and admin auth off) are never limited.
+  const me = useAdminAccess();
+  const offered = (rt: "skill" | "mcp_server" | "native_tool_group", id: string, on: boolean) => on || canUseResource(me, rt, id);
 
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState<Tab>("instructions");
@@ -81,6 +91,9 @@ export default function ProfilesPage() {
   const [attachedOnly, setAttachedOnly] = useState(false);
   const [toolQuery, setToolQuery] = useState("");
   const [toolsAttachedOnly, setToolsAttachedOnly] = useState(false);
+  // Search + attached filter of the "Sub-agent" tab, separate from the tools tab.
+  const [subagentQuery, setSubagentQuery] = useState("");
+  const [subagentsAttachedOnly, setSubagentsAttachedOnly] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
   const [aiPrompt, setAiPrompt] = useState("");
   const [wizardOpen, setWizardOpen] = useState(false);
@@ -90,7 +103,7 @@ export default function ProfilesPage() {
   const [previewSkill, setPreviewSkill] = useState<string | null>(null);
 
   // Ctrl/Cmd+S saves the open profile instead of the browser's "save page".
-  const canSave = !!selected && !p.saving && (!isPersisted || dirty);
+  const canSave = canWrite && !!selected && !p.saving && (!isPersisted || dirty);
   const { save } = p;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -142,6 +155,7 @@ export default function ProfilesPage() {
     }
     return Object.entries(map)
       .filter(([name, info]) => {
+        if (!offered("skill", name, selected.skills.includes(name))) return false;
         if (attachedOnly && !selected.skills.includes(name)) return false;
         if (!q) return true;
         return (
@@ -157,7 +171,8 @@ export default function ProfilesPage() {
         on: selected.skills.includes(name),
         critical: selected.critical_skills.includes(name),
       }));
-  }, [selected, p.skills, skillQuery, attachedOnly, t]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected, p.skills, skillQuery, attachedOnly, t, me]);
 
   const toolMatches = (id: string, desc: string, on: boolean) => {
     if (toolsAttachedOnly && !on) return false;
@@ -171,9 +186,9 @@ export default function ProfilesPage() {
       id,
       description: p.mcpDescriptions[id] || t(`${k}.tools.native_${id}`),
       on: selected.native_tool_groups.includes(id),
-    })).filter((it) => toolMatches(it.id, it.description, it.on));
+    })).filter((it) => offered("native_tool_group", it.id, it.on) && toolMatches(it.id, it.description, it.on));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected, p.mcpDescriptions, toolQuery, toolsAttachedOnly, t]);
+  }, [selected, p.mcpDescriptions, toolQuery, toolsAttachedOnly, t, me]);
 
   const mcpItems: PickerItem[] = useMemo(() => {
     if (!selected) return [];
@@ -190,9 +205,46 @@ export default function ProfilesPage() {
           blockedLabel: waiting ? t(`${k}.tools.setup_needed`) : undefined,
         };
       })
-      .filter((it) => (!it.blockedLabel || it.on) && toolMatches(it.id, it.description, it.on));
+      .filter((it) => offered("mcp_server", it.id, it.on) && (!it.blockedLabel || it.on) && toolMatches(it.id, it.description, it.on));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected, p.mcpDescriptions, p.mcpAwaitingSetup, toolQuery, toolsAttachedOnly, t]);
+  }, [selected, p.mcpDescriptions, p.mcpAwaitingSetup, toolQuery, toolsAttachedOnly, t, me]);
+
+  // Sub-agent catalog: every other profile, with its description as the
+  // preview of what the parent agent will see in the `delegate_to_agent` tool.
+  // Slugs still in the allowlist whose profile was deleted stay listed with a
+  // "missing" badge so the admin can remove them (the backend refuses to save
+  // unknown slugs).
+  const subagentItems: PickerItem[] = useMemo(() => {
+    if (!selected) return [];
+    const self = profileSlug(selected);
+    const known = new Set<string>();
+    const rows: PickerItem[] = p.profiles
+      .map((row) => {
+        const slug = profileSlug(row);
+        known.add(slug);
+        return {
+          id: slug,
+          description: row.description || t(`${k}.subagents.no_description`),
+          on: selected.subagents.includes(slug),
+        };
+      })
+      .filter((it) => it.id !== self);
+    for (const slug of selected.subagents) {
+      if (!known.has(slug)) {
+        rows.push({ id: slug, description: t(`${k}.subagents.missing_hint`), on: true, blockedLabel: t(`${k}.subagents.missing`) });
+      }
+    }
+    const q = subagentQuery.trim().toLowerCase();
+    return rows
+      .sort((a, b) => a.id.localeCompare(b.id))
+      .filter((it) => !subagentsAttachedOnly || it.on)
+      .filter((it) => !q || it.id.toLowerCase().includes(q) || it.description.toLowerCase().includes(q));
+  }, [selected, p.profiles, subagentQuery, subagentsAttachedOnly, t]);
+
+  // True when the tenant has no other profile to delegate to (empty state of
+  // the tab, as opposed to "nothing matches the search").
+  const noSubagentCandidates =
+    !!selected && p.profiles.every((row) => profileSlug(row) === profileSlug(selected)) && selected.subagents.length === 0;
 
   const hasBlockedMcp = !!selected && selected.mcp_servers.some((s) => p.mcpAwaitingSetup(s));
 
@@ -230,6 +282,7 @@ export default function ProfilesPage() {
       label: t(`${k}.editor.tab_tools`),
       count: selected ? selected.mcp_servers.length + selected.native_tool_groups.length : undefined,
     },
+    { id: "subagents", label: t(`${k}.editor.tab_subagents`), count: selected?.subagents.length },
   ];
 
   const showEmpty = p.listLoaded && p.profiles.length === 0 && !selected;
@@ -245,22 +298,25 @@ export default function ProfilesPage() {
           <h1 className="text-balance text-2xl font-semibold tracking-[-0.02em] sm:text-[28px]">{t(`${k}.title`)}</h1>
           <p className="mt-1 max-w-[60ch] text-sm text-muted-foreground">{t(`${k}.subtitle`)}</p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button type="button" className={outlineBtn} onClick={() => setWizardOpen(true)}>
-            <Wand2 className="h-3.5 w-3.5" aria-hidden />
-            {t(`${k}.ai_create`)}
-          </button>
-          <button type="button" className={solidBtn} onClick={() => open(p.createBlank)}>
-            <Plus className="h-4 w-4" aria-hidden />
-            {t(`${k}.new`)}
-          </button>
-        </div>
+        {canWrite && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" className={outlineBtn} onClick={() => setWizardOpen(true)}>
+              <Wand2 className="h-3.5 w-3.5" aria-hidden />
+              {t(`${k}.ai_create`)}
+            </button>
+            <button type="button" className={solidBtn} onClick={() => open(p.createBlank)}>
+              <Plus className="h-4 w-4" aria-hidden />
+              {t(`${k}.new`)}
+            </button>
+          </div>
+        )}
       </header>
 
       {showEmpty ? (
         <div className="flex flex-col items-center rounded-3xl border border-dashed border-border px-6 py-20 text-center">
           <h2 className="text-lg font-semibold tracking-[-0.015em]">{t(`${k}.empty.title`)}</h2>
           <p className="mt-1.5 max-w-[46ch] text-sm text-muted-foreground">{t(`${k}.empty.body`)}</p>
+          {canWrite && (
           <div className="mt-6 flex flex-wrap justify-center gap-2">
             <button type="button" className={solidBtn} onClick={() => open(p.createBlank)}>
               <Plus className="h-4 w-4" aria-hidden />
@@ -275,6 +331,7 @@ export default function ProfilesPage() {
               {t(`${k}.import`)}
             </button>
           </div>
+          )}
         </div>
       ) : (
         // lg+: one grid row bounded to the remaining height (minmax(0,1fr) + min-h-0), items stretched so both
@@ -326,6 +383,7 @@ export default function ProfilesPage() {
                           </div>
                           <div className="mt-0.5 truncate text-xs text-muted-foreground tabular-nums">
                             {plural("meta_skills", row.skills.length)} · {plural("meta_tools", row.mcp_servers.length + row.native_tool_groups.length)}
+                            {(row.subagents?.length ?? 0) > 0 && <> · {plural("meta_subagents", row.subagents.length)}</>}
                           </div>
                         </button>
                       </li>
@@ -339,10 +397,12 @@ export default function ProfilesPage() {
             )}
 
             <div className="mt-1 flex shrink-0 flex-wrap gap-1 border-t border-border/50 pt-3">
-              <button type="button" className={ghostBtn} onClick={p.importFile}>
-                <Upload className="h-3.5 w-3.5" aria-hidden />
-                {t(`${k}.import`)}
-              </button>
+              {canWrite && (
+                <button type="button" className={ghostBtn} onClick={p.importFile}>
+                  <Upload className="h-3.5 w-3.5" aria-hidden />
+                  {t(`${k}.import`)}
+                </button>
+              )}
               {p.profiles.length > 0 && (
                 <button type="button" className={ghostBtn} onClick={p.exportAll}>
                   <Download className="h-3.5 w-3.5" aria-hidden />
@@ -371,14 +431,17 @@ export default function ProfilesPage() {
                     <ArrowLeft className="h-4 w-4" aria-hidden />
                     {t(`${k}.list.back`)}
                   </button>
+                  {/* Saved / unsaved / draft state only matters to someone who can edit. */}
+                  {canWrite && (
                   <span
                     role="status"
                     className={cn("text-sm tabular-nums", dirty || !isPersisted ? "font-medium text-warning" : "text-muted-foreground")}
                   >
                     {stateLabel}
                   </span>
+                  )}
                   <div className="ml-auto flex flex-wrap items-center gap-1">
-                    {isPersisted && dirty && (
+                    {canWrite && isPersisted && dirty && (
                       <button type="button" className={ghostBtn} onClick={() => void p.select(currentSlug!)}>
                         <Undo2 className="h-3.5 w-3.5" aria-hidden />
                         {t(`${k}.editor.revert`)}
@@ -391,15 +454,17 @@ export default function ProfilesPage() {
                           <span className="hidden sm:inline">{t(`${k}.editor.export`)}</span>
                           <span className="sr-only sm:hidden">{t(`${k}.editor.export`)}</span>
                         </button>
-                        <button
-                          type="button"
-                          className={cn(ghostBtn, "hover:text-destructive")}
-                          onClick={() => setDeleteOpen(true)}
-                        >
-                          <Trash2 className="h-3.5 w-3.5" aria-hidden />
-                          <span className="hidden sm:inline">{t(`${k}.editor.delete`)}</span>
-                          <span className="sr-only sm:hidden">{t(`${k}.editor.delete`)}</span>
-                        </button>
+                        {canWrite && (
+                          <button
+                            type="button"
+                            className={cn(ghostBtn, "hover:text-destructive")}
+                            onClick={() => setDeleteOpen(true)}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden />
+                            <span className="hidden sm:inline">{t(`${k}.editor.delete`)}</span>
+                            <span className="sr-only sm:hidden">{t(`${k}.editor.delete`)}</span>
+                          </button>
+                        )}
                       </>
                     ) : (
                       <button type="button" className={ghostBtn} onClick={() => guard(() => (p.discardDraft(), setEditing(false)))}>
@@ -407,10 +472,12 @@ export default function ProfilesPage() {
                         {t(`${k}.editor.discard_draft`)}
                       </button>
                     )}
-                    <button type="button" className={cn(solidBtn, "ml-1")} onClick={p.save} disabled={p.saving || (isPersisted && !dirty)}>
-                      {p.saving && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />}
-                      {p.saving ? t(`${k}.editor.saving`) : t(`${k}.editor.save`)}
-                    </button>
+                    {canWrite && (
+                      <button type="button" className={cn(solidBtn, "ml-1")} onClick={p.save} disabled={p.saving || (isPersisted && !dirty)}>
+                        {p.saving && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />}
+                        {p.saving ? t(`${k}.editor.saving`) : t(`${k}.editor.save`)}
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -423,6 +490,7 @@ export default function ProfilesPage() {
                         type="text"
                         value={selected.name}
                         onChange={(e) => p.update({ name: e.target.value })}
+                        readOnly={!canWrite}
                         placeholder={t(`${k}.editor.name_placeholder`)}
                         className={cn(inputCls, "font-medium")}
                       />
@@ -433,6 +501,7 @@ export default function ProfilesPage() {
                         type="text"
                         value={selected.description || ""}
                         onChange={(e) => p.update({ description: e.target.value })}
+                        readOnly={!canWrite}
                         placeholder={t(`${k}.editor.description_placeholder`)}
                         className={inputCls}
                       />
@@ -474,6 +543,8 @@ export default function ProfilesPage() {
                         );
                       })}
                     </div>
+                    {/* AI refine rewrites the draft: an edit, so hidden for read-only admins. */}
+                    {canWrite && (
                     <button
                       type="button"
                       onClick={() => setAiOpen((v) => !v)}
@@ -484,9 +555,10 @@ export default function ProfilesPage() {
                       <span className="hidden sm:inline">{t(`${k}.ai.toggle`)}</span>
                       <span className="sr-only sm:hidden">{t(`${k}.ai.toggle`)}</span>
                     </button>
+                    )}
                   </div>
 
-                  {aiOpen && (
+                  {canWrite && aiOpen && (
                     <form
                       className="flex shrink-0 flex-col gap-2 border-t border-border/60 bg-secondary/30 p-3 sm:flex-row sm:p-4"
                       onSubmit={(e) => {
@@ -525,6 +597,7 @@ export default function ProfilesPage() {
                         fill
                         placeholder={t(`${k}.editor.instructions_placeholder`)}
                         allowTasks={false}
+                        readOnly={!canWrite}
                       />
                     )}
 
@@ -549,11 +622,12 @@ export default function ProfilesPage() {
                               onToggle={p.toggleSkill}
                               onCritical={p.toggleCritical}
                               onPreview={setPreviewSkill}
+                              readOnly={!canWrite}
                               previewLabel={t(`${k}.skills.preview`)}
                               criticalOn={t(`${k}.skills.critical_on`)}
                               criticalOff={t(`${k}.skills.critical_off`)}
                             />
-                            <p className="px-1 text-xs text-muted-foreground">{t(`${k}.skills.critical_hint`)}</p>
+                            {canWrite && <p className="px-1 text-xs text-muted-foreground">{t(`${k}.skills.critical_hint`)}</p>}
                           </>
                         ) : (
                           <p className="py-10 text-center text-sm text-muted-foreground">{t(`${k}.skills.none`)}</p>
@@ -588,17 +662,52 @@ export default function ProfilesPage() {
                         {nativeItems.length > 0 && (
                           <section className="flex flex-col gap-2">
                             <h3 className="px-1 text-sm font-semibold">{t(`${k}.tools.builtin`)}</h3>
-                            <PickerList items={nativeItems} onToggle={p.toggleNative} />
+                            <PickerList items={nativeItems} onToggle={p.toggleNative} readOnly={!canWrite} />
                           </section>
                         )}
                         {mcpItems.length > 0 && (
                           <section className="flex flex-col gap-2">
                             <h3 className="px-1 text-sm font-semibold">{t(`${k}.tools.mcp`)}</h3>
-                            <PickerList items={mcpItems} onToggle={p.toggleMcp} />
+                            <PickerList items={mcpItems} onToggle={p.toggleMcp} readOnly={!canWrite} />
                           </section>
                         )}
                         {nativeItems.length === 0 && mcpItems.length === 0 && (
                           <p className="py-10 text-center text-sm text-muted-foreground">{t(`${k}.tools.none`)}</p>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Sub-agent allowlist: the profiles this agent may delegate to via delegate_to_agent. */}
+                    {tab === "subagents" && (
+                      <div className="flex flex-col gap-4">
+                        <p className="px-1 text-sm text-muted-foreground">{t(`${k}.subagents.hint`)}</p>
+                        {noSubagentCandidates ? (
+                          <p className="py-10 text-center text-sm text-muted-foreground">{t(`${k}.subagents.no_profiles`)}</p>
+                        ) : (
+                          <>
+                            <div className="flex flex-col gap-2 sm:flex-row">
+                              <div className="flex-1">
+                                <SearchField
+                                  value={subagentQuery}
+                                  onChange={setSubagentQuery}
+                                  placeholder={t(`${k}.subagents.search`)}
+                                  className="bg-background"
+                                />
+                              </div>
+                              <AttachedFilter
+                                value={subagentsAttachedOnly}
+                                onChange={setSubagentsAttachedOnly}
+                                ariaLabel={t(`${k}.subagents.filter_aria`)}
+                                allLabel={t(`${k}.tools.filter_all`)}
+                                attachedLabel={t(`${k}.tools.filter_attached`)}
+                              />
+                            </div>
+                            {subagentItems.length > 0 ? (
+                              <PickerList items={subagentItems} onToggle={p.toggleSubagent} />
+                            ) : (
+                              <p className="py-10 text-center text-sm text-muted-foreground">{t(`${k}.subagents.none`)}</p>
+                            )}
+                          </>
                         )}
                       </div>
                     )}
@@ -610,7 +719,7 @@ export default function ProfilesPage() {
         </div>
       )}
 
-      {wizardOpen && (
+      {canWrite && wizardOpen && (
         <Dialog title={t(`${k}.wizard.title`)} closeLabel={t(`${k}.wizard.cancel`)} onClose={() => setWizardOpen(false)} className="max-w-xl">
           <form
             className="flex flex-col gap-4"
@@ -645,7 +754,7 @@ export default function ProfilesPage() {
 
       {previewSkill && <SkillPreview name={previewSkill} t={t} onClose={() => setPreviewSkill(null)} />}
 
-      {deleteOpen && selected && (
+      {canWrite && deleteOpen && selected && (
         <DeleteDialog name={selected.name} busy={p.saving} ns={`${k}.delete`} t={t} onConfirm={remove} onClose={() => setDeleteOpen(false)} />
       )}
 

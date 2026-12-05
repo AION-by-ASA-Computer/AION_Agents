@@ -46,6 +46,22 @@ def _disabled_msg() -> str:
     return "Scheduled jobs are disabled (set AION_CRON_ENABLED=1 on the server)."
 
 
+def _not_allowed_msg() -> str:
+    return (
+        "Scheduled jobs are not enabled for this user: an administrator must "
+        "grant the 'Job pianificati' chat permission."
+    )
+
+
+async def _schedules_allowed(user_id: str) -> bool:
+    """True if ``user_id`` may manage their own scheduled jobs from chat
+    (``chat_feature`` ``schedules``, ``PLAN_access_control.md`` Phase 6)."""
+    from src.access.policy import FEATURE_SCHEDULES, can_use_feature
+    from src.access.principal import load_principal_for
+
+    return can_use_feature(await load_principal_for(user_id), FEATURE_SCHEDULES)
+
+
 async def _allowed_profile(user_id: str, profile_slug: str) -> Optional[str]:
     """Profilo consentito all'utente (stesse regole di chat); None se vietato."""
     from fastapi import HTTPException
@@ -243,8 +259,17 @@ def build_cron_haystack_tools(session_id: str, user_id: str) -> List[Any]:
                 pass
         if not loop:
             raise RuntimeError("No event loop for cron tools")
-        fut = asyncio.run_coroutine_threadsafe(coro, loop)
+        fut = asyncio.run_coroutine_threadsafe(_guarded(coro), loop)
         return fut.result(timeout=float(os.getenv("AION_CRON_TOOL_TIMEOUT_SEC", "120")))
+
+    async def _guarded(coro) -> str:
+        """Run a tool coroutine only if the user may schedule jobs from chat
+        (``chat_feature`` ``schedules``, same rule as ``/cron-jobs``);
+        otherwise close it unrun and return an explanation for the model."""
+        if not await _schedules_allowed(user_id):
+            coro.close()
+            return _not_allowed_msg()
+        return await coro
 
     def create_scheduled_job_fn(
         name: str,
