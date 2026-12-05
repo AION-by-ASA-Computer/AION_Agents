@@ -113,3 +113,5 @@ Keys always expire, after at most `api_key_max_ttl_days` (365 at most). To rotat
 - `/admin/*` refusal for service keys;
 - the `/admin/users` separation and creation in SSO mode;
 - profile restrictions, deletion and LTM gating.
+
+External apps that register in AION Agents get a dedicated service account (`svc-ext-<slug>`) through a one-time pairing code: see [Extensions](./extensions.md).

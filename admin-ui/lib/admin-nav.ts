@@ -8,6 +8,7 @@ import {
   LayoutDashboard,
   MessageCircle,
   Send,
+  Puzzle,
   Server,
   Settings,
   ShieldCheck,
@@ -72,6 +73,7 @@ export const ADMIN_NAV: AdminNavGroup[] = [
     items: [
       { id: "users", href: "/users", icon: Users, labelKey: "admin_nav.users" },
       { id: "service-accounts", href: "/service-accounts", icon: Bot, labelKey: "admin_nav.service_accounts" },
+      { id: "extensions", href: "/extensions", icon: Puzzle, labelKey: "admin_nav.extensions" },
       { id: "security", href: "/security", icon: ShieldCheck, labelKey: "admin_nav.security" },
     ],
   },

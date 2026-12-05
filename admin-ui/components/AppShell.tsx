@@ -13,6 +13,7 @@ import { VersionUpdateBanner } from "@/components/VersionUpdateBanner";
 import { UpdateProgressOverlay } from "@/components/update/UpdateProgressOverlay";
 import { useT } from "@/lib/i18n/use-t";
 import { cn } from "@/lib/cn";
+import { ExtensionNavLinks } from "@/components/extensions/ExtensionNavLinks";
 import { ADMIN_NAV, isNavActive } from "@/lib/admin-nav";
 import { setTheme, useTheme } from "@/lib/theme";
 
@@ -186,6 +187,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             </ul>
           </div>
         ))}
+        <ExtensionNavLinks rail={rail} />
       </nav>
 
       <div className={cn("shrink-0 border-t border-sidebar-border/60", rail ? "space-y-1 p-2" : "p-3")}>
