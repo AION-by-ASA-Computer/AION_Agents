@@ -125,11 +125,11 @@ docker-compose.redis.yml   # dev: solo Redis (stack locale uvicorn/pnpm)
 - **Persistent volumes**: `aion_data` (SQLite, sessions, profiles, generated
   skills), `caddy_data` (certs), `redis_data`. Backup with
   `scripts/aion_backup.py` from inside the backend container.
-- **Docs URL caveat**: with `DOCUSAURUS_BASE_URL=/docs/` the build keeps
-  `routeBasePath=docs` (default), so deep doc URLs become
-  `/docs/docs/<page>`. To collapse the prefix, set `routeBasePath: '/'` in
-  `website/docusaurus.config.ts` and remove `website/src/pages/index.tsx`
-  to avoid the homepage route collision.
+- **Docs URLs**: docs are mounted at the site root (`routeBasePath: '/'`,
+  no landing page; `docs/index.md` is home). In Docker (`DOCUSAURUS_BASE_URL=/docs/`)
+  pages are `/docs/<page>`; on Vercel (baseUrl `/`) they are `/<page>`.
+  Navigation is split by audience in `website/sidebars.ts`; writing rules in
+  `docs/standard/authoring.md`.
 - **SSE / streaming**: Caddy is configured with `flush_interval -1` and
   unlimited timeouts on `/api/*` for the `/chat` SSE endpoint.
 
@@ -336,8 +336,9 @@ The `/admin/*` router is **always protected** independent of chat auth:
 | `AION_SETUP_ADMIN_DEFAULT_IDENTIFIER` | `admin` | Default admin username                                        |
 | `AION_SETUP_ADMIN_DEFAULT_PASSWORD`   | `admin` | Default admin password (must change at first login)           |
 
-- `require_admin_role` in `src/api/auth_login.py` enforces Bearer token + role
-  `admin` on every `/admin/*` endpoint.
+- `require_admin_role` in `src/api/auth_login.py` enforces a Bearer chat token
+  and the admin **area** of each `/admin/*` route (route table in
+  `src/access/admin_areas.py`; super-admin role = all areas).
 - The user model has a `users.roles` JSON-list column and a
   `users.must_change_password` flag (migration `d1a23b4f0001`).
 - The chat token is HMAC-signed with `user_row_id:identifier:roles_csv:exp:sig`
@@ -380,6 +381,45 @@ Admin-toggled (`PUT /admin/auth/2fa`), applies only to the password login while 
 `POST /auth/login` returns `mfa_required` + `mfa_token`; the session token is issued by `/auth/2fa/*`
 (`src/api/auth_mfa.py`, logic in `src/auth/mfa/totp.py`). Recovery: admin reset, `python -m src.auth.mfa reset <user>`
 or `AION_2FA_FORCE_DISABLE=1`. See `docs/security/two-factor-auth.md`.
+
+### Access control (groups and rules)
+
+Single decision point in `src/access/` (`principal.py` caller + cached rules,
+`policy.py` decisions, `store.py` writes); never query `access_grants` directly.
+Permissions come **only from groups** (`user_groups` + members): for each item
+(profile, skill, MCP server, native tool group, admin permission, chat feature) a group **allows**
+or **denies** it (`access_grants.action` `allow`/`deny`, exact ids); a user can
+use an item when one group allows it and none denies it (deny always wins);
+by default nothing. Every non-super-admin user is in at least one group; the
+system group `new-users` ("Nuovi utenti", not deletable, grants nothing)
+receives SSO-created users, service accounts and demoted admins; super-admins
+(`admin` role) are in no group and unrestricted. API in
+`src/api/admin_groups.py` (`/admin/groups*`, `/admin/users/{id}/groups|effective-access`,
+`/admin/access/catalog`); `POST /admin/users` requires `group_ids` when the
+caller holds `groups` (else the user joins `new-users`). Roles are
+read from the DB per request (cache `AION_ACCESS_CACHE_TTL_SEC`). Skill/MCP/tool
+rules never strip an assigned profile: they gate only what users add
+themselves (private profiles, `/v1/integrations` via `configurable_mcp_servers`).
+Private profiles: table `user_profiles`, logic in `src/access/private_profiles.py`,
+API `/v1/me/profiles*`, chat-ui page `/profiles`; `usr_*` slugs are owner-only,
+mirrored in `profile_manager` (overlay loaded at startup) and filtered by the
+owner's current permissions in `get_agent`. Permissions come in pairs on the
+same resource, shown in the admin-ui "Autorizzazioni" tab (columns "Pannello
+admin" / "Chat"): `admin_section` ids `profiles`/`skills`/`mcp`/`schedules`/
+`whatsapp`/`telegram`/`accounts`/`groups`/`signin`/`service_accounts`/
+`settings`/`observability` (each full access; none = no admin panel;
+dashboard, memory and security open to every panel user) and `chat_feature`
+ids `private_profiles`/`schedules`/`whatsapp`/`telegram` (gate in
+`src/api/chat_features.py`, `403 feature_not_allowed`; `/auth/me` sends
+`chat_features`). `profiles`/`skills`/`mcp` only manage the items allowed in
+the matching tab or created by the user (`src/access/manage.py`, table
+`managed_resources`); installing/removing MCP servers is super-admin only;
+assigning groups needs `groups`. Every `/admin/*` route must be in the table of
+`src/access/admin_areas.py` (checked by `require_admin_role`, test
+`test_admin_rbac.py`); anti-escalation in `src/access/escalation.py`. API keys
+are a per-user setting (`users.can_create_api_keys`). Migration `m1j2p3h041`
+reset the old rules. See `docs/security/groups-and-permissions.md` and
+`docs/clients/private-profiles.md`.
 
 ### Service accounts
 
@@ -442,6 +482,21 @@ adds them to the form). Passwords are `write_only` (`GET /v1/integrations/creden
 avoid AD account lockout.
 Dev servers: `docker compose -f docker-compose.dev.yml --profile smb up samba samba2` (host ports 1445/1446).
 See `docs/mcp/smb-files.md`.
+
+### Tenant branding
+
+Admins set the company logo (light + optional dark), favicon and primary colour
+(light/dark hex) from admin-ui → Settings → Brand. Data lives in the DB
+(`branding_settings`, `branding_assets`; logic in `src/branding/`), admin API
+`/admin/branding*` (`src/api/admin_branding.py`), public read-only API
+`GET /branding` + `GET /branding/assets/{kind}` (`src/api/branding.py`, used by
+the login pages too). Uploads are validated by magic bytes and SVGs with
+active content are refused. Frontends apply colours via `lib/branding/*` and
+`components/brand/BrandingSync.tsx`, and logos via `ChatBrand`/`AdminBrand`.
+Emails embed a PNG/JPEG logo as `cid:` and colour the buttons. **Product rule:**
+with a custom logo, "Powered by AION" (link to aion-asa.com) is always shown
+under every logo and in the email footer. Never make it optional. See
+`docs/configuration/branding.md`.
 
 ### Documentation
 - Single source of truth: `docs/` directory

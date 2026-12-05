@@ -29,6 +29,9 @@ const POLL_MS = 3000;
 function errorMessage(err: unknown, t: TFn): string {
   if (err instanceof TelegramApiError) {
     switch (err.code) {
+      case "feature_not_allowed":
+        // Telegram chat feature not allowed by the user's groups.
+        return t("features.not_allowed");
       case "telegram_disabled":
         return t("settings.telegram.disabled");
       case "telegram_unavailable":

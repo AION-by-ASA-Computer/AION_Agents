@@ -92,7 +92,7 @@ Returns `access_token`, `token_type`, `expires_in`, `scope`, `profiles`,
 - `scopes` must be a subset of the app's granted scopes (403 `scope_not_allowed`).
 - The assertion must be unexpired and issued for **this** app.
 - The user is re-checked (exists, active); `profiles` = app profiles ∩ the
-  user's own `UserProfileAccess` (403 `no_profiles_available` if empty). The
+  user's own access rules (groups) (403 `no_profiles_available` if empty). The
   token can never exceed what the real user may do.
 
 The OBO token is validated on **every** request: signature, expiry, app still

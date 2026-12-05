@@ -4,12 +4,8 @@ Each row holds the app's own credential hash, its allowed scopes/profiles/groups
 and revocation state. Idempotent (the table may already exist when
 ``ensure_bootstrap_schema``/``create_all`` ran first).
 
-This revision also merges the two heads that existed on ``main`` (SMB servers
-and the charts/service-accounts merge point), so ``alembic upgrade head`` has a
-single target again.
-
 Revision ID: a1p2i3d4e038
-Revises: f3a4b5c034, h6m7r8g036
+Revises: p4m5s6k044
 """
 
 from typing import Sequence, Union
@@ -19,7 +15,7 @@ import sqlalchemy as sa
 
 
 revision: str = "a1p2i3d4e038"
-down_revision: Union[str, Sequence[str], None] = ("f3a4b5c034", "h6m7r8g036")
+down_revision: Union[str, Sequence[str], None] = "p4m5s6k044"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
@@ -33,7 +29,9 @@ def upgrade() -> None:
     op.create_table(
         _TABLE,
         sa.Column("id", sa.String(64), primary_key=True),
-        sa.Column("tenant_id", sa.String(64), sa.ForeignKey("tenants.id"), nullable=False),
+        sa.Column(
+            "tenant_id", sa.String(64), sa.ForeignKey("tenants.id"), nullable=False
+        ),
         sa.Column("slug", sa.String(64), nullable=False),
         sa.Column("name", sa.String(256), nullable=False),
         sa.Column("description", sa.Text(), nullable=True),
@@ -44,7 +42,9 @@ def upgrade() -> None:
         sa.Column("allowed_profiles", sa.Text(), nullable=False, server_default="[]"),
         sa.Column("allowed_groups", sa.Text(), nullable=False, server_default="[]"),
         sa.Column("created_by", sa.String(256), nullable=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now()),
+        sa.Column(
+            "created_at", sa.DateTime(timezone=True), server_default=sa.func.now()
+        ),
         sa.Column("rotated_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("last_used_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("disabled_at", sa.DateTime(timezone=True), nullable=True),

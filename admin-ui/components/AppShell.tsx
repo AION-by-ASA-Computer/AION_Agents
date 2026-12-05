@@ -3,7 +3,7 @@
 import React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { KeyRound, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Sun, X } from "lucide-react";
+import { Eye, KeyRound, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, ShieldOff, Sun, X } from "lucide-react";
 import { apiBase } from "@/lib/api";
 import { adminPath } from "@/lib/paths";
 import { getStoredUserId, setStoredAuth } from "@/lib/auth/storage";
@@ -13,7 +13,9 @@ import { VersionUpdateBanner } from "@/components/VersionUpdateBanner";
 import { UpdateProgressOverlay } from "@/components/update/UpdateProgressOverlay";
 import { useT } from "@/lib/i18n/use-t";
 import { cn } from "@/lib/cn";
-import { ADMIN_NAV, isNavActive } from "@/lib/admin-nav";
+import { isNavActive, itemLevel, navItemFor, visibleNav } from "@/lib/admin-nav";
+import { useAdminAccess, useIsSuperadmin } from "@/lib/auth/admin-access";
+import { areaLevel, type AdminArea } from "@/lib/auth/permissions";
 import { setTheme, useTheme } from "@/lib/theme";
 
 const COLLAPSED_KEY = "aion_admin_sidebar_collapsed";
@@ -30,6 +32,14 @@ function initials(id: string | null): string {
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() || "";
   const t = useT();
+  // Admin permissions of the user (Phase 6): menu filtering, page gate, read-only banner.
+  // Without access info (admin auth off) everything is open, as on the backend.
+  const me = useAdminAccess();
+  const isSuperadmin = useIsSuperadmin();
+  const level = React.useCallback((area: AdminArea) => (me ? areaLevel(me, area) : "write"), [me]);
+  const nav = React.useMemo(() => visibleNav(level), [level]);
+  const pageItem = navItemFor(pathname);
+  const pageLevel = pageItem ? itemLevel(pageItem, level) : "write";
   const theme = useTheme();
   const readEmbedded = () =>
     typeof window !== "undefined" && new URLSearchParams(window.location.search).get("embedded") === "1";
@@ -121,9 +131,14 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     <div className="flex h-full min-h-0 flex-col">
       <div className={cn("flex shrink-0 items-center gap-2", rail ? "justify-center px-2 pb-3 pt-3" : "px-4 pb-3 pt-3.5")}>
         {!rail && (
-          <Link href="/" className="focus-ring min-w-0 flex-1 rounded-lg" aria-label={t("admin_nav.dashboard")}>
-            <AdminBrand className="max-w-[120px]" />
-          </Link>
+          <div className="min-w-0 flex-1">
+            <AdminBrand
+              href="/"
+              linkLabel={t("admin_nav.dashboard")}
+              className="max-w-[120px]"
+              placement="sidebar"
+            />
+          </div>
         )}
         <button
           type="button"
@@ -145,7 +160,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       </div>
 
       <nav className={cn("no-scrollbar min-h-0 flex-1 overflow-y-auto pb-3", rail ? "px-2" : "px-3")} aria-label={t("admin_nav.aria")}>
-        {ADMIN_NAV.map((group) => (
+        {nav.map((group) => (
           <div key={group.id} className={cn(group.labelKey && "mt-4")}>
             {group.labelKey &&
               (rail ? (
@@ -307,7 +322,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             <Menu className="h-5 w-5" />
           </button>
           <div className="lg:hidden">
-            <AdminBrand className="max-w-[96px]" />
+            <AdminBrand className="max-w-[96px]" placement="topbar" />
           </div>
           <div className="ml-auto flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
             <span className="hidden shrink-0 sm:inline">{t("admin_nav.api")}</span>
@@ -316,10 +331,37 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             </span>
           </div>
         </header>
-        <VersionUpdateBanner className="mx-4 mt-4 sm:mx-6 lg:mx-8" />
+        {/* One-click update is super-admin only (never delegable). */}
+        {isSuperadmin && <VersionUpdateBanner className="mx-4 mt-4 sm:mx-6 lg:mx-8" />}
         {/* One-click upgrade progress: opens on start or when an upgrade is already running. */}
-        <UpdateProgressOverlay />
-        <div className="mx-auto w-full max-w-[96rem] px-4 py-6 sm:px-6 lg:px-8">{children}</div>
+        {isSuperadmin && <UpdateProgressOverlay />}
+        <div className="mx-auto w-full max-w-[96rem] px-4 py-6 sm:px-6 lg:px-8">
+          {pageLevel === null ? (
+            // Area not granted: explain instead of showing a page full of 403 errors.
+            <div className="mx-auto flex max-w-md flex-col items-center px-6 py-24 text-center" role="alert">
+              <span aria-hidden className="flex h-11 w-11 items-center justify-center rounded-2xl bg-secondary text-muted-foreground">
+                <ShieldOff className="h-5 w-5" />
+              </span>
+              <h1 className="mt-4 text-lg font-semibold tracking-[-0.015em]">{t("admin_nav.no_access_title")}</h1>
+              <p className="mt-1.5 text-sm text-muted-foreground">{t("admin_nav.no_access_body")}</p>
+              <Link href="/" className="focus-ring mt-6 rounded-lg text-sm font-medium underline underline-offset-4">
+                {t("admin_nav.dashboard")}
+              </Link>
+            </div>
+          ) : (
+            <>
+              {pageLevel === "read" && (
+                // Read-only area: write controls may still be visible on some pages,
+                // the backend refuses any change (403).
+                <div className="mb-5 flex items-center gap-2.5 rounded-2xl bg-secondary/60 px-4 py-3 text-sm text-muted-foreground" role="status">
+                  <Eye className="h-4 w-4 shrink-0" aria-hidden />
+                  {t("admin_nav.read_only")}
+                </div>
+              )}
+              {children}
+            </>
+          )}
+        </div>
       </main>
     </div>
   );

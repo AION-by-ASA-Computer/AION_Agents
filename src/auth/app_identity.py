@@ -311,15 +311,19 @@ async def effective_profiles(app: AppIdentityApp, user_row_id: str) -> List[str]
     applies (an unrestricted user then also gets ``["*"]``). Never wider than
     what the real user could use directly.
     """
-    from src.api.profile_access import allowed_profile_slugs
+    from src.access.principal import load_principal
 
     app_profiles = json_list(app.allowed_profiles_json)
-    user_profiles = await allowed_profile_slugs(user_row_id)  # [] = unrestricted
+    # ``None`` = the user has no profile restriction; a list (possibly empty)
+    # is the exact set of profiles the user may use (direct grants and groups).
+    principal = await load_principal(user_row_id)
+    user_profiles = principal.allowed_ids("profile")
+    if user_profiles is None:
+        return list(app_profiles) if app_profiles else []
+    user_profiles = list(user_profiles)
     if ANY_PROFILE in app_profiles:
-        return user_profiles or [ANY_PROFILE]
-    if user_profiles:
-        return [p for p in app_profiles if p in user_profiles]
-    return app_profiles
+        return user_profiles
+    return [p for p in app_profiles if p in user_profiles]
 
 
 # --- OBO exchange and verification -----------------------------------------

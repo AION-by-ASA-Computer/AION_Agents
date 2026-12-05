@@ -17,7 +17,41 @@ import pytest
 from fastapi.testclient import TestClient
 
 from src.test.test_api_endpoints import _reset_unified_db
-from src.test.test_api_keys import _bearer, _key, _make_user, _restrict_profiles
+from src.test.test_api_keys import _bearer, _key, _make_user
+
+
+async def _grant_profiles(uid: str, slugs: list[str], group: str = "g") -> None:
+    """Give a user access to ``slugs`` through a group (access is group-based)."""
+    from src.data.engine import get_async_session_maker
+    from src.data.models import AccessGrant, UserGroup, UserGroupMember
+
+    async with get_async_session_maker()() as s:
+        s.add(UserGroup(id=f"grp-{group}", tenant_id="default", slug=group, name=group))
+        await s.flush()
+        s.add(
+            UserGroupMember(group_id=f"grp-{group}", user_id=uid, tenant_id="default")
+        )
+        for slug in slugs:
+            s.add(
+                AccessGrant(
+                    tenant_id="default",
+                    subject_type="group",
+                    subject_id=f"grp-{group}",
+                    resource_type="profile",
+                    resource_id=slug,
+                    action="allow",
+                )
+            )
+        await s.commit()
+
+
+def _user_with_profiles(env, ident: str, slugs: list[str]) -> dict:
+    """A second regular user limited to ``slugs``; returns its chat headers."""
+    from src.api.auth_login import issue_chat_token
+
+    uid = env["call"](lambda: _make_user(ident))
+    env["call"](lambda: _grant_profiles(uid, slugs, group=f"g-{ident}"))
+    return _bearer(issue_chat_token(user_row_id=uid, user_identifier=ident))
 
 
 @pytest.fixture()
@@ -37,6 +71,7 @@ def env(monkeypatch, tmp_path: Path):
         call = client.portal.call
         admin = call(lambda: _make_user("boss", roles=["admin"]))
         alice = call(lambda: _make_user("alice"))
+        call(lambda: _grant_profiles(alice, ["aion_std", "generic_assistant"]))
         yield {
             "client": client,
             "call": call,
@@ -267,17 +302,17 @@ def test_exchange_nonexistent_and_disabled_user(env):
 
 def test_exchange_profiles_are_intersection_with_user_access(env):
     """The OBO token never grants a profile the real user cannot use."""
-    env["call"](lambda: _restrict_profiles(env["alice"], ["aion_std"]))
+    bob = _user_with_profiles(env, "bob", ["aion_std"])
     reg = _register(env, allowed_profiles=["aion_std", "other_profile"])
-    res = _exchange(env, reg["token"], _assertion(env))
+    res = _exchange(env, reg["token"], _assertion(env, hdr=bob))
     assert res.status_code == 200, res.text
     assert res.json()["profiles"] == ["aion_std"]
 
 
 def test_exchange_no_overlapping_profile_denied(env):
-    env["call"](lambda: _restrict_profiles(env["alice"], ["aion_std"]))
+    bob = _user_with_profiles(env, "bob", ["aion_std"])
     reg = _register(env, allowed_profiles=["other_profile"])
-    res = _exchange(env, reg["token"], _assertion(env))
+    res = _exchange(env, reg["token"], _assertion(env, hdr=bob))
     assert res.status_code == 403
     assert res.json()["detail"]["code"] == "no_profiles_available"
 

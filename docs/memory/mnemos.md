@@ -1,10 +1,12 @@
 ---
 sidebar_position: 2
-title: Mnemos Long-Term Memory
-description: Native LTM backend — notes, digests, wake/recall, hybrid retrieval, dream cycle, project scope.
+title: Mnemos long-term memory
+description: How AION remembers facts across conversations — notes, recall, scopes and the nightly dream cycle.
 ---
 
 # Mnemos (LTM v2)
+
+Mnemos is AION's long-term memory (LTM): the place where the agent keeps short, durable facts — a user's preferences, a project's conventions, lessons learned — so it can use them in later conversations. Each fact is stored as a small "note" scoped to a user, a project or the whole tenant, and is recalled with a mix of keyword search (FTS, full-text search) and semantic search (embeddings). This page explains the concepts, the agent tools and the configuration; it is for developers and administrators who want to understand or tune what the agent remembers.
 
 AION Mnemos replaces the external MemPalace MCP server with an **in-process** long-term memory backend on the unified SQLite database (`data/aion.db`).
 
@@ -100,6 +102,27 @@ Project memory routes require **project membership** (same access model as SQL Q
 - Admin: `/admin/ltm/*` — browse, compress, zoom
 
 With `AION_CHAT_PASSWORD_AUTH=0` (dev only), authorization degrades because the identity is anonymous.
+
+### Memory UI in chat-ui
+
+chat-ui shows or hides its memory controls based on the active profile
+(`GET /profiles`). The rules are in
+`chat-ui/lib/memory/profile-capabilities.ts`.
+
+Mnemos (notes) and query memory (saved SQL queries) are independent: they
+share only the `projects` table and its members. Query memory means the
+`sql_query_memory` native group or the `query_memory` / `memory` MCP server.
+
+| Profile configuration | What chat-ui shows |
+|-----------------------|--------------------|
+| Neither `mnemos` nor query memory | No memory UI: no **Memoria** dock tab, no project entry in the "+" menu and no **memorize** button. |
+| Query memory only | The **Memoria** tab and the "+" project entry. The panel shows the project selector and the **Query SQL** card only, with no Mnemos badge and no **memorize** button. |
+| `mnemos` only | The panel with the project and personal note cards, without **Query SQL**, plus the **memorize** button. |
+| `mnemos` and query memory | The full panel and the **memorize** button. |
+| `mnemos`, but `memory_protocol` not in `skills` | The memory stays enabled, with a warning in the panel that asks to add the skill. Globs such as `memory_*` count. Without the skill the agent rarely saves or recalls notes. |
+
+The **memorize** button needs Mnemos because its instruction makes the agent
+call `memory_note`.
 
 ## Skills
 

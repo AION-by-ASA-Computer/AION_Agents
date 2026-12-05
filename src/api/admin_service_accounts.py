@@ -36,7 +36,7 @@ from src.data import api_keys as api_keys_db
 from src.data import service_accounts as svc
 from src.data.audit import record_admin_action
 from src.data.engine import get_async_session_maker
-from src.data.models import ApiKey, User, UserProfileAccess
+from src.data.models import ApiKey, User
 
 logger = logging.getLogger("aion.api.admin_service_accounts")
 
@@ -57,6 +57,10 @@ class ServiceAccountCreate(BaseModel):
     ltm_enabled: bool = False
     max_api_keys: int = Field(5, ge=1, le=100)
     api_key_max_ttl_days: int = Field(90, ge=1, le=svc.MAX_KEY_TTL_DAYS)
+    # Groups the account gets its permissions from (profiles it may use…);
+    # none -> "Nuovi utenti", which grants nothing. Changed later through
+    # ``PUT /admin/users/{id}/groups`` like for people.
+    group_ids: List[str] = Field(default_factory=list, max_length=500)
 
 
 class ServiceAccountUpdate(BaseModel):
@@ -83,7 +87,7 @@ def _serialize_account(
     *,
     active_keys: int,
     last_used_at: Optional[datetime],
-    profiles: List[str],
+    groups: List[Dict[str, str]],
 ) -> Dict[str, Any]:
     """Admin view of a service account (no credentials of any kind)."""
     meta = svc.service_meta(u)
@@ -101,32 +105,38 @@ def _serialize_account(
         "last_used_at": iso(last_used_at),
         "created_at": iso(u.created_at),
         "created_by": meta["created_by"],
-        "profiles": profiles,
+        # Groups the account inherits its permissions from: [{id, name}].
+        "groups": groups,
     }
 
 
 async def _account_view(session, u: User) -> Dict[str, Any]:
-    """Serialize one account loading its key stats and allowed profiles."""
+    """Serialize one account loading its key stats and groups."""
     active = await api_keys_db.count_active(session, u.id)
     last_used = (
         await session.execute(
             select(func.max(ApiKey.last_used_at)).where(ApiKey.user_id == u.id)
         )
     ).scalar()
-    profiles = list(
-        (
-            await session.execute(
-                select(UserProfileAccess.profile_slug).where(
-                    UserProfileAccess.user_id == u.id
-                )
-            )
-        )
-        .scalars()
-        .all()
-    )
+    groups = await _groups_of([u.id], u.tenant_id or "default")
     return _serialize_account(
-        u, active_keys=active, last_used_at=last_used, profiles=profiles
+        u, active_keys=active, last_used_at=last_used, groups=groups.get(u.id, [])
     )
+
+
+async def _groups_of(
+    user_ids: List[str], tenant: str
+) -> Dict[str, List[Dict[str, str]]]:
+    """``{user_id: [{id, name}]}`` of the accounts' groups, in membership order."""
+    from src.access import store
+
+    out: Dict[str, List[Dict[str, str]]] = {}
+    for uid in user_ids:
+        out[uid] = [
+            {"id": g.id, "name": g.name}
+            for g in await store.list_user_groups(uid, tenant)
+        ]
+    return out
 
 
 async def _load_or_404(session, account_id: str) -> User:
@@ -139,14 +149,13 @@ async def _load_or_404(session, account_id: str) -> User:
 
 @router.get("")
 async def list_service_accounts() -> Dict[str, Any]:
-    """List service accounts with active-key count, last key use and profiles."""
+    """List service accounts with active-key count, last key use and groups."""
     tenant = _tenant_id()
     async with get_async_session_maker()() as session:
         rows = await svc.list_service_accounts(session, tenant)
         ids = [u.id for u in rows]
         active = await api_keys_db.count_active_by_user(session)
         last_used: Dict[str, Any] = {}
-        profiles: Dict[str, List[str]] = {}
         if ids:
             # One grouped query each instead of N per-account queries.
             for uid, ts in (
@@ -157,21 +166,15 @@ async def list_service_accounts() -> Dict[str, Any]:
                 )
             ).all():
                 last_used[uid] = ts
-            for uid, slug in (
-                await session.execute(
-                    select(
-                        UserProfileAccess.user_id, UserProfileAccess.profile_slug
-                    ).where(UserProfileAccess.user_id.in_(ids))
-                )
-            ).all():
-                profiles.setdefault(uid, []).append(slug)
+    # Few service accounts: one small query each.
+    groups = await _groups_of(ids, tenant)
     return {
         "items": [
             _serialize_account(
                 u,
                 active_keys=active.get(u.id, 0),
                 last_used_at=last_used.get(u.id),
-                profiles=profiles.get(u.id, []),
+                groups=groups.get(u.id, []),
             )
             for u in rows
         ]
@@ -189,6 +192,12 @@ async def create_service_account(
     signs in, so the "accounts are born at first SSO login" rule does not apply.
     """
     tenant = _tenant_id()
+    # Choosing groups needs the "groups" permission and only manageable
+    # groups (Phase 6 anti-escalation); without it the account joins
+    # "Nuovi utenti" below.
+    from src.access import escalation
+
+    await escalation.ensure_can_assign_groups(auth, body.group_ids)
     try:
         uid = await svc.create_service_account(
             tenant_id=tenant,
@@ -204,6 +213,20 @@ async def create_service_account(
         raise HTTPException(422, detail={"code": "invalid_service_slug"})
     except svc.UserAlreadyExistsError:
         raise HTTPException(409, detail={"code": "user_exists"})
+
+    # Every account belongs to a group: the chosen ones, else "Nuovi utenti".
+    from src.access import store
+
+    try:
+        if body.group_ids:
+            await store.set_user_groups(
+                uid, body.group_ids, tenant_id=tenant, actor=auth.identifier
+            )
+        else:
+            await store.add_to_default_group(uid, tenant)
+    except store.GroupNotFound as e:
+        await store.add_to_default_group(uid, tenant)
+        logger.warning("service account %s: unknown group %s ignored", uid, e)
 
     async with get_async_session_maker()() as session:
         u = await _load_or_404(session, uid)
@@ -286,7 +309,7 @@ async def delete_service_account(
     account_id: str,
     auth: ChatAuthIdentity = Depends(require_admin_role),
 ) -> Dict[str, Any]:
-    """Delete the account and its keys and profile access.
+    """Delete the account with its keys and group memberships.
 
     Reuses ``DELETE /admin/users/{id}`` (same explicit cascade, since SQLite DBs
     patched in place have no FK cascades). Conversations stay, like for people.
@@ -297,7 +320,8 @@ async def delete_service_account(
     async with get_async_session_maker()() as session:
         u = await _load_or_404(session, account_id)
         identifier = u.identifier
-    await delete_user(account_id)
+    # Same caller: the anti-escalation checks of delete_user see who acts.
+    await delete_user(account_id, auth=auth)
     svc.invalidate_ltm_cache(identifier)
     await record_admin_action(
         tenant_id=tenant,

@@ -92,6 +92,9 @@ def client(monkeypatch, tmp_path: Path):
             monkeypatch.setattr(profile_manager, attr, profiles_dir)
         profile_manager.load_all()
         uid = c.portal.call(lambda: _make_user(USER, can_keys=True))
+        # Profiles are usable only when a group allows them (deny by default):
+        # the contract user gets ``contract_profile`` through its own group.
+        c.portal.call(lambda: _allow_contract_profile(uid))
         token = issue_chat_token(user_row_id=uid, user_identifier=USER)
         res = c.post(
             "/v1/me/api-keys",
@@ -106,6 +109,15 @@ def client(monkeypatch, tmp_path: Path):
         c.headers["X-Api-Key"] = res.json()["key"]
         c.portal.call(_seed)
         yield c
+
+
+async def _allow_contract_profile(user_row_id: str) -> None:
+    """Puts the contract user in a test group that allows ``contract_profile``."""
+    from src.access import store
+
+    g = await store.create_group(slug="contract-users", name="Contract users")
+    await store.set_members(g.id, [user_row_id])
+    await store.set_rules(g.id, {"profile": {"allow": ["contract_profile"]}})
 
 
 async def _seed() -> None:
