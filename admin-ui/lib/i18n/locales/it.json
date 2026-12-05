@@ -34,6 +34,7 @@
     "whatsapp": "WhatsApp",
     "telegram": "Telegram",
     "service_accounts": "Account di servizio",
+    "extensions": "Estensioni",
     "no_access_title": "Non hai accesso a questa sezione",
     "no_access_body": "Chiedi a un amministratore di darti il permesso per questa sezione del pannello.",
     "read_only": "Sola lettura: puoi consultare questa sezione ma non modificarla."
@@ -3322,6 +3323,96 @@
         "name": "Osservabilità",
         "admin": "Metriche, feedback, diagnostica e stato del sistema."
       }
+    }
+  },
+  "admin_extensions": {
+    "title": "Estensioni",
+    "subtitle": "App esterne registrate in AION Agents. Associa un'app con un codice monouso: riceve la propria chiave di service account, mostrata una sola volta, senza copiare segreti a mano.",
+    "register": "Registra estensione",
+    "loading": "Caricamento",
+    "enabled": "Attiva",
+    "account": "Service account",
+    "permissions": "Permessi",
+    "no_scopes": "Solo identità (nessuno scope)",
+    "not_paired": "Non ancora associata",
+    "visible_to": "Visibile a",
+    "paired_at": "Associata",
+    "pending_code": "Codice di associazione valido fino a {when} ({used}/{max} tentativi usati).",
+    "close": "Chiudi",
+    "cancel": "Annulla",
+    "copy": "Copia",
+    "copied": "Copiato",
+    "status": {
+      "pending": "In attesa",
+      "active": "Attiva",
+      "disabled": "Disattivata"
+    },
+    "visibility": {
+      "admins": "Solo amministratori",
+      "all": "Tutti gli utenti"
+    },
+    "empty": {
+      "title": "Nessuna estensione",
+      "body": "Registra un'app, poi genera un codice di associazione e inseriscilo nell'app per collegarla."
+    },
+    "actions": {
+      "pair": "Genera codice di associazione",
+      "rotate": "Ruota chiave",
+      "revoke": "Revoca chiave",
+      "edit": "Modifica",
+      "delete": "Elimina"
+    },
+    "form": {
+      "create": "Registra estensione",
+      "edit": "Modifica estensione",
+      "slug": "Identificativo",
+      "slug_hint": "Lettere minuscole, cifre e trattini. Dà il nome al service account svc-ext-<identificativo>; non modificabile.",
+      "name": "Nome",
+      "url": "URL",
+      "icon": "Icona (nome o emoji)",
+      "scopes_hint": "Permessi della chiave dell'estensione. Lascia tutto deselezionato per la sola identità.",
+      "submit": "Registra",
+      "save": "Salva"
+    },
+    "confirm": {
+      "rotate": {
+        "title": "Ruotare la chiave di {name}?",
+        "body": "Viene emessa una nuova chiave, mostrata una sola volta; quella attuale smette subito di funzionare.",
+        "cta": "Ruota"
+      },
+      "revoke": {
+        "title": "Revocare la chiave di {name}?",
+        "body": "L'estensione perde subito l'accesso e torna In attesa. Genera un nuovo codice per ricollegarla.",
+        "cta": "Revoca"
+      },
+      "delete": {
+        "title": "Eliminare {name}?",
+        "body": "L'estensione viene rimossa dal registro e il suo service account e le sue chiavi eliminati.",
+        "cta": "Elimina"
+      }
+    },
+    "reveal": {
+      "code": {
+        "title": "Codice di associazione per {name}",
+        "body": "Inserisci questo codice monouso nell'estensione. Viene mostrato solo ora, vale per poco tempo e una sola volta."
+      },
+      "key": {
+        "title": "Nuova chiave per {name}",
+        "body": "Salvala ora nell'estensione. Viene mostrata una sola volta e non è recuperabile."
+      },
+      "expires": "Scade {when}.",
+      "done": "Fatto"
+    },
+    "toast": {
+      "created": "Estensione registrata",
+      "updated": "Estensione aggiornata",
+      "enabled": "Estensione attivata",
+      "disabled": "Estensione disattivata",
+      "revoked": "Chiave revocata",
+      "deleted": "Estensione eliminata"
+    },
+    "errors": {
+      "load_failed": "Impossibile caricare le estensioni."
     }
   }
 }

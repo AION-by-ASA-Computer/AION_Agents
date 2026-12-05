@@ -19,6 +19,7 @@ MODULES=(
   src/test/test_admin_stt.py
   src/test/test_whatsapp_voice.py
   src/test/test_voice_input.py
+  src/test/test_extensions.py
 )
 
 echo "==> CI pytest modules: ${#MODULES[@]}"
