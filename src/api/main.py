@@ -39,7 +39,7 @@ from .ownership import (
     claim_conversation_for_write,
     effective_user_id,
 )
-from .profile_access import enforce_profile_access
+from .profile_access import enforce_auth_profile_access
 from .web_search_params import normalize_web_search_restrict_hosts
 from src.version import __version__
 
@@ -592,6 +592,8 @@ from .admin_branding import router as admin_branding_router
 from .branding import router as branding_router
 from .auth_password_setup import router as auth_password_setup_router
 from .chat_ui import router as chat_ui_router
+from .auth_app_identity import token_router as app_token_router
+from .auth_app_identity import verify_router as app_verify_router
 from .chat_folders import router as chat_folders_router
 
 app.include_router(auth_login_router)
@@ -608,6 +610,8 @@ app.include_router(admin_branding_router)
 # Public, pre-login: logo/colours for the login pages of chat-ui and admin-ui.
 app.include_router(branding_router)
 app.include_router(auth_password_setup_router)
+app.include_router(app_verify_router)
+app.include_router(app_token_router, prefix="/v1")
 app.include_router(chat_ui_router)
 # Sidebar folders (/chat-ui/folders*, PUT /chat-ui/conversations/{id}/folder).
 app.include_router(chat_folders_router)
@@ -777,7 +781,7 @@ async def chat(
     user_id = effective_user_id(
         auth, header_user_id=x_aion_user_id, body_user_id=request.user_id
     )
-    request.profile = await enforce_profile_access(auth.user_row_id, request.profile)
+    request.profile = await enforce_auth_profile_access(auth, request.profile)
 
     from src.runtime.agent_mode_resolve import resolve_agent_mode
 

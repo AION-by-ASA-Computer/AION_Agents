@@ -326,10 +326,18 @@ def _wants_usage(body: ChatCompletionBody) -> bool:
     return bool(options.get("include_usage"))
 
 
-async def _profiles_for(user_row_id: Optional[str]) -> List[Dict[str, Any]]:
+async def _profiles_for(auth: ChatAuthIdentity) -> List[Dict[str, Any]]:
+    """Profiles the caller may use: the real user's access list, further
+    narrowed to the app's own profile allow-list for on-behalf-of tokens."""
     from src.api.main import get_allowed_profiles_for_user
 
-    return await get_allowed_profiles_for_user(user_row_id)
+    profiles = await get_allowed_profiles_for_user(auth.user_row_id)
+    # An OBO token must never widen access beyond what the app was granted
+    # ("*" means the app imposes no extra limit).
+    if auth.via == "app_obo" and "*" not in (auth.app_profiles or []):
+        allowed = set(auth.app_profiles or [])
+        profiles = [p for p in profiles if str(p.get("slug")) in allowed]
+    return profiles
 
 
 async def _session_has_history(session_id: str, profile_slug: str) -> bool:
@@ -437,7 +445,7 @@ async def _resolve_profile(
             param="model",
             code="model_not_found",
         )
-    profiles = await _profiles_for(auth.user_row_id)
+    profiles = await _profiles_for(auth)
     allowed = {str(p.get("slug")) for p in profiles}
     if known.slug not in allowed:
         return None, _error(
@@ -457,7 +465,7 @@ async def _resolve_profile(
 
 @router.get("/models")
 async def list_models(auth: ChatAuthIdentity = Depends(require_chat_scope(Scope.CHAT))):
-    profiles = await _profiles_for(auth.user_row_id)
+    profiles = await _profiles_for(auth)
     data = [
         model_card(p)
         for p in sorted(profiles, key=lambda item: str(item.get("slug") or ""))
