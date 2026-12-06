@@ -12,7 +12,9 @@ from pathlib import Path
 
 import pytest
 
-LOCALES_DIR = Path(__file__).resolve().parents[2] / "admin-ui" / "lib" / "i18n" / "locales"
+LOCALES_DIR = (
+    Path(__file__).resolve().parents[2] / "admin-ui" / "lib" / "i18n" / "locales"
+)
 LANGS = ["it", "en", "es", "fr", "de"]
 # Same pattern as the runtime formatter in i18n-store.ts.
 DOUBLE = re.compile(r"\{\{(\w+)\}\}")
@@ -32,7 +34,9 @@ def _flatten(node, prefix=""):
 
 
 def _load(lang):
-    return _flatten(json.loads((LOCALES_DIR / f"{lang}.json").read_text(encoding="utf-8")))
+    return _flatten(
+        json.loads((LOCALES_DIR / f"{lang}.json").read_text(encoding="utf-8"))
+    )
 
 
 def _interpolate(template, vars_):
@@ -43,7 +47,11 @@ def _interpolate(template, vars_):
 @pytest.mark.parametrize("lang", LANGS)
 def test_extensions_strings_use_runtime_placeholder_format(lang):
     """Scenario: every admin_extensions string only uses {{x}}, never {x}."""
-    bad = {k: v for k, v in _load(lang).items() if k.startswith("admin_extensions.") and SINGLE.search(v)}
+    bad = {
+        k: v
+        for k, v in _load(lang).items()
+        if k.startswith("admin_extensions.") and SINGLE.search(v)
+    }
     assert not bad, f"single-brace placeholders (not interpolated at runtime): {bad}"
 
 
@@ -62,7 +70,9 @@ def test_extensions_pairing_strings_fully_interpolated(lang):
     }
     for key, vars_ in cases.items():
         rendered = _interpolate(s[key], vars_)
-        assert "{" not in rendered and "}" not in rendered, f"{lang}:{key} -> {rendered!r}"
+        assert "{" not in rendered and "}" not in rendered, (
+            f"{lang}:{key} -> {rendered!r}"
+        )
 
 
 def test_admin_extensions_placeholders_match_across_languages():
@@ -71,4 +81,6 @@ def test_admin_extensions_placeholders_match_across_languages():
     for lang in LANGS[1:]:
         other = _load(lang)
         for key, value in base.items():
-            assert set(DOUBLE.findall(value)) == set(DOUBLE.findall(other[key])), f"{lang}:{key}"
+            assert set(DOUBLE.findall(value)) == set(DOUBLE.findall(other[key])), (
+                f"{lang}:{key}"
+            )
