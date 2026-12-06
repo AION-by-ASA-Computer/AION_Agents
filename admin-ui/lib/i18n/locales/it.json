@@ -3045,7 +3045,11 @@
       "conversations_read": "Leggere le conversazioni",
       "conversations_write": "Gestire le conversazioni",
       "files_read": "Leggere i file",
-      "files_write": "Caricare file"
+      "files_write": "Caricare file",
+      "tools_web": "Usare ricerca e lettura web",
+      "connections_read": "Leggere i collegamenti dati",
+      "connections_call": "Eseguire strumenti dei collegamenti dati",
+      "extensions_read": "Leggere le impostazioni condivise"
     },
     "errors": {
       "user_exists": "{{identifier}} esiste già. Scegli un altro identificativo.",

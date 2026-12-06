@@ -84,3 +84,43 @@ def test_admin_extensions_placeholders_match_across_languages():
             assert set(DOUBLE.findall(value)) == set(DOUBLE.findall(other[key])), (
                 f"{lang}:{key}"
             )
+
+
+# --- extension scopes -------------------------------------------------------------
+
+SHARED_TSX = (
+    Path(__file__).resolve().parents[2]
+    / "admin-ui"
+    / "components"
+    / "service-accounts"
+    / "shared.tsx"
+)
+
+
+def _extension_scopes():
+    """Scopes the Extensions form offers: DEFAULT_SCOPES plus the ones listed in EXTENSION_SCOPES."""
+    text = SHARED_TSX.read_text(encoding="utf-8")
+    default = re.search(r"DEFAULT_SCOPES = \[(.*?)\]", text, re.S).group(1)
+    extra = re.search(r"EXTENSION_SCOPES = \[(.*?)\]", text, re.S).group(1)
+    return re.findall(r'"([a-z:_]+)"', default) + re.findall(r'"([a-z:_]+)"', extra)
+
+
+def test_extension_form_offers_every_user_scope():
+    """An admin must be able to grant any scope the backend accepts (extensions:read was missing)."""
+    from src.api.auth.scopes import ALLOWED_USER_SCOPES
+
+    assert set(_extension_scopes()) == set(ALLOWED_USER_SCOPES)
+
+
+@pytest.mark.parametrize("lang", LANGS)
+def test_every_extension_scope_has_a_label(lang):
+    strings = _load(lang)
+    missing = [
+        s
+        for s in _extension_scopes()
+        if not any(
+            key.endswith("scopes." + re.sub(r"[^a-z0-9]+", "_", s, flags=re.I))
+            for key in strings
+        )
+    ]
+    assert not missing, f"{lang}: scopes without a label: {missing}"

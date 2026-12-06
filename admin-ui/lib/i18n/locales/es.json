@@ -3045,7 +3045,11 @@
       "conversations_read": "Leer conversaciones",
       "conversations_write": "Gestionar conversaciones",
       "files_read": "Leer archivos",
-      "files_write": "Subir archivos"
+      "files_write": "Subir archivos",
+      "tools_web": "Usar la búsqueda y lectura web",
+      "connections_read": "Leer las conexiones de datos",
+      "connections_call": "Llamar a las herramientas de las conexiones de datos",
+      "extensions_read": "Leer los ajustes compartidos"
     },
     "errors": {
       "user_exists": "{{identifier}} ya existe. Elige otro identificador.",
