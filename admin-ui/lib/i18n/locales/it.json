@@ -3337,7 +3337,7 @@
     "not_paired": "Non ancora associata",
     "visible_to": "Visibile a",
     "paired_at": "Associata",
-    "pending_code": "Codice di associazione valido fino a {when} ({used}/{max} tentativi usati).",
+    "pending_code": "Codice di associazione valido fino a {{when}} ({{used}}/{{max}} tentativi usati).",
     "close": "Chiudi",
     "cancel": "Annulla",
     "copy": "Copia",
@@ -3376,31 +3376,31 @@
     },
     "confirm": {
       "rotate": {
-        "title": "Ruotare la chiave di {name}?",
+        "title": "Ruotare la chiave di {{name}}?",
         "body": "Viene emessa una nuova chiave, mostrata una sola volta; quella attuale smette subito di funzionare.",
         "cta": "Ruota"
       },
       "revoke": {
-        "title": "Revocare la chiave di {name}?",
+        "title": "Revocare la chiave di {{name}}?",
         "body": "L'estensione perde subito l'accesso e torna In attesa. Genera un nuovo codice per ricollegarla.",
         "cta": "Revoca"
       },
       "delete": {
-        "title": "Eliminare {name}?",
+        "title": "Eliminare {{name}}?",
         "body": "L'estensione viene rimossa dal registro e il suo service account e le sue chiavi eliminati.",
         "cta": "Elimina"
       }
     },
     "reveal": {
       "code": {
-        "title": "Codice di associazione per {name}",
+        "title": "Codice di associazione per {{name}}",
         "body": "Inserisci questo codice monouso nell'estensione. Viene mostrato solo ora, vale per poco tempo e una sola volta."
       },
       "key": {
-        "title": "Nuova chiave per {name}",
+        "title": "Nuova chiave per {{name}}",
         "body": "Salvala ora nell'estensione. Viene mostrata una sola volta e non è recuperabile."
       },
-      "expires": "Scade {when}.",
+      "expires": "Scade {{when}}.",
       "done": "Fatto"
     },
     "toast": {

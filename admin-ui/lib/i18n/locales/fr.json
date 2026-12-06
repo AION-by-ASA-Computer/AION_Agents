@@ -3337,7 +3337,7 @@
     "not_paired": "Not paired yet",
     "visible_to": "Visible to",
     "paired_at": "Paired",
-    "pending_code": "Pairing code open until {when} ({used}/{max} attempts used).",
+    "pending_code": "Pairing code open until {{when}} ({{used}}/{{max}} attempts used).",
     "close": "Close",
     "cancel": "Cancel",
     "copy": "Copy",
@@ -3376,31 +3376,31 @@
     },
     "confirm": {
       "rotate": {
-        "title": "Rotate the key of {name}?",
+        "title": "Rotate the key of {{name}}?",
         "body": "A new key is issued and shown once; the current one stops working immediately.",
         "cta": "Rotate"
       },
       "revoke": {
-        "title": "Revoke the key of {name}?",
+        "title": "Revoke the key of {{name}}?",
         "body": "The extension loses access at once and returns to Pending. Generate a new pairing code to reconnect it.",
         "cta": "Revoke"
       },
       "delete": {
-        "title": "Delete {name}?",
+        "title": "Delete {{name}}?",
         "body": "The extension is removed from the registry and its service account and keys are deleted.",
         "cta": "Delete"
       }
     },
     "reveal": {
       "code": {
-        "title": "Pairing code for {name}",
+        "title": "Pairing code for {{name}}",
         "body": "Enter this one-time code in the extension. It is shown only now, is valid for a short time and works once."
       },
       "key": {
-        "title": "New key for {name}",
+        "title": "New key for {{name}}",
         "body": "Store it in the extension now. It is shown only once and cannot be recovered."
       },
-      "expires": "Expires {when}.",
+      "expires": "Expires {{when}}.",
       "done": "Done"
     },
     "toast": {
