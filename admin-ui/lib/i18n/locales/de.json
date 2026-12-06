@@ -3045,7 +3045,11 @@
       "conversations_read": "Unterhaltungen lesen",
       "conversations_write": "Unterhaltungen verwalten",
       "files_read": "Dateien lesen",
-      "files_write": "Dateien hochladen"
+      "files_write": "Dateien hochladen",
+      "tools_web": "Websuche und Abruf nutzen",
+      "connections_read": "Datenverbindungen lesen",
+      "connections_call": "Werkzeuge von Datenverbindungen aufrufen",
+      "extensions_read": "Gemeinsame Einstellungen lesen"
     },
     "errors": {
       "user_exists": "{{identifier}} existiert bereits. Wähle eine andere Kennung.",

@@ -3045,7 +3045,11 @@
       "conversations_read": "Read conversations",
       "conversations_write": "Manage conversations",
       "files_read": "Read files",
-      "files_write": "Upload files"
+      "files_write": "Upload files",
+      "tools_web": "Use web search and fetch",
+      "connections_read": "Read data connections",
+      "connections_call": "Call data connection tools",
+      "extensions_read": "Read shared settings"
     },
     "errors": {
       "user_exists": "{{identifier}} already exists. Choose another identifier.",

@@ -27,7 +27,7 @@ import { Dialog } from "@/components/profiles/Dialog";
 import { dangerBtn, ghostBtn, inputCls, outlineBtn, solidBtn } from "@/components/ui/classes";
 import { Switch } from "@/components/settings/ui";
 import { ExtensionIcon, ICON_NAMES } from "@/components/extensions/ExtensionIcon";
-import { DEFAULT_SCOPES, StatusBadge, formatDate, readError, scopeLabel } from "@/components/service-accounts/shared";
+import { EXTENSION_SCOPES, StatusBadge, formatDate, readError, scopeLabel } from "@/components/service-accounts/shared";
 
 /** i18n namespace of the page. */
 const k = "admin_extensions";
@@ -374,7 +374,7 @@ function FormDialog({ ext, busy, t, onSubmit, onClose }: { ext: Extension | null
           <legend className="text-sm font-medium">{t(`${k}.permissions`)}</legend>
           <p className="mb-2 text-xs text-muted-foreground">{t(`${k}.form.scopes_hint`)}</p>
           <div className="flex flex-wrap gap-x-4 gap-y-1.5">
-            {DEFAULT_SCOPES.map((s) => (
+            {EXTENSION_SCOPES.map((s) => (
               <label key={s} className="flex items-center gap-2 text-sm">
                 <input type="checkbox" checked={v.scopes.includes(s)} onChange={(e) => set({ scopes: e.target.checked ? [...v.scopes, s] : v.scopes.filter((x) => x !== s) })} />
                 {scopeLabel(t, s)}
