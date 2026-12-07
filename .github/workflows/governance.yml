@@ -38,7 +38,7 @@ jobs:
           submodules: false
 
       - name: Check spelling
-        uses: crate-ci/typos@37bb98842b0d8c4ffebdb75301a13db0267cef89 # v1.47.2
+        uses: crate-ci/typos@530a344fe896d73d3051f14d9985d10463c95fba # v1.53.0
         with:
           files: |
             ./README.md
