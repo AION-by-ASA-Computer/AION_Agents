@@ -21,6 +21,7 @@ Technically it is a **Next.js 16 + React 19 + Tailwind 4** application, separate
 - **Chat with an agent**: choose a profile and a reasoning effort, then follow the answer as it streams, including the agent's reasoning and the tools it calls.
 - **Work with files**: upload documents (legacy Word `.doc` files are converted automatically), and preview or download the files the agent creates in the side dock.
 - **See charts inline**: charts produced by the agent appear directly in the conversation and are restored when you reload.
+- **Work in a project**: open the **Progetti** section to share instructions and memory with colleagues in a [project workspace](./projects.md); chats opened there carry the project badge.
 - **Dig into a passage**: select text in an answer and open a [side thread](./side-threads.md) without cluttering the main chat.
 - **Dictate**: use the microphone button to speak instead of typing (when enabled by the administrator).
 - **Approve plans**: when the agent proposes a multi-step plan, review and approve it from the Plan dock.
@@ -75,7 +76,8 @@ Backend (`.env`): `AION_CORS_ORIGINS` can list `http://localhost:8003`; default 
 - `POST /chat/stop` — stream interruption
 - `GET /profiles`
 - `POST /auth/login`, `GET /auth/me` — password login (requires `AION_CHAT_PASSWORD_AUTH=1`)
-- `GET|POST /chat-ui/conversations` — list/create conversations on the unified DB (`folder_id` filter)
+- `GET|POST /chat-ui/conversations` — list/create conversations on the unified DB (`folder_id` filter; `exclude_projects=true` keeps project chats out of the sidebar)
+- `/v1/projects*` — project workspaces: list, page, instructions, members, chats of a project ([Projects](./projects.md))
 - `GET|POST /chat-ui/folders`, `PATCH|DELETE /chat-ui/folders/{id}`, `PUT /chat-ui/conversations/{id}/folder` — sidebar folders ([Chat folders](./chat-folders.md))
 - `GET|POST /chat-ui/conversations/{id}/threads` — side threads of a conversation ([Side threads](./side-threads.md))
 - `GET /chat-ui/conversations/{id}/stream-status` — `/chat` turn still executing (reconnection after navigation)

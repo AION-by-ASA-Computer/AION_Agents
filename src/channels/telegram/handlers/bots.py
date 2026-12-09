@@ -1,7 +1,7 @@
 """Bot personali sul manager: wizard /newbot, gestione /mybots e update managed_bot.
 
 Wizard (stato FSM in memoria: un riavvio di AION lo azzera, basta rifare /newbot):
-nome → profilo → progetto → riepilogo → pulsante nativo ``request_managed_bot``.
+nome → modalità → profilo → riepilogo → pulsante nativo ``request_managed_bot``.
 La creazione vera avviene nel client Telegram; ``BotFactory.register`` la completa.
 """
 
@@ -48,7 +48,6 @@ logger = logging.getLogger("aion.telegram")
 # Wizard /newbot
 NEW_CB = "tgn:"
 NEW_PROFILE = NEW_CB + "p:"
-NEW_PROJECT = NEW_CB + "j:"
 NEW_MODE = NEW_CB + "m:"
 NEW_OK = NEW_CB + "ok"
 NEW_CANCEL = NEW_CB + "x"
@@ -59,8 +58,6 @@ MY_DETAILS = MY_CB + "d:"
 MY_MODE = MY_CB + "mo:"
 MY_PROFILE_MENU = MY_CB + "pe:"
 MY_PROFILE_SET = MY_CB + "ps:"
-MY_PROJECT_MENU = MY_CB + "je:"
-MY_PROJECT_SET = MY_CB + "js:"
 MY_SUSPEND = MY_CB + "su:"
 MY_RETRY = MY_CB + "rt:"
 MY_DELETE = MY_CB + "de:"
@@ -75,7 +72,6 @@ class NewBot(StatesGroup):
     name = State()
     mode = State()
     profile = State()
-    project = State()
     confirm = State()
 
 
@@ -219,45 +215,6 @@ async def on_new_profile(
         return
     await state.update_data(profile=profile)
     await query.answer()
-    projects = await bot_factory.adapter.list_projects(aion_user, profile)
-    kb = InlineKeyboardBuilder()
-    count = 0
-    for p in projects:
-        data = NEW_PROJECT + p.slug
-        if _fits(data):
-            kb.button(text=p.display_name, callback_data=data)
-            count += 1
-    if not count:
-        await state.update_data(project=None)
-        await _show_summary(query, state, bot_factory)
-        return
-    kb.button(text="Nessun progetto", callback_data=NEW_PROJECT)
-    kb.button(text="✖ Annulla", callback_data=NEW_CANCEL)
-    kb.adjust(1)
-    await state.set_state(NewBot.project)
-    await query.message.edit_text(
-        f"Profilo: <b>{escape(bot_factory.adapter.profile_name(profile))}</b>\n\n"
-        "Vuoi collegare un progetto?",
-        reply_markup=kb.as_markup(),
-    )
-
-
-async def on_new_project(
-    query: CallbackQuery,
-    state: FSMContext,
-    bot_factory: BotFactory,
-    aion_user: AionUserRef,
-) -> None:
-    project = query.data[len(NEW_PROJECT) :] or None
-    if project:
-        data = await state.get_data()
-        try:
-            await bot_factory.adapter.check_project(aion_user, project, data["profile"])
-        except ChatAccessError as e:
-            await query.answer(str(e)[:190], show_alert=True)
-            return
-    await state.update_data(project=project)
-    await query.answer()
     await _show_summary(query, state, bot_factory)
 
 
@@ -270,7 +227,6 @@ async def _show_summary(
     kb.button(text="✅ Crea il bot", callback_data=NEW_OK)
     kb.button(text="✖ Annulla", callback_data=NEW_CANCEL)
     kb.adjust(2)
-    project = escape(data["project"]) if data.get("project") else "nessuno"
     mode = data.get("mode", BotMode.PERSONAL.value)
     access = (
         "Lo potranno usare tutti gli utenti AION che hanno collegato Telegram"
@@ -282,8 +238,8 @@ async def _show_summary(
         "<b>Riepilogo</b>\n"
         f"Nome: <b>{escape(data['name'])}</b>\n"
         f"Modalità: <b>{MODE_LABELS[mode]}</b>\n"
-        f"Profilo: <b>{escape(bot_factory.adapter.profile_name(data['profile']))}</b>\n"
-        f"Progetto: <b>{project}</b>\n\n" + access,
+        f"Profilo: <b>{escape(bot_factory.adapter.profile_name(data['profile']))}</b>\n\n"
+        + access,
         reply_markup=kb.as_markup(),
     )
 
@@ -306,7 +262,6 @@ async def on_new_confirm(
         owner_aion_user_id=aion_user.row_id,
         name=data["name"],
         profile_slug=data.get("profile"),
-        project_slug=data.get("project"),
         mode=data.get("mode", BotMode.PERSONAL.value),
     )
     await query.answer()
@@ -446,19 +401,16 @@ def _details_view(
         if info.profile_slug
         else "—"
     )
-    project = escape(info.project_slug) if info.project_slug else "nessuno"
     lines = [
         f"<b>{escape(info.name or info.mention)}</b> ({escape(info.mention)})",
         f"Stato: {STATUS_LABELS.get(info.status, info.status)}",
         f"Modalità: {MODE_LABELS.get(info.mode, info.mode)}",
         f"Profilo: <b>{profile}</b>",
-        f"Progetto: <b>{project}</b>",
     ]
     if info.last_error:
         lines.append(f"Ultimo errore: <i>{escape(info.last_error[:200])}</i>")
     kb = InlineKeyboardBuilder()
     kb.button(text="Profilo", callback_data=f"{MY_PROFILE_MENU}{info.id}")
-    kb.button(text="Progetto", callback_data=f"{MY_PROJECT_MENU}{info.id}")
     if info.status == BotStatus.ACTIVE.value:
         kb.button(text="⏸️ Sospendi", callback_data=f"{MY_SUSPEND}{info.id}")
     elif info.status == BotStatus.SUSPENDED.value:
@@ -467,7 +419,7 @@ def _details_view(
         kb.button(
             text="🔁 Riprova configurazione", callback_data=f"{MY_RETRY}{info.id}"
         )
-    sizes = [2, 1]
+    sizes = [1, 1]
     if info.has_token and info.status != BotStatus.PROVISIONING.value:
         kb.button(
             text="🔒 Rendi personale" if info.shared else "👥 Rendi condiviso",
@@ -569,55 +521,6 @@ async def on_my_profile_set(
         actor_tg_user_id=query.from_user.id,
     )
     await query.answer("Profilo aggiornato")
-    await _show_details(query, updated or info, bot_factory)
-
-
-async def on_my_project_menu(
-    query: CallbackQuery, bot_factory: BotFactory, aion_user: AionUserRef
-) -> None:
-    info = await _owned(query, bot_factory, aion_user, MY_PROJECT_MENU)
-    if info is None:
-        return
-    kb = InlineKeyboardBuilder()
-    for p in await bot_factory.adapter.list_projects(aion_user, info.profile_slug):
-        data = f"{MY_PROJECT_SET}{info.id}:{p.slug}"
-        if _fits(data):
-            mark = "✓ " if p.slug == info.project_slug else ""
-            kb.button(text=f"{mark}{p.display_name}", callback_data=data)
-    kb.button(
-        text=("✓ " if not info.project_slug else "") + "Nessun progetto",
-        callback_data=f"{MY_PROJECT_SET}{info.id}:",
-    )
-    kb.button(text="« Indietro", callback_data=f"{MY_DETAILS}{info.id}")
-    kb.adjust(1)
-    await query.answer()
-    await query.message.edit_text(
-        f"Progetto di {escape(info.mention)}:", reply_markup=kb.as_markup()
-    )
-
-
-async def on_my_project_set(
-    query: CallbackQuery, bot_factory: BotFactory, aion_user: AionUserRef
-) -> None:
-    info = await _owned(query, bot_factory, aion_user, MY_PROJECT_SET)
-    if info is None:
-        return
-    project = query.data[len(MY_PROJECT_SET) :].split(":", 1)[1] or None
-    if project and info.profile_slug:
-        try:
-            await bot_factory.adapter.check_project(
-                aion_user, project, info.profile_slug
-            )
-        except ChatAccessError as e:
-            await query.answer(str(e)[:190], show_alert=True)
-            return
-    updated = await bot_factory.bots.update(
-        info.id,
-        project_slug=project,
-        audit="bot_project_changed",
-        actor_tg_user_id=query.from_user.id,
-    )
-    await query.answer("Progetto aggiornato")
     await _show_details(query, updated or info, bot_factory)
 
 
@@ -770,9 +673,6 @@ def build_router() -> Router:
         on_new_profile, StateFilter(NewBot.profile), F.data.startswith(NEW_PROFILE)
     )
     router.callback_query.register(
-        on_new_project, StateFilter(NewBot.project), F.data.startswith(NEW_PROJECT)
-    )
-    router.callback_query.register(
         on_new_confirm, StateFilter(NewBot.confirm), F.data == NEW_OK
     )
     router.callback_query.register(on_new_expired, F.data.startswith(NEW_CB))
@@ -783,10 +683,6 @@ def build_router() -> Router:
         on_my_profile_menu, F.data.startswith(MY_PROFILE_MENU)
     )
     router.callback_query.register(on_my_profile_set, F.data.startswith(MY_PROFILE_SET))
-    router.callback_query.register(
-        on_my_project_menu, F.data.startswith(MY_PROJECT_MENU)
-    )
-    router.callback_query.register(on_my_project_set, F.data.startswith(MY_PROJECT_SET))
     router.callback_query.register(on_my_suspend, F.data.startswith(MY_SUSPEND))
     router.callback_query.register(on_my_retry, F.data.startswith(MY_RETRY))
     router.callback_query.register(on_my_mode, F.data.startswith(MY_MODE))

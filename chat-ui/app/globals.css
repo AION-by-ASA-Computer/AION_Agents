@@ -154,6 +154,71 @@
   }
 
   /*
+   * Markdown documents (project SOUL.md: editor preview and "Istruzioni" tab,
+   * components/projects/SoulMarkdown.tsx), on top of .prose-chat: heading
+   * scale, list markers, quotes, rules and code blocks, which chat messages get
+   * from their own ReactMarkdown components. Single line breaks stay as typed.
+   */
+  .prose-doc {
+    line-height: 1.7;
+  }
+  .prose-doc p {
+    @apply mb-3;
+    white-space: pre-line;
+  }
+  .prose-doc h1 {
+    @apply mt-7 mb-3 text-[1.5em] font-semibold leading-tight tracking-tight;
+  }
+  .prose-doc h2 {
+    @apply mt-6 mb-2 text-[1.25em] font-semibold leading-snug tracking-tight;
+  }
+  .prose-doc h3 {
+    @apply mt-5 mb-2 text-[1.08em] font-semibold;
+  }
+  .prose-doc h4,
+  .prose-doc h5,
+  .prose-doc h6 {
+    @apply mt-4 mb-1.5 font-semibold;
+  }
+  .prose-doc > :first-child {
+    @apply mt-0;
+  }
+  .prose-doc ul {
+    @apply my-3 ml-0 list-disc pl-5;
+  }
+  .prose-doc ol {
+    @apply my-3 ml-0 list-decimal pl-5;
+  }
+  .prose-doc li {
+    @apply mb-1.5 pl-1;
+  }
+  .prose-doc li::marker {
+    color: hsl(var(--muted-foreground));
+  }
+  .prose-doc li > ul,
+  .prose-doc li > ol {
+    @apply my-1.5;
+  }
+  .prose-doc li > p {
+    @apply mb-1.5;
+  }
+  .prose-doc blockquote {
+    @apply my-4 border-l-2 border-border pl-4 text-muted-foreground;
+  }
+  .prose-doc hr {
+    @apply my-6 border-border;
+  }
+  .prose-doc pre {
+    @apply my-4 overflow-x-auto rounded-xl bg-muted/60 p-4 text-[0.88em] ring-1 ring-border/50;
+  }
+  .prose-doc strong {
+    @apply font-semibold text-foreground;
+  }
+  .prose-doc input[type="checkbox"] {
+    @apply mr-1.5 align-middle;
+  }
+
+  /*
    * Settings pages are drawn on the admin-ui scale (16px root) while chat-ui's root
    * follows the chat text size (14px default). Re-basing Tailwind's size tokens by 16/14
    * gives admin's exact sizes at the default and keeps them following the text-size slider.
@@ -398,6 +463,61 @@ html[data-theme="light"] .agent-shimmer-text {
   }
   .subagent-reveal {
     animation: subagent-reveal 200ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+}
+
+/*
+ * Project page -> new chat hand-off (ChatWorkspace launcher mode): the sent
+ * text drops out of the composer as a user bubble (`launch-drop` inside a
+ * `launch-reveal` row that opens without a jump), then the new chat shows it
+ * at its place (`pending-turn-in`) with a status line (`launch-status`) until
+ * the real turn starts. Reduced motion keeps only the fades.
+ */
+@keyframes launch-reveal {
+  from {
+    grid-template-rows: 0fr;
+  }
+}
+@keyframes launch-drop {
+  from {
+    opacity: 0.001;
+    transform: translateY(-36px) scale(0.98);
+  }
+}
+@keyframes pending-turn-in {
+  from {
+    opacity: 0.001;
+    transform: translateY(-14px);
+  }
+}
+@keyframes launch-fade {
+  from {
+    opacity: 0.001;
+  }
+}
+.launch-reveal {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .launch-reveal {
+    animation: launch-reveal 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  .launch-drop {
+    animation: launch-drop 560ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  .pending-turn-in {
+    animation: pending-turn-in 380ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  .launch-status {
+    animation: launch-fade 300ms ease-out 260ms both;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .launch-drop,
+  .pending-turn-in,
+  .launch-status {
+    animation: launch-fade 200ms ease-out both;
   }
 }
 

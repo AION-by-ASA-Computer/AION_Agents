@@ -32,48 +32,6 @@ def _resolve_profile_slug(profile: Optional[str]) -> Optional[str]:
     return profile.strip().replace(" ", "_").lower()
 
 
-async def _active_sql_project() -> str:
-    sid = (os.getenv("AION_CHAT_SESSION_ID") or "").strip()
-    if sid:
-        try:
-            from src.runtime.sql_query_memory_context import get_sql_qm_turn_context
-
-            ctx = get_sql_qm_turn_context(sid)
-            if ctx and (ctx.project_slug or "").strip():
-                return ctx.project_slug.strip()
-        except Exception:
-            pass
-        from src.memory.sql_query_memory.conversation_project import (
-            get_conversation_sql_project,
-        )
-
-        conv = await get_conversation_sql_project(sid)
-        if conv:
-            return conv
-    return (
-        os.getenv("AION_SQL_QM_CURRENT_PROJECT")
-        or os.getenv("AION_SQL_QM_DEFAULT_PROJECT")
-        or "default"
-    ).strip() or "default"
-
-
-def _default_sql_project() -> str:
-    """Sync fallback when async session lookup is unavailable."""
-    return (
-        os.getenv("AION_SQL_QM_CURRENT_PROJECT")
-        or os.getenv("AION_SQL_QM_DEFAULT_PROJECT")
-        or "default"
-    ).strip() or "default"
-
-
-async def _bound_sql_project(project: str = "") -> str:
-    """Active chat-ui project; optional `project` arg is accepted for scope preflight."""
-    bound = (project or "").strip()
-    if bound:
-        return bound
-    return await _active_sql_project()
-
-
 @mcp.tool()
 async def search_known_query(
     request: str, namespace: str = "default", verified_only: bool = False
@@ -227,39 +185,44 @@ async def update_memory_entry(
     return f"Entry {id} updated." if success else "Update error or entry not found."
 
 
-# --- SQL QueryMemory (PostgreSQL) — separate from PromQL cache ---
+# --- SQL QueryMemory — separate from PromQL cache ---
+#
+# Saved SQL queries are personal since phase 4 of PLAN_projects_phases.md:
+# owner = the chat user this worker was started for (AION_CURRENT_USER_ID),
+# filtered by the databases reachable from the active profile. This process
+# cannot see the turn context of the API, so it does not know which server ran
+# the last SQL: queries saved here have an unknown database (visible on every
+# database of the user). The native ``sql_memory_*`` tools are preferred.
+
+
+async def _profile_db_keys(tenant: str, user: str, profile: Optional[str]):
+    """Databases of the active profile (``None`` = do not filter)."""
+    from src.memory.sql_query_memory.database_key import profile_database_keys
+
+    return await profile_database_keys(
+        _resolve_profile_slug(profile), user_id=user, tenant_id=tenant
+    )
 
 
 @mcp.tool()
 async def search_known_sql(
     request: str,
-    project: str = "",
     verified_only: bool = False,
     sql_draft: str = "",
 ) -> str:
     """
-    [SQL QUERY MEMORY ONLY] Search validated PostgreSQL (SELECT) queries in the QueryMemory drawer.
+    [SQL QUERY MEMORY ONLY] Search your validated SQL (SELECT) queries.
     Do NOT use for PromQL (use search_known_query) or chat history (session_search).
     ALWAYS call before exploring information_schema or inventing SQL from scratch.
-    `project` = drawer slug (e.g. sales, tech); defaults from config if empty.
     """
     if not sql_query_memory_enabled():
         return "SQL QueryMemory disabled (AION_SQL_QM_ENABLED=0)."
     tenant, user, profile = _mcp_sql_context()
-    proj = (project or await _active_sql_project()).strip()
-    access_err = await sql_query_memory.check_user_project_access(
-        project_slug=proj,
-        tenant_id=tenant,
-        user_id=user,
-    )
-    if access_err:
-        return access_err
     hits = await sql_query_memory.search(
         request_text=request,
-        project_slug=proj,
         tenant_id=tenant,
         user_id=user,
-        profile_slug=profile,
+        database_keys=await _profile_db_keys(tenant, user, profile),
         sql_draft=sql_draft or None,
         limit=5,
         verified_only=verified_only,
@@ -271,145 +234,67 @@ async def search_known_sql(
 async def save_successful_sql(
     request: str,
     sql: str,
-    project: str = "",
     is_verified: bool = False,
     tables_used: Optional[List[str]] = None,
 ) -> str:
     """
-    [SQL QUERY MEMORY ONLY] Save a verified PostgreSQL query to the drawer.
+    [SQL QUERY MEMORY ONLY] Save a verified SQL query to your personal memory.
     Do NOT use for PromQL. Use is_verified=True only after correct results.
     """
     if not sql_query_memory_enabled():
         return "SQL QueryMemory disabled (AION_SQL_QM_ENABLED=0)."
-    tenant, user, profile = _mcp_sql_context()
-    proj = (project or await _active_sql_project()).strip()
-    access_err = await sql_query_memory.check_user_project_access(
-        project_slug=proj,
-        tenant_id=tenant,
-        user_id=user,
-    )
-    if access_err:
-        return access_err
+    tenant, user, _profile = _mcp_sql_context()
     eid = await sql_query_memory.save(
         request_text=request,
         sql_text=sql,
-        project_slug=proj,
         tenant_id=tenant,
         user_id=user,
-        profile_slug=profile,
         is_verified=is_verified,
         tables_used=tables_used,
     )
-    return (
-        f"SQL query saved (id={eid}) in project '{proj}'."
-        if eid >= 0
-        else "Save failed."
-    )
+    return f"SQL query saved (id={eid})." if eid >= 0 else "Save failed."
 
 
 @mcp.tool()
-async def mark_sql_query_successful(id: int, project: str = "") -> str:
+async def mark_sql_query_successful(id: int) -> str:
     """[SQL ONLY] Increment successes; auto-verify after configured threshold."""
-    tenant, user, profile = _mcp_sql_context()
-    active = await _bound_sql_project(project)
+    tenant, user, _profile = _mcp_sql_context()
     ok, err = await sql_query_memory.increment_success(
-        id,
-        user_id=user,
-        tenant_id=tenant,
-        profile_slug=profile,
-        project_slug=active,
+        id, user_id=user, tenant_id=tenant
     )
     if ok:
         return f"Success recorded for SQL query id={id}."
-    return await sql_query_memory.resolve_mutation_error_message(
-        err, entry_id=id, project_slug=active
-    )
+    return sql_query_memory.format_mutation_error(err, entry_id=id)
 
 
 @mcp.tool()
-async def list_sql_projects() -> str:
-    """[SQL ONLY] Active chat-ui project metadata (listing/switching is not allowed mid-turn)."""
-    if not sql_query_memory_enabled():
-        return "SQL QueryMemory disabled (AION_SQL_QM_ENABLED=0)."
-    from src.runtime.sql_query_project_scope import block_project_list_tool
-
-    blocked = block_project_list_tool(
-        "list_sql_projects", os.getenv("AION_CHAT_SESSION_ID")
-    )
-    if blocked:
-        return blocked
-    tenant, user, profile = _mcp_sql_context()
-    active = await _active_sql_project()
-    access_err = await sql_query_memory.check_user_project_access(
-        project_slug=active,
-        tenant_id=tenant,
-        user_id=user,
-    )
-    if access_err:
-        return access_err
-    row = await sql_query_memory.get_active_project_for_user(
-        project_slug=active,
-        tenant_id=tenant,
-        user_id=user,
-    )
-    if not row:
-        return f"No access to SQL project '{active}'."
-    return (
-        f"Active SQL QueryMemory project (chat-ui): **{row.display_name}** (`{row.slug}`)\n"
-        f"Role: {row.role or 'member'}\n"
-        f"{row.description or ''}"
-    ).strip()
-
-
-@mcp.tool()
-async def list_saved_sql(
-    project: str = "",
-    limit: int = 50,
-    verified_only: bool = False,
-) -> str:
+async def list_saved_sql(limit: int = 50, verified_only: bool = False) -> str:
     """
-    [SQL QUERY MEMORY ONLY] List saved PostgreSQL queries in a project drawer (full inventory).
+    [SQL QUERY MEMORY ONLY] List your saved SQL queries (full inventory).
     Use this to count or browse all cached SQL — NOT semantic search (use search_known_sql for that).
     Do NOT use for PromQL.
     """
     if not sql_query_memory_enabled():
         return "SQL QueryMemory disabled (AION_SQL_QM_ENABLED=0)."
     tenant, user, profile = _mcp_sql_context()
-    proj = (project or await _active_sql_project()).strip()
-    access_err = await sql_query_memory.check_user_project_access(
-        project_slug=proj,
-        tenant_id=tenant,
-        user_id=user,
-    )
-    if access_err:
-        return access_err
     rows = await sql_query_memory.list_queries(
-        project_slug=proj,
         tenant_id=tenant,
         user_id=user,
         verified_only=verified_only,
+        database_keys=await _profile_db_keys(tenant, user, profile),
         limit=min(max(limit, 1), 200),
     )
-    return sql_query_memory.format_list_results_markdown(rows, project_slug=proj)
+    return sql_query_memory.format_list_results_markdown(rows)
 
 
 @mcp.tool()
-async def delete_sql_memory_entry(id: int, project: str = "") -> str:
-    """[SQL ONLY] Delete a SQL query from the active project cache."""
-    tenant, user, profile = _mcp_sql_context()
-    active = await _bound_sql_project(project)
-    ok, err = await sql_query_memory.delete_entry(
-        id,
-        user_id=user,
-        tenant_id=tenant,
-        profile_slug=profile,
-        project_slug=active,
-    )
+async def delete_sql_memory_entry(id: int) -> str:
+    """[SQL ONLY] Delete one of your saved SQL queries."""
+    tenant, user, _profile = _mcp_sql_context()
+    ok, err = await sql_query_memory.delete_entry(id, user_id=user, tenant_id=tenant)
     if ok:
-        return f"SQL query {id} deleted from project '{active}'."
-    return await sql_query_memory.resolve_mutation_error_message(
-        err, entry_id=id, project_slug=active
-    )
+        return f"SQL query {id} deleted."
+    return sql_query_memory.format_mutation_error(err, entry_id=id)
 
 
 @mcp.tool()
@@ -418,11 +303,9 @@ async def update_sql_memory_entry(
     user_request: str = None,
     sql: str = None,
     is_verified: bool = None,
-    project: str = "",
 ) -> str:
-    """[SQL ONLY] Update NL request, SQL, or verified flag in the active project."""
-    tenant, user, profile = _mcp_sql_context()
-    active = await _bound_sql_project(project)
+    """[SQL ONLY] Update NL request, SQL, or verified flag of one of your queries."""
+    tenant, user, _profile = _mcp_sql_context()
     ok, err = await sql_query_memory.update_entry(
         id,
         user_request=user_request,
@@ -430,14 +313,10 @@ async def update_sql_memory_entry(
         is_verified=is_verified,
         user_id=user,
         tenant_id=tenant,
-        profile_slug=profile,
-        project_slug=active,
     )
     if ok:
-        return f"SQL query {id} updated in project '{active}'."
-    return await sql_query_memory.resolve_mutation_error_message(
-        err, entry_id=id, project_slug=active
-    )
+        return f"SQL query {id} updated."
+    return sql_query_memory.format_mutation_error(err, entry_id=id)
 
 
 if __name__ == "__main__":

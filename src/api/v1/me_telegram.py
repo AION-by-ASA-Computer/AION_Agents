@@ -183,7 +183,6 @@ async def list_my_telegram_bots(auth: ChatAuthIdentity = Depends(_me)):
                 "mode": b.mode,
                 "profile_slug": b.profile_slug,
                 "profile_name": profile_name(b.profile_slug),
-                "project_slug": b.project_slug,
                 "url": (
                     f"https://t.me/{b.username}"
                     if b.username and b.status == BotStatus.ACTIVE.value

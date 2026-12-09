@@ -53,7 +53,7 @@ export type ConfigSection = "connection" | "policies" | "chat";
 /** Which form fields live in which tab, to flag the tabs holding unsaved edits. */
 const SECTION_KEYS: Record<ConfigSection, string[]> = {
   connection: ["enabled", "manager_token", "proxy_url", "delivery_mode"],
-  policies: ["default_profile", "max_bots_per_user", "allowed_profiles", "allowed_projects", "max_running_bots", "manager_chat"],
+  policies: ["default_profile", "max_bots_per_user", "allowed_profiles", "max_running_bots", "manager_chat"],
   chat: [
     "max_concurrent_jobs",
     "turn_timeout_sec",
@@ -122,7 +122,7 @@ const joinSlugs = (slugs: string[]) => [...new Set(slugs)].sort().join(",");
 type SlugOption = { slug: string; label: string; description?: string };
 
 /**
- * Checkbox list backing a CSV allowlist field (`allowed_profiles` / `allowed_projects`).
+ * Checkbox list backing a CSV allowlist field (`allowed_profiles`).
  * The backend applies it as a strict allowlist, so nothing checked means nothing usable on
  * Telegram. Saved slugs that no longer match an option stay listed (checked, by slug) so the
  * admin can still see and remove them. Not wrapped in `Field`: that renders a `<label>`, which
@@ -311,16 +311,6 @@ export function TelegramConfigPanel({
     apiFetch(`${apiBase()}/admin/profiles`)
       .then((r) => (r.ok ? r.json() : Promise.reject(r)))
       .then((d) => Array.isArray(d) && setProfiles(d.filter((p) => p?.slug)))
-      .catch(() => {});
-  }, []);
-
-  // SQL QueryMemory projects of the tenant, for the projects allowlist (empty when the
-  // feature is disabled or the fetch fails: saved slugs are still shown by the checklist).
-  const [projects, setProjects] = useState<{ slug: string; display_name?: string; profile_slug?: string | null }[]>([]);
-  useEffect(() => {
-    apiFetch(`${apiBase()}/admin/query-memory/projects`)
-      .then((r) => (r.ok ? r.json() : Promise.reject(r)))
-      .then((d) => Array.isArray(d) && setProjects(d.filter((p) => p?.slug)))
       .catch(() => {});
   }, []);
 
@@ -698,19 +688,6 @@ export function TelegramConfigPanel({
               options={profiles.map((p) => ({ slug: p.slug, label: p.name || p.slug, description: p.description || undefined }))}
               value={txt("allowed_profiles")}
               onChange={(v) => set("allowed_profiles", v)}
-            />
-            <SlugChecklist
-              t={t}
-              label={t(`${c}.allowed_projects`)}
-              hint={t(`${c}.allowed_projects_hint`)}
-              empty={t(`${c}.no_projects`)}
-              options={projects.map((p) => ({
-                slug: p.slug,
-                label: p.display_name || p.slug,
-                description: p.profile_slug ? `${p.slug} · ${p.profile_slug}` : p.slug,
-              }))}
-              value={txt("allowed_projects")}
-              onChange={(v) => set("allowed_projects", v)}
             />
           </FieldGrid>
           <div className="border-t border-border/50">

@@ -20,7 +20,7 @@ Rules (``PLAN_access_control.md`` principle 3):
   what it covers. ``resource_id`` ``"*"`` / ``None`` = any permission.
 - ``chat_feature``: chat-ui functions a user may use by themself
   (``CHAT_FEATURES``: private profiles, own scheduled jobs, WhatsApp and
-  Telegram linking). Same allow / deny rules, nothing by default.
+  Telegram linking, projects). Same allow / deny rules, nothing by default.
 
 Unknown resource types are denied, so a typo never opens access.
 
@@ -56,18 +56,23 @@ RESOURCE_ADMIN_SECTION = "admin_section"
 RESOURCE_CHAT_FEATURE = "chat_feature"
 
 # chat-ui functions governed by ``chat_feature`` rules (Phase 6). The admin
-# panel counterparts of the last three are the ``admin_section`` permissions
+# panel counterparts of the last four are the ``admin_section`` permissions
 # with the same id (``src/access/admin_areas.py``); private profiles pair with
 # the ``profiles`` admin permission. Order = order shown in the admin-ui.
 FEATURE_PRIVATE_PROFILES = "private_profiles"
 FEATURE_SCHEDULES = "schedules"
 FEATURE_WHATSAPP = "whatsapp"
 FEATURE_TELEGRAM = "telegram"
+# Create projects and take part in them (PLAN_projects.md §3): one permission
+# for both, paired with the ``projects`` admin permission. Rule evaluated by
+# ``src.projects.service.can_access``.
+FEATURE_PROJECTS = "projects"
 CHAT_FEATURES = (
     FEATURE_PRIVATE_PROFILES,
     FEATURE_SCHEDULES,
     FEATURE_WHATSAPP,
     FEATURE_TELEGRAM,
+    FEATURE_PROJECTS,
 )
 
 # "use" resources governed by group rules (besides profiles).

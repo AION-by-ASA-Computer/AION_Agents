@@ -57,6 +57,7 @@ services:
       args:
         PYTHON_VERSION: ${PYTHON_VERSION:-3.13-slim}
         UV_VERSION: ${UV_VERSION:-latest}
+        STT_LOCAL_MODEL: ${STT_LOCAL_MODEL:-small}
     image: aion/backend:latest
     restart: unless-stopped
     <<: *aion-env
@@ -92,13 +93,14 @@ services:
       AION_SANDBOX_FAIL_CLOSED: ${AION_SANDBOX_FAIL_CLOSED:-1}
       AION_SANDBOX_MCP_JAIL: ${AION_SANDBOX_MCP_JAIL:-1}
       # Absolute host path to data/ (required for Podman session bind-mounts + live src overlay)
-      AION_SANDBOX_HOST_DATA_DIR: ${AION_SANDBOX_HOST_DATA_DIR}
+      AION_SANDBOX_HOST_DATA_DIR: ${AION_SANDBOX_HOST_DATA_DIR:-}
     volumes:
       - aion_data:/app/data
       # Keep container .env in sync with host edits (runtime.env stores admin overrides only)
       - ./.env:/app/.env:ro
-      # Host-visible sessions so rootless Podman can bind-mount per chat (see AION_SANDBOX_HOST_DATA_DIR)
+      # Host-visible sessions and projects so rootless Podman can bind-mount per chat (see AION_SANDBOX_HOST_DATA_DIR)
       - ./data/sessions:/app/data/sessions
+      - ./data/projects:/app/data/projects
       - ./data/db_test:/app/data/db_test
       - ${AION_PODMAN_SOCKET_HOST:-/run/user/1000/podman/podman.sock}:/run/podman/podman.sock
       # Versioned templates from git (git pull + restart propagates without image rebuild)

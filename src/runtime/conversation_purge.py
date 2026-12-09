@@ -179,7 +179,12 @@ def _delete_storage_objects(
 
 
 def _delete_session_folder(conv_id: str) -> bool:
-    """Remove ``data/sessions/<id>/`` if present. Returns True when removed.
+    """Remove the session folder if present. Returns True when removed.
+
+    Classic chats live in ``data/sessions/<id>/``, project chats in
+    ``data/projects/<slug>/sessions/<id>/``: ``purge_conversations`` primes the
+    binding (``src.projects.sessions.prime_session_root``) while the DB rows
+    still exist, so ``session_fs`` resolves the right one.
 
     Path is built with ``session_fs`` (validated id, confined to the data
     root) and never via ``safe_resolve``/``ensure_session_dirs``, which would
@@ -220,6 +225,13 @@ async def purge_conversations(conv_ids: List[str], *, tenant_id: str) -> Dict[st
     ids = [c for c in dict.fromkeys(conv_ids) if c]
     if not ids:
         return {"conversation_ids": [], "storage_objects": 0, "session_folders": 0}
+
+    # Bind project chats to their folder while the rows still exist (the
+    # folder path depends on conversations.project_id).
+    from src.projects.sessions import prime_session_root
+
+    for cid in ids:
+        await prime_session_root(cid)
 
     for cid in ids:
         await _release_runtime(cid)
@@ -264,6 +276,10 @@ async def purge_conversations(conv_ids: List[str], *, tenant_id: str) -> Dict[st
 
     storage_objects = _delete_storage_objects(ids, tenant_id, attachment_keys)
     session_folders = sum(1 for cid in ids if _delete_session_folder(cid))
+    from src.session_workspace import forget_session_binding
+
+    for cid in ids:
+        forget_session_binding(cid)
 
     logger.info(
         "conversation purge: conversations=%d storage_objects=%d session_folders=%d",
@@ -275,4 +291,58 @@ async def purge_conversations(conv_ids: List[str], *, tenant_id: str) -> Dict[st
         "conversation_ids": ids,
         "storage_objects": storage_objects,
         "session_folders": session_folders,
+    }
+
+
+async def purge_project(project_id: int, *, tenant_id: str) -> Dict[str, Any]:
+    """Delete everything a project owns on disk and in the chats (A5).
+
+    Every conversation of the project (``conversations.project_id``), with
+    their side threads and sub-agent transcripts, goes through
+    :func:`purge_conversations`; then the whole ``data/projects/<slug>/``
+    folder (``SOUL.md``, documents, extracted text, leftover session
+    folders) is removed. The ``projects`` row, members and project memory are
+    deleted by ``src.projects.service.delete_project``, which calls this
+    first. Returns ``{"conversations": n, "folder_removed": bool}``.
+    """
+    from src.data.models import Project
+    from src.session_workspace import _flat_session_mount, project_root
+
+    async with get_async_session_maker()() as session:
+        project = await session.get(Project, project_id)
+        if project is None:
+            return {"conversations": 0, "folder_removed": False}
+        slug = project.slug
+        convs = (
+            (
+                await session.execute(
+                    select(Conversation).where(
+                        Conversation.project_id == project_id,
+                        Conversation.tenant_id == tenant_id,
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        family: List[str] = []
+        for conv in convs:
+            family.extend(await collect_conversation_family(session, conv))
+    family = list(dict.fromkeys(family))
+    summary = await purge_conversations(family, tenant_id=tenant_id) if family else {}
+
+    removed = False
+    if not _flat_session_mount():
+        try:
+            folder = project_root(slug)
+        except ValueError:
+            folder = None  # legacy slug not usable as folder: nothing on disk
+        if folder is not None and folder.is_dir():
+            shutil.rmtree(folder, ignore_errors=True)
+            removed = not folder.exists()
+            if not removed:
+                logger.warning("purge: project folder %s not fully removed", folder)
+    return {
+        "conversations": len(summary.get("conversation_ids", [])),
+        "folder_removed": removed,
     }

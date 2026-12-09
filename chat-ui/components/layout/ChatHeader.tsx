@@ -1,6 +1,7 @@
 "use client";
 
-import { PanelLeft, PanelRight } from "lucide-react";
+import { FolderKanban, PanelLeft, PanelRight } from "lucide-react";
+import Link from "next/link";
 import { useCallback, useState, useRef, useEffect } from "react";
 import { CapabilitiesChip, type UsedTool } from "@/components/layout/CapabilitiesChip";
 import type { SkillStatus } from "@/components/chat/ChatWorkspace";
@@ -9,6 +10,9 @@ import { useT } from "@/lib/i18n/use-t";
 import type { DockTab } from "@/lib/layout/dock-tab";
 
 export type AgentMode = "normal" | "plan" | "ask" | "debug" | "deep_research";
+
+/** Project workspace a chat belongs to (`GET /chat-ui/conversations/{id}` → `project`). */
+export type ChatProjectRef = { slug: string; name: string };
 
 export function ChatHeader({
   dockTab,
@@ -19,6 +23,7 @@ export function ChatHeader({
   onTitleChange,
   usedTools,
   skillStatuses,
+  project,
 }: {
   conversationId?: string;
   profiles?: unknown[];
@@ -40,6 +45,9 @@ export function ChatHeader({
   usedTools?: UsedTool[];
   /** Skill con stato di caricamento reale derivato dai segmenti skill_view. */
   skillStatuses?: SkillStatus[];
+  /** Chat of a project workspace: coloured badge linking to the project page,
+   *  so the user always knows the chat lives inside that project. */
+  project?: ChatProjectRef | null;
 }) {
   const [isEditing, setIsEditing] = useState(false);
   const [editValue, setEditValue] = useState(title || "");
@@ -109,6 +117,16 @@ export function ChatHeader({
             </button>
           )}
 
+          {project ? (
+            <Link
+              href={`/projects/${encodeURIComponent(project.slug)}`}
+              title={t("projects_ws.open_project")}
+              className="focus-ring inline-flex max-w-[10rem] shrink-0 items-center gap-1 rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary transition hover:bg-primary/15 sm:max-w-[14rem]"
+            >
+              <FolderKanban size={12} className="shrink-0" aria-hidden />
+              <span className="truncate">{project.name}</span>
+            </Link>
+          ) : null}
           {isEditing ? (
             <input
               ref={inputRef}

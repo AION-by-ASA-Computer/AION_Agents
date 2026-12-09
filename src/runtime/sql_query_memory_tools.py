@@ -1,4 +1,10 @@
-"""Built-in in-process SQL QueryMemory tools (merge into agent tool list)."""
+"""Built-in in-process SQL QueryMemory tools (merge into agent tool list).
+
+Since phase 4 of ``PLAN_projects_phases.md`` the queries are personal: every
+tool works on the queries of the user who is chatting, limited to the
+databases reachable from the active profile (``database_key.py``), in
+classic and project chats alike. There is no project argument any more.
+"""
 
 from __future__ import annotations
 
@@ -11,17 +17,12 @@ from haystack.tools import Tool
 
 from src.memory.sql_query_memory import sql_query_memory, sql_query_memory_enabled
 from src.runtime.sql_query_memory_context import get_sql_qm_turn_context
-from src.runtime.sql_query_project_scope import (
-    project_scope_enforced,
-    verify_user_project_access,
-)
 
 SQL_QM_BUILTIN_TOOL_NAMES = (
     "sql_memory_search",
     "sql_memory_save",
     "sql_memory_update",
     "sql_memory_delete",
-    "sql_memory_list_projects",
     "sql_memory_list_saved",
 )
 
@@ -61,53 +62,62 @@ def _run_async(coro) -> Any:
 
 
 def _resolve_ctx(
-    session_id: str,
-    user_id: str,
-    profile_slug: str,
-    project: str = "",
-) -> tuple[str, str, str, str, Optional[str]]:
-    """
-    Return (tenant, user, profile, project, access_error).
-    Project is always the chat-ui bound slug when scope enforcement is on.
+    session_id: str, user_id: str, profile_slug: str
+) -> tuple[str, str, str]:
+    """``(tenant, user, profile)`` of the turn (fallback: build-time values).
+
+    The user is always who is chatting: saved queries are personal, also in
+    project chats (phase 4 of ``PLAN_projects_phases.md``).
     """
     turn = get_sql_qm_turn_context(session_id)
     if turn and turn.session_id == session_id:
-        bound = (turn.project_slug or "").strip()
-        if project_scope_enforced() and bound:
-            proj = bound
-        else:
-            proj = (project or bound).strip()
-        return turn.tenant_id, turn.user_id, turn.profile_slug, proj, None
+        return turn.tenant_id, turn.user_id, turn.profile_slug
     tenant = (os.getenv("AION_DEFAULT_TENANT_ID") or "default").strip() or "default"
-    proj = (
-        project
-        or os.getenv("AION_SQL_QM_CURRENT_PROJECT")
-        or os.getenv("AION_SQL_QM_DEFAULT_PROJECT")
-        or "default"
-    ).strip()
-    return tenant, user_id, profile_slug, proj, None
+    return tenant, user_id, profile_slug
 
 
-def _access_error_or_none(tenant: str, uid: str, proj: str) -> Optional[str]:
-    if not (proj or "").strip():
-        return "No SQL QueryMemory project is bound to this turn."
+async def _profile_db_keys(tenant: str, uid: str, prof: str) -> Optional[List[str]]:
+    """Databases reachable from the active profile (``None`` = no filter)."""
+    from src.memory.sql_query_memory.database_key import profile_database_keys
 
-    async def _check() -> Optional[str]:
-        return await verify_user_project_access(
-            project_slug=proj,
-            tenant_id=tenant,
-            user_id=uid,
-        )
+    return await profile_database_keys(prof, user_id=uid, tenant_id=tenant)
 
-    return _run_async(_check())
+
+async def _last_run_database_key(
+    session_id: str, tenant: str, uid: str
+) -> Optional[str]:
+    """Database of the last successful SQL execution of the turn (or ``None``)."""
+    from src.memory.sql_query_memory.database_key import database_key_for_server
+
+    turn = get_sql_qm_turn_context(session_id)
+    server = ((turn.last_success or {}).get("server") if turn else None) or ""
+    if not server:
+        return None
+    return await database_key_for_server(server, user_id=uid, tenant_id=tenant)
+
+
+def _mutation_result(ok: bool, err: str, entry_id: int) -> str:
+    """JSON tool output of an update / delete."""
+    if ok:
+        return json.dumps({"ok": True, "id": entry_id}, ensure_ascii=False)
+    return json.dumps(
+        {
+            "ok": False,
+            "id": entry_id,
+            "error": err,
+            "message": sql_query_memory.format_mutation_error(err, entry_id=entry_id),
+        },
+        ensure_ascii=False,
+    )
 
 
 def build_sql_query_memory_haystack_tools(
     session_id: str, user_id: str, profile_slug: str
 ) -> List[Tool]:
+    """The ``sql_memory_*`` tools bound to one chat session."""
+
     def sql_memory_search_fn(
         request: str,
-        project: str = "",
         verified_only: bool = False,
         sql_draft: str = "",
     ) -> str:
@@ -120,20 +130,14 @@ def build_sql_query_memory_haystack_tools(
         )
         if blocked:
             return blocked
-        tenant, uid, prof, proj, _ = _resolve_ctx(
-            session_id, user_id, profile_slug, project
-        )
-        access_err = _access_error_or_none(tenant, uid, proj)
-        if access_err:
-            return access_err
+        tenant, uid, prof = _resolve_ctx(session_id, user_id, profile_slug)
 
         async def _run() -> str:
             hits = await sql_query_memory.search(
                 request_text=request,
-                project_slug=proj,
                 tenant_id=tenant,
                 user_id=uid,
-                profile_slug=prof,
+                database_keys=await _profile_db_keys(tenant, uid, prof),
                 sql_draft=sql_draft or None,
                 limit=5,
                 verified_only=verified_only,
@@ -145,35 +149,30 @@ def build_sql_query_memory_haystack_tools(
     def sql_memory_save_fn(
         request: str,
         sql: str,
-        project: str = "",
         is_verified: bool = False,
         tables_used: Optional[List[str]] = None,
     ) -> str:
-        tenant, uid, prof, proj, _ = _resolve_ctx(
-            session_id, user_id, profile_slug, project
-        )
-        access_err = _access_error_or_none(tenant, uid, proj)
-        if access_err:
-            return access_err
+        tenant, uid, _prof = _resolve_ctx(session_id, user_id, profile_slug)
 
         async def _run() -> str:
+            db_key = await _last_run_database_key(session_id, tenant, uid)
             eid = await sql_query_memory.save(
                 request_text=request,
                 sql_text=sql,
-                project_slug=proj,
                 tenant_id=tenant,
                 user_id=uid,
-                profile_slug=prof,
+                database_key=db_key,
                 is_verified=is_verified,
                 tables_used=tables_used,
             )
             if eid < 0:
                 return json.dumps(
-                    {"ok": False, "error": "save_failed_or_forbidden", "project": proj},
+                    {"ok": False, "error": "save_failed_or_disabled"},
                     ensure_ascii=False,
                 )
             return json.dumps(
-                {"ok": True, "id": eid, "project": proj}, ensure_ascii=False
+                {"ok": True, "id": eid, "database": db_key or "unknown"},
+                ensure_ascii=False,
             )
 
         return _run_async(_run())
@@ -183,14 +182,8 @@ def build_sql_query_memory_haystack_tools(
         request: str = "",
         sql: str = "",
         is_verified: Optional[bool] = None,
-        project: str = "",
     ) -> str:
-        tenant, uid, prof, proj, _ = _resolve_ctx(
-            session_id, user_id, profile_slug, project
-        )
-        access_err = _access_error_or_none(tenant, uid, proj)
-        if access_err:
-            return access_err
+        tenant, uid, _prof = _resolve_ctx(session_id, user_id, profile_slug)
 
         async def _run() -> str:
             ok, err = await sql_query_memory.update_entry(
@@ -200,115 +193,34 @@ def build_sql_query_memory_haystack_tools(
                 is_verified=is_verified,
                 user_id=uid,
                 tenant_id=tenant,
-                profile_slug=prof,
-                project_slug=proj,
             )
-            if ok:
-                return json.dumps(
-                    {"ok": True, "id": id, "project": proj}, ensure_ascii=False
-                )
-            msg = await sql_query_memory.resolve_mutation_error_message(
-                err, entry_id=id, project_slug=proj
-            )
-            return json.dumps(
-                {"ok": False, "id": id, "error": err, "message": msg},
-                ensure_ascii=False,
-            )
+            return _mutation_result(ok, err, id)
 
         return _run_async(_run())
 
-    def sql_memory_delete_fn(id: int, project: str = "") -> str:
-        tenant, uid, prof, proj, _ = _resolve_ctx(
-            session_id, user_id, profile_slug, project
-        )
-        access_err = _access_error_or_none(tenant, uid, proj)
-        if access_err:
-            return access_err
+    def sql_memory_delete_fn(id: int) -> str:
+        tenant, uid, _prof = _resolve_ctx(session_id, user_id, profile_slug)
 
         async def _run() -> str:
             ok, err = await sql_query_memory.delete_entry(
-                id,
-                user_id=uid,
-                tenant_id=tenant,
-                profile_slug=prof,
-                project_slug=proj,
+                id, user_id=uid, tenant_id=tenant
             )
-            if ok:
-                return json.dumps(
-                    {"ok": True, "id": id, "project": proj}, ensure_ascii=False
-                )
-            msg = await sql_query_memory.resolve_mutation_error_message(
-                err, entry_id=id, project_slug=proj
-            )
-            return json.dumps(
-                {"ok": False, "id": id, "error": err, "message": msg},
-                ensure_ascii=False,
-            )
+            return _mutation_result(ok, err, id)
 
         return _run_async(_run())
 
-    def sql_memory_list_projects_fn() -> str:
-        """Return only the active bound project (agent cannot switch/list all)."""
-        from src.runtime.sql_query_project_scope import block_project_list_tool
-
-        blocked = block_project_list_tool("sql_memory_list_projects", session_id)
-        if blocked:
-            return blocked
-        tenant, uid, prof, proj, _ = _resolve_ctx(session_id, user_id, profile_slug)
-        access_err = _access_error_or_none(tenant, uid, proj)
-        if access_err:
-            return access_err
-
-        async def _run() -> str:
-            row = await sql_query_memory.get_active_project_for_user(
-                project_slug=proj,
-                tenant_id=tenant,
-                user_id=uid,
-            )
-            if not row:
-                return json.dumps(
-                    {
-                        "active_project": proj,
-                        "error": "forbidden_or_missing",
-                        "message": f"No access to project '{proj}'.",
-                    },
-                    ensure_ascii=False,
-                )
-            return json.dumps(
-                {
-                    "active_project": proj,
-                    "project": row.model_dump(),
-                    "note": "Project is fixed for this turn (chat-ui selection).",
-                },
-                ensure_ascii=False,
-            )
-
-        return _run_async(_run())
-
-    def sql_memory_list_saved_fn(
-        project: str = "",
-        limit: int = 50,
-        verified_only: bool = False,
-    ) -> str:
-        tenant, uid, prof, proj, _ = _resolve_ctx(
-            session_id, user_id, profile_slug, project
-        )
-        access_err = _access_error_or_none(tenant, uid, proj)
-        if access_err:
-            return access_err
+    def sql_memory_list_saved_fn(limit: int = 50, verified_only: bool = False) -> str:
+        tenant, uid, prof = _resolve_ctx(session_id, user_id, profile_slug)
 
         async def _run() -> str:
             rows = await sql_query_memory.list_queries(
-                project_slug=proj,
                 tenant_id=tenant,
                 user_id=uid,
-                profile_slug=prof,
                 verified_only=verified_only,
+                database_keys=await _profile_db_keys(tenant, uid, prof),
                 limit=min(max(int(limit), 1), 200),
             )
-            return sql_query_memory.format_list_results_markdown(
-                rows, project_slug=proj
-            )
+            return sql_query_memory.format_list_results_markdown(rows)
 
         return _run_async(_run())
 
@@ -316,8 +228,8 @@ def build_sql_query_memory_haystack_tools(
         Tool(
             name="sql_memory_search",
             description=(
-                "[SQL QueryMemory] Semantic search for validated SELECT in the **active chat-ui project** "
-                "(do not pass `project`). Call BEFORE generating new SQL. NOT for PromQL."
+                "[SQL QueryMemory] Semantic search among **your** validated SELECT queries "
+                "on the databases of this profile. Call BEFORE generating new SQL. NOT for PromQL."
             ),
             function=sql_memory_search_fn,
             parameters={
@@ -333,8 +245,9 @@ def build_sql_query_memory_haystack_tools(
         Tool(
             name="sql_memory_save",
             description=(
-                "[SQL QueryMemory] Save a verified SELECT to the **active chat-ui project** "
-                "(do not pass `project`). NOT for PromQL."
+                "[SQL QueryMemory] Save a SELECT that just ran successfully to **your** "
+                "query memory; it is tied to the database of the last successful execution "
+                "in this turn. NOT for PromQL."
             ),
             function=sql_memory_save_fn,
             parameters={
@@ -351,7 +264,7 @@ def build_sql_query_memory_haystack_tools(
         Tool(
             name="sql_memory_update",
             description=(
-                "[SQL QueryMemory] Update an existing saved query by id in the **active chat-ui project**. "
+                "[SQL QueryMemory] Update one of your saved queries by id. "
                 "Provide at least one of `request`, `sql`, or `is_verified`. "
                 "Use sql_memory_list_saved to find valid ids. NOT for PromQL."
             ),
@@ -370,7 +283,7 @@ def build_sql_query_memory_haystack_tools(
         Tool(
             name="sql_memory_delete",
             description=(
-                "[SQL QueryMemory] Delete a saved query by id from the **active chat-ui project**. "
+                "[SQL QueryMemory] Delete one of your saved queries by id. "
                 "Use sql_memory_list_saved to find valid ids. NOT for PromQL."
             ),
             function=sql_memory_delete_fn,
@@ -381,19 +294,10 @@ def build_sql_query_memory_haystack_tools(
             },
         ),
         Tool(
-            name="sql_memory_list_projects",
-            description=(
-                "[SQL QueryMemory] Returns metadata for the **active chat-ui project only** "
-                "(project switching is not allowed)."
-            ),
-            function=sql_memory_list_projects_fn,
-            parameters={"type": "object", "properties": {}},
-        ),
-        Tool(
             name="sql_memory_list_saved",
             description=(
-                "[SQL QueryMemory] List saved SQL in the **active chat-ui project** "
-                "(do not pass `project`). NOT semantic search."
+                "[SQL QueryMemory] List your saved SQL queries for the databases of this "
+                "profile. NOT semantic search."
             ),
             function=sql_memory_list_saved_fn,
             parameters={

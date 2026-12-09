@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 from typing import Set
 
-from src.session_workspace import data_root
+from src.session_workspace import session_root
 from src.storage import get_storage_backend
 
 
@@ -16,7 +16,9 @@ class SessionFileCache:
         self._backend = get_storage_backend()
 
     def _conv_dir(self, conversation_id: str) -> Path:
-        return data_root() / "sessions" / conversation_id
+        """Session folder of the conversation (classic or project chat), from
+        the single resolver ``src.session_workspace.session_root``."""
+        return session_root(conversation_id)
 
     def ensure_local(self, conversation_id: str, storage_key: str) -> Path:
         """Download object to uploads cache if missing; return local path."""

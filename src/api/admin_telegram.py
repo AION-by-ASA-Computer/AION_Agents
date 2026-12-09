@@ -316,7 +316,6 @@ async def admin_list_bots(include_deleted: bool = False):
                 "status": b.status,
                 "last_error": b.last_error,
                 "profile_slug": b.profile_slug,
-                "project_slug": b.project_slug,
                 "owner": owner,
                 "pending_owner": pending,
                 "running": bool(

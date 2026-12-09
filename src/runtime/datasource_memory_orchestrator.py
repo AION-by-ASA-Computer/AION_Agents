@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import os
 
 from src.runtime.datasource_memory_mode import datasource_orchestrator_enabled
 from src.runtime.hooks import HookContext, hook_registry
@@ -27,17 +26,15 @@ async def _pre_turn_datasource_memory_orchestrator(ctx: HookContext) -> None:
     cache_hit = bool(mod_early.get("sql_query_memory_cache_hit"))
     user_input = (ctx.payload.get("user_input") or "").strip()
 
-    project = (
-        ctx.payload.get("sql_query_project")
-        or os.getenv("AION_SQL_QM_DEFAULT_PROJECT")
-        or "default"
-    ).strip()
+    # Workspace project of a project chat (``conversations.project_id``);
+    # empty in classic chats, which have no project since phase 4.
+    project = (ctx.payload.get("project") or "").strip()
 
     try:
         from src.memory.mnemos.scope import sanitize_project_slug
 
-        slug = sanitize_project_slug(project)
-        if slug and slug != "default" and len((user_input or "").strip()) > 0:
+        slug = sanitize_project_slug(project) if project else ""
+        if slug and len((user_input or "").strip()) > 0:
             proj_ctx = f"ACTIVE_PROJECT: {slug}"
             merged = dict(ctx.modified_payload or ctx.payload)
             existing = (merged.get("project_context_inject") or "").strip()

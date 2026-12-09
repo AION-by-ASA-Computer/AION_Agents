@@ -65,7 +65,6 @@ from src.channels.telegram.adapter import (
     ChatAccessError,
     Final,
     ProfileInfo,
-    ProjectInfo,
     ReasoningDelta,
     TextDelta,
     ToolCall,
@@ -213,7 +212,7 @@ class FakeAccounts:
 
 
 class FakeAdapter:
-    """AION finto. Il progetto «vendite» è solo di u1; «segreto» di nessuno."""
+    """Fake AION core: records conversations and turns, rejects profile «vietato»."""
 
     def __init__(self, events=None, delay=0.0):
         self.events = events or [
@@ -222,7 +221,7 @@ class FakeAdapter:
             Final("Ciao **mondo**"),
         ]
         self.delay = delay
-        self.turns = []  # (utente, testo, profilo, progetto, allegati, utente progetto)
+        self.turns = []  # (user row id, text, profile, turn attachments)
         self.created = []
         self.first_texts = []
         self.cancelled = []
@@ -247,24 +246,15 @@ class FakeAdapter:
             ProfileInfo("rag", "RAG", ""),
         ]
 
-    async def list_projects(self, user, profile):
-        return [ProjectInfo("vendite", "Vendite")]
-
-    async def check_project(self, user, project, profile):
-        if project == "segreto" or (
-            project == "vendite" and user.identifier != "user-u1"
-        ):
-            raise ChatAccessError(f"Progetto «{project}» non accessibile")
-
     async def create_conversation(
-        self, user, *, profile_slug, project_slug, extra_metadata=None, first_text=""
+        self, user, *, profile_slug, extra_metadata=None, first_text=""
     ):
         cid = f"conv-{len(self.created) + 1}"
-        self.created.append((cid, profile_slug, project_slug, extra_metadata))
+        self.created.append((cid, profile_slug, extra_metadata))
         self.first_texts.append(first_text)
         return cid
 
-    async def sync_conversation(self, user, cid, *, profile_slug, project_slug):
+    async def sync_conversation(self, user, cid, *, profile_slug):
         return True
 
     async def save_attachment(self, cid, name, data):
@@ -278,20 +268,9 @@ class FakeAdapter:
         text,
         *,
         profile_slug,
-        project_slug,
         turn_attachments=None,
-        project_user=None,
     ):
-        self.turns.append(
-            (
-                user.row_id,
-                text,
-                profile_slug,
-                project_slug,
-                turn_attachments,
-                project_user,
-            )
-        )
+        self.turns.append((user.row_id, text, profile_slug, turn_attachments))
         for ev in self.events:
             if self.delay:
                 await asyncio.sleep(self.delay)
@@ -310,9 +289,7 @@ class FakeSessions:
     ):
         key = (bot_id, chat_id, thread_id or 0, tg_user_id)
         if key not in self.rows:
-            self.rows[key] = ChatSession(
-                len(self.rows) + 1, aion_user_id, None, None, None
-            )
+            self.rows[key] = ChatSession(len(self.rows) + 1, aion_user_id, None, None)
         return self.rows[key]
 
     async def update(self, session_id, **fields):
@@ -399,7 +376,6 @@ async def _seed_bot(
         username=kw.get("username", "rag_bot"),
         name=kw.get("name", "Assistente RAG"),
         profile_slug=kw.get("profile", "rag"),
-        project_slug=kw.get("project"),
         token=kw.get("token", CHILD_TOKEN),
         status=status,
         last_error=kw.get("last_error"),
@@ -714,7 +690,7 @@ def test_file_without_caption_waits_for_question(monkeypatch):
     assert adapter.turns == [] and "Ricevuto «report.pdf»" in h.api.texts()[0]
     _run(h.send("riassumilo"))
     [turn] = adapter.turns
-    assert turn[1] == "riassumilo" and turn[4] == [
+    assert turn[1] == "riassumilo" and turn[3] == [
         {"relative_path": "uploads/report.pdf"}
     ]
     # Con didascalia si parte subito; oltre 20 MB si rifiuta; i vocali hanno una risposta di cortesia.
@@ -765,9 +741,8 @@ def test_newbot_wizard_creates_shared_assistant(tg_db):
                 _msg(2, text="Assistente RAG"),
                 _callback(3, hb.NEW_MODE + "shared"),
                 _callback(4, hb.NEW_PROFILE + "rag"),
-                _callback(5, hb.NEW_PROJECT + "vendite"),
-                _callback(6, hb.NEW_OK),
-                _msg(7, managed_bot_created=ManagedBotCreated(bot=CHILD)),
+                _callback(5, hb.NEW_OK),
+                _msg(6, managed_bot_created=ManagedBotCreated(bot=CHILD)),
             ],
             start=1,
         ):
@@ -776,13 +751,15 @@ def test_newbot_wizard_creates_shared_assistant(tg_db):
         # Telegram notifica anche con l'update managed_bot: nessun doppione.
         await dp.feed_update(
             bot,
-            Update(update_id=8, managed_bot=ManagedBotUpdated(user=OWNER, bot=CHILD)),
+            Update(update_id=7, managed_bot=ManagedBotUpdated(user=OWNER, bot=CHILD)),
         )
         return await factory.bots.get_by_tg_id(CHILD.id)
 
     info = _run(scenario())
     assert info.status == "active" and info.shared
-    assert (info.profile_slug, info.project_slug) == ("rag", "vendite")
+    assert info.profile_slug == "rag"
+    # The wizard has no project step and the summary no project line.
+    assert not any("Progetto" in t for t in api.texts())
     keyboard = next(
         m.reply_markup
         for m in api.of(SendMessage)
@@ -975,7 +952,7 @@ class ChildHarness:
 def test_personal_assistant_answers_only_its_owner(tg_db):
     async def scenario():
         h = ChildHarness()
-        await _seed_bot(h.bots, project="vendite")
+        await _seed_bot(h.bots)
         await h.send("quanto abbiamo venduto?")
         await h.send("e io?", user=COLLEAGUE)
         await h.bots.update(
@@ -985,12 +962,12 @@ def test_personal_assistant_answers_only_its_owner(tg_db):
         return h
 
     h = _run(scenario())
-    assert [(t[0], t[2], t[3]) for t in h.adapter.turns] == [
-        ("u1", "rag", "vendite"),
-        ("u1", "generic_assistant", "vendite"),
+    assert [(t[0], t[2]) for t in h.adapter.turns] == [
+        ("u1", "rag"),
+        ("u1", "generic_assistant"),
     ]
     assert any("personale" in t for t in h.api.texts())
-    assert h.adapter.created[0][3] == {"telegram_bot": "rag_bot"}
+    assert h.adapter.created[0][2] == {"telegram_bot": "rag_bot"}
 
 
 def test_supervisor_follows_status_and_stops_on_401(tg_db):
@@ -1071,7 +1048,6 @@ def test_shared_assistant_uses_identity_of_who_writes(tg_db):
         await h.send(
             "sconosciuto", user=User(id=STRANGER_TG, is_bot=False, first_name="X")
         )
-        await h.send("/project", user=COLLEAGUE)
         return h
 
     h = _run(scenario())
@@ -1079,11 +1055,7 @@ def test_shared_assistant_uses_identity_of_who_writes(tg_db):
         ("u1", "domanda di Ann"),
         ("u2", "domanda di Marco"),
     ]
-    texts = h.api.texts()
-    assert (
-        any("collega il tuo account" in t for t in texts)
-        and "Solo il creatore" in texts[-1]
-    )
+    assert any("collega il tuo account" in t for t in h.api.texts())
 
 
 def test_group_answers_only_when_addressed_with_shared_context(tg_db, groups_on):
@@ -1152,45 +1124,6 @@ def test_groups_disabled_bot_leaves_and_never_answers(tg_db):
     assert h.adapter.turns == []
     assert len(h.api.of(LeaveChat)) == 2
     assert all("non sono ancora disponibili" in t for t in h.api.texts())
-
-
-def test_group_uses_project_with_creator_permissions(tg_db, groups_on):
-    async def scenario():
-        h = ChildHarness()
-        await _seed_bot(h.bots, mode="shared", project="vendite")
-        await h.group("/ask quanto abbiamo venduto?", user=COLLEAGUE)
-        await h.send(
-            "quanto abbiamo venduto?", user=COLLEAGUE
-        )  # in privato: controllo per persona
-        return h
-
-    h = _run(scenario())
-    [turn] = h.adapter.turns
-    assert (turn[0], turn[3], turn[5]) == ("u2", "vendite", "user-u1")
-    assert any("non accessibile" in t for t in h.api.texts())
-
-
-def test_project_access_delegation_is_scoped_to_conversation_and_turn():
-    from src.runtime import project_access_delegation as d
-    from src.runtime.sql_query_memory_context import (
-        clear_sql_qm_turn_context,
-        get_sql_qm_turn_context,
-        set_sql_qm_turn_context,
-    )
-
-    assert d.project_user("c1", "anna", "vendite") == "anna"
-    with d.delegated("c1", "Vendite", "creatore"):
-        assert d.project_user("c1", "anna", "vendite") == "creatore"
-        assert d.project_user("c1", "anna", "altro") == "anna"
-        assert d.project_user("c2", "anna", "vendite") == "anna"
-        set_sql_qm_turn_context(
-            user_id="anna", profile_slug="p", project_slug="vendite", session_id="c1"
-        )
-    assert d.project_user("c1", "anna", "vendite") == "anna"
-    try:
-        assert get_sql_qm_turn_context("c1").user_id == "creatore"
-    finally:
-        clear_sql_qm_turn_context("c1")
 
 
 # ======================================================================
@@ -1497,26 +1430,16 @@ def test_test_token_never_uses_real_env_token(admin_client):
     )
 
 
-def test_channel_policy_allows_only_listed_profiles_and_projects(monkeypatch):
-    """Strict channel allowlist: a profile/project not listed in ``allowed_*`` is
+def test_channel_policy_allows_only_listed_profiles(monkeypatch):
+    """Strict channel allowlist: a profile not listed in ``allowed_profiles`` is
     refused with ``ChannelPolicyError`` (an empty list allows nothing), while a
     listed one passes the channel gate and reaches the per-user access checks."""
     from src.channels.telegram import adapter as adapter_mod
     from src.channels.telegram.adapter import AionAdapter, ChannelPolicyError
 
-    settings = _settings(allowed_profiles="Posta", allowed_projects="hr")
+    settings = _settings(allowed_profiles="Posta")
     monkeypatch.setattr(adapter_mod, "_policy", lambda: settings)
     user = AionUserRef(row_id="u1", identifier="user-u1")
-
-    # Projects: not listed -> refused; listed (case-insensitive) -> policy passes.
-    with pytest.raises(ChannelPolicyError):
-        _run(AionAdapter().check_project(user, "finance", "rag"))
-    from src.runtime import query_memory_hooks
-
-    monkeypatch.setattr(
-        query_memory_hooks, "profile_has_memory_capability_by_slug", lambda slug: False
-    )
-    assert _run(AionAdapter().check_project(user, "HR", "rag")) is None
 
     # Profiles: not listed -> refused; listed -> handed to enforce_profile_access.
     from src.agent_profile import profile_manager
@@ -1544,20 +1467,17 @@ def test_channel_policy_allows_only_listed_profiles_and_projects(monkeypatch):
     monkeypatch.setattr(adapter_mod, "_policy", lambda: empty)
     with pytest.raises(ChannelPolicyError):
         _run(AionAdapter().resolve_profile(user, "posta"))
-    with pytest.raises(ChannelPolicyError):
-        _run(AionAdapter().check_project(user, "hr", "rag"))
 
 
 def test_channel_catalogs_list_only_allowed_entries(monkeypatch):
-    """``list_profiles`` / ``list_projects`` (the /newbot, /profile, /project menus)
-    show only the slugs in the channel allowlist, on top of the per-user access."""
+    """``list_profiles`` (the /newbot, /profile and /mybots menus) shows only the
+    slugs in the channel allowlist, on top of the per-user access."""
     from src.channels.telegram import adapter as adapter_mod
     from src.channels.telegram.adapter import AionAdapter
     from src.agent_profile import profile_manager
     from src.api import profile_access
-    from src.memory.sql_query_memory.service import sql_query_memory
 
-    settings = _settings(allowed_profiles="rag", allowed_projects="hr")
+    settings = _settings(allowed_profiles="rag")
     monkeypatch.setattr(adapter_mod, "_policy", lambda: settings)
     monkeypatch.setattr(
         profile_manager,
@@ -1570,17 +1490,8 @@ def test_channel_catalogs_list_only_allowed_entries(monkeypatch):
 
     monkeypatch.setattr(profile_access, "allowed_profile_slugs", no_restriction)
 
-    class Row:
-        def __init__(self, slug):
-            self.slug, self.display_name = slug, slug.upper()
-
-    async def projects(**kw):
-        return [Row("hr"), Row("finance")]
-
-    monkeypatch.setattr(sql_query_memory, "list_projects", projects)
     user = AionUserRef(row_id="u1", identifier="user-u1")
     assert [p.slug for p in _run(AionAdapter().list_profiles(user))] == ["rag"]
-    assert [p.slug for p in _run(AionAdapter().list_projects(user, "rag"))] == ["hr"]
 
 
 # ======================================================================
@@ -1676,7 +1587,6 @@ def test_adapter_turn_is_a_live_chat_ui_session(tg_db, session_dir, monkeypatch)
         cid = await ad.create_conversation(
             user,
             profile_slug="aion_std",
-            project_slug=None,
             first_text="Quanto   abbiamo\nvenduto a marzo?",
         )
         seen["cid"] = cid
@@ -1691,7 +1601,6 @@ def test_adapter_turn_is_a_live_chat_ui_session(tg_db, session_dir, monkeypatch)
                 cid,
                 "e ad aprile?",
                 profile_slug="aion_std",
-                project_slug=None,
                 turn_attachments=turn,
             )
         ]
@@ -1763,12 +1672,8 @@ def test_adapter_turn_without_uploads_passes_empty_turn_list(
         ad = AionAdapter()
         ad.default_llm_provider = no_provider
         user = AionUserRef(row_id="u1", identifier="user-u1")
-        cid = await ad.create_conversation(
-            user, profile_slug="aion_std", project_slug=None
-        )
-        async for _ in ad.chat_stream(
-            user, cid, "ciao", profile_slug="aion_std", project_slug=None
-        ):
+        cid = await ad.create_conversation(user, profile_slug="aion_std")
+        async for _ in ad.chat_stream(user, cid, "ciao", profile_slug="aion_std"):
             pass
         async with get_async_session_maker()() as s:
             return await s.get(Conversation, cid)

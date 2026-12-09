@@ -40,6 +40,10 @@ class NoteOut(BaseModel):
     created_at: Optional[str] = None
     superseded_by: Optional[int] = None
     source_session_id: Optional[str] = None
+    # Who wrote the note and with which agent profile (projects phase 4);
+    # None for notes written before.
+    author: Optional[str] = None
+    source_profile: Optional[str] = None
 
 
 class DigestOut(BaseModel):

@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from html import escape
 from typing import Awaitable, Callable, Dict, Optional, Sequence, Tuple
 
@@ -67,7 +67,6 @@ class TurnConfig:
     """
 
     profile_slug: Optional[str]
-    project_slug: Optional[str]
     metadata: Optional[dict] = None
     # Gruppi: niente anteprima animata (solo chat private) e risposta che cita la domanda.
     private_chat: bool = True
@@ -76,9 +75,6 @@ class TurnConfig:
     prompt_prefix: Optional[str] = None
     # Chiamata con la risposta finale riuscita (es. registro del gruppo).
     on_answer: Optional[Callable[[str], Awaitable[None]]] = None
-    # Utente AION (identifier) i cui permessi valgono per il progetto: assistenti
-    # condivisi nei gruppi, dove l'accesso lo concede il creatore.
-    project_user: Optional[str] = None
 
 
 # Telegram: i bot scaricano file fino a 20 MB (Bot API cloud).
@@ -419,7 +415,6 @@ class ChatService:
                 state = await self.session_for(target, user)
                 if config is None:
                     profile = await self.current_profile(state, user)
-                    project = state.project_slug
                 else:
                     try:
                         profile = await self.adapter.resolve_profile(
@@ -432,18 +427,10 @@ class ChatService:
                             "Il tuo utente AION non ha accesso al profilo di questo "
                             "assistente: chiedi al suo creatore o a un amministratore."
                         ) from e
-                    project = config.project_slug
-                if project:
-                    project_user = config.project_user if config else None
-                    checker = (
-                        replace(user, identifier=project_user) if project_user else user
-                    )
-                    await self.adapter.check_project(checker, project, profile)
                 cid = await self._conversation_for(
                     state,
                     user,
                     profile,
-                    project,
                     metadata=config.metadata if config else None,
                     first_text=text,
                 )
@@ -479,9 +466,7 @@ class ChatService:
                             cid,
                             prompt,
                             profile,
-                            project,
                             turn_attachments,
-                            config.project_user if config and project else None,
                         ),
                         timeout=self.settings.turn_timeout_sec,
                     )
@@ -583,7 +568,6 @@ class ChatService:
         state: ChatSession,
         user: AionUserRef,
         profile: str,
-        project: Optional[str],
         *,
         metadata: Optional[dict] = None,
         first_text: str = "",
@@ -594,13 +578,12 @@ class ChatService:
         ``active_conversation_id``); /new clears it and the next message lands here.
         """
         if state.conversation_id and await self.adapter.sync_conversation(
-            user, state.conversation_id, profile_slug=profile, project_slug=project
+            user, state.conversation_id, profile_slug=profile
         ):
             return state.conversation_id
         cid = await self.adapter.create_conversation(
             user,
             profile_slug=profile,
-            project_slug=project,
             extra_metadata=metadata,
             first_text=first_text,
         )
@@ -614,9 +597,7 @@ class ChatService:
         cid: str,
         text: str,
         profile: str,
-        project: Optional[str],
         turn_attachments: Optional[list] = None,
-        project_user: Optional[str] = None,
     ) -> Optional[str]:
         """Risposta finale completa, None se interrotta o in errore."""
         parts: list[str] = []
@@ -628,10 +609,8 @@ class ChatService:
         kwargs: dict = (
             {"turn_attachments": turn_attachments} if turn_attachments else {}
         )
-        if project_user:
-            kwargs["project_user"] = project_user
         async for event in self.adapter.chat_stream(
-            user, cid, text, profile_slug=profile, project_slug=project, **kwargs
+            user, cid, text, profile_slug=profile, **kwargs
         ):
             if isinstance(event, TextDelta):
                 parts.append(event.text)

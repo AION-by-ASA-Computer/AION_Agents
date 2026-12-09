@@ -22,7 +22,6 @@ logger = logging.getLogger("aion.telegram")
 _CHAT_COMMANDS = [
     BotCommand(command="new", description="Nuova conversazione con AION"),
     BotCommand(command="profile", description="Scegli il profilo dell'agente"),
-    BotCommand(command="project", description="Scegli il progetto"),
     BotCommand(command="stop", description="Interrompi la risposta in corso"),
 ]
 _BOT_COMMANDS = [
@@ -41,12 +40,11 @@ _CHAT_HELP = (
     "<b>Chat con AION</b>\n"
     "/new — nuova conversazione\n"
     "/profile — scegli il profilo dell'agente\n"
-    "/project — scegli il progetto\n"
     "/stop — interrompi la risposta in corso\n\n"
 )
 _BOTS_HELP = (
     "<b>Assistenti personali</b>\n"
-    "/newbot — crea un assistente con il suo profilo e progetto\n"
+    "/newbot — crea un assistente con il suo profilo\n"
     "/mybots — i tuoi assistenti: apri, modifica, sospendi, elimina\n"
     "/cancel — annulla la creazione in corso\n\n"
 )

@@ -1,4 +1,12 @@
-"""Built-in Haystack tools for per-user scheduled jobs."""
+"""Built-in Haystack tools for per-user scheduled jobs.
+
+The scope follows the chat the agent runs in (projects phase 5): in a classic
+chat the tools create and list the user's **personal** jobs; in a project
+chat (``conversations.project_id``) they create and list the user's jobs **of
+that project**, which need the ``projects`` access too
+(``src.projects.automations``). Jobs stay private to their creator; get /
+update / delete by id work on any own job.
+"""
 
 from __future__ import annotations
 
@@ -76,6 +84,18 @@ async def _allowed_profile(user_id: str, profile_slug: str) -> Optional[str]:
         return None
 
 
+async def _chat_project(session_id: str):
+    """Project of the chat the tools run in (``None`` for a classic chat).
+    Only ``conversations.project_id`` counts (``prime_session_root``)."""
+    from src.projects import service
+    from src.projects.sessions import prime_session_root
+
+    slug = await prime_session_root(session_id)
+    if not slug:
+        return None
+    return await service.get_project(slug=slug)
+
+
 async def _create_scheduled_job(
     name: str,
     cron_expression: str,
@@ -90,6 +110,17 @@ async def _create_scheduled_job(
 ) -> str:
     if not cron_tools_enabled():
         return _disabled_msg()
+    # In a project chat the job goes into that project (same rule as the
+    # project panel: access to the project + ``schedules``).
+    project_id: Optional[int] = None
+    project = await _chat_project(session_id)
+    if project is not None:
+        from src.projects.automations import ProjectJobDenied, project_for_new_job
+
+        try:
+            project_id = (await project_for_new_job(user_id, project.slug)).id
+        except ProjectJobDenied as exc:
+            return f"Error: cannot create a job in this project ({exc.code})."
     n = await cron_db.count_jobs_for_user(user_id)
     if n >= _max_jobs_per_user():
         return f"Error: max scheduled jobs per user ({_max_jobs_per_user()}) reached."
@@ -104,14 +135,20 @@ async def _create_scheduled_job(
         profile_slug=profile,
         session_mode=session_mode,
         session_id=session_id if session_mode == "fixed" else None,
+        project_id=project_id,
         timezone=timezone,
         description=description,
         enabled=True,
         created_by="agent",
     )
     await register_job(job["job_id"])
+    where = (
+        f" in project `{job['project_slug']}`"
+        if job.get("project_slug")
+        else " (personal)"
+    )
     return (
-        f"Created scheduled job `{job['job_id']}` ({job['name']}). "
+        f"Created scheduled job `{job['job_id']}` ({job['name']}){where}. "
         f"Cron: `{job['cron_expression']}` ({job['timezone']}). "
         f"Next run: {job.get('next_run_at') or 'n/a'}. "
         f"Session mode: {job['session_mode']}."
@@ -121,10 +158,15 @@ async def _create_scheduled_job(
 async def _list_scheduled_jobs(session_id: str, user_id: str) -> str:
     if not cron_tools_enabled():
         return _disabled_msg()
-    jobs = await cron_db.list_jobs(user_id=user_id, limit=50)
+    # Same scope as the chat: the project's jobs in a project chat, the
+    # personal ones in a classic chat (they are listed on different pages).
+    project = await _chat_project(session_id)
+    scope = project.id if project is not None else cron_db.PERSONAL
+    jobs = await cron_db.list_jobs(user_id=user_id, project_id=scope, limit=50)
+    label = f"in project `{project.slug}`" if project is not None else "personal"
     if not jobs:
-        return "No scheduled jobs for this user."
-    lines = [f"Found {len(jobs)} scheduled job(s):"]
+        return f"No scheduled jobs for this user ({label})."
+    lines = [f"Found {len(jobs)} scheduled job(s) ({label}):"]
     for j in jobs:
         st = "enabled" if j.get("enabled") else "paused"
         lr = j.get("last_run") or {}
@@ -188,6 +230,13 @@ async def _update_scheduled_job(
     if description is not None:
         patch["description"] = description
     if enabled is not None:
+        if enabled and not existing.get("enabled"):
+            # A project job resumes only while the creator still has access.
+            from src.projects.automations import job_denial_reason
+
+            reason = await job_denial_reason(existing)
+            if reason:
+                return f"Error: cannot resume `{job_id}` ({reason})."
         patch["enabled"] = enabled
     updated = await cron_db.update_job(job_id, patch=patch)
     if not updated:
@@ -343,6 +392,8 @@ def build_cron_haystack_tools(session_id: str, user_id: str) -> List[Any]:
             name="create_scheduled_job",
             description=(
                 "Create a recurring scheduled task for the current user. "
+                "In a project chat the job belongs to that project (its runs are "
+                "chats of the project); otherwise it is a personal job. "
                 "Uses standard 5-field cron (minute hour day month weekday). "
                 "session_mode: 'fixed' reuses one conversation; 'new' starts fresh each run."
             ),
@@ -369,7 +420,10 @@ def build_cron_haystack_tools(session_id: str, user_id: str) -> List[Any]:
         ),
         Tool(
             name="list_scheduled_jobs",
-            description="List scheduled jobs for the current user.",
+            description=(
+                "List the current user's scheduled jobs of this chat's scope: "
+                "the project's jobs in a project chat, personal jobs otherwise."
+            ),
             parameters={"type": "object", "properties": {}},
             function=list_scheduled_jobs_fn,
         ),

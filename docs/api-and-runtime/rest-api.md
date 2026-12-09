@@ -56,19 +56,14 @@ Identifies the agent's configuration (LLM model, system prompt, set of enabled M
 - **Conversation Creation** (`POST /v1/conversations`): Sent in the JSON body as `"profile"` or `"profile_slug"`. Permanently associates the session with that profile.
 - **Chat and Streaming** (`POST /v1/chat/stream`, `POST /v1/chat/prepare`): Sent in the JSON body as `"profile"`, `"profile_slug"` or `"profile_name"`. If omitted, the default value is `aion_std`.
 - **OpenAI-compatible** (`POST /v1/chat/completions`): The `model` field is the profile slug. See [OpenAI-compatible facade](#openai-compatible-facade).
-- **Query Memory** (`GET/POST /v1/query-memory/projects`): Passed as `profile` query parameter to filter or associate projects.
+- **Query Memory** (`GET /v1/query-memory/queries?profile=<slug>`): Passed as `profile` query parameter to list only the saved SQL queries of the databases that profile reaches.
 
 ### Project (`project`)
-Identifies the SQL QueryMemory slot to share and catalog pre-validated queries or user preferences.
-- **Chat and Streaming** (`POST /v1/chat/stream`): Sent in the JSON body as `"sql_query_project"` (e.g. `"default"`, `"vendite"`, `"tecnico"`).
-- **Query Memory API** (`/v1/query-memory/*`): Passed as `project` query parameter (e.g. `?project=vendite`).
-- **Navigation Memory API** (`/v1/navigation-memory/*`): Passed as `project` query parameter or inside the JSON body as `"project"` for upserts.
+A chat belongs to a project only when it was opened inside a shared project workspace (`POST /v1/projects/{slug}/conversations`, see [Project workspaces](#project-workspaces)). The project of a turn always comes from the conversation itself (`conversations.project_id`); clients cannot choose it per message.
 
-#### SQL Project Resolution Flow
-When a message is sent in the chat, the active project is determined with the following priority:
-1. **Explicit request**: The value of `"sql_query_project"` present in the body of `POST /v1/chat/stream`.
-2. **Conversation metadata**: The value stored in the `Conversation` table (under `metadata_json -> sql_query_project`) generated at the previous turn or at creation.
-3. **System fallback**: The value of the environment variable `AION_SQL_QM_DEFAULT_PROJECT` set on the server (default: `"default"`).
+- **`sql_query_project` was removed** (projects phase 6) from the bodies of `POST /v1/chat/stream`, the legacy `POST /chat` and the scheduled-jobs API. Unknown fields are ignored, so an old client that still sends it keeps working with no effect; `PATCH /conversations/{id}/metadata` drops it. The old "SQL project resolution" no longer exists.
+- **Saved SQL queries are personal** (per user and per database), not per project: see [SQL QueryMemory](../memory/stm-ltm-and-query.md#querymemory-sql--postgres-select-cache).
+- **Project memory** (Mnemos notes shared by the members) is used only in project chats; classic chats use the personal and global memory only.
 
 ---
 
@@ -275,6 +270,25 @@ Permanent deletion, it cannot be undone (`src/runtime/conversation_purge.py`):
 
 ---
 
+## Project workspaces
+
+Shared projects (owner, members, instructions, chats) live under
+`/v1/projects` and need the `projects` chat feature. The full route table,
+roles and error codes are in [Projects](../clients/projects.md#api).
+
+- A chat opened with `POST /v1/projects/{slug}/conversations` is bound to the
+  project for its whole life (`conversations.project_id`).
+- On every turn of a project chat, `POST /v1/chat/stream` and `POST /v1/chat`
+  check that the caller may still enter the project. The streaming endpoint
+  answers with an `error` SSE event, the synchronous one with
+  `403 project_access_denied`.
+- The project of the chat drives its project memory (Mnemos notes shared by
+  the members); no request field selects a project. Saved SQL
+  queries stay personal in every chat.
+- The project memory has its own routes under
+  `/v1/projects/{slug}/memory` (overview, notes, search, add, correct,
+  delete), listed in [Projects](../clients/projects.md#api).
+
 ## Chat and Streaming
 
 ### Agent Pre-heating (Warming Cache)
@@ -370,8 +384,7 @@ Sends a message to the agent and receives a response in real time via **Server-S
   "profile": "aion_std",
   "reasoning_effort": "medium",
   "thinking_enabled": true,
-  "web_search_enabled": false,
-  "sql_query_project": "default"
+  "web_search_enabled": false
 }
 ```
 
@@ -586,7 +599,7 @@ The endpoints are protected by rate limiting. In case the set thresholds are exc
 | Code | Meaning | Typical Cause / Resolution |
 |---|---|---|
 | `401` | Unauthorized | API Key or Bearer Token missing, expired or invalid. For keys, `detail` is one of `api_key_invalid_format`, `api_key_invalid`, `api_key_revoked`, `api_key_expired`, `api_key_owner_disabled`. |
-| `403` | Forbidden | API Key used on an endpoint that does not accept keys (`api_key_not_allowed`), key lacking the endpoint's scope (`missing_scope`), profile not allowed for the key's owner (`profile_not_allowed`), or user not associated with the SQL project. |
+| `403` | Forbidden | API Key used on an endpoint that does not accept keys (`api_key_not_allowed`), key lacking the endpoint's scope (`missing_scope`), profile not allowed for the key's owner (`profile_not_allowed`), chat feature not allowed (`feature_not_allowed`), or an owner-only project action attempted by a member (`project_owner_only`, `project_memory_owner_only`). |
 | `404` | Not Found | Conversation, file or project does not exist or does not belong to the tenant. |
 | `429` | Too Many Requests | Exceeded the limit of allowed calls per minute. |
 | `503` | Service Unavailable | The unified SQLite database or Redis are offline. If the error indicates `Unified DB disabled`, you need to remove `AION_UNIFIED_DB=0` from the configurations to enable the v1 APIs. |

@@ -123,43 +123,50 @@ exclusively for the Prometheus/PromQL domain. Average latency of 100–300ms for
 ### QueryMemory SQL — Postgres SELECT Cache
 
 **Package:** `src/memory/sql_query_memory/`  
-**Database:** `sql_query_projects`, `cached_sql_queries`, `tenant_query_memory_settings` tables in `data/aion.db`  
+**Database:** `cached_sql_queries` and `tenant_query_memory_settings` tables in `data/aion.db`  
 **Separation:** **no modification** to the PromQL table `cached_queries` nor to the tools `search_known_query` / `save_successful_query`.
 
 **Responsibilities:**
-- Store validated **NL question → SQL SELECT** pairs, organized by **drawer** (`project` slug: `default`, `vendite`, …)
+- Store validated **NL question → SQL SELECT** pairs. Saved queries are **personal**: they belong to the user who saved them and to the database they ran on, and are used the same way in classic and project chats
 - Hybrid search: normalized request, NL/SQL embedding, SQL fingerprint, keyword fallback
-- Tenant scope: **shared** vs **per user** (admin settings + override per drawer)
+- Filter search and list to the databases the active profile reaches; dedup per (owner, database, fingerprint)
+
+**Owner and database of a query.** Each row of `cached_sql_queries` stores the owner (`user_scope_key` = sanitized chat identifier, `owner_user_id` = `users.id`) and a `database_key` of the form `<mcp server>:<host[:port]>/<database>`. The SQL text does not say where it ran, so the key is derived from the environment the SQL MCP server is started with **for that user** (registry env + personal credentials): a database URL, or `*_HOST` / `*_SERVER` plus `*_DATABASE` / `*_DB`. It never contains user names or passwords. `NULL` means "unknown database" (rows saved before this change): such rows are visible with every profile until saved again. Search and list keep only the keys returned by `profile_database_keys` for the active profile's MCP servers, plus the `NULL` ones. Code: `src/memory/sql_query_memory/database_key.py`, `service.py`; unique constraint `uq_cached_sql_owner_db_fp` (tenant, `user_scope_key`, `database_key`, `sql_fingerprint`).
+
+**Why user + database and not project:** the database a query ran on is what decides whether it can be reused. With this key the same profile connected to two different databases (for example, two users with different personal credentials) keeps the queries apart, while two profiles that reach the same database see the same (personal) queries. In a project chat the agent searches the personal queries of the person asking; lessons useful to every member (JOIN paths, conventions, pitfalls) become Mnemos project notes instead.
+
+**Migration `t8q9w0o048_personal_sql_queries`:** the old shared queries of a memory project (`user_scope_key = __shared__`) were copied to every member and the owner of that project (skipping duplicates by fingerprint), then deleted; every row lost its `project_id` (now nullable); `database_key` stays NULL on old rows. There is no project or drawer selection any more, in chat-ui, cron jobs or the API.
 
 **Tools for SQL QueryMemory:**
 SQL QueryMemory management offers two integration channels depending on the agent profile: **Native in-process Tools** (recommended for lower latency) or **MCP Tools** provided by the `query_memory` server.
 
 | MCP Tool | Native Tool | Type / Use |
 |----------|-------------|------------|
-| `search_known_sql` | `sql_memory_search` | Search for validated SQL queries in the active project before generating a new one |
-| `save_successful_sql` | `sql_memory_save` | Save a working SQL SELECT query in the active project |
+| `search_known_sql` | `sql_memory_search` | Search the user's validated SQL queries (databases of the active profile) before generating a new one |
+| `save_successful_sql` | `sql_memory_save` | Save a working SQL SELECT for the user, tagged with the database of the last successful SQL execution of the turn |
 | `mark_sql_query_successful`| - | Increment the success counter of an SQL query |
-| `list_saved_sql` | `sql_memory_list_saved` | List all saved SQL queries in the project drawer |
-| `list_sql_projects` | `sql_memory_list_projects` | Show information about the active drawer/project linked to the turn |
-| `update_sql_memory_entry` | `sql_memory_update` | Update request, SQL query, or verification status of an existing entry |
-| `delete_sql_memory_entry` | `sql_memory_delete` | Delete a saved SQL query from the project drawer |
+| `list_saved_sql` | `sql_memory_list_saved` | List the user's saved SQL queries |
+| `update_sql_memory_entry` | `sql_memory_update` | Update request, SQL query, or verification status of one of the user's entries |
+| `delete_sql_memory_entry` | `sql_memory_delete` | Delete one of the user's saved SQL queries |
+
+No tool takes a project argument. `sql_memory_list_projects` and the MCP `list_sql_projects` were removed.
 
 **Pipeline:** `pre_turn` (inject suggestions) and `post_tool` (optional auto-learn) hooks in `src/runtime/query_memory_hooks.py`.  
-**API:** `GET /v1/query-memory/*` (chat-ui), `GET/PATCH /admin/query-memory/*` (admin-ui).  
+**API:** `GET /v1/query-memory/queries?profile=&q=&verified_only=&limit=` returns the caller's own queries (`profile` filters by the databases of that profile); `PATCH` / `DELETE /v1/query-memory/queries/{id}` and `POST .../{id}/use` act only on the caller's own rows (`404` otherwise). Admin: `GET /admin/query-memory/queries?owner=&q=&limit=` lists the queries of every user with their owner (super-admin debug), and `POST .../{id}/verify` / `DELETE .../{id}` act on any row. The legacy `/v1/query-memory/projects*` routes stay until projects phase 6.  
 **Profiles:** `postgres_metadata_assistant`, `mysql_metadata_assistant` + skill `datasource_memory_protocol`.
 
 Variables: `AION_SQL_QM_*` in `.env.example`.
 
-### Database navigation — two layers, same project {#mempalace-erp-navigation--two-layers-same-project}
+### Database navigation — two layers {#mempalace-erp-navigation--two-layers-same-project}
 
-For SQL metadata profiles (Postgres/MySQL), **SQL QueryMemory** and **Mnemos** share the same **project slug** (UI drawer / `sql_query_project`):
+For SQL metadata profiles (Postgres/MySQL), database knowledge lives in two independent layers:
 
 | Layer | Tools | Stores |
 |-------|-------|--------|
-| SQL QueryMemory | `sql_memory_search`, `sql_memory_save`, … | Validated SELECT templates (`cached_sql_queries` by `project_id`) |
-| Mnemos LTM | `memory_recall`, `memory_note` | Navigation lessons: JOIN paths, entry points, pitfalls, conventions (`scope=project`) |
+| SQL QueryMemory | `sql_memory_search`, `sql_memory_save`, … | Validated SELECT templates, personal per user and database (`cached_sql_queries`) |
+| Mnemos LTM | `memory_recall`, `memory_note` | Navigation lessons: JOIN paths, entry points, pitfalls, conventions. In a project chat, lessons about the project's work go to `scope=project` (shared by the members); in a classic chat, and for facts about the person, `scope=user` |
 
-The `PROJECT_SCOPE` text in the turn context comes from **`sql_query_projects.description`** (and `display_name`), not from hardcoded slugs in Python. Set the description when you create/rename a project in chat-ui or admin.
+The project of a turn is the chat's workspace project (`conversations.project_id`), never a value chosen by the client; classic chats have no project memory. See [Mnemos: which memory a chat uses](./mnemos.md#which-memory-a-chat-uses).
 
 The agent protocol is defined in the `datasource_memory_protocol` skill: search QueryMemory first, recall Mnemos navigation notes, run and verify the SQL, then save the SELECT in QueryMemory and the lesson with `memory_note` (without duplicating the SQL text in Mnemos).
 
@@ -176,16 +183,15 @@ For SQL metadata profiles (Postgres/MySQL), **SQL QueryMemory** and **MemPalace*
 |---------------------------|----------------|-----------|
 | `{slug}` from chat-ui / admin | `wing_proj_{slug}` | DB navigation for that project |
 
-The `PROJECT_SCOPE` text in the turn context comes from **`sql_query_projects.description`** (and `display_name`), not from hardcoded slugs in Python. Set the description when you create/rename a project in chat-ui or admin.
+The legacy SQL projects behind this section (`sql_query_project`, `display_name`, the shared `default` project) were removed in projects phase 6: saved SQL queries are personal, and projects are the shared workspaces of [Projects](../clients/projects.md).
 
 Stable business facts → **KG** + `wing_aion_system` / `wing_user_*`, not in `wing_proj_*` of other projects.
 
-**Migration:** if in the past everything ended up in `default` or legacy wing `alibr`, run  
-`python scripts/migrate_alibr_project_memory.py --dry-run` then without `--dry-run` (backend + MCP mempalace active).
+**Migration:** the old `scripts/migrate_alibr_project_memory.py` helper was removed with the legacy projects (phase 6).
 
 | Layer | Storage | Content |
 |-------|---------|-----------|
-| SQL QueryMemory | `cached_sql_queries` by `project_id` | Validated SELECT |
+| SQL QueryMemory | `cached_sql_queries` by owner and database | Validated SELECT |
 | MemPalace navigation | `wing_proj_{slug}` | JOINs, entry points, pitfalls |
 
 **Room** in the project wing: `entry_points`, `join_paths`, `pitfalls`, `heuristics`, `limitations`, `discoveries`.
@@ -234,7 +240,7 @@ flowchart LR
 |---------------------|-----------------|------|
 | "What did we say yesterday?" | STM / FTS (session_search) | `session_search` |
 | "Remember my preference X?" / "remember it" (fact) | LTM post-turn + in-turn tool | `memory_note` (agent, `scope=user`); `extract_and_persist` after the turn |
-| "How do I connect table A and B?" (Postgres) | Mnemos project notes | `memory_recall` (`scope=project`) |
+| "How do I connect table A and B?" (Postgres) | Mnemos notes (project notes in a project chat) | `memory_recall` |
 | "What is the SELECT for X?" (Postgres) | SQL QueryMemory | `sql_memory_search` |
 | "What is the PromQL query for X?" | QueryMemory (PromQL Cache) | `search_known_query` |
 | "Save this working PromQL query" | QueryMemory (PromQL Cache) | `save_successful_query` |
@@ -383,6 +389,7 @@ A single SQLite database cannot satisfy all requirements:
 | `AION_LTM_MIN_IMPORTANCE` | `2` | Minimum importance (1-5) to save an extracted note in LTM | Higher = saves only very important facts and avoids memory clutter |
 | `AION_SQL_QM_ENABLED` | `1` | Master switch to enable SQL QueryMemory | Completely disables the SQL query cache system |
 | `AION_SQL_QM_AUTO_LEARN` | `0` | Auto-saving of successful PostgreSQL SELECTs in cache (post-tool hook) | Disabled by default to avoid cache pollution; explicit use of tools by the agent is recommended |
+| `AION_SQL_QM_DEFAULT_PROJECT`, `AION_SQL_QM_CURRENT_PROJECT`, `AION_SQL_QM_PROJECT_SCOPE_ENFORCE` | — | **Removed, ignored** since projects phase 4: saved SQL queries are personal (per user and database) and the project of a turn comes only from the chat's workspace project | Delete them from `.env` |
 | `AION_MEMPALACE_NAV_*` | — | **Legacy, no longer read.** Former MemPalace navigation switches (`_ENABLED`, `_PRE_TURN_INJECT`, `_AUTO_LEARN`) | Removed with MemPalace; navigation lessons now go to Mnemos |
 
 ---
@@ -435,7 +442,8 @@ A single SQLite database cannot satisfy all requirements:
 | `src/runtime/query_memory_hooks.py` | Pre-turn and post-tool hooks for SQL QueryMemory |
 | `src/memory/mnemos/` | Mnemos LTM backend (notes, recall, dream cycle) |
 | `src/runtime/mnemos_tools.py` | Native `memory_recall` / `memory_note` / `memory_forget` tools |
-| `src/api/v1/query_memory.py` | User REST for drawers/SQL queries |
+| `src/api/v1/query_memory.py` | User REST for personal SQL queries (plus legacy project routes) |
+| `src/memory/sql_query_memory/database_key.py` | `database_key` of a SQL MCP server for a user; databases reachable by a profile |
 | `src/api/admin_query_memory.py` | Admin REST scope and settings |
 
 ## Related skills

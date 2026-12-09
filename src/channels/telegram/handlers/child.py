@@ -1,7 +1,7 @@
 """Assistenti (bot figli): chat con l'agente nella configurazione del bot.
 
 Un solo Dispatcher serve tutti i bot figli: ``bot.id`` identifica la riga di
-``tg_bots``, riletta a ogni messaggio (un cambio di profilo, progetto o modalità da
+``tg_bots``, riletta a ogni messaggio (un cambio di profilo o modalità da
 /mybots vale subito, senza riavviare il polling).
 
 - **Personale**: solo il proprietario, in chat privata, con l'account Telegram
@@ -29,14 +29,9 @@ from aiogram.types import (
     MessageGenerationStopped,
     TelegramObject,
 )
-from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from src.channels.telegram import runtime
-from src.channels.telegram.adapter import (
-    AionAdapter,
-    AionUserRef,
-    ChatAccessError,
-)
+from src.channels.telegram.adapter import AionUserRef
 from src.channels.telegram.bots import MODE_LABELS, BotInfo, BotStatus, TelegramBots
 from src.channels.telegram.chat import (
     MAX_FILE_BYTES,
@@ -56,9 +51,7 @@ from src.channels.telegram.redact import redact
 
 logger = logging.getLogger("aion.telegram")
 
-PROJECT_CB = "tgc:j:"
 _ACTIVITY_EVERY = timedelta(minutes=1)
-_CB_MAX = 64
 GROUP_TYPES = (ChatType.GROUP, ChatType.SUPERGROUP)
 _IN_CHAT = (
     ChatMemberStatus.MEMBER,
@@ -208,7 +201,6 @@ class ChildAccessMiddleware(BaseMiddleware):
         data["child_bot"] = info
         data["in_group"] = in_group
         data["question"] = question
-        data["is_owner"] = event.from_user.id == info.owner_tg_user_id
         return await handler(event, data)
 
 
@@ -247,15 +239,10 @@ async def _config(
     question: str,
     group_log: GroupLog,
     in_group: bool,
-    adapter: Optional[AionAdapter] = None,
 ) -> TurnConfig:
     metadata = {"telegram_bot": info.username or str(info.bot_tg_id)}
     if not in_group:
-        return TurnConfig(
-            profile_slug=info.profile_slug,
-            project_slug=info.project_slug,
-            metadata=metadata,
-        )
+        return TurnConfig(profile_slug=info.profile_slug, metadata=metadata)
     metadata["telegram_chat"] = message.chat.title or str(message.chat.id)
     author = _author(message)
     entries = await group_log.context_for(
@@ -272,17 +259,9 @@ async def _config(
             answer=answer,
         )
 
-    # Nei gruppi il progetto di un assistente condiviso usa i permessi del creatore:
-    # le risposte le leggono tutti, e chi mette il bot nel gruppo ne risponde.
-    project_user = None
-    if info.shared and info.project_slug and adapter is not None:
-        owner = await adapter.resolve_user(info.owner_aion_user_id)
-        project_user = owner.identifier if owner is not None else None
     return TurnConfig(
         profile_slug=info.profile_slug,
-        project_slug=info.project_slug,
         metadata=metadata,
-        project_user=project_user,
         private_chat=False,
         reply_to=message.message_id,
         prompt_prefix=group_prompt(
@@ -298,10 +277,9 @@ def _status_text(info: BotInfo, chat: ChatService) -> str:
         if info.profile_slug
         else escape(chat.adapter.profile_name(chat.settings.default_profile))
     )
-    project = escape(info.project_slug) if info.project_slug else "nessuno"
     return (
         f"Modalità: <b>{MODE_LABELS.get(info.mode, info.mode)}</b>\n"
-        f"Profilo: <b>{profile}</b>\nProgetto: <b>{project}</b>"
+        f"Profilo: <b>{profile}</b>"
     )
 
 
@@ -321,9 +299,8 @@ def _help_text(info: BotInfo, in_group: bool) -> str:
         "Scrivimi una domanda: risponde l'agente AION con il profilo di questo bot.\n\n"
         "<b>Comandi</b>\n"
         "/new — nuova conversazione\n"
-        "/project — scegli il progetto (solo il creatore)\n"
         "/stop — interrompi la risposta in corso\n"
-        "/status — modalità, profilo e progetto del bot\n"
+        "/status — modalità e profilo del bot\n"
         "/help — questo elenco"
     )
 
@@ -379,75 +356,6 @@ async def cmd_stop(message: Message, bot: Bot, chat: ChatService) -> None:
         await message.reply("Nessuna risposta in corso.")
 
 
-async def cmd_project(
-    message: Message,
-    child_bot: BotInfo,
-    chat: ChatService,
-    aion_user: AionUserRef,
-    is_owner: bool,
-) -> None:
-    if not is_owner:
-        await message.reply(
-            "Solo il creatore dell'assistente può cambiarne il progetto."
-        )
-        return
-    projects = await chat.adapter.list_projects(aion_user, child_bot.profile_slug)
-    kb = InlineKeyboardBuilder()
-    for p in projects:
-        data = PROJECT_CB + p.slug
-        if len(data.encode()) > _CB_MAX:
-            continue
-        mark = "✓ " if p.slug == child_bot.project_slug else ""
-        kb.button(text=f"{mark}{p.display_name}", callback_data=data)
-    kb.button(
-        text=("✓ " if not child_bot.project_slug else "") + "Nessun progetto",
-        callback_data=PROJECT_CB,
-    )
-    kb.adjust(1)
-    current = escape(child_bot.project_slug) if child_bot.project_slug else "nessuno"
-    await message.answer(
-        f"Progetto attuale: <b>{current}</b>\nScegli il progetto:",
-        reply_markup=kb.as_markup(),
-    )
-
-
-async def on_project_chosen(
-    query: CallbackQuery,
-    child_bot: BotInfo,
-    chat: ChatService,
-    aion_user: AionUserRef,
-    bots: TelegramBots,
-    is_owner: bool,
-) -> None:
-    if not is_owner:
-        await query.answer(
-            "Solo il creatore può cambiare il progetto.", show_alert=True
-        )
-        return
-    project: Optional[str] = (query.data or "")[len(PROJECT_CB) :] or None
-    if project:
-        profile = await chat.adapter.resolve_profile(
-            aion_user, child_bot.profile_slug or chat.settings.default_profile
-        )
-        try:
-            await chat.adapter.check_project(aion_user, project, profile)
-        except ChatAccessError as e:
-            await query.answer(str(e)[:190], show_alert=True)
-            return
-    # Il progetto è una proprietà del bot: vale anche in /mybots.
-    await bots.update(
-        child_bot.id,
-        project_slug=project,
-        audit="bot_project_changed",
-        actor_tg_user_id=query.from_user.id,
-    )
-    label = escape(project) if project else "nessuno"
-    await query.answer()
-    await query.message.edit_text(
-        f"✅ Progetto impostato: <b>{label}</b>\nVale dal prossimo messaggio."
-    )
-
-
 async def _ask(
     message: Message,
     bot: Bot,
@@ -488,9 +396,7 @@ async def _submit(
         target_of(message, bot),
         aion_user,
         question,
-        config=await _config(
-            child_bot, message, log_text, group_log, in_group, chat.adapter
-        ),
+        config=await _config(child_bot, message, log_text, group_log, in_group),
         files=files,
     )
 
@@ -694,9 +600,7 @@ def build_router() -> Router:
     router.message.register(cmd_status, Command("status"))
     router.message.register(cmd_new, Command("new"))
     router.message.register(cmd_stop, Command("stop"))
-    router.message.register(cmd_project, Command("project"))
     router.message.register(cmd_ask, Command("ask"))
-    router.callback_query.register(on_project_chosen, F.data.startswith(PROJECT_CB))
     router.message.register(on_text, F.text, ~F.text.startswith("/"))
     router.message.register(fallback)
     router.errors.register(on_error)

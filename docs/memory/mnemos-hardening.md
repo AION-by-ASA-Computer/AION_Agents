@@ -39,6 +39,10 @@ This document records the architectural improvements delivered in the Mnemos har
 
 ## Phase 0 — Project authorization
 
+:::note
+Historical. The `/v1/project-memory/*` routes and `sql_query_memory.check_user_project_access` were removed in projects phase 6; the project memory is served by `/v1/projects/{slug}/memory*` with the project access rule (see [Projects](../clients/projects.md#api)).
+:::
+
 **Problem:** Any authenticated chat user who knew a project slug could read, write, or delete notes on `/v1/project-memory/*` with only `require_chat_auth`.
 
 **Changes:**

@@ -324,11 +324,25 @@ async def _create_child_conversation(
     if llm_provider_name:
         # Same key the chat API stores, so the transcript shows the model used.
         meta["llm_provider_name"] = llm_provider_name
+    # A sub-agent of a project chat works in the same project (folder, memory,
+    # read-only context): inherit project_id and bind the child session before
+    # the owner marker is written (PLAN_projects.md §5.6).
+    from src.projects.sessions import prime_session_root
+    from src.session_workspace import bind_session_project
+
+    parent_slug = await prime_session_root(parent_session_id)
+    parent_project_id = None
+    if parent_slug:
+        async with get_async_session_maker()() as session:
+            parent_row = await session.get(Conversation, parent_session_id)
+            parent_project_id = parent_row.project_id if parent_row else None
+        bind_session_project(child_session_id, parent_slug)
     claim_session_owner_marker(child_session_id, sanitize_user_id(user_id))
     async with get_async_session_maker()() as session:
         session.add(
             Conversation(
                 id=child_session_id,
+                project_id=parent_project_id,
                 tenant_id=tenant_id,
                 user_id=user_id,
                 profile_slug=profile_slug,

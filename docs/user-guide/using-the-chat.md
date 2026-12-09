@@ -86,6 +86,8 @@ Open **Settings** from your profile menu:
 
 AION remembers useful facts about you across conversations (your role, preferences, recurring information) to give better answers over time. Within a long conversation, older messages are summarised automatically so the conversation can continue. If the agent remembers something wrong, tell it in the chat ("forget that…", "from now on…") or update your **Instructions**.
 
+Database queries that worked are saved for you only, per database, and reused in any chat. In a chat inside a shared [project](../clients/projects.md#project-memory), the agent also uses the project memory, shared by the members; facts about you stay in your personal memory.
+
 ## Tips
 
 - One topic per conversation: the agent focuses better and you find things more easily.

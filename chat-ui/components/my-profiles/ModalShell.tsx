@@ -21,7 +21,10 @@ export function ModalShell({
   footer,
   children,
   wide = false,
+  full = false,
   danger = false,
+  headerExtra,
+  bodyClassName,
 }: {
   icon: ReactNode;
   title: string;
@@ -32,8 +35,15 @@ export function ModalShell({
   children: ReactNode;
   /** Editor width instead of the confirm-dialog width. */
   wide?: boolean;
+  /** Document-editor size (large, fixed height): the body fills it and the
+   *  children manage their own scrolling (e.g. the project SOUL.md editor). */
+  full?: boolean;
   /** Red icon badge (destructive confirmations). */
   danger?: boolean;
+  /** Controls rendered in the header before the close button (e.g. tabs). */
+  headerExtra?: ReactNode;
+  /** Replaces the default body padding/scrolling classes. */
+  bodyClassName?: string;
 }) {
   return (
     <div
@@ -44,7 +54,7 @@ export function ModalShell({
       <div
         className={cn(
           "flex max-h-[90vh] w-full flex-col overflow-hidden rounded-3xl border border-border/80 dark:border-white/10 bg-card dark:bg-[#18181b] text-card-foreground shadow-2xl animate-in zoom-in-95 duration-200",
-          wide ? "max-w-3xl" : "max-w-lg",
+          full ? "h-[90vh] max-w-5xl" : wide ? "max-w-3xl" : "max-w-lg",
         )}
         role="dialog"
         aria-modal="true"
@@ -68,6 +78,7 @@ export function ModalShell({
               {subtitle ? <p className="mt-0.5 text-xs text-muted-foreground">{subtitle}</p> : null}
             </div>
           </div>
+          {headerExtra ? <div className="mr-2 hidden shrink-0 sm:block">{headerExtra}</div> : null}
           <button
             type="button"
             onClick={onClose}
@@ -77,7 +88,9 @@ export function ModalShell({
             <X className="h-5 w-5" />
           </button>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto bg-muted/10 p-5 dark:bg-zinc-950/40 sm:p-6">{children}</div>
+        <div className={cn("min-h-0 flex-1 bg-muted/10 dark:bg-zinc-950/40", bodyClassName ?? "overflow-y-auto p-5 sm:p-6")}>
+          {children}
+        </div>
         <div className="flex shrink-0 items-center justify-end gap-3 border-t border-border/70 dark:border-white/10 bg-muted/25 p-4 dark:bg-zinc-900/60 sm:px-6">
           {footer}
         </div>

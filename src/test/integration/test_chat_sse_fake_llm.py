@@ -381,11 +381,6 @@ async def test_chat_stream_route_passes_turn_attachments(monkeypatch):
             new_callable=AsyncMock,
             return_value=False,
         ),
-        patch(
-            "src.runtime.sql_query_project_scope.verify_user_project_access",
-            new_callable=AsyncMock,
-            return_value=None,
-        ),
     ):
         from httpx import ASGITransport, AsyncClient
         from src.api.main import app

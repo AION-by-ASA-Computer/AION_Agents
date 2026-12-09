@@ -585,6 +585,12 @@ class MCPStdioWorker:
                 )
             lookup_sid = self._chat_session_id or BOOTSTRAP_SESSION_ID
             env["AION_CHAT_SESSION_ID"] = self._chat_session_id or ""
+            # Where this session lives (classic or project chat) and, for
+            # project chats, the read-only project context (PLAN_projects.md §5).
+            if self._chat_session_id:
+                from src.projects.sessions import session_process_env
+
+                env.update(session_process_env(self._chat_session_id))
             if self._pool_user_id:
                 uid = self._pool_user_id
                 tid = self._pool_tenant_id or "default"
@@ -2303,6 +2309,10 @@ class MCPManager:
                 )
             if chat_session_id:
                 env["AION_CHAT_SESSION_ID"] = chat_session_id
+                # Session folder and project context (PLAN_projects.md §5).
+                from src.projects.sessions import session_process_env
+
+                env.update(session_process_env(chat_session_id))
             ctx = self._session_ctx.get(chat_session_id or "")
             if not ctx and _server_needs_user_credentials(config):
                 raise _missing_user_context_error(name)
@@ -2397,19 +2407,6 @@ class SerializableMCPTool:
             # that don't expect it as a tool parameter.
             prepared = dict(kwargs)
             prepared.pop("_trace_context", None)
-            if self.server_name in ("memory", "query_memory"):
-                from .runtime.sql_query_project_scope import (
-                    apply_sql_query_project_scope,
-                    block_project_list_tool,
-                )
-
-                blocked = block_project_list_tool(self.tool_name, self.chat_session_id)
-                if blocked:
-                    raise RuntimeError(blocked)
-                prepared = apply_sql_query_project_scope(
-                    self.tool_name, prepared, session_id=self.chat_session_id
-                )
-
             use_pool = getattr(sys.modules[__name__], "_USE_POOL", False)
             clean = sanitize_mcp_tool_arguments(prepared)
 

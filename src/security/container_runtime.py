@@ -171,12 +171,26 @@ class ContainerRuntime:
         if tenant_id:
             audit_env["AION_CURRENT_TENANT_ID"] = tenant_id
 
+        # Project chats: the project's context/ folder (never the whole
+        # project: sessions/ holds the other members' chats), mounted
+        # read-only at /project. It must exist now: a bind mount never picks
+        # up a folder created after the container started.
+        from ..session_workspace import session_project_root, session_project_slug
+
+        project_path = session_project_root(session_id)
+        host_project = (
+            resolve_session_host_mount_path(project_path)
+            if project_path is not None and project_path.is_dir()
+            else None
+        )
         argv = build_container_run_argv(
             runtime=self.runtime,
             image=self.image,
             session_id=session_id,
             session_host_path=host_session,
             extra_env=audit_env,
+            project_host_path=host_project,
+            project_slug=session_project_slug(session_id) if host_project else None,
         )
         command = argv[0]
         args = argv[1:]

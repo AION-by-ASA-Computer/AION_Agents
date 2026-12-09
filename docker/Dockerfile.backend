@@ -80,6 +80,10 @@ RUN apt-get update \
     nodejs \
     podman \
     libreoffice-writer-nogui \
+    # Calc too: the xlsx skill recalculates formulas with LibreOffice
+    # (scripts/recalc.py). With Writer only, soffice cannot open any .xlsx
+    # ("source file could not be loaded") and formulas are left without values.
+    libreoffice-calc-nogui \
     && rm -rf /var/lib/apt/lists/*
 
 # Node libraries of the office skills, preinstalled globally so the agent does not
@@ -109,9 +113,17 @@ COPY --from=uv-bin /uv /uvx /usr/local/bin/
 # (<AION_DATA_DIR>/models/faster-whisper) and survive container recreation.
 # Override the baked size with --build-arg STT_LOCAL_MODEL=base (lighter) or
 # large-v3-turbo (heavier, slower on CPU) and set the same AION_STT_LOCAL_MODEL in .env.
+# Set STT_LOCAL_MODEL=none (or empty) to skip baking at build time; models can still
+# be downloaded at runtime/admin-ui into <AION_DATA_DIR>/models/faster-whisper.
 ARG STT_LOCAL_MODEL=small
 ENV AION_STT_LOCAL_MODEL_DIR=/opt/aion/models/faster-whisper
-RUN python -c "from faster_whisper import download_model; download_model('${STT_LOCAL_MODEL}', output_dir='/opt/aion/models/faster-whisper/${STT_LOCAL_MODEL}')"
+RUN --mount=type=cache,target=/root/.cache/huggingface \
+    mkdir -p /opt/aion/models/faster-whisper \
+    && if [ -n "${STT_LOCAL_MODEL}" ] && [ "${STT_LOCAL_MODEL}" != "none" ]; then \
+        python -c "from faster_whisper import download_model; download_model('${STT_LOCAL_MODEL}', output_dir='/opt/aion/models/faster-whisper/${STT_LOCAL_MODEL}')"; \
+    else \
+        echo "Skipping faster-whisper model bake (STT_LOCAL_MODEL=${STT_LOCAL_MODEL:-<empty>})"; \
+    fi
 
 
 WORKDIR /app

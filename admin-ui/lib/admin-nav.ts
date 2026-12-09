@@ -2,8 +2,8 @@ import { USERS_PAGE_AREAS, type AdminArea } from "@/lib/auth/permissions";
 import {
   BarChart3,
   Bot,
-  Brain,
   Clock,
+  FolderKanban,
   FlaskConical,
   HeartPulse,
   LayoutDashboard,
@@ -22,11 +22,12 @@ import {
  * Admin destinations, shared by the sidebar and the dashboard command bar.
  * Each page is governed by one or more admin permissions (Phase 6,
  * `src/access/admin_areas.py`): Profili `profiles`, Skill `skills`, MCP Hub
- * `mcp`, Job pianificati `schedules`, the Osservabilità menu `observability`,
+ * `mcp`, Progetti `projects`, Job pianificati `schedules`, the Osservabilità menu `observability`,
  * Utenti any of `accounts` / `groups` / `signin` (tabs filtered by the page),
  * Account di servizio `service_accounts`, Impostazioni `settings`, WhatsApp
- * `whatsapp`, Telegram `telegram`. Panoramica, Memoria and Sicurezza have no
- * permission: every panel user sees them.
+ * `whatsapp`, Telegram `telegram`. Panoramica and Sicurezza have no
+ * permission: every panel user sees them. The former Memoria page only
+ * managed projects and became Progetti (`/memory` redirects to `/projects`).
  */
 export type AdminNavItem = {
   id: string;
@@ -36,7 +37,7 @@ export type AdminNavItem = {
   labelKey: string;
   /**
    * Admin permissions that open the page (any of them is enough);
-   * absent = open to every panel user (dashboard, memory, security).
+   * absent = open to every panel user (dashboard, security).
    */
   areas?: AdminArea[];
 };
@@ -61,8 +62,8 @@ export const ADMIN_NAV: AdminNavGroup[] = [
       { id: "profiles", href: "/profiles", icon: Bot, labelKey: "admin_nav.profiles", areas: ["profiles"] },
       { id: "skills", href: "/skills", icon: Sparkles, labelKey: "admin_nav.skills", areas: ["skills"] },
       { id: "hub", href: "/hub", icon: Server, labelKey: "admin_nav.hub", areas: ["mcp"] },
-      // Memory permissions are out of scope until the memory redesign: open to every panel user.
-      { id: "memory", href: "/memory", icon: Brain, labelKey: "admin_nav.memory" },
+      // Shared workspaces (PLAN_projects.md): projects, members and limits.
+      { id: "projects", href: "/projects", icon: FolderKanban, labelKey: "admin_nav.projects", areas: ["projects"] },
       { id: "schedules", href: "/schedules", icon: Clock, labelKey: "admin_nav.schedules", areas: ["schedules"] },
     ],
   },

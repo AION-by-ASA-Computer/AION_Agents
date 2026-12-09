@@ -11,6 +11,9 @@ Phase 6):
 - ``skills``            page Skill, same scoping as profiles;
 - ``mcp``               MCP Hub: configure the servers the user may use;
                         installing / removing servers is super-admin only;
+- ``projects``          page Progetti: every project of the tenant, its
+                        members and (phase 6) the project limits
+                        (``PLAN_projects.md``);
 - ``schedules``         page Job pianificati (all jobs, scheduler switch);
 - ``whatsapp``          page WhatsApp;
 - ``telegram``          page Telegram;
@@ -24,9 +27,11 @@ Phase 6):
 - ``observability``     menu Osservabilità (metrics, feedback, diagnostics,
                         system).
 
-"Panoramica" (dashboard), "Memoria" and "Sicurezza" are open to everyone
-who may enter the panel, i.e. who holds at least one permission. Memory
-permissions are deliberately out of scope until the memory is redesigned.
+"Panoramica" (dashboard) and "Sicurezza" are open to everyone who may enter
+the panel, i.e. who holds at least one permission. The former "Memoria" page
+only managed projects and became the page Progetti (permission ``projects``);
+the remaining memory debug endpoints (``/admin/memory|ltm|stm``, cached SQL
+queries) have no page and are super-admin only.
 Super-admins (``admin`` role) hold every permission. Like every other
 resource, a permission is usable when one of the user's groups allows it and
 none denies it (``src/access/store.py``).
@@ -52,6 +57,7 @@ from typing import Dict, Iterable, Optional, Tuple
 AREA_PROFILES = "profiles"
 AREA_SKILLS = "skills"
 AREA_MCP = "mcp"
+AREA_PROJECTS = "projects"
 AREA_SCHEDULES = "schedules"
 AREA_WHATSAPP = "whatsapp"
 AREA_TELEGRAM = "telegram"
@@ -66,6 +72,7 @@ AREAS: Tuple[str, ...] = (
     AREA_PROFILES,
     AREA_SKILLS,
     AREA_MCP,
+    AREA_PROJECTS,
     AREA_SCHEDULES,
     AREA_WHATSAPP,
     AREA_TELEGRAM,
@@ -178,6 +185,7 @@ def _method_action(method: str) -> str:
 # rule lists several permissions, any of them is enough (shared reads).
 _PR, _SK, _MC, _SC = AREA_PROFILES, AREA_SKILLS, AREA_MCP, AREA_SCHEDULES
 _WA, _TG, _OB = AREA_WHATSAPP, AREA_TELEGRAM, AREA_OBSERVABILITY
+_PJ = AREA_PROJECTS
 _AC, _GR, _SI, _SA, _ST = (
     AREA_ACCOUNTS,
     AREA_GROUPS,
@@ -207,13 +215,20 @@ _RULES: Tuple[
     # Removing an integration deletes the users' data of that server.
     (("POST",), r"/admin/mcp-integrations/sync-from-registry", _SUPER, (), None),
     (("DELETE",), r"/admin/mcp-integrations/[^/]+", _SUPER, (), None),
-    # Pages open to every panel user: dashboard ("Panoramica"), memory
-    # ("Memoria", permissions out of scope until the memory redesign) and
-    # security ("Sicurezza", MCP scans included).
+    # Projects (page Progetti, src/api/admin_projects.py): workspaces,
+    # members, memory moderation and the per-tenant limits.
+    (None, r"/admin/(projects|project-settings)(/.*)?", KIND_AREA, (_PJ,), None),
+    # Memory debug endpoints without a page (LTM notes of every user and
+    # project, STM consolidation, every cached SQL query): super-admin only
+    # since the "Memoria" page became the page Progetti.
+    (None, r"/admin/(memory|ltm|stm|query-memory)(/.*)?", _SUPER, (), None),
+    # Pages open to every panel user: dashboard ("Panoramica") and security
+    # ("Sicurezza", MCP scans included). ``profile-memory`` (USER.md of a
+    # profile) checks its own caller in the endpoint.
     (None, r"/admin/(dashboard|stats|version-check)(/.*)?", KIND_PANEL, (), None),
     (
         None,
-        r"/admin/(memory|ltm|stm|profile-memory|query-memory|security)(/.*)?",
+        r"/admin/(profile-memory|security)(/.*)?",
         KIND_PANEL,
         (),
         None,

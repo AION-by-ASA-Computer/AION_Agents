@@ -19,7 +19,8 @@ For the full architectural hardening report (phases 0–4, benchmark scores, tra
 | **Note** | Single-line durable fact (≤500 chars), append-only per scope (`seq` assigned server-side) |
 | **Digest** | LLM-compressed summary over a block of notes (hierarchical) |
 | **Scope** | `(tenant_id, scope_type, scope_key)` — `user`, `project`, or `global` |
-| **Project** | Hybrid entity: same `projects` row binds **SQL QueryMemory** and **Mnemos** notes |
+| **Project** | A shared workspace ([Projects](../clients/projects.md)); its notes use scope `project`, keyed by the project slug. Saved SQL queries are personal and not tied to projects |
+| **Author** | `author` (chat identifier of the user whose turn or request wrote the note) and `source_profile` (agent profile of the turn); NULL on notes older than migration `u9r0x1p049` |
 
 Notes support **supersede chains**, **confidence** (0–1), **valid_from / valid_to** (bi-temporal), and **source_message_id** (provenance from chat turns).
 
@@ -29,9 +30,40 @@ Notes support **supersede chains**, **confidence** (0–1), **valid_from / valid
 |------|---------|
 | `memory_recall` | Hybrid FTS + embedding search; `mode=current\|historical`; `scope=auto\|user\|project\|global` |
 | `memory_note` | Explicit “remember now”; optional `supersede_hint` to link supersession |
-| `memory_forget` | User-requested correction (soft supersede) |
+| `memory_forget` | User-requested correction (soft supersede). In a project chat, only for the project owner |
 
 `memory_wake` runs **server-side** at turn start (injected in user prefix).
+
+### Who writes and who deletes notes
+
+| | Personal memory (scope `user`) | Project memory (scope `project`) |
+|---|---|---|
+| Who sees it | The user only | Every member, only inside a chat of the project |
+| Who writes it | The agent, and the user by hand | The agent on its own; by hand **only the project owner** |
+| Who corrects a note | The user | Members |
+| Who deletes a note | The user, by hand or through `memory_forget` | **Only the project owner**, by hand or through `memory_forget` |
+| `memory_forget` for the agent | Yes, in classic chats | Only when the person chatting is the owner |
+
+Super-admins and the anonymous single-user mode count as owners.
+`memory_forget` acts only on notes of the current user or of the active
+project; any other id answers `note_out_of_scope`.
+
+### Which memory a chat uses
+
+| Chat | Memory read | Where new notes go |
+|---|---|---|
+| Classic chat (no project) | Personal (`user`) + `global` | Personal. A note the extractor or the agent marks `scope=project` falls back to `user` |
+| Project chat (`conversations.project_id`) | Project memory (shared by the members) + personal memory of the user who writes + `global` | Facts about the project's work → `project`; facts about the person → `user`; when in doubt `user` |
+
+The project of a turn comes only from the chat's workspace project, never
+from the client. The rule "project scope only for the project's work, the
+person stays `user`" is written in the skills `ltm_note_extraction`,
+`memory_protocol`, `sql_query_memory_protocol` and
+`datasource_memory_protocol`.
+
+Notes are never written to the legacy project `default`: it was shared by
+every user, so a note there would be visible to everybody. A project note
+without a usable project stays personal.
 
 ### Per-profile gating
 
@@ -60,7 +92,7 @@ flowchart LR
     RANK --> OUT[Top-N notes]
 ```
 
-- **Cross-scope (`auto`):** user + active project (+ optional global) merged with global score normalization.
+- **Cross-scope (`auto`):** user + active project (only in a project chat) (+ optional global) merged with global score normalization.
 - **`as_of`:** project recall to a past datetime (filters `valid_to` and supersede chains).
 - **Fallback:** if `AION_EMBEDDING_*` is unset or the service is down, recall uses FTS + ranking only.
 
@@ -94,12 +126,22 @@ Full list: [Mnemos Architectural Hardening — Environment](./mnemos-hardening.m
 
 ## REST (chat-ui)
 
-Project memory routes require **project membership** (same access model as SQL QueryMemory):
+Project memory routes live under `/v1/projects/{slug}/memory` and need the
+`projects` chat feature plus project membership (`src.projects.service`
+access rule; non-members get `404 project_not_found`). Code:
+`src/api/v1/project_workspace_memory.py`; full table in
+[Projects](../clients/projects.md#api).
 
-- `GET /v1/project-memory/notes?project=<slug>` — list project notes
-- `POST /v1/project-memory/notes` — create note
-- `GET /v1/project-memory/notes/search?q=...` — hybrid recall
-- Admin: `/admin/ltm/*` — browse, compress, zoom
+- `GET /v1/projects/{slug}/memory` — counters and `can_edit`
+- `GET /v1/projects/{slug}/memory/notes` (`status=active|all`, `category`) — list notes with `author`, `author_name`, `source_profile`
+- `GET /v1/projects/{slug}/memory/notes/search?q=...` — hybrid recall
+- `PATCH /v1/projects/{slug}/memory/notes/{id}` — correct a note (members; the new note supersedes the old one)
+- `POST /v1/projects/{slug}/memory/notes`, `DELETE /v1/projects/{slug}/memory/notes/{id}?hard=` — project owner only (`403 project_memory_owner_only`)
+- The legacy `/v1/project-memory/*?project=<slug>` routes were removed in projects phase 6.
+- The personal memory (`/v1/user-memory/notes*`) is managed by its user.
+- Admin: `/admin/ltm/*` — browse, compress, zoom (super-admin only)
+
+Deleting a project also deletes its notes.
 
 With `AION_CHAT_PASSWORD_AUTH=0` (dev only), authorization degrades because the identity is anonymous.
 
@@ -109,20 +151,29 @@ chat-ui shows or hides its memory controls based on the active profile
 (`GET /profiles`). The rules are in
 `chat-ui/lib/memory/profile-capabilities.ts`.
 
-Mnemos (notes) and query memory (saved SQL queries) are independent: they
-share only the `projects` table and its members. Query memory means the
-`sql_query_memory` native group or the `query_memory` / `memory` MCP server.
+Mnemos (notes) and query memory (saved SQL queries) are independent. Query
+memory means the `sql_query_memory` native group or the `query_memory` /
+`memory` MCP server.
+
+The **Memoria** panel has no project selector. In a classic chat it shows
+**Tu** (personal notes) and **Query SQL** (the user's saved queries for the
+databases of the active profile, each with its database badge). In a project
+chat it adds **Progetto** (selected by default: shared notes with author,
+profile and date) and shows the project name in its header. The tabs below
+appear only when the profile enables the matching memory.
 
 | Profile configuration | What chat-ui shows |
 |-----------------------|--------------------|
-| Neither `mnemos` nor query memory | No memory UI: no **Memoria** dock tab, no project entry in the "+" menu and no **memorize** button. |
-| Query memory only | The **Memoria** tab and the "+" project entry. The panel shows the project selector and the **Query SQL** card only, with no Mnemos badge and no **memorize** button. |
-| `mnemos` only | The panel with the project and personal note cards, without **Query SQL**, plus the **memorize** button. |
+| Neither `mnemos` nor query memory | No memory UI: no **Memoria** dock tab and no **memorize** button. |
+| Query memory only | The **Memoria** tab with **Query SQL** only, no Mnemos badge and no **memorize** button. |
+| `mnemos` only | The panel with the personal notes (plus **Progetto** in a project chat), without **Query SQL**, plus the **memorize** button. |
 | `mnemos` and query memory | The full panel and the **memorize** button. |
 | `mnemos`, but `memory_protocol` not in `skills` | The memory stays enabled, with a warning in the panel that asks to add the skill. Globs such as `memory_*` count. Without the skill the agent rarely saves or recalls notes. |
 
 The **memorize** button needs Mnemos because its instruction makes the agent
-call `memory_note`.
+call `memory_note`. In a project chat it saves to the project memory when the
+user is the project owner, otherwise to the personal memory; in a classic
+chat it always saves to the personal memory.
 
 ## Skills
 
@@ -136,5 +187,6 @@ call `memory_note`.
 |----------|---------|
 | `r0s1t2u020` | Provenance + bi-temporal columns on `ltm_notes` |
 | `s1t2u3v021` | Entity index tables (`ltm_entities`, `ltm_note_entities`) |
+| `u9r0x1p049` | `ltm_notes.author` and `ltm_notes.source_profile` (older notes NULL) |
 
 Run `alembic upgrade head` on production. Dev/tests can use `store.ensure_ltm_schema()` without Alembic.

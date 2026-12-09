@@ -302,6 +302,19 @@ async def _lifespan(app: FastAPI):
             except Exception as pp_exc:  # noqa: BLE001
                 logger.warning("Private profiles not loaded: %s", pp_exc)
 
+            # Project documents left "processing" by a restart: extract them
+            # again in the background (PLAN_projects_phases.md, phase 3).
+            try:
+                from src.projects.documents import resume_pending_ingestions
+
+                n_docs = await resume_pending_ingestions()
+                if n_docs:
+                    logger.info(
+                        "Project documents re-queued for extraction: %d", n_docs
+                    )
+            except Exception as doc_exc:  # noqa: BLE001
+                logger.warning("Project documents not re-queued: %s", doc_exc)
+
             # Bootstrap admin di default (stile Grafana): garantisce che il
             # pannello /admin sia sempre raggiungibile al primo boot anche
             # se setup_aion_env.py non e' stato eseguito (es. setup
@@ -475,6 +488,14 @@ async def _lifespan(app: FastAPI):
     logger.info("Application startup sequence complete.")
     yield
     logger.info("Shutting down application...")
+    # Project document extractions run in child processes: kill them so the
+    # shutdown does not wait for a long OCR; they resume at the next start.
+    try:
+        from src.projects.documents import shutdown_ingestions
+
+        shutdown_ingestions()
+    except Exception as e:  # noqa: BLE001
+        logger.warning("project document extractions shutdown: %s", e)
     # Il gateway può essere stato riavviato dalle impostazioni admin: si ferma quello attivo.
     try:
         from src.channels.telegram import runtime as _tg_runtime
@@ -744,10 +765,6 @@ class ChatRequest(BaseModel):
     agent_mode: Optional[str] = "normal"
     plan_mode: Optional[bool] = None
     deep_research_mode: Optional[bool] = None
-    sql_query_project: Optional[str] = Field(
-        default=None,
-        description="Slug cassetto QueryMemory SQL per questa conversazione.",
-    )
     runtime: Optional[Dict[str, Any]] = Field(
         default=None,
         description="Allowlisted turn overrides (steps, sampling, thinking).",
@@ -788,9 +805,6 @@ async def chat(
         message_source=request.message_source,
     )
 
-    sql_project_resolved = (request.sql_query_project or "").strip() or None
-    conversation_project: str | None = None
-
     try:
         from opentelemetry import trace
 
@@ -825,8 +839,6 @@ async def chat(
                         meta["plan_mode"] = request.plan_mode
                     if request.deep_research_mode is not None:
                         meta["deep_research_mode"] = request.deep_research_mode
-                    if request.sql_query_project is not None:
-                        meta["sql_query_project"] = request.sql_query_project
 
                     tenant = (
                         os.getenv("AION_DEFAULT_TENANT_ID") or "default"
@@ -871,57 +883,23 @@ async def chat(
                     ):
                         meta["plan_mode"] = request.plan_mode
                         updated = True
-                    if (
-                        request.sql_query_project is not None
-                        and meta.get("sql_query_project") != request.sql_query_project
-                    ):
-                        meta["sql_query_project"] = request.sql_query_project
-                        updated = True
                     if updated:
                         r.metadata_json = json.dumps(meta)
                         r.updated_at = datetime.now(timezone.utc)
                         session.add(r)
                         await session.commit()
-                    conversation_project = (
-                        meta.get("sql_query_project") or ""
-                    ).strip() or None
         except Exception as e:
             logger.error("Error ensuring/updating conversation metadata in chat: %s", e)
     if conversation_owner_mismatch:
         raise HTTPException(status_code=404, detail="Conversation not found")
 
-    from src.runtime.sql_query_project_resolve import resolve_sql_query_project
+    # Project chats (``conversations.project_id``): the caller must still be
+    # allowed in the project on every turn (same rule as /v1/chat/stream).
+    from src.projects.workspace import project_for_turn
 
-    sql_project_resolved = resolve_sql_query_project(
-        request_project=request.sql_query_project,
-        conversation_project=conversation_project,
+    _, _project_access_err = await project_for_turn(
+        request.session_id, auth.user_row_id or user_id
     )
-    if sql_project_resolved:
-        logger.info(
-            "chat sql_query_project resolved=%s request=%s conversation=%s session=%s",
-            sql_project_resolved,
-            request.sql_query_project,
-            conversation_project,
-            request.session_id[:12],
-        )
-
-    _tenant_qm = (os.getenv("AION_DEFAULT_TENANT_ID") or "default").strip() or "default"
-    _project_access_err: str | None = None
-    try:
-        from src.runtime.query_memory_hooks import profile_has_memory_capability_by_slug
-        from src.runtime.sql_query_project_scope import verify_user_project_access
-
-        if sql_project_resolved and profile_has_memory_capability_by_slug(
-            request.profile
-        ):
-            _project_access_err = await verify_user_project_access(
-                project_slug=sql_project_resolved,
-                tenant_id=_tenant_qm,
-                user_id=user_id,
-                profile_slug=request.profile,
-            )
-    except Exception as access_exc:
-        logger.warning("sql project access check skipped: %s", access_exc)
 
     att = None
     if request.attachments:
@@ -992,7 +970,6 @@ async def chat(
                 web_search_restrict_hosts=normalize_web_search_restrict_hosts(
                     request.web_search_restrict_hosts
                 ),
-                sql_query_project=sql_project_resolved,
                 runtime=clamped,
             ):
                 yield {"event": "message", "data": json.dumps(chunk)}
@@ -1049,9 +1026,14 @@ def _uvicorn_reload_exclude_paths() -> list[str]:
     """
     from src.session_workspace import data_root
 
-    sessions = data_root() / "sessions"
-    sessions.mkdir(parents=True, exist_ok=True)
-    return [str(sessions.resolve())]
+    # Classic chats in data/sessions/, project chats (and project documents)
+    # in data/projects/ (PLAN_projects.md §5).
+    out = []
+    for name in ("sessions", "projects"):
+        folder = data_root() / name
+        folder.mkdir(parents=True, exist_ok=True)
+        out.append(str(folder.resolve()))
+    return out
 
 
 if __name__ == "__main__":

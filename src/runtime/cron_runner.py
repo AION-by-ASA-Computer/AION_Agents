@@ -1,4 +1,13 @@
-"""Execute scheduled jobs headless (no SSE)."""
+"""Execute scheduled jobs headless (no SSE).
+
+Each run is a regular chat turn of the job's creator, in the job's own
+conversation (``session_mode`` fixed) or a new one per run. A project job
+(``project_id``, projects phase 5) first re-checks that its creator may still
+run it (``src.projects.automations``): if not, the job is paused with a
+readable ``skipped`` run instead of running. Its conversations are created
+with ``project_id`` set, so they live in ``data/projects/<slug>/sessions/``,
+get the project context and appear among the creator's chats of the project.
+"""
 
 from __future__ import annotations
 
@@ -49,20 +58,29 @@ async def _ensure_conversation(
     profile_slug: str,
     job: Dict[str, Any],
 ) -> None:
+    """Create (or tag) the conversation of a run, refusing foreign ones.
+
+    Raises ``PermissionError``: ``session_not_owned`` when the conversation
+    (row or folder marker) belongs to another user, ``session_project_mismatch``
+    when it is not in the job's scope (a project chat for a personal job, a
+    classic chat or another project's chat for a project job): the project of
+    a chat never changes (``PLAN_projects.md`` §5.5).
+    """
     from datetime import datetime, timezone
 
     from src.data.engine import get_async_session_maker
     from src.data.models import Conversation
 
     job_name = (job.get("name") or "").strip() or f"Cron {conversation_id[:8]}"
-    sql_project = (job.get("sql_query_project") or "").strip() or None
+    # ``scheduled_jobs.sql_query_project`` is ignored since projects phase 4;
+    # the project of a run comes only from ``scheduled_jobs.project_id``.
+    project_id = job.get("project_id")
+    project_slug = (job.get("project_slug") or "").strip() or None
     meta = {
         "source": "scheduled_job",
         "cron_job_id": job.get("job_id"),
         "cron_job_name": job_name,
     }
-    if sql_project:
-        meta["sql_query_project"] = sql_project
 
     async with get_async_session_maker()() as session:
         existing = await session.get(Conversation, conversation_id)
@@ -72,6 +90,15 @@ async def _ensure_conversation(
         ):
             # Mai scrivere nella conversazione di un altro utente.
             raise PermissionError("session_not_owned")
+        if existing is not None and existing.project_id != project_id:
+            raise PermissionError("session_project_mismatch")
+        if project_id is not None and project_slug:
+            # Bind the session to the project folder before anything touches
+            # the disk (owner marker below, agent workspace later).
+            from src.session_workspace import bind_session_project, ensure_project_dirs
+
+            ensure_project_dirs(project_slug)
+            bind_session_project(conversation_id, project_slug)
         from src.api.ownership import (
             claim_session_owner_marker,
             read_session_owner_marker,
@@ -90,8 +117,6 @@ async def _ensure_conversation(
                     current["source"] = "scheduled_job"
                 current.setdefault("cron_job_id", job.get("job_id"))
                 current.setdefault("cron_job_name", job_name)
-                if sql_project:
-                    current["sql_query_project"] = sql_project
                 existing.metadata_json = json.dumps(current)
             except Exception:
                 pass
@@ -111,6 +136,7 @@ async def _ensure_conversation(
                 profile_slug=profile_slug,
                 title=job_name,
                 message_count=0,
+                project_id=project_id,
                 metadata_json=json.dumps(meta),
                 updated_at=datetime.now(timezone.utc),
             )
@@ -138,6 +164,16 @@ async def execute_job(job_id: str, *, trigger: str = "scheduler") -> Dict[str, A
     if not job.get("enabled") and trigger == "scheduler":
         return {"ok": False, "error": "job_disabled", "job_id": job_id}
 
+    # Project job: the creator must still have the project and the
+    # ``schedules`` permission (also for manual triggers), else pause it.
+    if job.get("project_id") is not None:
+        from src.projects.automations import job_denial_reason, pause_for
+
+        reason = await job_denial_reason(job)
+        if reason:
+            await pause_for(job_id, reason, record_run=True)
+            return {"ok": False, "error": reason, "job_id": job_id}
+
     lock = _job_lock(job_id)
     if lock.locked():
         logger.info("cron skip overlap job_id=%s", job_id[:8])
@@ -160,11 +196,10 @@ async def execute_job(job_id: str, *, trigger: str = "scheduler") -> Dict[str, A
                 profile_slug=profile,
                 job=job,
             )
-        except PermissionError:
-            logger.warning(
-                "cron job_id=%s refused: session belongs to another user", job_id[:8]
-            )
-            return {"ok": False, "error": "session_not_owned", "job_id": job_id}
+        except PermissionError as exc:
+            code = str(exc) or "session_not_owned"
+            logger.warning("cron job_id=%s refused: %s", job_id[:8], code)
+            return {"ok": False, "error": code, "job_id": job_id}
 
         run_id = await cron_db.insert_run_start(
             job_id,
@@ -228,7 +263,6 @@ async def execute_job(job_id: str, *, trigger: str = "scheduler") -> Dict[str, A
                 user_message_id=user_message_id,
                 assistant_message_id=assistant_message_id,
                 message_source="scheduled_trigger",
-                sql_query_project=(job.get("sql_query_project") or "").strip() or None,
             ):
                 event_data = {"event": "message", "data": json.dumps(chunk)}
                 run.history.append(event_data)

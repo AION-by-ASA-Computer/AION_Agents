@@ -50,7 +50,7 @@ interface IconConfig {
   iconClass: string;
 }
 
-function getFileIconConfig(item: {
+export function getFileIconConfig(item: {
   title?: string;
   savedPath?: string;
   language?: string;
@@ -206,6 +206,7 @@ export function ArtifactsPanel({
   onRefreshFiles,
   conversationId,
   token,
+  projectSection,
 }: {
   items: DockArtifactItem[];
   sessionFiles?: SessionFileRow[];
@@ -214,6 +215,11 @@ export function ArtifactsPanel({
   onRefreshFiles?: () => void;
   conversationId?: string;
   token?: string | null;
+  /**
+   * Rendered right under "File di sessione": in a project chat the
+   * "File di progetto" section (`ProjectFilesSection`), otherwise nothing.
+   */
+  projectSection?: React.ReactNode;
 }) {
   const t = useT();
 
@@ -425,6 +431,9 @@ export function ArtifactsPanel({
           {renderFolder("workspace", workspaceFiles)}
         </div>
       </div>
+
+      {/* Project files (project chats only) */}
+      {projectSection ? <div className="mt-6">{projectSection}</div> : null}
 
       {/* Generated Artifacts Section */}
       {filteredItems.length > 0 && (

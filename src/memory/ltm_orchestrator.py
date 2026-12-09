@@ -161,6 +161,7 @@ class LTMOrchestrator:
             active_project_slug=active_project,
             source_session_id=session_id,
             source_message_id=assistant_message_id or user_message_id,
+            source_profile=profile_slug,
         )
 
     def build_augmented_user_text(

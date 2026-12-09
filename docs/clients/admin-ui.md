@@ -207,20 +207,28 @@ Admins cannot read users' chats. There is no conversation viewer in the admin UI
 **Features:**
 - Manage cron jobs for the scheduled sending of prompts to the agent (requires `AION_CRON_ENABLED=1` in the backend).
 - Define cron expressions, time zones, associated profiles, and prompts to execute.
-- Bind each job to a dedicated **SQL QueryMemory project** — required for memory-enabled profiles (the `default` drawer is blocked at runtime to prevent cross-project contamination). The selected project is persisted on the job and written into the scheduled-job conversation metadata so the run is scope-bound exactly like a chat-ui turn.
+- The **Progetto** column shows the project a job runs in, or **Personale**
+  for jobs outside projects (see [Project automations](./projects.md#project-automations)).
+  Jobs created from the admin panel are always personal. A project job paused
+  because its creator lost access cannot be resumed (`409`) until the access
+  is back.
+- A job runs as its creator. A personal job uses the creator's personal memory and personal saved SQL queries; a project job runs inside its project (instructions, documents and project memory).
 - Monitor the outcome of the latest executions and view the history of each run as **metadata only** (status, timestamps, duration, error messages). Run output, assistant previews and the linked conversation stay private to the job owner.
 - For jobs created by users (`created_by != "admin"`), the API returns an empty `prompt` with `prompt_hidden: true`. Prompt and profile cannot be changed by admins; schedule, timezone, name, enable/disable and delete still can.
 - Admins cannot set `session_id`: every job runs in its own conversation, never inside an existing user chat.
 - Enable, disable, or force immediate execution of a job.
 
-### 9. Memory Management
+### 9. Projects
 
-**Path:** `/memory`
+**Path:** `/projects` (the former `/memory` page redirects here). Needs the `projects` admin permission.
 
 **Features:**
-- Manage **memory projects**: each project groups the shared memory of a team or topic (SQL QueryMemory and [Mnemos](../memory/mnemos.md) long-term memory notes).
-- Create, edit and delete projects.
-- Grant or revoke project access for individual users (members).
+- **Progetti** tab: every [project](./projects.md) of the tenant with owner, members, documents, storage, chats and last activity.
+- Create a project (the admin is its owner, the slug is derived from the name), rename it, delete it with everything it owns after typing its name.
+- Detail: add or remove members (active human users only), transfer the ownership, read the notes of the project memory and delete one (hard delete, for moderation).
+- **Impostazioni** tab: the per-tenant [limits](./projects.md#limits) (document size and count, storage, pages, members, `SOUL.md` length, allowed file types).
+
+A member also needs the **Progetti** chat permission from a group to open a project. Backed by `/admin/projects*` and `/admin/project-settings` (see [Projects API](./projects.md#api)). Saved SQL queries are personal and not shown here; super-admins can inspect them with `GET /admin/query-memory/queries?owner=&q=&limit=` (debug API, no page).
 
 ### 10. Logic Extension Hub (Plugins & Hooks)
 
@@ -455,7 +463,8 @@ admin-ui/
 │   ├── skills/             # Skill Management
 │   ├── hub/                # MCP Hub (marketplace and wizard)
 │   ├── schedules/          # Scheduled Cron Jobs
-│   ├── memory/             # Memory projects (QueryMemory + Mnemos)
+│   ├── projects/           # Projects and their members
+│   ├── memory/             # Redirect to /projects (former Memoria page)
 │   ├── security/           # Security Audit & Scans
 │   ├── system/             # Infrastructure integrity (System health)
 │   ├── first-setup/        # Initial setup wizard (LLM/embeddings/OCR probe)

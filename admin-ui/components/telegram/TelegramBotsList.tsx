@@ -2,7 +2,7 @@
 
 /**
  * "Assistants" section of the admin Telegram page: every bot created from the manager
- * bot, with owner, profile/project, state and the admin actions (suspend, resume,
+ * bot, with owner, profile, state and the admin actions (suspend, resume,
  * reassign after an ownership transfer, delete). Backed by `/admin/telegram/bots*`.
  */
 
@@ -27,7 +27,6 @@ type AdminBot = {
   status: "provisioning" | "active" | "suspended" | "error" | "deleted";
   last_error: string | null;
   profile_slug: string | null;
-  project_slug: string | null;
   owner: UserRef;
   pending_owner: { tg_user_id: number; linked_user: UserRef | null } | null;
   running: boolean;
@@ -102,7 +101,7 @@ export function TelegramBotsList({ t, notify, rev }: { t: T; notify: Notify; rev
     if (!bots) return [];
     if (!q) return bots;
     return bots.filter((b) =>
-      [b.username, b.name, b.owner.identifier, b.owner.display_name, b.profile_slug, b.project_slug]
+      [b.username, b.name, b.owner.identifier, b.owner.display_name, b.profile_slug]
         .filter(Boolean)
         .some((v) => String(v).toLowerCase().includes(q)),
     );
@@ -165,8 +164,6 @@ export function TelegramBotsList({ t, notify, rev }: { t: T; notify: Notify; rev
                   {b.owner.tg_username ? ` (@${b.owner.tg_username})` : ""}
                   {" · "}
                   {t(`${k}.profile`, { profile: b.profile_slug || "—" })}
-                  {" · "}
-                  {t(`${k}.project`, { project: b.project_slug || t(`${k}.none`) })}
                   {" · "}
                   {b.last_activity_at
                     ? t(`${k}.last_activity`, { when: shortWhen(toMs(b.last_activity_at)) })

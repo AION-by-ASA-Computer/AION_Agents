@@ -14,6 +14,7 @@ from .format import format_wake_block
 from .recall import recall, recall_across_scopes
 from .scope import (
     parse_scope_name,
+    usable_project_slug,
     resolve_scope_for_write,
     resolve_scopes_for_wake,
 )
@@ -84,7 +85,14 @@ class MnemosOrchestrator:
         confidence_source: Optional[str] = None,
         valid_from: Optional[datetime] = None,
         dedup: bool = True,
+        source_profile: Optional[str] = None,
+        author: Optional[str] = None,
     ) -> Dict[str, Any]:
+        """Write a note in the scope picked by ``scope_name`` (dedup + supersede).
+
+        ``author`` defaults to ``user_id`` (the user whose turn or request
+        produced the note); ``source_profile`` is the agent profile of the turn.
+        """
         scope = resolve_scope_for_write(
             tenant_id=tenant_id,
             user_id=user_id,
@@ -121,6 +129,8 @@ class MnemosOrchestrator:
             confidence=confidence,
             confidence_source=confidence_source,
             valid_from=valid_from or datetime.now(timezone.utc),
+            author=author or user_id,
+            source_profile=source_profile,
         )
         if supersede_hint:
             candidates = await store.find_supersede_candidates(
@@ -182,7 +192,13 @@ class MnemosOrchestrator:
         active_project_slug: Optional[str] = None,
         source_session_id: Optional[str] = None,
         source_message_id: Optional[str] = None,
+        source_profile: Optional[str] = None,
     ) -> int:
+        """Persist the notes of an extraction result; returns how many.
+
+        ``scope=project`` notes fall back to the user scope outside a project
+        chat (classic chats have no project since projects phase 4).
+        """
         if not data.get("should_persist"):
             return 0
         notes = data.get("notes") or []
@@ -200,7 +216,7 @@ class MnemosOrchestrator:
             if imp < _LTM_MIN_IMPORTANCE:
                 continue
             scope_name = parse_scope_name(str(raw.get("scope") or "user"))
-            if scope_name == "project" and not active_project_slug:
+            if scope_name == "project" and not usable_project_slug(active_project_slug):
                 scope_name = "user"
             conf = _parse_confidence(raw.get("confidence", 1.0))
             conf_src = str(raw.get("confidence_source") or "extraction")[:24]
@@ -220,6 +236,7 @@ class MnemosOrchestrator:
                     confidence=conf,
                     confidence_source=conf_src,
                     valid_from=valid_from,
+                    source_profile=source_profile,
                 )
                 saved += 1
             except Exception as e:

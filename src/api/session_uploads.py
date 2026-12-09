@@ -36,6 +36,11 @@ async def _owned_session_id(
         sid = normalize_session_id(session_id)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
+    # Project chats live under data/projects/<slug>/sessions/ (PLAN_projects.md
+    # §5): bind the session before the ownership marker or any file is touched.
+    from src.projects.sessions import prime_session_root
+
+    await prime_session_root(sid)
     uid = effective_user_id(auth, header_user_id=x_aion_user_id)
     await assert_conversation_access(
         sid, uid, allow_missing=write, claim_if_missing=write

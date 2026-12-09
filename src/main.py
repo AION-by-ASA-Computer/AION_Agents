@@ -298,11 +298,6 @@ def _aion_mcp_tool_run(
     prepared, preflight_err = prepare_mcp_tool_arguments(tool_name, kwargs)
     tool_input = prepared if preflight_err is None else kwargs
 
-    from .runtime.sql_query_project_scope import (
-        apply_sql_query_project_scope,
-        block_project_list_tool,
-    )
-
     if loop is None or loop.is_closed():
         return format_exception_for_tool(
             tool_name,
@@ -359,15 +354,6 @@ def _aion_mcp_tool_run(
     settlement_err = settle_tool_call(tool_name, kwargs)
     if settlement_err:
         return _emit_tool_outcome(is_error=True, body=settlement_err)
-
-    list_block = block_project_list_tool(tool_name, session_id)
-    if list_block:
-        return _emit_tool_outcome(is_error=True, body=list_block)
-
-    prepared = apply_sql_query_project_scope(
-        tool_name, prepared if preflight_err is None else kwargs, session_id=session_id
-    )
-    tool_input = prepared if preflight_err is None else kwargs
 
     loop.call_soon_threadsafe(
         tool_event_bus.put_event,
@@ -568,6 +554,9 @@ def _aion_mcp_tool_run(
                             sql_text=sql_text,
                             schemas=extract_schemas_from_sql(sql_text),
                             tables=extract_tables_from_sql(sql_text),
+                            # The server decides the database_key of a later
+                            # sql_memory_save (personal queries, projects phase 4).
+                            server=server_name,
                         )
                     from .runtime.sql_query_memory_context import (
                         increment_cache_hits_sync,
@@ -962,6 +951,9 @@ async def evict_session_agents(session_id: str) -> int:
         for key in stale:
             _AGENT_CACHE.pop(key, None)
     _purge_aion_mcp_tool_functions(sid)
+    from .runtime.mnemos_tools import forget_session_flags
+
+    forget_session_flags(sid)
     return len(stale)
 
 
@@ -1170,6 +1162,33 @@ def _skills_content_hash(skill_names: list) -> str:
     return hashlib.md5("|".join(pieces).encode()).hexdigest()[:16]
 
 
+async def _memory_forget_allowed(
+    user_id: str,
+    tenant_id: str,
+    project_slug: Optional[str],
+) -> bool:
+    """Should ``memory_forget`` be built for this chat (decision D9)?
+
+    ``project_slug`` is the workspace project of the chat
+    (``conversations.project_id``). Classic chat: yes, the user manages
+    their personal memory as before. Project chat: only for the project
+    owner (``src.projects.service.can_edit_project_memory``). Fails closed
+    (no tool) if the check itself fails.
+    """
+    from src.memory.mnemos.scope import usable_project_slug
+
+    try:
+        project = usable_project_slug(project_slug)
+        if not project:
+            return True
+        from src.projects.service import can_edit_project_memory
+
+        return await can_edit_project_memory(user_id, project, tenant_id)
+    except Exception as exc:
+        logger.warning("memory_forget permission check failed: %s", exc)
+        return False
+
+
 async def get_agent(
     profile_name: str = "aion_std",
     session_id: str = "default",
@@ -1181,11 +1200,20 @@ async def get_agent(
     llm_provider_name: Optional[str] = None,
 ):
     """
+    The project of the chat comes only from ``conversations.project_id``
+    (``prime_session_root``): it adds the project prompt and decides whether
+    ``memory_forget`` is exposed (D9, ``_memory_forget_allowed``).
+
     Agent Factory: Carica il profilo, le skill e i tool MCP dinamicamente.
     Con AION_AGENT_CACHE=1 riusa agente + tool discovery per la stessa tripletta
     (session_id, profilo, user_id) cosÃ¬ i worker MCP restano caldi e non si ripete il log di init.
     """
     build_t0 = time.perf_counter()
+    # Project chats live in data/projects/<slug>/sessions/<id>/ (PLAN_projects.md
+    # §5): bind the session before tools, MCP workers or the sandbox touch it.
+    from .projects.sessions import prime_session_root
+
+    workspace_slug = await prime_session_root(session_id)
     logger.info(
         "agent_build_start profile=%s session=%s user=%s",
         profile_name,
@@ -1241,6 +1269,35 @@ async def get_agent(
         profile = effective_private_profile(profile, owner_principal)
 
     skill_registry.reload_if_stale()
+
+    # Decision D9 (PLAN_projects.md): in a classic chat ``memory_forget`` works
+    # on the user's personal notes as always; in a project chat the shared
+    # project memory may be deleted only by the project owner, so the tool is
+    # built only for them. The chat's project comes from the request, else from
+    # the conversation metadata. The flag is part of the cache key, so a
+    # change of project or of ownership rebuilds the tools.
+    from .runtime.mnemos_tools import set_memory_forget_allowed
+
+    forget_allowed = await _memory_forget_allowed(user_id, tenant_id, workspace_slug)
+
+    # Project workspace chat: project section of the system prompt (name,
+    # read-only project/ context, SOUL.md, document list). Its hash is part of
+    # the cache key so an edit of SOUL.md or a new / ready document applies
+    # from the next turn (PLAN_projects.md §6).
+    project_prompt, project_prompt_sig = "", ""
+    if workspace_slug:
+        from .projects.documents import list_documents as _list_project_docs
+        from .projects.service import get_project as _get_project
+        from .projects.workspace import build_project_prompt
+
+        _wp = await _get_project(slug=workspace_slug, tenant_id=tenant_id)
+        if _wp is not None:
+            project_prompt, project_prompt_sig = build_project_prompt(
+                _wp.name or _wp.display_name,
+                _wp.slug,
+                await _list_project_docs(_wp.id),
+            )
+    set_memory_forget_allowed(session_id, user_id, forget_allowed)
 
     from src.runtime.user_language import load_user_ui_language
 
@@ -1299,6 +1356,7 @@ async def get_agent(
         f"{session_id}\0{profile.slug}\0{profile_sig}\0{user_id}\0{tenant_id}"
         f"\0{gen_cache_sig}\0{skills_hash}\0{skill_prompt_mode}\0{critical_sig}"
         f"\0{user_lang or ''}\0{resolved_agent_mode}\0{llm_provider_name or ''}"
+        f"\0fg:{int(forget_allowed)}\0prj:{workspace_slug or ''}:{project_prompt_sig}"
     )
     build_waiter: Optional[asyncio.Future] = None
     build_leader = False
@@ -1350,6 +1408,7 @@ async def get_agent(
             gen_kw=gen_kw,
             skill_prompt_mode=skill_prompt_mode,
             llm_provider_name=llm_provider_name,
+            project_prompt=project_prompt,
             phases={
                 "t0": build_t0,
                 "profile_ms": int(round((time.perf_counter() - build_t0) * 1000)),
@@ -1380,8 +1439,15 @@ async def _finish_get_agent_build(
     gen_kw: Dict[str, Any],
     skill_prompt_mode: str,
     llm_provider_name: Optional[str] = None,
+    project_prompt: str = "",
     phases: Optional[Dict[str, Any]] = None,
 ) -> Tuple[Any, str]:
+    """Build (or join the in-flight build of) the agent of ``get_agent``.
+
+    ``project_prompt``: project section of the system prompt for project
+    workspace chats (``src.projects.workspace.build_project_prompt``), empty
+    for classic chats.
+    """
     phases = phases or {}
     build_timings: Dict[str, Any] = {"list_tools_ms": {}, "wrapper_ms": 0}
     from src.runtime.tool_exposure import resident_mcp_servers
@@ -1471,13 +1537,12 @@ async def _finish_get_agent_build(
         native_sql_names = {
             "sql_memory_search",
             "sql_memory_save",
-            "sql_memory_list_projects",
             "sql_memory_list_saved",
         }
         mcp_sql_dupes = {
             "search_known_sql",
             "save_successful_sql",
-            "list_sql_projects",
+            "list_saved_sql",
             "mark_sql_query_successful",
         }
         has_native_sql = any(
@@ -1785,6 +1850,8 @@ async def _finish_get_agent_build(
         provider=_prompt_provider,
         model_id=_prompt_model,
     )
+    # Right after the profile's own instructions (PLAN_projects.md §6).
+    system_prompt += project_prompt
     if user_lang:
         from src.runtime.user_language import build_ui_language_prompt_section
 

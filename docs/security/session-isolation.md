@@ -25,16 +25,66 @@ flowchart LR
   Backend[FastAPI backend]
   Podman[Podman rootless]
   Container["aion/sandbox container"]
-  SessionVol["data/sessions/id/"]
+  SessionVol["session folder"]
+  ProjectVol["project context/ (SOUL.md, docs, derived)"]
   Backend -->|stdio MCP| Podman
   Podman --> Container
   SessionVol -->|bind mount RW| Container
+  ProjectVol -->|bind mount RO, project chats| Container
 ```
 
 - **One Podman container per chat session** for the `session_sandbox` MCP worker
 - Container lifecycle tied to `mcp_manager.release_session()` (end of conversation)
 - Subprocess tools (`sandbox_run_python_file`, pip, npm) run **inside** the container namespace
 - Host backend spawns other MCP servers (Prometheus, OCR, …) unchanged
+
+## Where a session lives
+
+| Chat | Session folder (read-write) | Also readable, never writable |
+|------|-----------------------------|-------------------------------|
+| Classic chat | `data/sessions/<session_id>/` | — |
+| Project chat | `data/projects/<slug>/sessions/<session_id>/` | `data/projects/<slug>/context/` (`SOUL.md`, `docs/`, `derived/`) |
+
+One resolver decides the folder (`src/session_workspace.py`). The backend
+reads `conversations.project_id` when it opens a chat
+(`src/projects/sessions.py`) and passes the result to every process started
+for the session: MCP workers and sandbox processes get `AION_SESSION_ROOT`,
+and project chats also get `AION_PROJECT_ROOT`. Chats outside projects behave
+exactly as before.
+
+The project context is **read only** for the chat:
+
+- The shared context lives in its own folder, `context/`, next to
+  `sessions/` (the members' chats). Only `context/` is ever exposed, so the
+  other members' chats are outside what the chat can see, whatever code the
+  agent runs.
+- The sandbox tools read it under the virtual prefix `project/`, for example
+  `project/docs/manual.pdf`. Writing tools refuse `project/`, and paths under
+  `project/` are limited to `SOUL.md`, `docs/` and `derived/`.
+- In the container backend `context/` (never the whole project folder) is
+  mounted at `/project` with `:ro`. Inside the container no path guard runs,
+  so the mount itself is the boundary. Only `/session` is writable.
+- In the subprocess backend `context/` is added to the read list of the
+  confinement (Landlock and Python guards), never to the write list.
+
+```text
+data/projects/<slug>/
+├── context/     mounted read-only, the only part a chat can see
+│   ├── SOUL.md
+│   ├── docs/
+│   └── derived/
+└── sessions/    one folder per chat, each mounted only in its own sandbox
+```
+
+Scripts find the project context through the `AION_PROJECT_ROOT` variable,
+which points to `context/`.
+
+:::note Do not replace `context/`
+The container bind-mounts the `context/` folder when the chat's sandbox
+starts. Code must change files **inside** it (for example `os.replace` of a
+file, or swapping a sub-folder), never delete and recreate `context/`
+itself: running sandboxes would keep seeing the old, deleted folder.
+:::
 
 ## Backends
 

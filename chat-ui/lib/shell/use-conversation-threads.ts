@@ -86,16 +86,12 @@ export function useConversationThreads() {
     [userId, token, refreshThreads],
   );
 
-  const chatHomeHref = useMemo(() => {
-    if (currentId) return `/c/${currentId}`;
-    if (threads[0]?.id) return `/c/${threads[0].id}`;
-    return "/";
-  }, [currentId, threads]);
-
   const activeSection = useMemo(() => {
     if (pathname.startsWith("/integrations")) return "integrations" as const;
     if (pathname.startsWith("/schedules")) return "schedules" as const;
     if (pathname.startsWith("/profiles")) return "profiles" as const;
+    // Project workspaces: the list and every project page (PLAN_projects.md).
+    if (pathname.startsWith("/projects")) return "projects" as const;
     return "chat" as const;
   }, [pathname]);
 
@@ -106,7 +102,6 @@ export function useConversationThreads() {
       threads,
       currentId,
       activeSection,
-      chatHomeHref,
       refreshThreads,
       handleSelectConversation,
       handleDeleteConversation,
@@ -119,7 +114,6 @@ export function useConversationThreads() {
       threads,
       currentId,
       activeSection,
-      chatHomeHref,
       refreshThreads,
       handleSelectConversation,
       handleDeleteConversation,

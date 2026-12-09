@@ -34,6 +34,8 @@ _LTM_NOTE_OPTIONAL_COLS: tuple[tuple[str, str], ...] = (
     ("valid_to", "DATETIME"),
     ("last_recalled_at", "DATETIME"),
     ("recall_count", "INTEGER NOT NULL DEFAULT 0"),
+    ("author", "VARCHAR(256)"),
+    ("source_profile", "VARCHAR(128)"),
 )
 
 
@@ -233,7 +235,14 @@ async def insert_note(
     confidence_source: Optional[str] = None,
     valid_from: Optional[datetime] = None,
     session: Optional[AsyncSession] = None,
+    author: Optional[str] = None,
+    source_profile: Optional[str] = None,
 ) -> LtmNote:
+    """Insert one active note at the next ``seq`` of ``scope`` (+ FTS row).
+
+    ``author`` / ``source_profile``: who wrote the note and with which agent
+    profile (shown in the shared project memory).
+    """
     await ensure_ltm_schema()
     body = _clamp_content(content)
     if len(body) < 3:
@@ -255,6 +264,8 @@ async def insert_note(
             status="active",
             source_session_id=source_session_id,
             source_message_id=source_message_id,
+            author=(author or None) and str(author)[:256],
+            source_profile=(source_profile or None) and str(source_profile)[:128],
             embedding=emb,
             confidence=conf,
             confidence_source=confidence_source,
@@ -533,6 +544,45 @@ async def forget_note(note_id: int, *, hard: bool = False) -> bool:
             await invalidate_digests_covering(session, scope, note.seq)
         await session.commit()
         return True
+
+
+async def delete_scope(scope: MemoryScope) -> int:
+    """Hard-delete every note (FTS rows included) and digest of one scope.
+
+    Used when the owner of the scope disappears, e.g. a deleted project
+    (``src.projects.service.delete_project``): Mnemos notes have no FK to the
+    ``projects`` table. Returns the number of deleted notes.
+    """
+    from sqlalchemy import delete as sa_delete
+
+    tid, st, sk = scope.as_tuple()
+    async with get_async_session_maker()() as session:
+        ids = (
+            (
+                await session.execute(
+                    select(LtmNote.id).where(
+                        LtmNote.tenant_id == tid,
+                        LtmNote.scope_type == st,
+                        LtmNote.scope_key == sk,
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for note_id in ids:
+            await fts_delete(session, note_id)
+        if ids:
+            await session.execute(sa_delete(LtmNote).where(LtmNote.id.in_(ids)))
+        await session.execute(
+            sa_delete(LtmDigest).where(
+                LtmDigest.tenant_id == tid,
+                LtmDigest.scope_type == st,
+                LtmDigest.scope_key == sk,
+            )
+        )
+        await session.commit()
+        return len(ids)
 
 
 async def touch_recall_stats(note_ids: List[int]) -> None:

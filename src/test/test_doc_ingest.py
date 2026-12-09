@@ -341,3 +341,54 @@ async def test_invalid_inputs_return_structured_errors(
         sample_pdf, session_root, first_page=PAGE_COUNT + 5, budget_sec=600
     )
     assert out_of_range["error"] == "empty_range"
+
+
+@pytest.mark.asyncio
+async def test_strips_nul_bytes_and_supports_project_path_prefix(tmp_path, monkeypatch):
+    from reportlab.lib.pagesizes import A4
+    from reportlab.pdfgen import canvas
+
+    pdf_path = tmp_path / "spec.pdf"
+    c = canvas.Canvas(str(pdf_path), pagesize=A4)
+    c.drawString(72, 750, "200Gbps ConnectX-7 NIC")
+    c.showPage()
+    c.save()
+
+    import pymupdf
+
+    orig_open = pymupdf.open
+
+    class _FakePage:
+        def __init__(self, real_page):
+            self._real = real_page
+
+        def get_text(self, mode="text"):
+            return "200Gbps ConnectX\x007 NIC\n" + ("x" * 80)
+
+    class _FakeDoc:
+        def __init__(self, real_doc):
+            self._real = real_doc
+            self.page_count = real_doc.page_count
+            self.metadata = real_doc.metadata
+
+        def load_page(self, idx):
+            return _FakePage(self._real.load_page(idx))
+
+        def close(self):
+            self._real.close()
+
+    monkeypatch.setattr(pymupdf, "open", lambda path: _FakeDoc(orig_open(path)))
+
+    out_root = tmp_path / "context"
+    manifest = await ingest_document(
+        pdf_path, out_root, budget_sec=600, path_prefix="project/"
+    )
+    assert manifest["ok"] is True
+    assert manifest["root"] == "project/derived/docs/spec"
+    assert manifest["page_file_pattern"] == "project/derived/docs/spec/pages/pNNNN.txt"
+    assert "relative_root='project'" in manifest["grep_hint"]
+    page_text = (
+        out_root / "derived" / "docs" / "spec" / "pages" / "p0001.txt"
+    ).read_text(encoding="utf-8")
+    assert "\x00" not in page_text
+    assert "ConnectX7 NIC" in page_text

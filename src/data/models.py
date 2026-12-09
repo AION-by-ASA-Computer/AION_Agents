@@ -152,8 +152,14 @@ class ChatFolder(Base):
     memory or profile (that is what ``Project`` is for). Conversations point
     to a folder via ``Conversation.folder_id``; ``NULL`` means "no folder"
     (the default for new chats, channel chats and every pre-existing chat).
-    Managed by the ``/chat-ui/folders`` endpoints in ``src/api/chat_ui.py``;
+    Managed by the ``/chat-ui/folders`` endpoints in ``src/api/chat_folders.py``;
     see ``docs/clients/chat-folders.md``.
+
+    ``project_id`` scopes the folder: ``NULL`` = a folder of the user's
+    classic chats (sidebar "Chat" section), otherwise a folder of the user's
+    own chats inside that project workspace (``/v1/projects/<slug>/folders``,
+    migration ``r6o7u8m046``). A chat can only go in a folder of its own
+    scope, and folders never nest (one level).
     """
 
     __tablename__ = "chat_folders"
@@ -164,6 +170,12 @@ class ChatFolder(Base):
     # Same identity space as ``Conversation.user_id`` (chat user id, not users.id).
     user_id: Mapped[str] = mapped_column(String(256), nullable=False)
     name: Mapped[str] = mapped_column(String(128), nullable=False)
+    # Project workspace of the folder; NULL = classic (project-less) chats.
+    # Deleting the project deletes its folders (also done explicitly by
+    # ``src.projects.service.delete_project``, SQLite may run without FKs).
+    project_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=True
+    )
     # Manual ordering in the sidebar (ascending); new folders go last.
     position: Mapped[int] = mapped_column(
         Integer, default=0, server_default="0", nullable=False
@@ -176,11 +188,20 @@ class ChatFolder(Base):
     )
 
     __table_args__ = (
-        # Two folders with the same name would be indistinguishable in the sidebar.
+        # Two folders with the same name in the same place would be
+        # indistinguishable in the sidebar. The scope includes the project, so
+        # "Drafts" can exist once per project. NULL project_ids are distinct
+        # for the DB: the API checks project-less duplicates itself
+        # (``_name_taken`` in ``src/api/chat_folders.py``, case-insensitive).
         UniqueConstraint(
-            "tenant_id", "user_id", "name", name="uq_chat_folders_tenant_user_name"
+            "tenant_id",
+            "user_id",
+            "project_id",
+            "name",
+            name="uq_chat_folders_scope_name",
         ),
         Index("ix_chat_folders_tenant_user", "tenant_id", "user_id"),
+        Index("ix_chat_folders_project_id", "project_id"),
     )
 
 
@@ -476,6 +497,17 @@ class TenantQueryMemorySettings(Base):
 
 
 class Project(Base):
+    """A project: shared workspace owned by a user (``PLAN_projects.md``).
+
+    Born as the SQL QueryMemory drawer; phase 0 (migration ``q5n6t7l045``)
+    added the workspace fields and phase 6 (``w1t2z3r051``) dropped the
+    legacy ones. ``slug`` is immutable: it names the project folder
+    ``data/projects/<slug>/`` and the Mnemos scope ``project:<slug>``.
+    ``owner_user_id`` holds the owner's ``users.id``; ``created_by`` keeps
+    the creator's identifier string (audit only). Members live in
+    ``project_members``.
+    """
+
     __tablename__ = "projects"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -483,15 +515,19 @@ class Project(Base):
         String(64), nullable=False, default="default"
     )
     slug: Mapped[str] = mapped_column(String(128), nullable=False)
-    display_name: Mapped[str] = mapped_column(String(256), nullable=False)
+    # Display name. Nullable only for databases created before phase 6;
+    # the API always sets it.
+    name: Mapped[Optional[str]] = mapped_column(String(256), nullable=True)
+    owner_user_id: Mapped[Optional[str]] = mapped_column(
+        String(64), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    updated_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    archived_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     description: Mapped[Optional[str]] = mapped_column(Text)
-    datasource_key: Mapped[Optional[str]] = mapped_column(
-        String(128), nullable=True, default="default"
-    )
-    profile_slug: Mapped[Optional[str]] = mapped_column(String(256))
-    scope_mode: Mapped[str] = mapped_column(
-        String(16), default="inherit", server_default="inherit"
-    )
     created_by: Mapped[Optional[str]] = mapped_column(String(256))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
@@ -501,35 +537,148 @@ class Project(Base):
         UniqueConstraint("tenant_id", "slug", name="uq_projects_tenant_slug"),
     )
 
-    members: Mapped[list["SqlQueryProjectMember"]] = relationship(
-        "SqlQueryProjectMember",
+    workspace_members: Mapped[list["ProjectMember"]] = relationship(
+        "ProjectMember",
         back_populates="project",
         cascade="all, delete-orphan",
     )
 
 
-class SqlQueryProjectMember(Base):
-    __tablename__ = "sql_query_project_members"
+class ProjectMember(Base):
+    """Membership of a user in a project (role ``owner`` or ``member``).
+
+    Source of truth since phase 0 of ``PLAN_projects.md``; replaces the
+    legacy ``sql_query_project_members`` (free-text identifiers, never
+    validated), which is no longer written and is dropped in phase 6.
+    Read and written only through ``src/projects/service.py``.
+    """
+
+    __tablename__ = "project_members"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     project_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
     )
-    user_identifier: Mapped[str] = mapped_column(String(256), nullable=False)
+    user_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
     role: Mapped[str] = mapped_column(
         String(16), nullable=False, default="member", server_default="member"
     )
-    invited_by: Mapped[Optional[str]] = mapped_column(String(256))
-    created_at: Mapped[datetime] = mapped_column(
+    # ``users.id`` of who added the member (``None`` = system / migration).
+    added_by: Mapped[Optional[str]] = mapped_column(String(64))
+    added_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
 
-    project: Mapped["Project"] = relationship("Project", back_populates="members")
+    project: Mapped["Project"] = relationship(
+        "Project", back_populates="workspace_members"
+    )
+
+    __table_args__ = (
+        UniqueConstraint("project_id", "user_id", name="uq_project_member"),
+    )
+
+
+class ProjectSettings(Base):
+    """Per-tenant project limits (``PLAN_projects.md`` §10b).
+
+    Edited only from the admin panel (no env vars, so changes apply without
+    a restart); read through ``src.projects.settings`` with a short cache.
+    A missing row means "defaults" (the column defaults below).
+    """
+
+    __tablename__ = "project_settings"
+
+    tenant_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    max_document_mb: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=50, server_default="50"
+    )
+    max_documents: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=200, server_default="200"
+    )
+    max_storage_mb: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1024, server_default="1024"
+    )
+    max_pages: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1000, server_default="1000"
+    )
+    # JSON list of allowed file extensions; ``NULL`` = the built-in default list.
+    allowed_types: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    max_members: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=100, server_default="100"
+    )
+    max_soul_chars: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=12000, server_default="12000"
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class ProjectDocument(Base):
+    """A context document of a project (``PLAN_projects.md`` §4, phase 3).
+
+    Uploaded only by the project owner from the project page; every member's
+    chat sees it. The file lives in
+    ``data/projects/<slug>/context/docs/<stored_name>`` and its extracted text
+    in ``context/derived/docs/<derived_slug>/pages/pNNNN.txt``, both readable
+    by the sandbox under ``project/``. Written only through
+    ``src/projects/documents.py``.
+    """
+
+    __tablename__ = "project_documents"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    project_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    # Name shown to people (as uploaded, possibly with " (2)" on clashes).
+    original_name: Mapped[str] = mapped_column(String(512), nullable=False)
+    # Safe file name in ``context/docs/`` (``[A-Za-z0-9._-]``, unique per project).
+    stored_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    # Folder of the extracted text in ``context/derived/docs/`` (unique per project).
+    derived_slug: Mapped[str] = mapped_column(String(128), nullable=False)
+    mime: Mapped[Optional[str]] = mapped_column(String(128))
+    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # Content hash: the same file cannot be uploaded twice in a project.
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    # ``processing`` | ``ready`` | ``failed`` (text extraction state).
+    status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="processing", server_default="processing"
+    )
+    # Extracted text units (PDF pages, slides, sheets, text parts); NULL until ready.
+    page_count: Mapped[Optional[int]] = mapped_column(Integer)
+    # Pages of the source when known (PDF): > page_count when the limit cut it.
+    pages_total: Mapped[Optional[int]] = mapped_column(Integer)
+    # Pages / parts written so far by a running extraction (progress).
+    pages_done: Mapped[Optional[int]] = mapped_column(Integer)
+    # Short reason when ``failed``, or a note when ``ready`` with caveats.
+    error: Mapped[Optional[str]] = mapped_column(Text)
+    uploaded_by: Mapped[Optional[str]] = mapped_column(
+        String(64), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    uploaded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    processed_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     __table_args__ = (
         UniqueConstraint(
-            "project_id", "user_identifier", name="uq_sql_query_project_member"
+            "project_id", "stored_name", name="uq_project_doc_stored_name"
         ),
+        UniqueConstraint(
+            "project_id", "derived_slug", name="uq_project_doc_derived_slug"
+        ),
+        UniqueConstraint("project_id", "sha256", name="uq_project_doc_sha256"),
     )
 
 
@@ -537,14 +686,19 @@ class CachedSqlQuery(Base):
     __tablename__ = "cached_sql_queries"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    project_id: Mapped[int] = mapped_column(
-        Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
-    )
+    # Saved SQL queries are personal (projects phase 4): no project link.
     tenant_id: Mapped[str] = mapped_column(
         String(64), nullable=False, default="default"
     )
     user_id: Mapped[Optional[str]] = mapped_column(String(256))
+    # Owner of the query: sanitised chat identifier (same key as the Mnemos
+    # ``user:<id>`` scope, works without login too).
     user_scope_key: Mapped[str] = mapped_column(String(256), nullable=False)
+    # ``users.id`` of the owner when the identity has a row, and the database
+    # the query ran on (``<mcp server>:<host>/<db>``; NULL = unknown, rows
+    # migrated from the old model).
+    owner_user_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    database_key: Mapped[Optional[str]] = mapped_column(String(256), nullable=True)
     user_request: Mapped[str] = mapped_column(Text, nullable=False)
     sql_text: Mapped[str] = mapped_column(Text, nullable=False)
     sql_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
@@ -564,12 +718,15 @@ class CachedSqlQuery(Base):
     )
 
     __table_args__ = (
+        # One row per owner, database and SQL shape (migration t8q9w0o048).
         UniqueConstraint(
-            "project_id",
+            "tenant_id",
             "user_scope_key",
+            "database_key",
             "sql_fingerprint",
-            name="uq_cached_sql_project_scope_fp",
+            name="uq_cached_sql_owner_db_fp",
         ),
+        Index("ix_cached_sql_queries_owner", "tenant_id", "user_scope_key"),
     )
 
 
@@ -592,6 +749,12 @@ class LtmNote(Base):
     )
     source_session_id: Mapped[Optional[str]] = mapped_column(String(64))
     source_message_id: Mapped[Optional[str]] = mapped_column(String(64))
+    # Who wrote the note (chat identifier of the user whose turn produced it,
+    # or who added it by hand) and the agent profile of that turn. Shown in
+    # the shared project memory (projects phase 4, migration u9r0x1p049);
+    # NULL for notes written before.
+    author: Mapped[Optional[str]] = mapped_column(String(256), nullable=True)
+    source_profile: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
     embedding: Mapped[Optional[bytes]] = mapped_column(LargeBinary, nullable=True)
     confidence: Mapped[float] = mapped_column(Float, nullable=False, default=1.0)
     confidence_source: Mapped[Optional[str]] = mapped_column(String(24))
@@ -654,10 +817,6 @@ class LtmDigest(Base):
             name="uq_ltm_digests_scope_range",
         ),
     )
-
-
-# Backward-compatible alias for SQL QueryMemory imports
-SqlQueryProject = Project
 
 
 class TrustedPath(Base):
@@ -850,7 +1009,21 @@ class ScheduledJob(Base):
         String(16), nullable=False, default="fixed"
     )
     session_id: Mapped[Optional[str]] = mapped_column(String(128))
-    sql_query_project: Mapped[Optional[str]] = mapped_column(String(128))
+    # Project workspace of the job (projects phase 5, migration v0s1y2q050):
+    # NULL = personal job (sidebar "Automazioni", personal memory only);
+    # otherwise the job runs inside that project (its chats, SOUL.md,
+    # documents and project memory). Fixed at creation, like a chat's project.
+    # Still private to its creator. Deleted with the project.
+    project_id: Mapped[Optional[int]] = mapped_column(
+        Integer,
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    # Why the system paused the job (stable code, e.g. ``project_access_lost``
+    # when the creator left the project or lost a permission); NULL when the
+    # job is enabled or was paused by hand. Cleared when the job is resumed.
+    pause_reason: Mapped[Optional[str]] = mapped_column(String(64))
     enabled: Mapped[bool] = mapped_column(
         Boolean, default=True, nullable=False, index=True
     )

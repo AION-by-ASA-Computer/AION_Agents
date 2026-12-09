@@ -93,7 +93,7 @@ async def test_build_turn_context_minimal(monkeypatch):
         turn_attachments=None,
         message_source="user_input",
         effective_agent_mode="chat",
-        sql_query_project=None,
+        project_slug=None,
         plan_execution_task_id=None,
         user_message_id="u-1",
         assistant_message_id="a-1",
@@ -103,7 +103,8 @@ async def test_build_turn_context_minimal(monkeypatch):
     assert isinstance(ctx, TurnContext)
     assert ctx.augmented_user == "augmented hello"
     assert ctx.effective_agent_mode == "chat"
-    assert ctx.qm_project == "default"
+    # Classic chat: no project (projects phase 4, no "default" fallback).
+    assert ctx.project_slug is None
     assert len(ctx.messages) >= 2
     assert ctx.context_stats["message_count"] == len(ctx.messages)
     assert any(e.get("type") == "context_budget" for e in emitted)
@@ -116,7 +117,7 @@ def test_turn_context_dataclass_fields():
         context_stats={"total": 0, "message_count": 0},
         augmented_user="x",
         prompt_inject_layers=[],
-        qm_project="default",
+        project_slug=None,
         qm_profile_slug="aion_std",
         effective_agent_mode="chat",
     )
@@ -204,7 +205,7 @@ async def test_build_turn_context_clears_loaded_skills_on_fresh_start(
         turn_attachments=None,
         message_source="user_input",
         effective_agent_mode="chat",
-        sql_query_project=None,
+        project_slug=None,
         plan_execution_task_id=None,
         user_message_id="u-1",
         assistant_message_id="a-1",
@@ -237,7 +238,7 @@ async def test_build_turn_context_compact_mode(monkeypatch):
         turn_attachments=None,
         message_source="user_input",
         effective_agent_mode="chat",
-        sql_query_project=None,
+        project_slug=None,
         plan_execution_task_id=None,
         user_message_id="u-1",
         assistant_message_id="a-1",

@@ -140,10 +140,10 @@ Slash commands (e.g. `/help`, `/clear`, `/compact`, `/ttc`) are managed by the `
 #### 1. **Wake + memory inject (pre-turn)**
 ```python
 wake = await ltm_orchestrator.wake_up(self.conversation_id)
-# pre_turn hooks: SQL QueryMemory for the active project (sql_query_project)
+# pre_turn hooks: the user's saved SQL queries (databases of the active profile)
 augmented_user = ltm_orchestrator.build_augmented_user_text(augmented_user, "", wake)
 ```
-**Why:** `wake_up` provides a compact summary of the most relevant Mnemos notes for the user and the active project. The `pre_turn` hooks inject validated SQL caches for the **active project** (same slug as the QueryMemory drawer); navigation lessons for that project are Mnemos notes, recalled by the wake-up or on demand with `memory_recall`. `retrieve_context()` remains available but is not on the hot path.
+**Why:** `wake_up` provides a compact summary of the most relevant Mnemos notes for the user and, in a project chat, for the chat's project (`conversations.project_id`; classic chats have no project memory). The `pre_turn` hooks inject the user's own validated SQL queries for the databases the active profile reaches (SQL QueryMemory is personal, per user and database); navigation lessons are Mnemos notes, recalled by the wake-up or on demand with `memory_recall`. `retrieve_context()` remains available but is not on the hot path.
 
 #### 2. **STM window**
 ```python

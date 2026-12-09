@@ -5,17 +5,17 @@ import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  ArrowUpRight,
+  CalendarClock,
   Check,
   ChevronRight,
   Clock,
   UserRound,
   Edit3,
   Folder,
-  FolderInput,
   FolderMinus,
   FolderOpen,
   FolderPlus,
-  Folders,
   MessageSquare,
   MessageSquarePlus,
   MessageSquareQuote,
@@ -27,6 +27,7 @@ import {
   Star,
   Trash2,
   X,
+  FolderKanban,
 } from "lucide-react";
 
 import {
@@ -37,8 +38,16 @@ import {
   type ConversationSummary,
   type SideThreadSummary,
 } from "@/lib/api/aion";
+import { ProjectsError, type Project } from "@/lib/api/projects";
 import type { ShellSection } from "@/lib/shell/use-conversation-threads";
 import { useChatFolders } from "@/lib/shell/use-chat-folders";
+import {
+  RECENT_PROJECTS,
+  useSidebarProjects,
+  type ProjectTreeOps,
+  type SidebarProjectContent,
+  type SidebarProjectsApi,
+} from "@/lib/shell/use-sidebar-projects";
 import { useCollapsedSections, type SidebarSectionId } from "@/lib/shell/use-collapsed-sections";
 import { cn } from "@/lib/cn";
 import { ChatBrand } from "../brand/ChatBrand";
@@ -48,23 +57,37 @@ import { SidebarProfileMenu } from "./SidebarProfileMenu";
 import { useStoredToken } from "@/lib/auth/use-stored-auth";
 import { useCurrentUser } from "@/lib/auth/current-user";
 import { useT } from "@/lib/i18n/use-t";
-import { usePathname } from "next/navigation";
 import { randomUUID } from "@/lib/uuid";
 
 function isFavorite(c: ConversationSummary) {
   return c.metadata?.favorite === true || c.metadata?.favorite === "true";
 }
 
-/** DataTransfer type of a dragged sidebar chat (its id); folders and "Recent" accept only this. */
+/**
+ * DataTransfer type of a dragged classic chat (its id). Project chats use
+ * `projectDragMime(slug)`: a drop zone only reacts to chats of its own scope,
+ * so a chat can never be dropped into another project or out of its project
+ * (the type is readable during `dragover`, the data is not).
+ */
 const DRAG_MIME = "application/x-aion-conversation";
 
-function isChatDrag(e: React.DragEvent): boolean {
-  return Array.from(e.dataTransfer.types).includes(DRAG_MIME);
+/** Drag type of the chats of one project (slugs are lowercase, MIME-safe). */
+function projectDragMime(slug: string): string {
+  return `application/x-aion-project-conversation-${slug}`;
 }
 
-/** Maps a folder API error code to a translated, user-facing message. */
+/** Drop-zone key of the "Chat" section root (classic chats without folder). */
+const CHAT_ROOT_KEY = "chat-root";
+/** Drop-zone key of a project root (its chats without folder). */
+const projectRootKey = (slug: string) => `project:${slug}`;
+
+function isDragOf(e: React.DragEvent, mime: string): boolean {
+  return Array.from(e.dataTransfer.types).includes(mime);
+}
+
+/** Maps a folder API error code (classic or project folders) to a translated message. */
 function folderErrorMessage(err: unknown, t: ReturnType<typeof useT>): string {
-  const code = err instanceof ChatFolderError ? err.code : "";
+  const code = err instanceof ChatFolderError || err instanceof ProjectsError ? err.code : "";
   if (code === "folder_name_taken") return t("sidebar.folders.name_taken");
   if (code === "folder_name_too_long") return t("sidebar.folders.name_too_long");
   if (code === "folder_limit_reached") return t("sidebar.folders.limit_reached");
@@ -72,33 +95,38 @@ function folderErrorMessage(err: unknown, t: ReturnType<typeof useT>): string {
 }
 
 /**
- * Drop-target props for a folder header or the "Recent" section.
+ * Drop-target props for a folder header, the "Chat" section or a project.
  *
- * `target` is the folder id, or null for "no folder". The highlight is driven
- * by `dropTarget` in ThreadSidebar; `dragleave` ignores moves between children.
+ * `key` identifies the zone for the highlight (`dropTarget` in
+ * ThreadSidebar); `mime` is the drag type it accepts. Zones nest (folders
+ * inside "Chat" or inside a project), so events stop at the innermost zone;
+ * `dragleave` ignores moves between children.
  */
 function dropZoneProps(
-  target: string | null,
-  setDropTarget: (v: string | null | undefined) => void,
-  onDropChat: (convId: string, target: string | null) => void,
+  key: string,
+  mime: string,
+  setDropTarget: (v: string | undefined) => void,
+  onDropChat: (convId: string) => void,
 ) {
   return {
     onDragOver: (e: React.DragEvent) => {
-      if (!isChatDrag(e)) return;
+      if (!isDragOf(e, mime)) return;
       e.preventDefault(); // required to allow the drop
+      e.stopPropagation(); // the innermost zone wins
       e.dataTransfer.dropEffect = "move";
-      setDropTarget(target);
+      setDropTarget(key);
     },
     onDragLeave: (e: React.DragEvent) => {
       if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
       setDropTarget(undefined);
     },
     onDrop: (e: React.DragEvent) => {
-      if (!isChatDrag(e)) return;
+      if (!isDragOf(e, mime)) return;
       e.preventDefault();
+      e.stopPropagation();
       setDropTarget(undefined);
-      const convId = e.dataTransfer.getData(DRAG_MIME);
-      if (convId) onDropChat(convId, target);
+      const convId = e.dataTransfer.getData(mime);
+      if (convId) onDropChat(convId);
     },
   };
 }
@@ -113,7 +141,6 @@ export function ThreadSidebar({
   onRenameConversation,
   onToggleFavorite,
   activeSection = "chat",
-  chatHomeHref = "/",
   isCollapsed = false,
   onToggleCollapse,
 }: {
@@ -126,34 +153,42 @@ export function ThreadSidebar({
   onRenameConversation?: (id: string, newTitle: string) => void;
   onToggleFavorite?: (id: string, isFav: boolean) => void;
   activeSection?: ShellSection;
-  chatHomeHref?: string;
   isCollapsed?: boolean;
   onToggleCollapse?: () => void;
 }) {
   const router = useRouter();
-  const pathname = usePathname();
   const token = useStoredToken();
   const isLoggedIn = Boolean(token);
   const t = useT();
-
 
   const [searchQuery, setSearchQuery] = useState("");
   /** Parent of the open conversation when it is a side thread (to expand it in the list). */
   const [parentLookup, setParentLookup] = useState<{ id: string; parentId: string | null } | null>(null);
 
-  // Sidebar folders: list, lazily loaded contents and optimistic moves.
+  // Account data comes from the shared current-user context (one /auth/me
+  // fetch for the whole app, reloaded on "aion-profile-updated").
+  const { user: me, isAdmin, hasFeature } = useCurrentUser();
+
+  // Sidebar folders of classic chats: list, lazily loaded contents and optimistic moves.
   const chatFolders = useChatFolders({ userId, token, items, onRefresh });
   const { folders, folderOf, allConversations } = chatFolders;
-  /** Chat being dragged (to reveal the "Recent" drop zone while dragging out of a folder). */
+  // "Progetti" section: most recent projects with their chats and folders.
+  const sidebarProjects = useSidebarProjects({
+    userId,
+    token,
+    enabled: hasFeature("projects"),
+    items,
+  });
+  /** Chat being dragged (to reveal the "Chat" drop hint while dragging out of a folder). */
   const [draggingId, setDraggingId] = useState<string | null>(null);
-  /** Highlighted drop zone: folder id, null = "Recent", undefined = none. */
-  const [dropTarget, setDropTarget] = useState<string | null | undefined>(undefined);
+  /** Highlighted drop zone key (folder id, CHAT_ROOT_KEY, project root), undefined = none. */
+  const [dropTarget, setDropTarget] = useState<string | undefined>(undefined);
   const [folderError, setFolderError] = useState<string | null>(null);
   const [creatingFolder, setCreatingFolder] = useState(false);
-  /** Favorites / Folders / Recent collapsed state, remembered per browser. */
+  /** Favorites / Progetti / Chat collapsed state, remembered per browser. */
   const sections = useCollapsedSections();
 
-  /** Shared by drag & drop and the "Move to folder" menu; errors show under the Folders header. */
+  /** Shared by drag & drop and the "Cartella" menu; errors show under the "Chat" header. */
   const moveChat = useCallback(
     (convId: string, target: string | null) => {
       const conv = allConversations.find((c) => c.id === convId);
@@ -171,17 +206,19 @@ export function ThreadSidebar({
   // enough: a successful drop moves the chat optimistically to another
   // section, React unmounts the dragged row and its `dragend` never fires,
   // leaving `draggingId` set (the "drop here" hint stayed visible).
+  // Capture phase (`true`): the drop zones call `stopPropagation()` on
+  // `drop`, so a bubbling window listener would never see the event.
   useEffect(() => {
     if (!draggingId) return;
     const reset = () => {
       setDraggingId(null);
       setDropTarget(undefined);
     };
-    window.addEventListener("drop", reset);
-    window.addEventListener("dragend", reset);
+    window.addEventListener("drop", reset, true);
+    window.addEventListener("dragend", reset, true);
     return () => {
-      window.removeEventListener("drop", reset);
-      window.removeEventListener("dragend", reset);
+      window.removeEventListener("drop", reset, true);
+      window.removeEventListener("dragend", reset, true);
     };
   }, [draggingId]);
 
@@ -208,26 +245,21 @@ export function ThreadSidebar({
     };
   }, [currentId, currentIsTopLevel, hasThreads, userId, token]);
   const activeParentId = parentLookup?.id === currentId ? parentLookup.parentId : null;
-  // Account data comes from the shared current-user context (one /auth/me
-  // fetch for the whole app, reloaded on "aion-profile-updated").
-  const { user: me, isAdmin, hasFeature } = useCurrentUser();
   const profileLabel = me?.display_name || me?.identifier || userId;
   const profileSubtitle = me?.email || me?.identifier || "";
   const avatarUrl = me?.metadata?.avatar_url || "";
   const profileColor = me?.metadata?.profile_color || "violet";
 
   const query = searchQuery.trim().toLowerCase();
-  const filteredItems = useMemo(() => {
-    if (!query) return allConversations;
-    return allConversations.filter(
-      (c) =>
-        (c.title || "").toLowerCase().includes(query) ||
-        c.id.toLowerCase().includes(query),
-    );
-  }, [allConversations, query]);
+  const matches = useCallback(
+    (c: ConversationSummary) =>
+      !query || (c.title || "").toLowerCase().includes(query) || c.id.toLowerCase().includes(query),
+    [query],
+  );
+  const filteredItems = useMemo(() => allConversations.filter(matches), [allConversations, matches]);
 
   // Favorites win over folders: a favorite chat is listed only under Favorites
-  // (its folder still counts it), the same way it is not repeated in Recent.
+  // (its folder still counts it), the same way it is not repeated in "Chat".
   const favoritedItems = useMemo(
     () => filteredItems.filter(isFavorite),
     [filteredItems],
@@ -254,11 +286,29 @@ export function ThreadSidebar({
     [folders, query, itemsByFolder],
   );
 
-  /** Folder-related props shared by every conversation row. */
+  // Projects: the most recent ones; while searching, every project whose name
+  // or loaded chats match.
+  const visibleProjects = useMemo(() => {
+    const all = sidebarProjects.projects;
+    if (!query) return all.slice(0, RECENT_PROJECTS);
+    return all.filter(
+      (p) =>
+        p.name.toLowerCase().includes(query) ||
+        (sidebarProjects.content[p.slug]?.chats ?? []).some(matches),
+    );
+  }, [sidebarProjects.projects, sidebarProjects.content, query, matches]);
+
+  /** Folder context of a classic chat row (drag source + "Cartella" menu). */
   const rowFolderCtx = (c: ConversationSummary): RowFolderCtx => ({
     folders,
     folderId: folderOf(c),
+    dragMime: DRAG_MIME,
     onMove: moveChat,
+    onCreateAndMove: async (convId, name) => {
+      const folder = await chatFolders.createFolder(name);
+      chatFolders.toggleFolder(folder.id, true);
+      moveChat(convId, folder.id);
+    },
     onDragStart: setDraggingId,
     onDragEnd: () => {
       setDraggingId(null);
@@ -266,7 +316,7 @@ export function ThreadSidebar({
     },
   });
 
-  const renderRow = (c: ConversationSummary, favorite: boolean) => (
+  const renderRow = (c: ConversationSummary, favorite: boolean, ctx: RowFolderCtx = rowFolderCtx(c)) => (
     <ConversationRow
       key={c.id}
       conv={c}
@@ -279,7 +329,7 @@ export function ThreadSidebar({
       onRefresh={onRefresh}
       userId={userId}
       autoExpand={c.id === activeParentId}
-      folderCtx={rowFolderCtx(c)}
+      folderCtx={ctx}
     />
   );
 
@@ -292,13 +342,14 @@ export function ThreadSidebar({
     }
   };
 
+  // No "Chat" entry: the chats are the sidebar list itself and "Nuova
+  // conversazione" opens a new one, so the link only took space.
   const navItems: Array<{
     section: ShellSection;
     href: string;
     icon: typeof MessageSquare;
     label: string;
   }> = [
-      { section: "chat", href: chatHomeHref, icon: MessageSquare, label: t("sidebar.chat") },
       { section: "integrations", href: "/integrations", icon: Plug, label: t("sidebar.integrations") },
       // Own scheduled jobs: only with the `schedules` chat feature (group rule).
       ...(hasFeature("schedules")
@@ -307,12 +358,19 @@ export function ThreadSidebar({
       // Private agent profiles (access control Phase 3). Always listed: existing
       // profiles stay usable/deletable even without the `private_profiles` feature.
       { section: "profiles", href: "/profiles", icon: UserRound, label: t("sidebar.my_profiles") },
+      // Shared project workspaces (PLAN_projects.md): only with the `projects` chat feature.
+      ...(hasFeature("projects")
+        ? [{ section: "projects" as const, href: "/projects", icon: FolderKanban, label: t("sidebar.projects") }]
+        : []),
     ];
 
   // Sections are force-opened while searching (results must be visible) and
-  // Folders while dragging a chat (its folders are the drop targets).
+  // "Chat" while dragging a chat (its folders are the drop targets).
   const sectionOpen = (id: SidebarSectionId) =>
-    Boolean(query) || (id === "folders" && Boolean(draggingId)) || !sections.isCollapsed(id);
+    Boolean(query) || (id === "recent" && Boolean(draggingId)) || !sections.isCollapsed(id);
+
+  const showProjects = hasFeature("projects") && (!query || visibleProjects.length > 0);
+  const showChats = !query || visibleFolders.length > 0 || normalItems.length > 0;
 
   const conversationList = (
     <div className="space-y-1 pt-1">
@@ -329,15 +387,72 @@ export function ThreadSidebar({
         </SidebarSection>
       ) : null}
 
-      {/* Folders: "new folder" button in the header, then one collapsible row per folder. */}
-      {!query || visibleFolders.length > 0 ? (
+      {/* Progetti: the most recently used project workspaces, each expandable
+          into the user's chats and folders of that project. */}
+      {showProjects ? (
         <SidebarSection
-          id="folders"
-          icon={<Folders className="h-3 w-3" aria-hidden />}
-          label={t("sidebar.folders.title")}
-          count={folders.length}
-          open={sectionOpen("folders")}
+          id="projects"
+          icon={<FolderKanban className="h-3 w-3" aria-hidden />}
+          label={t("sidebar.projects")}
+          count={sidebarProjects.projects.length}
+          open={sectionOpen("projects")}
           onToggle={sections.toggle}
+          action={
+            <Link
+              href="/projects"
+              className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground"
+              title={t("sidebar.projects_all")}
+              aria-label={t("sidebar.projects_all")}
+            >
+              <ArrowUpRight className="h-3.5 w-3.5" aria-hidden />
+            </Link>
+          }
+        >
+          {sidebarProjects.projects.length === 0 ? (
+            <Link
+              href="/projects"
+              className="block px-2.5 py-1 text-[11px] leading-snug text-muted-foreground/80 hover:text-foreground"
+            >
+              {t("sidebar.projects_empty")}
+            </Link>
+          ) : null}
+          {visibleProjects.map((p) => (
+            <SidebarProjectRow
+              key={p.slug}
+              project={p}
+              api={sidebarProjects}
+              query={query}
+              matches={matches}
+              currentId={currentId}
+              dropTarget={dropTarget}
+              setDropTarget={setDropTarget}
+              renderRow={renderRow}
+            />
+          ))}
+          {!query && sidebarProjects.projects.length > RECENT_PROJECTS ? (
+            <Link
+              href="/projects"
+              className="flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+            >
+              {t("sidebar.projects_more", { count: sidebarProjects.projects.length - RECENT_PROJECTS })}
+              <ChevronRight className="h-3 w-3" aria-hidden />
+            </Link>
+          ) : null}
+        </SidebarSection>
+      ) : null}
+
+      {/* Chat = classic chats: their folders first, then the chats without a
+          folder. The whole section (header included, also when collapsed) is
+          the drop zone that takes a chat out of its folder. */}
+      {showChats ? (
+        <SidebarSection
+          id="recent"
+          icon={<MessageSquare className="h-3 w-3" aria-hidden />}
+          label={t("sidebar.chats")}
+          open={sectionOpen("recent")}
+          onToggle={sections.toggle}
+          isDropTarget={dropTarget === CHAT_ROOT_KEY}
+          dropProps={dropZoneProps(CHAT_ROOT_KEY, DRAG_MIME, setDropTarget, (id) => moveChat(id, null))}
           action={
             <button
               type="button"
@@ -345,7 +460,7 @@ export function ThreadSidebar({
                 setFolderError(null);
                 setCreatingFolder(true);
                 // Creating inside a collapsed section would be invisible.
-                if (sections.isCollapsed("folders")) sections.toggle("folders");
+                if (sections.isCollapsed("recent")) sections.toggle("recent");
               }}
               className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground"
               title={t("sidebar.folders.new")}
@@ -371,11 +486,6 @@ export function ThreadSidebar({
               {folderError}
             </p>
           ) : null}
-          {visibleFolders.length === 0 && !creatingFolder ? (
-            <p className="px-2.5 py-1 text-[11px] leading-snug text-muted-foreground/80">
-              {t("sidebar.folders.no_folders")}
-            </p>
-          ) : null}
           {visibleFolders.map((f) => (
             <FolderRow
               key={f.id}
@@ -391,36 +501,24 @@ export function ThreadSidebar({
                   setFolderError(folderErrorMessage(err, t));
                 })
               }
-              dropProps={dropZoneProps(f.id, setDropTarget, moveChat)}
+              dropProps={dropZoneProps(f.id, DRAG_MIME, setDropTarget, (id) => moveChat(id, f.id))}
             >
               {(itemsByFolder.get(f.id) ?? []).map((c) => renderRow(c, false))}
             </FolderRow>
           ))}
-        </SidebarSection>
-      ) : null}
-
-      {/* "Recent" = chats without a folder; the whole section (header included,
-          also when collapsed) is the drop zone to take a chat out of its folder. */}
-      {normalItems.length > 0 || draggingFromFolder ? (
-        <SidebarSection
-          id="recent"
-          icon={<Clock className="h-3 w-3" aria-hidden />}
-          label={t("sidebar.recent")}
-          open={sectionOpen("recent")}
-          onToggle={sections.toggle}
-          isDropTarget={dropTarget === null}
-          dropProps={dropZoneProps(null, setDropTarget, moveChat)}
-        >
           {draggingFromFolder ? (
-            <p className="mx-1 mb-1 rounded-lg border border-dashed border-primary/40 px-2 py-1.5 text-center text-[11px] text-muted-foreground">
+            <p className="mx-1 my-1 rounded-lg border border-dashed border-primary/40 px-2 py-1.5 text-center text-[11px] text-muted-foreground">
               {t("sidebar.folders.drop_here")}
             </p>
           ) : null}
           {normalItems.map((c) => renderRow(c, false))}
+          {filteredItems.length === 0 && folders.length === 0 && !creatingFolder ? (
+            <p className="px-2.5 py-1 text-[11px] text-muted-foreground">{t("sidebar.no_conversations")}</p>
+          ) : null}
         </SidebarSection>
       ) : null}
 
-      {filteredItems.length === 0 && (query || folders.length === 0) ? (
+      {query && !showChats && !showProjects && favoritedItems.length === 0 ? (
         <p className="mt-4 px-2 text-xs text-muted-foreground">{t("sidebar.no_conversations")}</p>
       ) : null}
     </div>
@@ -590,7 +688,7 @@ export function ThreadSidebar({
 }
 
 /**
- * Collapsible sidebar section (Favorites, Folders, Recent).
+ * Collapsible sidebar section (Favorites, Progetti, Chat).
  *
  * The header is a toggle button with chevron, icon, label and optional count;
  * `action` renders extra controls on the right (e.g. "new folder"). When
@@ -631,7 +729,7 @@ function SidebarSection({
       )}
     >
       {/* Divider-style header (label + hairline + count + chevron on the right):
-          deliberately unlike a folder row, so "Folders" is not mistaken for a folder. */}
+          deliberately unlike a folder or project row, so a section is not mistaken for one. */}
       <div className="group/section flex items-center gap-1 pr-1 pt-2 select-none">
         <button
           type="button"
@@ -671,23 +769,34 @@ function SidebarSection({
   );
 }
 
-/** Folder context of a conversation row: drag source + "Move to folder" menu. */
-type RowFolderCtx = {
+/** Folder context of a conversation row: drag source + "Cartella" menu, in one scope
+ *  (classic chats, or the chats of one project). */
+export type RowFolderCtx = {
+  /** Folders the chat can go in (same scope as the chat). */
   folders: ChatFolder[];
   /** Current (optimistic) folder of the chat, null = none. */
   folderId: string | null;
+  /** Drag type of the row: drop zones accept only chats of their scope. */
+  dragMime: string;
   onMove: (convId: string, folderId: string | null) => void;
+  /** Creates a folder in the scope and files the chat in it (rejects on API errors). */
+  onCreateAndMove: (convId: string, name: string) => Promise<void>;
   onDragStart: (convId: string) => void;
   onDragEnd: () => void;
+  /** Project chats have no favorite (Favorites lists classic chats only). */
+  hideFavorite?: boolean;
 };
 
-/** Width of the folder submenu (Tailwind `w-52`), used to flip it to the left. */
-const MOVE_SUBMENU_WIDTH = 208;
+/** Width of the folder submenu (Tailwind `w-56`), used to flip it to the left. */
+const MOVE_SUBMENU_WIDTH = 224;
 /** Minimum distance kept between the submenu and the viewport edges. */
 const MOVE_SUBMENU_MARGIN = 8;
 
 /**
- * Folder picker shown beside the "Move to folder" item of a chat's "⋯" menu.
+ * Folder submenu shown beside the "Cartella" item of a chat's "⋯" menu: the
+ * folders of the chat's scope (current one checked), "Rimuovi dalla cartella"
+ * when it is in one and, at the bottom, "Crea cartella", an inline field that
+ * creates the folder and files the chat in it in one step.
  *
  * Rendered in a portal with fixed positioning: the conversation list scrolls
  * (`overflow-y-auto`) and the menu is animated with a transform, so a submenu
@@ -696,22 +805,29 @@ const MOVE_SUBMENU_MARGIN = 8;
  * the viewport vertically. Closes itself on resize/scroll (the anchor rect
  * would go stale). `onPick(null)` removes the chat from its folder.
  */
-function MoveToFolderSubmenu({
+function FolderSubmenu({
   anchor,
   folders,
   currentFolderId,
   onPick,
+  onCreate,
   onDismiss,
 }: {
   anchor: DOMRect;
   folders: ChatFolder[];
   currentFolderId: string | null;
   onPick: (folderId: string | null) => void;
+  /** Create a folder with this name and file the chat in it. */
+  onCreate: (name: string) => Promise<void>;
   onDismiss: () => void;
 }) {
   const t = useT();
   const ref = useRef<HTMLDivElement>(null);
   const [top, setTop] = useState(anchor.top - 6);
+  const [creating, setCreating] = useState(false);
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   // Horizontal side: right of the item, or left of it when it would overflow.
   const fitsRight = anchor.right + 4 + MOVE_SUBMENU_WIDTH + MOVE_SUBMENU_MARGIN <= window.innerWidth;
@@ -724,7 +840,7 @@ function MoveToFolderSubmenu({
     const h = ref.current?.offsetHeight ?? 0;
     const maxTop = window.innerHeight - h - MOVE_SUBMENU_MARGIN;
     setTop(Math.max(MOVE_SUBMENU_MARGIN, Math.min(anchor.top - 6, maxTop)));
-  }, [anchor, folders.length, currentFolderId]);
+  }, [anchor, folders.length, currentFolderId, creating, error]);
 
   useEffect(() => {
     // Capture: the sidebar list scrolls, not the window. Scrolling the
@@ -741,6 +857,19 @@ function MoveToFolderSubmenu({
     };
   }, [onDismiss]);
 
+  const submitNew = async () => {
+    const clean = name.trim();
+    if (!clean || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await onCreate(clean);
+    } catch (err) {
+      setError(folderErrorMessage(err, t));
+      setBusy(false);
+    }
+  };
+
   const itemClass =
     "flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-medium transition-colors";
 
@@ -750,12 +879,12 @@ function MoveToFolderSubmenu({
       role="menu"
       style={{ top, left }}
       // Above the menu's click-catching backdrop (z-40) and the menu (z-50).
-      className="fixed z-[60] w-52 rounded-2xl border border-border bg-popover p-1.5 text-popover-foreground shadow-2xl ring-1 ring-border/50 animate-in fade-in-0 zoom-in-95 duration-150"
+      className="fixed z-[60] w-56 rounded-2xl border border-border bg-popover p-1.5 text-popover-foreground shadow-2xl ring-1 ring-border/50 animate-in fade-in-0 zoom-in-95 duration-150"
       onClick={(e) => e.stopPropagation()}
     >
       <div className="max-h-56 overflow-y-auto [scrollbar-width:thin]">
         {folders.length === 0 ? (
-          <p className="px-2.5 py-2 text-[11px] text-muted-foreground">{t("sidebar.folders.no_folders")}</p>
+          <p className="px-2.5 py-2 text-[11px] text-muted-foreground">{t("sidebar.folders.no_folders_short")}</p>
         ) : (
           folders.map((f) => {
             const current = f.id === currentFolderId;
@@ -788,15 +917,346 @@ function MoveToFolderSubmenu({
           onClick={() => onPick(null)}
           className={cn(
             itemClass,
-            "mt-1 border-t border-border/60 text-muted-foreground hover:bg-primary/10 hover:text-foreground dark:hover:bg-white/10",
+            "text-muted-foreground hover:bg-primary/10 hover:text-foreground dark:hover:bg-white/10",
           )}
         >
           <FolderMinus size={13} className="shrink-0 opacity-80" />
           <span>{t("sidebar.folders.remove_from_folder")}</span>
         </button>
       ) : null}
+      <div className="mt-1 border-t border-border/60 pt-1">
+        {creating ? (
+          <div className="px-1 py-1">
+            <div className="flex items-center gap-1.5 rounded-xl border border-primary/30 bg-muted/40 px-2 py-1.5">
+              <FolderPlus size={13} className="shrink-0 text-muted-foreground" aria-hidden />
+              <input
+                autoFocus
+                value={name}
+                maxLength={128}
+                disabled={busy}
+                placeholder={t("sidebar.folders.name_placeholder")}
+                aria-label={t("sidebar.folders.name_placeholder")}
+                onChange={(e) => setName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    void submitNew();
+                  } else if (e.key === "Escape") {
+                    e.preventDefault();
+                    setCreating(false);
+                    setName("");
+                    setError(null);
+                  }
+                }}
+                className="min-w-0 flex-1 bg-transparent text-xs text-foreground placeholder:text-muted-foreground/70 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => void submitNew()}
+                disabled={busy || !name.trim()}
+                className="rounded p-0.5 text-emerald-500 hover:text-emerald-400 disabled:opacity-40"
+                title={t("sidebar.folders.create_and_move")}
+                aria-label={t("sidebar.folders.create_and_move")}
+              >
+                <Check size={13} />
+              </button>
+            </div>
+            {error ? (
+              <p role="alert" className="px-1.5 pt-1 text-[11px] text-rose-500">
+                {error}
+              </p>
+            ) : null}
+          </div>
+        ) : (
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => setCreating(true)}
+            className={cn(
+              itemClass,
+              "text-foreground/90 hover:bg-primary/10 hover:text-foreground dark:hover:bg-white/10",
+            )}
+          >
+            <FolderPlus size={13} className="shrink-0 opacity-80" />
+            <span>{t("sidebar.folders.new")}</span>
+          </button>
+        )}
+      </div>
     </div>,
     document.body,
+  );
+}
+
+/**
+ * One project in the "Progetti" section: a collapsible row (neutral project
+ * icon, name, actions "Nuova cartella" and "Apri progetto") that expands into
+ * the user's folders of the project (one level, same rows as the classic
+ * folders) and then the chats without folder. The project header and the
+ * expanded body are the drop zones that take a chat out of its project folder
+ * (it stays in the project); while such a chat is dragged a dashed "drop here"
+ * strip appears below the folders, like in the "Chat" section, because a
+ * project whose chats are all filed has no loose area to drop on. Drag & drop
+ * and the "Cartella" menu only ever move a chat within its own project
+ * (moving chats between projects is not supported).
+ */
+function SidebarProjectRow({
+  project,
+  api,
+  query,
+  matches,
+  currentId,
+  dropTarget,
+  setDropTarget,
+  renderRow,
+}: {
+  project: Project;
+  api: SidebarProjectsApi;
+  query: string;
+  matches: (c: ConversationSummary) => boolean;
+  currentId: string;
+  dropTarget: string | undefined;
+  setDropTarget: (v: string | undefined) => void;
+  renderRow: (c: ConversationSummary, favorite: boolean, ctx?: RowFolderCtx) => React.ReactNode;
+}) {
+  const t = useT();
+  const slug = project.slug;
+  const data = api.content[slug];
+  const open = Boolean(query) ? Boolean(data) || api.expanded.includes(slug) : api.expanded.includes(slug);
+  const [creating, setCreating] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const mime = projectDragMime(slug);
+  const rootKey = projectRootKey(slug);
+  const hasCurrent = (data?.chats ?? []).some((c) => c.id === currentId);
+
+  // Dropping a project chat on the project row takes it out of its folder.
+  const moveToRoot = (convId: string) => {
+    setError(null);
+    api.moveChat(slug, convId, null).catch((err: unknown) => setError(folderErrorMessage(err, t)));
+  };
+
+  const openForCreate = () => {
+    setError(null);
+    setCreating(true);
+    api.toggleProject(slug, true);
+  };
+
+  return (
+    <div>
+      <div
+        {...dropZoneProps(rootKey, mime, setDropTarget, moveToRoot)}
+        className={cn(
+          "group relative flex items-center gap-1 rounded-xl px-1.5 py-1 text-xs transition-colors duration-200 sm:text-[13px]",
+          hasCurrent && !open ? "bg-primary/5 text-foreground" : "text-foreground/85 hover:bg-muted/60 hover:text-foreground dark:hover:bg-white/[0.06]",
+          dropTarget === rootKey && "ring-1 ring-primary/40",
+        )}
+      >
+        <button
+          type="button"
+          onClick={() => api.toggleProject(slug)}
+          aria-expanded={open}
+          className="flex min-w-0 flex-1 items-center gap-1.5 rounded-lg px-1 py-0.5 text-left"
+          title={project.name}
+        >
+          <ChevronRight
+            className={cn("h-3 w-3 shrink-0 text-muted-foreground/70 transition-transform duration-200", open && "rotate-90")}
+            aria-hidden
+          />
+          <FolderKanban className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+          <span className="truncate font-medium">{project.name}</span>
+        </button>
+        <div className="flex shrink-0 items-center opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+          <button
+            type="button"
+            onClick={openForCreate}
+            className="rounded-lg p-1 text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground"
+            title={t("sidebar.folders.new")}
+            aria-label={`${t("sidebar.folders.new")}: ${project.name}`}
+          >
+            <FolderPlus className="h-3.5 w-3.5" aria-hidden />
+          </button>
+          <Link
+            href={`/projects/${encodeURIComponent(slug)}`}
+            className="rounded-lg p-1 text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground"
+            title={t("projects_ws.open_project")}
+            aria-label={`${t("projects_ws.open_project")}: ${project.name}`}
+          >
+            <ArrowUpRight className="h-3.5 w-3.5" aria-hidden />
+          </Link>
+        </div>
+      </div>
+
+      {open ? (
+        <ProjectTreeBody
+          slug={slug}
+          data={data}
+          ops={api}
+          query={query}
+          matches={matches}
+          dropTarget={dropTarget}
+          setDropTarget={setDropTarget}
+          renderRow={renderRow}
+          creating={creating}
+          onCreatingChange={setCreating}
+          error={error}
+          onError={setError}
+          className="mb-1 ml-[18px] mt-0.5 rounded-r-lg border-l border-sidebar-border pl-1.5"
+        />
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * Content of one project as a tree: its folders (rename / delete, drop
+ * target, open state shared through `ops.expandedFolders`) with their chats,
+ * then the chats without folder. Chats can be dragged between folders and to
+ * the root, or filed from their "⋯" menu (`RowFolderCtx`); deleting and
+ * renaming a chat are done by the rows themselves (`renderRow`).
+ *
+ * Shared by the sidebar ("Progetti" section, `SidebarProjectRow`) and the
+ * project page (`components/projects/ProjectChatTree.tsx`), so a project's
+ * chats behave and look the same in both places. The container is the drop
+ * zone of the project root (moving a chat out of its folder).
+ */
+export function ProjectTreeBody({
+  slug,
+  data,
+  ops,
+  query,
+  matches,
+  dropTarget,
+  setDropTarget,
+  renderRow,
+  creating,
+  onCreatingChange,
+  error,
+  onError,
+  className,
+}: {
+  slug: string;
+  /** Loaded content (undefined while loading: shows "…"). */
+  data: SidebarProjectContent | undefined;
+  ops: ProjectTreeOps;
+  /** Lower-case search text ("" = none): folders open and filter by it. */
+  query: string;
+  matches: (c: ConversationSummary) => boolean;
+  dropTarget: string | undefined;
+  setDropTarget: (v: string | undefined) => void;
+  renderRow: (c: ConversationSummary, favorite: boolean, ctx?: RowFolderCtx) => React.ReactNode;
+  /** Inline "new folder" field open (driven by the caller's "+ cartella" button). */
+  creating: boolean;
+  onCreatingChange: (v: boolean) => void;
+  error: string | null;
+  onError: (msg: string | null) => void;
+  className?: string;
+}) {
+  const t = useT();
+  const mime = projectDragMime(slug);
+  const rootKey = projectRootKey(slug);
+  /** This project's chat being dragged (drives the "drop here" strip). */
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+
+  // Same reset as the main list: a successful drop re-renders the dragged row
+  // elsewhere and its own `dragend` may never fire. Capture phase because the
+  // drop zones stop the `drop` event's propagation.
+  useEffect(() => {
+    if (!draggingId) return;
+    const reset = () => setDraggingId(null);
+    window.addEventListener("drop", reset, true);
+    window.addEventListener("dragend", reset, true);
+    return () => {
+      window.removeEventListener("drop", reset, true);
+      window.removeEventListener("dragend", reset, true);
+    };
+  }, [draggingId]);
+
+  const chats = (data?.chats ?? []).filter(matches);
+  const folderIds = new Set((data?.folders ?? []).map((f) => f.id));
+  const loose = chats.filter((c) => !c.folder_id || !folderIds.has(c.folder_id));
+  const byFolder = (fid: string) => chats.filter((c) => c.folder_id === fid);
+  const visibleFolders = (data?.folders ?? []).filter(
+    (f) => !query || f.name.toLowerCase().includes(query) || byFolder(f.id).length > 0,
+  );
+  const draggingFiled = (data?.chats ?? []).some(
+    (c) => c.id === draggingId && Boolean(c.folder_id) && folderIds.has(c.folder_id as string),
+  );
+
+  const move = (convId: string, folderId: string | null) => {
+    onError(null);
+    ops.moveChat(slug, convId, folderId).catch((err: unknown) => onError(folderErrorMessage(err, t)));
+  };
+
+  /** Folder context of this project's chat rows. */
+  const ctxFor = (c: ConversationSummary): RowFolderCtx => ({
+    folders: data?.folders ?? [],
+    folderId: c.folder_id && folderIds.has(c.folder_id) ? c.folder_id : null,
+    dragMime: mime,
+    onMove: move,
+    onCreateAndMove: async (convId, name) => {
+      const folder = await ops.createFolder(slug, name);
+      move(convId, folder.id);
+    },
+    onDragStart: setDraggingId,
+    onDragEnd: () => {
+      setDraggingId(null);
+      setDropTarget(undefined);
+    },
+    hideFavorite: true,
+  });
+
+  return (
+    <div
+      {...dropZoneProps(rootKey, mime, setDropTarget, (id) => move(id, null))}
+      className={cn("space-y-0.5 transition-colors", className, dropTarget === rootKey && "bg-primary/5")}
+    >
+      {creating ? (
+        <FolderNameInput
+          placeholder={t("sidebar.folders.name_placeholder")}
+          onSubmit={async (name) => {
+            await ops.createFolder(slug, name);
+            onCreatingChange(false);
+          }}
+          onCancel={() => onCreatingChange(false)}
+        />
+      ) : null}
+      {error ? (
+        <p role="alert" className="px-2 pb-1 text-[11px] text-rose-500">
+          {error}
+        </p>
+      ) : null}
+      {!data ? (
+        <p className="px-2 py-1 text-[11px] text-muted-foreground">…</p>
+      ) : (
+        <>
+          {visibleFolders.map((f) => (
+            <FolderRow
+              key={f.id}
+              folder={f}
+              open={Boolean(query) || ops.expandedFolders.includes(f.id)}
+              loaded
+              isDropTarget={dropTarget === f.id}
+              onToggle={() => ops.toggleFolder(f.id)}
+              onRename={(name) => ops.renameFolder(slug, f.id, name)}
+              onDelete={() =>
+                ops.removeFolder(slug, f.id).catch((err: unknown) => onError(folderErrorMessage(err, t)))
+              }
+              dropProps={dropZoneProps(f.id, mime, setDropTarget, (id) => move(id, f.id))}
+            >
+              {byFolder(f.id).map((c) => renderRow(c, false, ctxFor(c)))}
+            </FolderRow>
+          ))}
+          {draggingFiled ? (
+            <p className="mx-1 my-1 rounded-lg border border-dashed border-primary/40 px-2 py-1.5 text-center text-[11px] text-muted-foreground">
+              {t("sidebar.folders.drop_here")}
+            </p>
+          ) : null}
+          {loose.map((c) => renderRow(c, false, ctxFor(c)))}
+          {chats.length === 0 && visibleFolders.length === 0 && !creating ? (
+            <p className="px-2 py-1 text-[11px] text-muted-foreground">{t("sidebar.project_no_chats")}</p>
+          ) : null}
+        </>
+      )}
+    </div>
   );
 }
 
@@ -1093,7 +1553,11 @@ function FolderRow({
 }
 
 /** A conversation row plus its side threads, lazily loaded and nested under a hairline guide. */
-function ConversationRow({
+/**
+ * One chat row (title, side-thread toggle, "⋯" menu with rename, folder,
+ * favorite and delete). Exported for the project page chat tree.
+ */
+export function ConversationRow({
   userId,
   autoExpand = false,
   ...props
@@ -1199,7 +1663,7 @@ function ConversationRowInner({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   /**
-   * Bounding rect of the "Move to folder" item while its folder submenu is open
+   * Bounding rect of the "Cartella" item while its folder submenu is open
    * (null = closed). Opened on hover like the other nested menus (composer "+"
    * menu), or on click/tap as a touch and keyboard fallback.
    */
@@ -1297,11 +1761,11 @@ function ConversationRowInner({
 
   return (
     <div
-      // Drag source for moving the chat into a folder (or back to Recent).
+      // Drag source for moving the chat into a folder of its scope (or out of it).
       draggable={Boolean(folderCtx) && !menuOpen}
       onDragStart={(e) => {
         if (!folderCtx) return;
-        e.dataTransfer.setData(DRAG_MIME, conv.id);
+        e.dataTransfer.setData(folderCtx.dragMime, conv.id);
         e.dataTransfer.effectAllowed = "move";
         folderCtx.onDragStart(conv.id);
       }}
@@ -1339,11 +1803,28 @@ function ConversationRowInner({
             <TelegramIcon label={t("sidebar.from_telegram")} />
           </span>
         ) : null}
+        {/* Run of an automation (project page list): clock icon + job name on hover. */}
+        {conv.metadata?.source === "scheduled_job" ? (
+          <span
+            className="shrink-0 text-muted-foreground"
+            title={
+              conv.metadata?.cron_job_name
+                ? t("sidebar.from_schedule_named", { name: String(conv.metadata.cron_job_name) })
+                : t("sidebar.from_schedule")
+            }
+          >
+            <CalendarClock
+              className="h-3.5 w-3.5"
+              aria-label={t("sidebar.from_schedule")}
+            />
+          </span>
+        ) : null}
         <span className="truncate transition-transform duration-200 group-hover:translate-x-0.5">{displayTitle}</span>
       </Link>
       {threadToggle}
 
       <div className={cn("flex items-center gap-0.5 transition-opacity duration-200", menuOpen ? "opacity-100" : "opacity-0 group-hover:opacity-100")}>
+        {folderCtx?.hideFavorite ? null : (
         <button
           type="button"
           onClick={(e) => {
@@ -1362,6 +1843,7 @@ function ConversationRowInner({
             )}
           />
         </button>
+        )}
         <button
           type="button"
           onClick={(e) => {
@@ -1423,8 +1905,8 @@ function ConversationRowInner({
                   moveAnchor ? "bg-primary/10 text-foreground dark:bg-white/10" : "text-muted-foreground",
                 )}
               >
-                <FolderInput size={13} className="shrink-0 opacity-80" />
-                <span className="flex-1">{t("sidebar.folders.move_to")}</span>
+                <Folder size={13} className="shrink-0 opacity-80" />
+                <span className="flex-1">{t("sidebar.folders.menu_item")}</span>
                 <ChevronRight size={12} className="shrink-0 opacity-60" />
               </button>
             ) : null}
@@ -1443,13 +1925,17 @@ function ConversationRowInner({
             </button>
           </div>
           {folderCtx && moveAnchor ? (
-            <MoveToFolderSubmenu
+            <FolderSubmenu
               anchor={moveAnchor}
               folders={folderCtx.folders}
               currentFolderId={folderCtx.folderId}
               onPick={(folderId) => {
                 closeMenu();
                 folderCtx.onMove(conv.id, folderId);
+              }}
+              onCreate={async (name) => {
+                await folderCtx.onCreateAndMove(conv.id, name);
+                closeMenu();
               }}
               onDismiss={closeMoveSub}
             />

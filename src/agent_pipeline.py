@@ -1069,10 +1069,20 @@ class AgentPipeline:
     async def _pre_compact_transcript(
         self, transcript: str, *, head_count: int
     ) -> None:
+        # The chat's project (``conversations.project_id``, bound when the
+        # agent was built): without it the flush saved project facts as
+        # personal notes. Classic chats have none (projects phase 4).
+        from src.session_workspace import session_project_slug
+
+        try:
+            _flush_project = session_project_slug(self.session_id)
+        except ValueError:
+            _flush_project = None
         await ltm_orchestrator.precompact_flush(
             self.session_id,
             self.user_id,
             transcript,
+            active_project=_flush_project,
             # Lets the flush honour the profile's mnemos group.
             profile_slug=self.profile_name,
         )
@@ -1309,7 +1319,6 @@ class AgentPipeline:
         message_source: str = "user_input",
         web_search_enabled: Optional[bool] = None,
         web_search_restrict_hosts: Optional[List[str]] = None,
-        sql_query_project: Optional[str] = None,
         plan_id: Optional[str] = None,
         plan_execution_task_id: Optional[str] = None,
         tools_view: Optional[str] = None,
@@ -1548,76 +1557,18 @@ class AgentPipeline:
                 self.agent_mode,
                 message_source,
             )
-            import os as _os_qm
-
             from src.runtime.sql_query_memory_context import (
                 clear_sql_qm_turn_context,
             )
 
-            conv_proj: Optional[str] = None
-            _qm_project = (
-                sql_query_project
-                or _os_qm.getenv("AION_SQL_QM_DEFAULT_PROJECT")
-                or "default"
-            ).strip()
-            if not sql_query_project:
-                try:
-                    from src.memory.sql_query_memory.conversation_project import (
-                        get_conversation_sql_project,
-                    )
+            # Project of the turn: only ``conversations.project_id`` counts
+            # (phase 4 of PLAN_projects_phases.md). The legacy per-chat
+            # ``sql_query_project`` slug no longer selects memory or SQL
+            # queries; project access is re-checked by the chat endpoints
+            # (``project_for_turn``) before every turn.
+            from src.projects.sessions import prime_session_root
 
-                    conv_proj = await get_conversation_sql_project(self.session_id)
-                    if conv_proj:
-                        from src.runtime.sql_query_project_resolve import (
-                            resolve_sql_query_project,
-                        )
-
-                        _qm_project = resolve_sql_query_project(
-                            request_project=None,
-                            conversation_project=conv_proj,
-                        )
-                except Exception:
-                    pass
-            from src.agent_profile import profile_manager as _pm_qm
-
-            _prof_row = _pm_qm.get_profile(self.profile_name)
-            _qm_profile_slug = (
-                _prof_row.slug
-                if _prof_row
-                else self.profile_name.replace(" ", "_").lower()
-            )
-            try:
-                from src.runtime.query_memory_hooks import (
-                    profile_has_memory_capability_by_slug,
-                )
-                from src.runtime.sql_query_project_scope import (
-                    verify_user_project_access,
-                )
-
-                _explicit_sql_project = bool((sql_query_project or "").strip())
-                if (
-                    _explicit_sql_project or conv_proj
-                ) and profile_has_memory_capability_by_slug(_qm_profile_slug):
-                    from src.runtime.project_access_delegation import (
-                        project_user,
-                    )
-
-                    _acc_err = await verify_user_project_access(
-                        project_slug=_qm_project,
-                        tenant_id=(
-                            _os_qm.getenv("AION_DEFAULT_TENANT_ID") or "default"
-                        ).strip()
-                        or "default",
-                        user_id=project_user(
-                            self.session_id, self.user_id, _qm_project
-                        ),
-                        profile_slug=_qm_profile_slug,
-                    )
-                    if _acc_err:
-                        yield {"type": "error", "content": _acc_err}
-                        return
-            except Exception as acc_exc:
-                logger.debug("project access gate skipped: %s", acc_exc)
+            _qm_project: Optional[str] = await prime_session_root(self.session_id)
             # #region agent log
             _agent_debug_log(
                 "H3",
@@ -1727,7 +1678,7 @@ class AgentPipeline:
                 turn_attachments=turn_attachments,
                 message_source=message_source,
                 effective_agent_mode=effective_agent_mode,
-                sql_query_project=sql_query_project,
+                project_slug=_qm_project,
                 plan_execution_task_id=plan_execution_task_id,
                 user_message_id=user_message_id,
                 assistant_message_id=assistant_message_id,
@@ -1740,7 +1691,7 @@ class AgentPipeline:
             messages: List[ChatMessage] = _turn_ctx.messages
             augmented_user = _turn_ctx.augmented_user
             _prompt_inject_layers = _turn_ctx.prompt_inject_layers
-            _qm_project = _turn_ctx.qm_project
+            _qm_project = _turn_ctx.project_slug
             _qm_profile_slug = _turn_ctx.qm_profile_slug
             turn_context_stats = _turn_ctx.context_stats
             # 3. Signal stream active (agent hasn't started yet)
@@ -1897,7 +1848,7 @@ class AgentPipeline:
                         "message_source": message_source,
                         "user_message_id": user_message_id,
                         "assistant_message_id": assistant_message_id,
-                        "sql_query_project": _qm_project,
+                        "project": _qm_project,
                         "reasoning_effort": reasoning_effort,
                     },
                     generation_kwargs=gen_kw,
@@ -3211,7 +3162,6 @@ class AgentPipeline:
                                                     "output": evt.get("output")
                                                     or evt.get("error"),
                                                     "user_input": user_input,
-                                                    "sql_query_project": _qm_project,
                                                 },
                                             ),
                                         )
@@ -4283,7 +4233,6 @@ class AgentPipeline:
         message_source: str = "user_input",
         web_search_enabled: Optional[bool] = None,
         web_search_restrict_hosts: Optional[List[str]] = None,
-        sql_query_project: Optional[str] = None,
         plan_id: Optional[str] = None,
         plan_execution_task_id: Optional[str] = None,
         tools_view: Optional[str] = None,
@@ -4303,7 +4252,6 @@ class AgentPipeline:
             message_source=message_source,
             web_search_enabled=web_search_enabled,
             web_search_restrict_hosts=web_search_restrict_hosts,
-            sql_query_project=sql_query_project,
             plan_id=plan_id,
             plan_execution_task_id=plan_execution_task_id,
             tools_view=tools_view,

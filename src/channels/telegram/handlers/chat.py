@@ -1,4 +1,4 @@
-"""Chat con l'agente: testo → turno AION; /new, /profile, /project, /stop.
+"""Chat con l'agente: testo → turno AION; /new, /profile, /stop.
 
 Raggiunto solo da utenti collegati (``AccessMiddleware``): ``aion_user`` è sempre valorizzato.
 """
@@ -29,7 +29,6 @@ from src.channels.telegram.chat import (
 )
 
 PROFILE_CB = "tgp:"
-PROJECT_CB = "tgj:"
 # Telegram: callback_data al massimo 64 byte.
 _CB_MAX = 64
 
@@ -113,8 +112,6 @@ async def cmd_new(
         "🆕 Nuova conversazione.",
         f"Profilo: <b>{escape(chat.adapter.profile_name(profile))}</b>",
     ]
-    if state.project_slug:
-        lines.append(f"Progetto: <b>{escape(state.project_slug)}</b>")
     await message.answer("\n".join(lines))
 
 
@@ -179,56 +176,6 @@ async def on_profile_chosen(
     )
 
 
-# ---------- /project ----------
-async def cmd_project(
-    message: Message, bot: Bot, chat: ChatService, aion_user: AionUserRef
-) -> None:
-    state = await chat.session_for(target_of(message, bot), aion_user)
-    profile = await chat.current_profile(state, aion_user)
-    projects = await chat.adapter.list_projects(aion_user, profile)
-    kb = InlineKeyboardBuilder()
-    for p in projects:
-        data = PROJECT_CB + p.slug
-        if len(data.encode()) > _CB_MAX:
-            continue
-        mark = "✓ " if p.slug == state.project_slug else ""
-        kb.button(text=f"{mark}{p.display_name}", callback_data=data)
-    kb.button(
-        text=("✓ " if not state.project_slug else "") + "Nessun progetto",
-        callback_data=PROJECT_CB,
-    )
-    kb.adjust(1)
-    current = escape(state.project_slug) if state.project_slug else "nessuno"
-    await message.answer(
-        f"Progetto attuale: <b>{current}</b>\nScegli il progetto:",
-        reply_markup=kb.as_markup(),
-    )
-
-
-async def on_project_chosen(
-    query: CallbackQuery, bot: Bot, chat: ChatService, aion_user: AionUserRef
-) -> None:
-    target = _callback_target(query, bot)
-    if target is None:
-        await query.answer()
-        return
-    slug = (query.data or "")[len(PROJECT_CB) :] or None
-    state = await chat.session_for(target, aion_user)
-    if slug:
-        profile = await chat.current_profile(state, aion_user)
-        try:
-            await chat.adapter.check_project(aion_user, slug, profile)
-        except ChatAccessError as e:
-            await query.answer(str(e)[:190], show_alert=True)
-            return
-    await chat.sessions.update(state.id, project_slug=slug)
-    label = escape(slug) if slug else "nessuno"
-    await query.answer()
-    await query.message.edit_text(
-        f"✅ Progetto impostato: <b>{label}</b>\nVale dal prossimo messaggio."
-    )
-
-
 def build_router() -> Router:
     router = Router(name="telegram-chat")
     router.stopped_message_generation.register(on_generation_stopped)
@@ -237,9 +184,7 @@ def build_router() -> Router:
     router.message.register(cmd_new, Command("new"))
     router.message.register(cmd_stop, Command("stop"))
     router.message.register(cmd_profile, Command("profile"))
-    router.message.register(cmd_project, Command("project"))
     router.callback_query.register(on_profile_chosen, F.data.startswith(PROFILE_CB))
-    router.callback_query.register(on_project_chosen, F.data.startswith(PROJECT_CB))
     # Testo libero (non comandi): all'agente.
     router.message.register(on_text, F.text, ~F.text.startswith("/"))
     return router

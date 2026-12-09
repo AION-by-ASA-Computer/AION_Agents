@@ -8,6 +8,7 @@
  * - `skills`            page Skill (only the manageable skills)
  * - `mcp`               MCP Hub (only the manageable servers; installing and
  *                       removing servers is super-admin only)
+ * - `projects`          page Progetti (every project, its members and limits)
  * - `schedules`         page Job pianificati
  * - `whatsapp`          page WhatsApp
  * - `telegram`          page Telegram
@@ -17,12 +18,12 @@
  * - `service_accounts`  page Account di servizio
  * - `settings`          page Impostazioni
  * - `observability`     menu Osservabilità (metrics, feedback, diagnostics, system)
- * Panoramica (dashboard), Memoria and Sicurezza are open to everyone who may
- * enter the panel (at least one permission).
+ * Panoramica (dashboard) and Sicurezza are open to everyone who may enter
+ * the panel (at least one permission).
  *
  * Besides the admin permissions, groups grant chat-ui features
  * (`chat_feature`: private profiles, own scheduled jobs, WhatsApp and
- * Telegram linking). They are edited in the same "Autorizzazioni" table of
+ * Telegram linking, projects). They are edited in the same "Autorizzazioni" table of
  * the group rules (column "Chat") and are not used by the admin panel itself.
  *
  * `GET /auth/me` sends `admin_access` (may the user enter at all),
@@ -35,6 +36,7 @@ export type AdminArea =
   | "profiles"
   | "skills"
   | "mcp"
+  | "projects"
   | "schedules"
   | "whatsapp"
   | "telegram"
@@ -50,6 +52,7 @@ export const ADMIN_AREAS: AdminArea[] = [
   "profiles",
   "skills",
   "mcp",
+  "projects",
   "schedules",
   "whatsapp",
   "telegram",
@@ -65,8 +68,8 @@ export const ADMIN_AREAS: AdminArea[] = [
 export const USERS_PAGE_AREAS: AdminArea[] = ["accounts", "groups", "signin"];
 
 /** Chat-ui features granted by groups (`CHAT_FEATURES` in `src/access/policy.py`). */
-export type ChatFeature = "private_profiles" | "schedules" | "whatsapp" | "telegram";
-export const CHAT_FEATURES: ChatFeature[] = ["private_profiles", "schedules", "whatsapp", "telegram"];
+export type ChatFeature = "private_profiles" | "schedules" | "whatsapp" | "telegram" | "projects";
+export const CHAT_FEATURES: ChatFeature[] = ["private_profiles", "schedules", "whatsapp", "telegram", "projects"];
 
 /** The `/auth/me` fields the admin UI needs for access decisions. */
 export type AdminAccessInfo = {

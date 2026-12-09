@@ -1,25 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
-  Bot,
   CalendarClock,
-  Check,
   ChevronDown,
   ChevronUp,
   Clock,
-  Database,
   MessageSquare,
-  Search,
   Sparkles,
-  Tag,
   X,
 } from "lucide-react";
 
 import { ComposerOptionRow } from "@/components/chat/ComposerOptionRow";
 import { ProfileSelectorDropdown } from "@/components/chat/ProfileSelectorDropdown";
-import { fetchSqlProjects, type SqlProject } from "@/lib/api/query-memory";
 import {
   CronScheduleBuilder,
 } from "@/components/schedules/CronScheduleBuilder";
@@ -120,203 +114,13 @@ function FloatingInput({
   );
 }
 
-
-
-
 /**
- * Modern Project Selector Dropdown styled consistently with ProfileSelectorDropdown.
+ * Create / edit dialog of a scheduled job. Used by the personal
+ * "Automazioni" page and by the "Automazioni" tab of a project panel:
+ * `projectSlug` creates the job inside that project (its runs become chats
+ * of the project, with its instructions, documents and memory). The project
+ * of an existing job never changes, so it is only sent on create.
  */
-function ProjectSelectorDropdown({
-  userId,
-  token,
-  profileSlug,
-  value,
-  onChange,
-}: {
-  userId: string;
-  token?: string | null;
-  profileSlug?: string;
-  value: string;
-  onChange: (slug: string) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [search, setSearch] = useState("");
-  const [projects, setProjects] = useState<SqlProject[]>([]);
-  const [loading, setLoading] = useState(true);
-  const dropdownRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    fetchSqlProjects(userId, token, profileSlug)
-      .then((list) => {
-        if (!active) return;
-        setProjects(list);
-        if (list.length && (!value || !list.some((p) => p.slug === value))) {
-          onChange(list[0].slug);
-        }
-      })
-      .catch(() => {
-        if (active) setProjects([]);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [userId, token, profileSlug, value, onChange]);
-
-  useEffect(() => {
-    function handleClickOutside(e: MouseEvent) {
-      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    }
-    if (open) {
-      document.addEventListener("mousedown", handleClickOutside);
-      return () => document.removeEventListener("mousedown", handleClickOutside);
-    }
-  }, [open]);
-
-  const selectedProject = projects.find((p) => p.slug === value);
-
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return projects;
-    return projects.filter(
-      (p) =>
-        p.display_name.toLowerCase().includes(q) ||
-        p.slug.toLowerCase().includes(q) ||
-        (p.description && p.description.toLowerCase().includes(q)),
-    );
-  }, [projects, search]);
-
-  return (
-    <div ref={dropdownRef} className={cn("relative", open && "z-40")}>
-      <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-        Memoria & Conoscenza
-      </label>
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        className={cn(
-          "flex w-full items-center justify-between gap-3 rounded-2xl border border-border/80 dark:border-white/15 bg-background dark:bg-black/50 px-3.5 py-2.5 text-left transition hover:border-border dark:hover:border-white/25 focus:border-zinc-400 dark:focus:border-zinc-500 focus:ring-2 focus:ring-zinc-400/20 outline-none cursor-pointer",
-          open && "border-zinc-400 dark:border-zinc-500 ring-2 ring-zinc-400/20",
-        )}
-      >
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-rose-500/10 text-rose-500 dark:text-rose-400">
-            <Database className="h-4 w-4" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="text-sm font-semibold text-foreground truncate">
-              {loading
-                ? "Caricamento progetti…"
-                : selectedProject?.display_name || value || "Nessun progetto selezionato"}
-            </div>
-            <div className="text-xs text-muted-foreground truncate">
-              {selectedProject?.description || (selectedProject?.slug === "default" ? "Progetto QueryMemory predefinito" : "Spazio di memoria SQL dedicato")}
-            </div>
-          </div>
-        </div>
-        <ChevronDown
-          className={cn(
-            "h-4 w-4 text-muted-foreground transition-transform duration-200 shrink-0",
-            open && "rotate-180",
-          )}
-        />
-      </button>
-
-      {open && (
-        <div className="absolute top-full left-0 z-[60] mt-1.5 w-full rounded-2xl border border-border/80 dark:border-white/15 bg-popover dark:bg-zinc-900 text-popover-foreground p-2.5 shadow-2xl animate-in fade-in-0 zoom-in-95 duration-150">
-          <div className="flex items-center justify-between border-b border-border/40 pb-2 px-1">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-              Seleziona Progetto Memoria
-            </span>
-            <span className="text-[11px] text-muted-foreground font-medium">
-              {filtered.length} {filtered.length === 1 ? "progetto" : "progetti"}
-            </span>
-          </div>
-
-          {projects.length > 3 && (
-            <div className="relative my-2">
-              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Cerca progetto memoria…"
-                className="w-full rounded-xl border border-border/80 dark:border-white/15 bg-muted/40 dark:bg-black/50 pl-8 pr-7 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:border-zinc-400 dark:focus:border-zinc-500 focus:bg-background focus:outline-none focus:ring-2 focus:ring-zinc-400/20 transition-all"
-              />
-              {search && (
-                <button
-                  type="button"
-                  onClick={() => setSearch("")}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground text-xs p-0.5 rounded-full"
-                >
-                  ✕
-                </button>
-              )}
-            </div>
-          )}
-
-          <div className="mt-1 max-h-56 overflow-y-auto space-y-1 custom-scrollbar p-0.5">
-            {filtered.map((proj) => {
-              const isSelected = proj.slug === value;
-              return (
-                <button
-                  key={proj.id || proj.slug}
-                  type="button"
-                  onClick={() => {
-                    onChange(proj.slug);
-                    setOpen(false);
-                  }}
-                  className={cn(
-                    "flex w-full items-center justify-between gap-2.5 rounded-xl border p-2 text-left transition cursor-pointer",
-                    isSelected
-                      ? "border-border/80 dark:border-white/15 bg-muted dark:bg-zinc-800 text-foreground shadow-xs font-semibold"
-                      : "border-transparent hover:bg-muted/60 text-foreground",
-                  )}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div
-                      className={cn(
-                        "flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-bold transition-colors",
-                        isSelected
-                          ? "bg-foreground text-background"
-                          : "bg-muted text-muted-foreground",
-                      )}
-                    >
-                      <Database className="h-3.5 w-3.5" />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="text-xs font-semibold text-foreground truncate">
-                        {proj.display_name}
-                      </div>
-                      {proj.description ? (
-                        <div className="text-[11px] text-muted-foreground truncate max-w-sm">
-                          {proj.description}
-                        </div>
-                      ) : null}
-                    </div>
-                  </div>
-                  {isSelected && <Check className="h-4 w-4 shrink-0 text-foreground ml-2" />}
-                </button>
-              );
-            })}
-            {filtered.length === 0 && (
-              <div className="py-4 text-center text-xs text-muted-foreground">
-                Nessun progetto trovato
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
 export function ScheduleJobDialog({
   mode,
   job,
@@ -324,6 +128,8 @@ export function ScheduleJobDialog({
   token,
   initialName,
   initialPrompt,
+  projectSlug,
+  projectName,
   onClose,
 }: {
   mode: "create" | "edit";
@@ -332,6 +138,10 @@ export function ScheduleJobDialog({
   token: string | null;
   initialName?: string;
   initialPrompt?: string;
+  /** Project of a new job (project panel); omitted = personal job. */
+  projectSlug?: string;
+  /** Display name of that project, for the dialog subtitle. */
+  projectName?: string;
   onClose: () => void;
 }) {
   const t = useT();
@@ -346,14 +156,8 @@ export function ScheduleJobDialog({
     (job?.session_mode as "fixed" | "new") ?? "fixed",
   );
   const [timezone, setTimezone] = useState(job?.timezone ?? "Europe/Rome");
-  const [sqlProject, setSqlProject] = useState(job?.sql_query_project ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  const sqlProjectPayload =
-    (sqlProject || "").trim().toLowerCase() === "default"
-      ? null
-      : (sqlProject || "").trim() || null;
 
   useEffect(() => {
     if (!userId) return;
@@ -393,9 +197,9 @@ export function ScheduleJobDialog({
             prompt: prompt.trim(),
             profile_slug: profile,
             session_mode: sessionMode,
-            sql_query_project: sqlProjectPayload,
             timezone,
             enabled: true,
+            ...(projectSlug ? { project_slug: projectSlug } : {}),
           },
           token,
         );
@@ -410,7 +214,6 @@ export function ScheduleJobDialog({
             prompt: prompt.trim(),
             profile_slug: profile,
             session_mode: sessionMode,
-            sql_query_project: sqlProjectPayload,
             timezone,
           },
           token,
@@ -441,7 +244,11 @@ export function ScheduleJobDialog({
                 {mode === "create" ? t("schedulesPage.create_title") : t("schedulesPage.edit_title")}
               </h2>
               <p className="mt-0.5 text-xs text-muted-foreground">
-                {t("schedulesPage.dialog_subtitle")}
+                {projectName || job?.project_name
+                  ? t("schedulesPage.dialog_subtitle_project", {
+                    name: projectName || job?.project_name || "",
+                  })
+                  : t("schedulesPage.dialog_subtitle")}
               </p>
             </div>
           </div>
@@ -466,7 +273,7 @@ export function ScheduleJobDialog({
                 label={t("schedulesPage.field_name")}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Es: Briefing Mattutino Report"
+                placeholder={t("schedulesPage.name_placeholder")}
                 isTitle
                 required
               />
@@ -514,21 +321,7 @@ export function ScheduleJobDialog({
               </div>
             )}
 
-            {/* 4. Memoria & Conoscenza */}
-            <div className="space-y-1.5">
-              <ProjectSelectorDropdown
-                userId={userId}
-                token={token}
-                profileSlug={profile}
-                value={sqlProject || ""}
-                onChange={setSqlProject}
-              />
-              <p className="px-1 text-[11px] text-muted-foreground leading-relaxed">
-                {t("schedulesPage.field_sql_project_hint")}
-              </p>
-            </div>
-
-            {/* 5. Istruzioni / Prompt */}
+            {/* 4. Istruzioni / Prompt */}
             <div className="space-y-2.5">
               <div className="flex items-center justify-between pb-1">
                 <div className="flex items-center gap-2">
@@ -565,7 +358,7 @@ export function ScheduleJobDialog({
                 onChange={(e) => setPrompt(e.target.value)}
                 required
                 rows={4}
-                placeholder={t("schedulesPage.prompt_placeholder") || "Descrivi l'istruzione o la query da eseguire periodicamente..."}
+                placeholder={t("schedulesPage.prompt_placeholder")}
                 className="w-full rounded-2xl border border-border/80 dark:border-white/15 bg-background dark:bg-black/50 p-3.5 text-sm leading-relaxed text-foreground placeholder:text-muted-foreground/60 transition-all duration-200 outline-none resize-y hover:border-border dark:hover:border-white/25 focus:border-zinc-400 dark:focus:border-zinc-500 focus:ring-2 focus:ring-zinc-400/20 dark:focus:ring-zinc-400/20"
               />
             </div>

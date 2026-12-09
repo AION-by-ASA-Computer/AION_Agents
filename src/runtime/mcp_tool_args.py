@@ -106,7 +106,9 @@ def normalize_workspace_relative_path(path: str) -> str:
         p = p[len("workspace/") :]
     if p.startswith("workspace/scripts/"):
         p = p[len("workspace/") :]
-    if p.startswith(("workspace/", "uploads/", "derived/", "unpacked/", "scripts/")):
+    if p.startswith(
+        ("workspace/", "uploads/", "derived/", "unpacked/", "scripts/", "project/")
+    ):
         return p
     return f"workspace/{p}"
 
@@ -244,7 +246,11 @@ def prepare_mcp_tool_arguments(
             cleaned = val.strip().replace("\\", "/").lstrip("/")
             import re
 
+            # Strip absolute session prefixes the model may echo back: classic
+            # chats (data/sessions/<id>/) and project chats
+            # (data/projects/<slug>/sessions/<id>/).
             for prefix in (
+                "app/data/projects/[^/]+/sessions/[^/]+/",
                 "app/data/sessions/[^/]+/",
                 "app/",
                 "workspace/workspace/",
@@ -283,7 +289,9 @@ def prepare_mcp_tool_arguments(
                 len(str(args.get("content") or "")),
             )
 
-    if tool_name in _WORKSPACE_PATH_TOOLS and _has_value(args.get("relative_path")):
+    if (
+        tool_name in _WORKSPACE_PATH_TOOLS or base_tool in _WORKSPACE_PATH_TOOLS
+    ) and _has_value(args.get("relative_path")):
         before = str(args["relative_path"])
         args["relative_path"] = normalize_workspace_relative_path(before)
     missing = _missing_required(tool_name, args)
