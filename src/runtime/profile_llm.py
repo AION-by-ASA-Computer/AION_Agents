@@ -121,7 +121,9 @@ def profile_llm_defaults(profile_name: Optional[str]) -> ProfileLlmDefaults:
         return ProfileLlmDefaults()
 
 
-def resolve_provider_for_profile(requested: Optional[str], profile: Any) -> Optional[str]:
+def resolve_provider_for_profile(
+    requested: Optional[str], profile: Any
+) -> Optional[str]:
     """Provider slug of the turn: request > profile default > system default.
 
     * sentinel ``__default__`` → ``None`` (system default, profile ignored);

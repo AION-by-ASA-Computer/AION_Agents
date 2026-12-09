@@ -55,7 +55,9 @@ def test_yaml_llm_block_is_parsed_and_bad_values_dropped():
     assert (bad.provider, bad.reasoning) == (None, None)
     assert parse_yaml_llm_block("not a dict").provider is None
     # The sentinel is never stored as a profile provider.
-    assert parse_yaml_llm_block({"provider": DEFAULT_PROVIDER_SENTINEL}).provider is None
+    assert (
+        parse_yaml_llm_block({"provider": DEFAULT_PROVIDER_SENTINEL}).provider is None
+    )
 
 
 def test_yaml_llm_block_builder_omits_empty():
@@ -88,7 +90,9 @@ def _registered_profile():
     slugs = []
 
     def _add(provider=None, reasoning=None, slug="llm_test_profile"):
-        profile_manager.put_private_profile(_profile(provider, reasoning, slug), "owner")
+        profile_manager.put_private_profile(
+            _profile(provider, reasoning, slug), "owner"
+        )
         slugs.append(slug)
         return slug
 
@@ -97,7 +101,9 @@ def _registered_profile():
         profile_manager.drop_private_profile(s)
 
 
-def test_reasoning_request_wins_else_profile_else_default(_registered_profile, monkeypatch):
+def test_reasoning_request_wins_else_profile_else_default(
+    _registered_profile, monkeypatch
+):
     """API turn: an explicit request level wins; with nothing sent the
     profile's level applies; without one the system default (medium)."""
     monkeypatch.delenv("AION_DEFAULT_REASONING_EFFORT", raising=False)
@@ -163,18 +169,25 @@ async def test_private_profile_llm_defaults_roundtrip(monkeypatch, tmp_path):
     anna = _chat(ANNA, "anna")
 
     created = await api.create_my_profile(
-        api.ProfileBody(name="Veloce", llm_provider="fast_model", reasoning_level="min"),
+        api.ProfileBody(
+            name="Veloce", llm_provider="fast_model", reasoning_level="min"
+        ),
         auth=anna,
     )
     slug = created["slug"]
-    assert (created["llm_provider"], created["reasoning_level"]) == ("fast_model", "min")
+    assert (created["llm_provider"], created["reasoning_level"]) == (
+        "fast_model",
+        "min",
+    )
     runtime = profile_manager.get_profile(slug)
     assert (runtime.llm_provider, runtime.reasoning_level) == ("fast_model", "min")
     listed = {p["slug"]: p for p in await get_allowed_profiles_for_user(ANNA)}
     assert listed[slug]["llm_provider"] == "fast_model"
 
     # A client that does not send the LLM fields keeps them.
-    kept = await api.update_my_profile(slug, api.ProfileBody(name="Veloce 2"), auth=anna)
+    kept = await api.update_my_profile(
+        slug, api.ProfileBody(name="Veloce 2"), auth=anna
+    )
     assert (kept["llm_provider"], kept["reasoning_level"]) == ("fast_model", "min")
     # Explicit null clears (= system default).
     cleared = await api.update_my_profile(
