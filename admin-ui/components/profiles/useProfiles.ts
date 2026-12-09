@@ -25,6 +25,26 @@ export type Profile = {
    * drops the profile's own slug on save.
    */
   subagents: string[];
+  /**
+   * "Modelli LLM": slug of the LLM provider the profile's chats start with and
+   * its reasoning level (`off|min|medium|max`). `null` = system default
+   * (default provider, thinking on at `medium`). chat-ui applies them when the
+   * profile is selected; the backend uses them as fallback for other channels.
+   */
+  llm_provider: string | null;
+  reasoning_level: ReasoningLevel | null;
+};
+
+/** Reasoning levels a profile may set (same scale as the channel configs). */
+export type ReasoningLevel = "off" | "min" | "medium" | "max";
+export const REASONING_LEVELS: ReasoningLevel[] = ["off", "min", "medium", "max"];
+
+/** Enabled LLM provider as listed by `GET /v1/llm-providers` (model picker). */
+export type LlmProviderOption = {
+  slug: string;
+  display_name: string;
+  model_name: string;
+  is_default: boolean;
 };
 
 /**
@@ -56,6 +76,12 @@ function normalize(data: Partial<Profile> & { name?: string }): Profile {
     mcp_servers: Array.isArray(data.mcp_servers) ? data.mcp_servers : [],
     native_tool_groups: Array.isArray(data.native_tool_groups) ? data.native_tool_groups : [],
     subagents: Array.isArray(data.subagents) ? data.subagents : [],
+    // Always present (null = system default) so the save payload sends them
+    // explicitly and the dirty check compares like with like.
+    llm_provider: data.llm_provider || null,
+    reasoning_level: REASONING_LEVELS.includes(data.reasoning_level as ReasoningLevel)
+      ? (data.reasoning_level as ReasoningLevel)
+      : null,
   };
 }
 
@@ -116,6 +142,8 @@ export function useProfiles() {
   >({});
   const [integrationBySlug, setIntegrationBySlug] = useState<Record<string, IntegrationPolicyRow>>({});
   const [connectorRows, setConnectorRows] = useState<Record<string, unknown>[]>([]);
+  // Enabled LLM providers for the "Modelli LLM" tab.
+  const [llmProviders, setLlmProviders] = useState<LlmProviderOption[]>([]);
 
   const [wizardLoading, setWizardLoading] = useState(false);
   const [refineLoading, setRefineLoading] = useState(false);
@@ -166,12 +194,15 @@ export function useProfiles() {
 
   const fetchMetadata = useCallback(async () => {
     try {
-      const [skillsRes, mcpRes, nativeRes, integrationsRes, catalogRes] = await Promise.all([
+      const [skillsRes, mcpRes, nativeRes, integrationsRes, catalogRes, providersRes] = await Promise.all([
         apiFetch(`${apiBase()}/admin/skills?status=verified`),
         apiFetch(`${apiBase()}/admin/registry`),
         apiFetch(`${apiBase()}/admin/native-tools`),
         apiFetch(`${apiBase()}/admin/mcp-integrations`),
         apiFetch(`${apiBase()}/admin/mcp/connector-catalog`),
+        // Chat-side list (enabled providers only): readable by anyone who can
+        // edit profiles, unlike /admin/llm-providers (settings area).
+        apiFetch(`${apiBase()}/v1/llm-providers`),
       ]);
       const skillsMap: Record<string, SkillInfo> = skillsRes.ok ? await skillsRes.json() : {};
       const registry: Record<string, { description?: string; type?: string; aion_connector_id?: string }> =
@@ -193,6 +224,10 @@ export function useProfiles() {
       if (catalogRes.ok) {
         const data = await catalogRes.json();
         setConnectorRows(Array.isArray(data.connectors) ? data.connectors : []);
+      }
+      if (providersRes.ok) {
+        const data = await providersRes.json();
+        setLlmProviders(Array.isArray(data) ? data : []);
       }
       setSkills(skillsMap);
       setMcpDescriptions(descriptions);
@@ -254,6 +289,8 @@ export function useProfiles() {
         native_tool_groups: ["web_research", "mnemos"],
         mcp_servers: [],
         subagents: [],
+        llm_provider: null,
+        reasoning_level: null,
       },
       false,
     );
@@ -458,6 +495,8 @@ export function useProfiles() {
             mcp_servers: Array.isArray(data.mcp_servers) ? data.mcp_servers : [],
             native_tool_groups: [],
             subagents: [],
+            llm_provider: null,
+            reasoning_level: null,
           },
           false,
         );
@@ -517,6 +556,7 @@ export function useProfiles() {
     skills,
     mcpDescriptions,
     mcpAwaitingSetup,
+    llmProviders,
     wizardLoading,
     refineLoading,
     select,

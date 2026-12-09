@@ -34,6 +34,11 @@ class ProfileSchema(BaseModel):
     # ``delegate_to_agent`` tool (Claude-style sub-agents). Empty = no delegation.
     # See docs/agents/subagents.md.
     subagents: List[str] = Field(default_factory=list)
+    # Per-profile LLM defaults (YAML ``llm: {provider, reasoning}``): base model
+    # and reasoning level the profile's chats start with; None = system default.
+    # See src/runtime/profile_llm.py.
+    llm_provider: Optional[str] = None
+    reasoning_level: Optional[str] = None
 
     @field_validator("name")
     @classmethod
@@ -63,6 +68,9 @@ class ProfileSchema(BaseModel):
             critical_skills = None
         else:
             critical_skills = strip_system_skills(cs)
+        from src.runtime.profile_llm import parse_yaml_llm_block
+
+        llm_defaults = parse_yaml_llm_block(data.get("llm"))
         return cls(
             name=str(data.get("name") or slug),
             description=str(data.get("description") or ""),
@@ -74,6 +82,8 @@ class ProfileSchema(BaseModel):
             max_agent_steps=max_agent_steps,
             agent=agent_cfg if isinstance(agent_cfg, dict) else None,
             subagents=normalize_subagent_slugs(data.get("subagents"), self_slug=slug),
+            llm_provider=llm_defaults.provider,
+            reasoning_level=llm_defaults.reasoning,
         )
 
 

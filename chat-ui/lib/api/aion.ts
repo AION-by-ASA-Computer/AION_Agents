@@ -13,7 +13,21 @@ export type ProfileRow = {
   critical_skills?: string[];
   /** The user's own private profile (`GET /profiles`, access control Phase 3). */
   private?: boolean;
+  /**
+   * "Modelli LLM" defaults applied when the profile is selected: provider slug
+   * and reasoning level (`off|min|medium|max`); null = system default
+   * (see lib/chat/profile-llm-defaults.ts).
+   */
+  llm_provider?: string | null;
+  reasoning_level?: string | null;
 };
+
+/**
+ * `llm_provider_name` sent when the user explicitly picks the "default" model.
+ * The backend applies the profile's provider only when the request names none,
+ * so "default" needs its own value (src/runtime/profile_llm.py).
+ */
+export const DEFAULT_LLM_PROVIDER = "__default__";
 
 /**
  * Header comuni verso il backend. Con login attivo l'identita' viene SOLO dal

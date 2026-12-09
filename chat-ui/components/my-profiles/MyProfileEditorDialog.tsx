@@ -15,15 +15,17 @@
  * new ones are created (empty or copied) by `NewMyProfileDialog` first.
  */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Bot, Loader2, Save, Sparkles } from "lucide-react";
 
 import { cn } from "@/lib/cn";
 import {
+  fetchLlmProviderOptions,
   PROFILE_PARTS,
   updateMyProfile,
   wizardRefine,
   type BuildingBlocks,
+  type LlmProviderOption,
   type MyProfile,
   type MyProfileInput,
   type ProfilePart,
@@ -37,8 +39,9 @@ import {
 } from "./BlockPicker";
 import { fieldCls, ModalShell, primaryBtn, secondaryBtn } from "./ModalShell";
 import { describeSaveError } from "./errors";
+import { MyProfileLlmSection } from "./MyProfileLlmSection";
 
-type Tab = "instructions" | "skills" | "tools";
+type Tab = "instructions" | "skills" | "tools" | "llm";
 
 export function MyProfileEditorDialog({
   profile,
@@ -71,8 +74,25 @@ export function MyProfileEditorDialog({
     skills: profile.skills,
     mcp_servers: profile.mcp_servers,
     native_tool_groups: profile.native_tool_groups,
+    llm_provider: profile.llm_provider ?? null,
+    reasoning_level: profile.reasoning_level ?? null,
   });
   const [saving, setSaving] = useState(false);
+  // Enabled LLM providers for the "Modelli LLM" tab (loaded once per dialog).
+  const [llmProviders, setLlmProviders] = useState<LlmProviderOption[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchLlmProviderOptions(userId, token)
+      .then((rows) => {
+        if (!cancelled) setLlmProviders(rows);
+      })
+      // Without the list the tab still shows "Predefinito" and the saved value.
+      .catch((err) => console.error("Failed to load LLM providers", err));
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, token]);
   const [aiPrompt, setAiPrompt] = useState("");
   const [aiBusy, setAiBusy] = useState(false);
   const [aiNotice, setAiNotice] = useState<string | null>(null);
@@ -108,7 +128,13 @@ export function MyProfileEditorDialog({
     setAiNotice(null);
     try {
       const draft = await wizardRefine(userId, aiPrompt.trim(), form, token);
-      setForm((f) => ({ ...draft, name: f.name }));
+      // The wizard drafts content only: name and LLM defaults stay the user's.
+      setForm((f) => ({
+        ...draft,
+        name: f.name,
+        llm_provider: f.llm_provider,
+        reasoning_level: f.reasoning_level,
+      }));
       setAiPrompt("");
       setAiNotice(t("myProfilesPage.wizard_applied"));
     } catch (err) {
@@ -131,6 +157,7 @@ export function MyProfileEditorDialog({
       label: t("myProfilesPage.tab_skills"),
       count: form.skills.length,
     },
+    { id: "llm", label: t("myProfilesPage.tab_llm") },
   ];
 
   return (
@@ -397,6 +424,15 @@ export function MyProfileEditorDialog({
               </p>
             ) : null}
           </div>
+        ) : null}
+
+        {tab === "llm" ? (
+          <MyProfileLlmSection
+            provider={form.llm_provider ?? null}
+            reasoning={form.reasoning_level ?? null}
+            providers={llmProviders}
+            onChange={(patch) => setForm((f) => ({ ...f, ...patch }))}
+          />
         ) : null}
       </div>
     </ModalShell>

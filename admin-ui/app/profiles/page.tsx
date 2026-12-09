@@ -28,10 +28,11 @@ import { DeleteDialog, LeaveDialog } from "@/components/ui/ConfirmDialogs";
 import { SkillPreview } from "@/components/skills/SkillPreview";
 import { PickerList, type PickerItem } from "@/components/profiles/PickerList";
 import { NATIVE_TOOL_BUNDLES, profileSlug, useProfiles } from "@/components/profiles/useProfiles";
+import { ProfileLlmSection } from "@/components/profiles/ProfileLlmSection";
 import { useAdminAccess, useCanWrite } from "@/lib/auth/admin-access";
 import { canUseResource } from "@/lib/auth/permissions";
 
-type Tab = "instructions" | "skills" | "tools" | "subagents";
+type Tab = "instructions" | "skills" | "tools" | "subagents" | "llm";
 
 /** All / attached segmented control shared by the skills and tools pickers. */
 function AttachedFilter({
@@ -283,6 +284,7 @@ export default function ProfilesPage() {
       count: selected ? selected.mcp_servers.length + selected.native_tool_groups.length : undefined,
     },
     { id: "subagents", label: t(`${k}.editor.tab_subagents`), count: selected?.subagents.length },
+    { id: "llm", label: t(`${k}.editor.tab_llm`) },
   ];
 
   const showEmpty = p.listLoaded && p.profiles.length === 0 && !selected;
@@ -710,6 +712,17 @@ export default function ProfilesPage() {
                           </>
                         )}
                       </div>
+                    )}
+
+                    {/* "Modelli LLM": base model + reasoning level the profile's chats start with. */}
+                    {tab === "llm" && (
+                      <ProfileLlmSection
+                        provider={selected.llm_provider}
+                        reasoning={selected.reasoning_level}
+                        providers={p.llmProviders}
+                        readOnly={!canWrite}
+                        onChange={(patch) => p.update(patch)}
+                      />
                     )}
                   </div>
                 </div>

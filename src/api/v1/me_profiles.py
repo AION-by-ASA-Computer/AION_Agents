@@ -49,6 +49,10 @@ class ProfileBody(BaseModel):
     skills: List[str] = Field(default_factory=list)
     mcp_servers: List[str] = Field(default_factory=list)
     native_tool_groups: List[str] = Field(default_factory=list)
+    # LLM defaults ("Modelli LLM"): provider slug and off|min|medium|max;
+    # null = system default. Omitted fields keep the stored value on update.
+    llm_provider: Optional[str] = Field(None, max_length=128)
+    reasoning_level: Optional[str] = Field(None, max_length=8)
 
 
 class DuplicateBody(BaseModel):
@@ -75,7 +79,13 @@ def _http(err: pp.PrivateProfileError) -> HTTPException:
 
 
 def _input(body: ProfileBody) -> pp.ProfileInput:
-    return pp.ProfileInput(**body.model_dump())
+    """Domain input; records which LLM fields were sent (partial update)."""
+    return pp.ProfileInput(
+        **body.model_dump(),
+        llm_fields=frozenset(
+            {"llm_provider", "reasoning_level"} & body.model_fields_set
+        ),
+    )
 
 
 @router.get("")

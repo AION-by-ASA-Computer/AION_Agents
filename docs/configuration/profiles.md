@@ -157,7 +157,49 @@ mcp_servers:
 | `mcp_servers` | List of accessible MCP servers | `["prometheus", "grafana"]` |
 | `subagents` | Slugs of the other profiles this agent may delegate to with `delegate_to_agent` (intersected with the profiles the user may use; depth 1). A non-empty list also attaches the hidden `delegation` system skill automatically: do not list it in `skills`. See [Sub-agents](../agents/subagents.md) | `["legal_reviewer", "sql_analyst"]` |
 
+| `llm` | Default model and reasoning level of the profile's chats ("Modelli LLM" tab in admin-ui). `provider` is an LLM provider slug, `reasoning` one of `off`, `min`, `medium`, `max`. Omitted = system default (default provider, thinking on at `medium`). See [LLM defaults per profile](#llm-defaults-per-profile) | `{provider: "fast_model", reasoning: "min"}` |
+
 **Built-in Plan/HITL:** the `orchestration` MCP server (`draft_execution_plan`, `list_session_execution_plans`, `get_execution_plan`, `update_execution_plan`, `mark_task_completed`, `type: in_process`) is **automatically** injected into each profile by `build_all_tools` — do **not** list it in `mcp_servers` (Plan Mode is global in chat-ui). The approved plan is SSOT on DB/SQLite, not in `workspace/execution_plan_*.md` files.
+
+---
+
+## LLM defaults per profile
+
+A profile can choose the base model (an LLM provider from Settings → LLM
+providers) and the reasoning level its chats start with. Admins set them in
+admin-ui → **Profili** → **Modelli LLM**; users set them on their private
+profiles in chat-ui → **I miei profili** → **Modelli LLM**. Anyone who may edit a
+profile may choose any enabled provider: providers have no per-group rules.
+
+```yaml
+llm:
+  provider: fast_model   # llm_providers.slug
+  reasoning: min         # off | min | medium | max
+```
+
+How the values are applied:
+
+| Where | Model | Reasoning |
+|---|---|---|
+| chat-ui, new chat or profile picked | Profile provider (else the `is_default` provider) | Profile level (else thinking on at `medium`) |
+| chat-ui, existing chat | Value stored on the chat, else the profile's | Value stored on the chat, else the profile's |
+| REST API (`/v1/chat/*`) | `llm_provider_name` of the request, else the profile's, else system default | `reasoning_effort` / `thinking_enabled` of the request, else the profile's, else system default |
+| Automations, A2A, slash commands | Profile's, else system default | Profile's, else system default |
+| WhatsApp | Profile's, else system default | Channel `default_thinking_level` first, else the profile's |
+| Telegram | Profile's, else the `is_default` provider | Channel `default_thinking_level` first, else the profile's |
+
+The user can still change model and thinking in the chat composer. When the
+user explicitly picks the **default** model, chat-ui sends
+`llm_provider_name: "__default__"`, which means "system default" and skips the
+profile's provider. A disabled or deleted provider is ignored: the chat falls
+back to the system default, and both editors show it as unavailable.
+
+Logic in `src/runtime/profile_llm.py` (provider in `get_agent`, reasoning in
+`src/api/v1/chat.py`, `AgentPipeline.run_stream` and
+`src/channels/session_turn.py`); chat-ui in
+`chat-ui/lib/chat/profile-llm-defaults.ts`. Private profiles store the values
+in `user_profiles.llm_provider` / `user_profiles.reasoning_level` (Alembic
+revision `y3v4b5t053`).
 
 ---
 
@@ -514,6 +556,7 @@ mcp_servers:
 |------|-------|
 | `src/agent_profile.py` | Profile manager, YAML loading |
 | `src/runtime/profile_schema.py` | Pydantic validation P2.1 |
+| `src/runtime/profile_llm.py` | Per-profile LLM defaults (provider, reasoning) and their precedence |
 | `src/runtime/skill_alias.py` | Maps logical `artifact_protocol` → `artifact_protocol` skill file |
 | `config_std/skills/artifact_protocol.md` | Tool-first file delivery protocol (replaces strategy-specific artifact skills) |
 | `config_std/skills/docx.md` | docx-js workflow for Word generation in sandbox |

@@ -279,6 +279,16 @@ async def _patch_sqlite_columns(engine: AsyncEngine, conn) -> None:
             conn, "password_setup_tokens", "send_error", "send_error VARCHAR(64)"
         )
 
+    # Per-profile LLM defaults of private profiles (y3v4b5t053): nullable
+    # columns, safe to add on an existing SQLite table while alembic is behind.
+    if await _sqlite_table_exists(conn, "user_profiles"):
+        await _sqlite_add_column_if_missing(
+            conn, "user_profiles", "llm_provider", "llm_provider VARCHAR(128)"
+        )
+        await _sqlite_add_column_if_missing(
+            conn, "user_profiles", "reasoning_level", "reasoning_level VARCHAR(8)"
+        )
+
     # Project automations (v0s1y2q050). create_all() does not ALTER existing
     # tables; legacy DBs can have scheduled_jobs without these columns while
     # alembic is behind. SQLite allows ADD COLUMN with a FK because the

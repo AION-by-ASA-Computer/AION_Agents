@@ -182,3 +182,51 @@ def test_save_rejects_name_without_usable_characters(pm: ap.ProfileManager) -> N
         )
     assert exc.value.status_code == 400
     assert sorted(x.name for x in pm.write_path.iterdir()) == before
+
+
+# --- "Modelli LLM": YAML ``llm`` block (src/runtime/profile_llm.py) ---
+
+
+def _known_providers(monkeypatch: pytest.MonkeyPatch, *slugs: str) -> None:
+    """Stub the DB check of provider slugs used by save_profile."""
+    import src.runtime.llm_provider_lookup as lookup
+
+    async def _exists(slug: str) -> bool:
+        return slug in slugs
+
+    monkeypatch.setattr(lookup, "provider_slug_exists", _exists)
+
+
+def test_save_writes_partial_and_clears_llm_block(
+    pm: ap.ProfileManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The LLM defaults are written as ``llm: {provider, reasoning}``; a body
+    without the fields keeps them; null fields clear them (key removed)."""
+    _known_providers(monkeypatch, "fast")
+    asyncio.run(admin.save_profile(_update(llm_provider="fast", reasoning_level="max")))
+    assert _saved(pm)["llm"] == {"provider": "fast", "reasoning": "max"}
+    assert pm.get_profile("sre").llm_provider == "fast"
+    out = asyncio.run(admin.get_profile("sre"))
+    assert (out["llm_provider"], out["reasoning_level"]) == ("fast", "max")
+
+    asyncio.run(admin.save_profile(_update()))
+    assert _saved(pm)["llm"] == {"provider": "fast", "reasoning": "max"}
+
+    asyncio.run(admin.save_profile(_update(llm_provider=None)))
+    assert _saved(pm)["llm"] == {"reasoning": "max"}
+    asyncio.run(admin.save_profile(_update(reasoning_level=None)))
+    assert "llm" not in _saved(pm)
+
+
+def test_save_rejects_unknown_provider_or_level(
+    pm: ap.ProfileManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Unknown provider slug or reasoning level → 400, nothing written."""
+    from fastapi import HTTPException
+
+    _known_providers(monkeypatch, "fast")
+    for bad in (_update(llm_provider="ghost"), _update(reasoning_level="turbo")):
+        with pytest.raises(HTTPException) as exc:
+            asyncio.run(admin.save_profile(bad))
+        assert exc.value.status_code == 400
+    assert not (pm.write_path / "sre.yaml").exists() or "llm" not in _saved(pm)

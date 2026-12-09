@@ -768,14 +768,15 @@ async def _resolve_profile(user_row_id: str, preferred: Optional[str]) -> str:
         return grants[0] if grants else profile
 
 
-def _resolve_thinking(cfg: ChannelConfig) -> str:
+def _resolve_thinking(cfg: ChannelConfig, profile: Optional[str] = None) -> str:
     """Turn-level reasoning for a WhatsApp turn, from the channel config.
 
     Thin wrapper over ``session_turn.resolve_channel_thinking`` (shared with
     Telegram): ``off`` disables thinking, ``min|medium|max`` enables it at that
-    effort, unset falls back to the system default.
+    effort; unset falls back to the profile's reasoning default, then to the
+    system default. The channel level always wins over the profile.
     """
-    return resolve_channel_thinking(cfg.default_thinking_level)
+    return resolve_channel_thinking(cfg.default_thinking_level, profile)
 
 
 async def _ensure_conversation(
@@ -881,7 +882,7 @@ async def run_turn(
     )
     outputs_before = await asyncio.to_thread(snapshot_outputs, conversation_id)
 
-    thinking_level = _resolve_thinking(cfg)
+    thinking_level = _resolve_thinking(cfg, profile)
     await sync_thinking_metadata(conversation_id, thinking_level, channel="WhatsApp")
 
     result = TurnResult(conversation_id=conversation_id)

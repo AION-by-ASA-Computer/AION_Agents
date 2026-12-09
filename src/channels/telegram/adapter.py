@@ -358,7 +358,13 @@ class AionAdapter:
         set_event_loop(asyncio.get_running_loop())
         # Un flag di stop rimasto da un turno precedente fermerebbe subito questo.
         await redis_clear_stream_cancel(conversation_id)
-        llm_provider = await self.default_llm_provider(user.tenant_id)
+        # Provider: the profile's default ("Modelli LLM") when set, else the
+        # provider chat-ui preselects (see default_llm_provider).
+        from src.runtime.profile_llm import profile_llm_defaults
+
+        llm_provider = profile_llm_defaults(
+            profile_slug
+        ).provider or await self.default_llm_provider(user.tenant_id)
         metadata: dict = {"source": SOURCE, "channel": SOURCE}
         if llm_provider:
             # Come /v1/chat/stream: la pipeline lo legge da qui.
@@ -372,7 +378,10 @@ class AionAdapter:
             session_attachments, conversation_id, turn
         )
         # Thinking level set for the channel in Admin → Telegram.
-        thinking_level = resolve_channel_thinking(_policy().default_thinking_level)
+        # (falls back to the profile's reasoning default when the channel has none).
+        thinking_level = resolve_channel_thinking(
+            _policy().default_thinking_level, profile_slug
+        )
         await sync_thinking_metadata(
             conversation_id, thinking_level, channel="Telegram"
         )

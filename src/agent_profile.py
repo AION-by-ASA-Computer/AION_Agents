@@ -198,6 +198,8 @@ class AgentProfile:
         native_tool_groups: Optional[List[str]] = None,
         max_agent_steps: Optional[int] = None,
         subagents: Optional[List[str]] = None,
+        llm_provider: Optional[str] = None,
+        reasoning_level: Optional[str] = None,
     ):
         self.name = name
         self.description = description
@@ -210,6 +212,11 @@ class AgentProfile:
         self.max_agent_steps = max_agent_steps
         # Profile slugs this profile may delegate to (``delegate_to_agent``).
         self.subagents = list(subagents or [])
+        # LLM defaults of the profile (provider slug, off|min|medium|max):
+        # applied by chat-ui on selection and as fallback by the backend when a
+        # turn specifies nothing (src/runtime/profile_llm.py). None = system default.
+        self.llm_provider = llm_provider
+        self.reasoning_level = reasoning_level
 
     def _system_skill_names(self) -> List[str]:
         """Runtime-managed skills this profile gets, derived from its other keys.
@@ -559,6 +566,8 @@ class ProfileManager:
             native_tool_groups=schema.native_tool_groups,
             max_agent_steps=schema.max_agent_steps,
             subagents=schema.subagents,
+            llm_provider=schema.llm_provider,
+            reasoning_level=schema.reasoning_level,
         )
 
     def load_all(self):
@@ -667,6 +676,9 @@ class ProfileManager:
                 ),
                 "critical_skills": list(getattr(p, "critical_skills", None) or []),
                 "subagents": list(getattr(p, "subagents", None) or []),
+                # LLM defaults chat-ui applies when the profile is selected.
+                "llm_provider": getattr(p, "llm_provider", None),
+                "reasoning_level": getattr(p, "reasoning_level", None),
             }
             for p in self._profiles.values()
         ]

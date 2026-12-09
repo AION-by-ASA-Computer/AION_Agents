@@ -244,6 +244,11 @@ class ProfileUpdate(BaseModel):
     agent: Optional[Dict[str, Any]] = None
     # Sub-agent allowlist (profile slugs). None = keep what the YAML already has.
     subagents: Optional[List[str]] = None
+    # LLM defaults ("Modelli LLM" section): provider slug and reasoning level
+    # (off|min|medium|max). Only applied when present in the request body
+    # (``model_fields_set``); null clears it (= system default).
+    llm_provider: Optional[str] = None
+    reasoning_level: Optional[str] = None
 
 
 class SkillUpdate(BaseModel):
@@ -737,6 +742,9 @@ def _profile_to_dict(p: Any) -> Dict[str, Any]:
         "max_agent_steps": getattr(p, "max_agent_steps", None),
         "agent": None,
         "subagents": list(getattr(p, "subagents", None) or []),
+        # Flat form of the YAML ``llm`` block (see src/runtime/profile_llm.py).
+        "llm_provider": getattr(p, "llm_provider", None),
+        "reasoning_level": getattr(p, "reasoning_level", None),
     }
     file_path = profile_manager.profile_yaml_path(p.slug)
     if file_path.is_file():
@@ -756,8 +764,55 @@ def _profile_export_yaml(p: Any) -> str:
         for k, v in _profile_to_dict(p).items()
         if (v is not None or k not in ("max_agent_steps", "agent"))
         and not (k == "subagents" and not v)
+        and k not in ("llm_provider", "reasoning_level")
     }
+    # Export uses the YAML shape (``llm`` block), so the file re-imports as is.
+    from ..runtime.profile_llm import yaml_llm_block
+
+    llm_block = yaml_llm_block(
+        getattr(p, "llm_provider", None), getattr(p, "reasoning_level", None)
+    )
+    if llm_block:
+        data["llm"] = llm_block
     return yaml.dump(data, allow_unicode=True, sort_keys=False)
+
+
+async def _merged_llm_block(
+    p: "ProfileUpdate", existing_block: Any
+) -> Optional[Dict[str, Any]]:
+    """New YAML ``llm`` block for ``save_profile`` (``None`` = remove the key).
+
+    Starts from the stored block and overrides only the fields present in the
+    request. Raises 400 for an unknown reasoning level or a provider slug that
+    does not exist in ``llm_providers`` (a disabled provider is accepted: the
+    runtime falls back to the system default while it stays disabled).
+    """
+    from ..runtime.profile_llm import (
+        normalize_provider_slug,
+        normalize_reasoning_level,
+        parse_yaml_llm_block,
+        yaml_llm_block,
+    )
+    from ..runtime.llm_provider_lookup import provider_slug_exists
+
+    current = parse_yaml_llm_block(existing_block)
+    provider, reasoning = current.provider, current.reasoning
+    if "llm_provider" in p.model_fields_set:
+        provider = normalize_provider_slug(p.llm_provider)
+        if provider and not await provider_slug_exists(provider):
+            raise HTTPException(
+                status_code=400,
+                detail={"errors": [f"unknown LLM provider: {provider}"]},
+            )
+    if "reasoning_level" in p.model_fields_set:
+        raw = (p.reasoning_level or "").strip()
+        reasoning = normalize_reasoning_level(raw)
+        if raw and reasoning is None:
+            raise HTTPException(
+                status_code=400,
+                detail={"errors": [f"invalid reasoning level: {raw}"]},
+            )
+    return yaml_llm_block(provider, reasoning)
 
 
 @router.get("/profiles")
@@ -884,6 +939,12 @@ async def save_profile(
                 data.pop(key, None)
             else:
                 data[key] = getattr(p, key)
+    # "Modelli LLM": update the YAML ``llm`` block only for the fields sent, so
+    # older clients that don't know them never wipe an existing default.
+    if {"llm_provider", "reasoning_level"} & p.model_fields_set:
+        data["llm"] = await _merged_llm_block(p, data.get("llm"))
+        if data["llm"] is None:
+            data.pop("llm")
     try:
         schema = ProfileSchema.from_yaml_dict(data, slug)
     except Exception as exc:

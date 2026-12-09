@@ -308,7 +308,8 @@
       "revert": "Ripristina",
       "export": "Esporta YAML",
       "delete": "Elimina profilo",
-      "discard_draft": "Scarta bozza"
+      "discard_draft": "Scarta bozza",
+      "tab_llm": "Modelli LLM"
     },
     "ai": {
       "toggle": "Affina con l’IA",
@@ -402,6 +403,33 @@
       "body": "Le modifiche a questo profilo non sono state salvate e andranno perse.",
       "stay": "Continua a modificare",
       "discard": "Scarta le modifiche"
+    },
+    "llm": {
+      "summary": "Le nuove chat con questo profilo partono con",
+      "summary_default_model": "{{name}} (predefinito)",
+      "summary_reasoning": "Ragionamento: {{level}}",
+      "provider_label": "Modello di base",
+      "provider_hint": "Il modello che risponde nelle chat di questo profilo. L'utente può cambiarlo in ogni chat.",
+      "provider_default": "Predefinito di sistema",
+      "provider_default_desc": "Il modello predefinito configurato nelle impostazioni",
+      "provider_default_desc_named": "Segue il modello predefinito delle impostazioni, oggi {{name}}",
+      "provider_unavailable_desc": "Modello disattivato o rimosso: le chat usano il predefinito",
+      "badge_system_default": "Predefinito",
+      "badge_unavailable": "Non disponibile",
+      "no_providers": "Nessun modello attivo nelle impostazioni: si usa la configurazione del server.",
+      "reasoning_label": "Livello di ragionamento",
+      "reasoning_hint": "Quanto il modello ragiona prima di rispondere. Più ragionamento dà risposte più accurate ma più lente.",
+      "reasoning_default": "Predefinito",
+      "reasoning_default_desc": "Ragionamento medio, il comportamento standard",
+      "reasoning_off": "Disattivato",
+      "reasoning_off_desc": "Risponde subito, senza ragionare",
+      "reasoning_min": "Minimo",
+      "reasoning_min_desc": "Ragiona poco, risposte rapide",
+      "reasoning_medium": "Medio",
+      "reasoning_medium_desc": "Equilibrio tra velocità e qualità",
+      "reasoning_max": "Massimo",
+      "reasoning_max_desc": "Ragiona a fondo, per compiti complessi",
+      "channels_note": "Su WhatsApp e Telegram vince il livello impostato nella pagina del canale, se presente."
     }
   },
   "admin_skills": {

@@ -930,6 +930,17 @@
             ],
             "title": "Description"
           },
+          "llm_provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Llm Provider"
+          },
           "mcp_servers": {
             "items": {},
             "title": "Mcp Servers",
@@ -943,6 +954,17 @@
             "items": {},
             "title": "Native Tool Groups",
             "type": "array"
+          },
+          "reasoning_level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Level"
           },
           "skills": {
             "items": {},

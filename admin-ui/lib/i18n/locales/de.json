@@ -308,7 +308,8 @@
       "revert": "Zurücksetzen",
       "export": "YAML exportieren",
       "delete": "Profil löschen",
-      "discard_draft": "Entwurf verwerfen"
+      "discard_draft": "Entwurf verwerfen",
+      "tab_llm": "LLM-Modelle"
     },
     "ai": {
       "toggle": "Mit KI verfeinern",
@@ -402,6 +403,33 @@
       "body": "Ihre Änderungen an diesem Profil wurden nicht gespeichert und gehen verloren.",
       "stay": "Weiter bearbeiten",
       "discard": "Änderungen verwerfen"
+    },
+    "llm": {
+      "summary": "Neue Chats mit diesem Profil starten mit",
+      "summary_default_model": "{{name}} (Standard)",
+      "summary_reasoning": "Denkstufe: {{level}}",
+      "provider_label": "Basismodell",
+      "provider_hint": "Das Modell, das in den Chats dieses Profils antwortet. Nutzer können es in jedem Chat ändern.",
+      "provider_default": "Systemstandard",
+      "provider_default_desc": "Das in den Einstellungen konfigurierte Standardmodell",
+      "provider_default_desc_named": "Folgt dem Standardmodell der Einstellungen, derzeit {{name}}",
+      "provider_unavailable_desc": "Modell deaktiviert oder entfernt: Chats nutzen den Standard",
+      "badge_system_default": "Standard",
+      "badge_unavailable": "Nicht verfügbar",
+      "no_providers": "Kein Modell in den Einstellungen aktiv: die Serverkonfiguration wird verwendet.",
+      "reasoning_label": "Denkstufe",
+      "reasoning_hint": "Wie viel das Modell vor der Antwort nachdenkt. Mehr Denken gibt genauere, aber langsamere Antworten.",
+      "reasoning_default": "Standard",
+      "reasoning_default_desc": "Mittleres Denken, das Standardverhalten",
+      "reasoning_off": "Aus",
+      "reasoning_off_desc": "Antwortet sofort, ohne nachzudenken",
+      "reasoning_min": "Minimal",
+      "reasoning_min_desc": "Denkt wenig, schnelle Antworten",
+      "reasoning_medium": "Mittel",
+      "reasoning_medium_desc": "Gleichgewicht zwischen Tempo und Qualität",
+      "reasoning_max": "Maximal",
+      "reasoning_max_desc": "Denkt gründlich, für komplexe Aufgaben",
+      "channels_note": "Bei WhatsApp und Telegram gilt die auf der Kanalseite gesetzte Stufe, falls vorhanden."
     }
   },
   "admin_skills": {

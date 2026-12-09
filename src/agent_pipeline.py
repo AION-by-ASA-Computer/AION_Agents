@@ -1327,6 +1327,13 @@ class AgentPipeline:
         runtime: Optional[Dict[str, Any]] = None,
     ) -> AsyncGenerator[Dict[str, Any], None]:
         logger.info(">>> [0] ENTERING run_stream for session %s", self.session_id)
+        if reasoning_effort is None:
+            # Callers that set no level (automations, A2A, slash commands...)
+            # get the profile's default ("Modelli LLM"); without one it stays
+            # None and the system default applies downstream as before.
+            from src.runtime.profile_llm import profile_llm_defaults
+
+            reasoning_effort = profile_llm_defaults(self.profile_name).reasoning
         self._llm_provider_name = (metadata or {}).get("llm_provider_name")
         self._turn_runtime_settings = dict(runtime or {})
         _prev_max_agent_steps = getattr(self.agent, "max_agent_steps", None)
