@@ -55,7 +55,7 @@ export type CurrentUser = {
  * plan). Mirrors `CHAT_FEATURES` in `src/access/policy.py`; the backend answers
  * `403 feature_not_allowed` when one is used without permission.
  */
-export const CHAT_FEATURES = ["private_profiles", "schedules", "whatsapp", "telegram"] as const;
+export const CHAT_FEATURES = ["private_profiles", "schedules", "whatsapp", "telegram", "projects"] as const;
 export type ChatFeature = (typeof CHAT_FEATURES)[number];
 
 /**
@@ -74,6 +74,11 @@ type CurrentUserContextValue = {
   loading: boolean;
   /** True if the user may open the admin panel (role or any admin permission). */
   isAdmin: boolean;
+  /**
+   * True for super-admins (`admin` role). Only they may delete memory notes
+   * (decision D9 of PLAN_projects.md); `isAdmin` is broader (any admin permission).
+   */
+  isSuperadmin: boolean;
   /** Permission check mirroring `src.access.policy.can` (UI hint only). */
   can: (resourceType: string, action: string, resourceId?: string) => boolean;
   /** May the user use this chat-ui function (`chat_features`, UI hint only)? */
@@ -173,6 +178,7 @@ export function CurrentUserProvider({ children }: { children: React.ReactNode })
         (typeof user.admin_access === "boolean"
           ? user.admin_access
           : user.roles.includes("admin") || hasPermission(perms, "admin_section", "read")),
+      isSuperadmin: !!user && user.roles.includes("admin"),
       can: (resourceType, action, resourceId) =>
         hasPermission(perms, resourceType, action, resourceId),
       hasFeature: (feature) => chatFeatureAllowed(user, feature),

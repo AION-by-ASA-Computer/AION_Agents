@@ -105,6 +105,7 @@ the admin panel, the second lets the user **use** it by themself in chat-ui.
 | **Profili** | Page **Profili**: create profiles and edit the ones allowed in the **Profili** tab (or created by the user) | Create and edit [private profiles](../clients/private-profiles.md) |
 | **Skill** | Page **Skill**: create skills, edit the ones allowed in the **Skill** tab (or created by the user), review drafts | — |
 | **MCP** | **MCP Hub**: configure the servers allowed in the **MCP** tab. Installing and removing servers stays with super-admins | — |
+| **Progetti** (*Projects*) | Page **Progetti**: every project, its members and (later) the project limits | Create projects and take part in the ones the user is invited to |
 | **Job pianificati** (*Scheduled jobs*) | Page **Job pianificati**: every job and the scheduler switch | Create and manage one's own jobs from chat-ui, also by asking the agent |
 | **WhatsApp** | Page **WhatsApp** | Link one's WhatsApp number |
 | **Telegram** | Page **Telegram** | Link Telegram and create personal assistants |
@@ -117,7 +118,14 @@ the admin panel, the second lets the user **use** it by themself in chat-ui.
 
 A user can open the admin panel only when at least one admin permission is
 allowed (and not denied). Everybody who can open it also sees **Panoramica**
-(*Overview*), **Memoria** (*Memory*) and **Sicurezza** (*Security*).
+(*Overview*) and **Sicurezza** (*Security*). The former **Memoria** page only
+managed projects and is now the **Progetti** page, which needs the
+**Progetti** permission.
+
+The **Progetti** chat permission gates the project workspaces of chat-ui
+(`/v1/projects*`, including the project memory). chat-ui no longer has a
+memory-project selector: saved SQL queries are personal and classic chats
+use only personal memory.
 
 The Prometheus / OpenTelemetry / Opik settings of the **Metriche**
 (*Metrics*) page need **Osservabilità**, even for users with
@@ -183,8 +191,8 @@ from groups and put every other user without a group in **Nuovi utenti**.
 | `resource_type` | Ids |
 |---|---|
 | `profile`, `skill`, `mcp_server`, `native_tool_group` | Exact slugs / names from the catalogues |
-| `admin_section` | `profiles`, `skills`, `mcp`, `schedules`, `whatsapp`, `telegram`, `accounts`, `groups`, `signin`, `service_accounts`, `settings`, `observability` (`src/access/admin_areas.py` `AREAS`) |
-| `chat_feature` | `private_profiles`, `schedules`, `whatsapp`, `telegram` (`src/access/policy.py` `CHAT_FEATURES`) |
+| `admin_section` | `profiles`, `skills`, `mcp`, `projects`, `schedules`, `whatsapp`, `telegram`, `accounts`, `groups`, `signin`, `service_accounts`, `settings`, `observability` (`src/access/admin_areas.py` `AREAS`) |
+| `chat_feature` | `private_profiles`, `schedules`, `whatsapp`, `telegram`, `projects` (`src/access/policy.py` `CHAT_FEATURES`) |
 
 **Code**:
 

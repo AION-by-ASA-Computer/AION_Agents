@@ -39,6 +39,7 @@ const sidebars: SidebarsConfig = {
         'clients/side-threads',
         'clients/chat-folders',
         'clients/private-profiles',
+        'clients/projects',
       ],
     },
   ],

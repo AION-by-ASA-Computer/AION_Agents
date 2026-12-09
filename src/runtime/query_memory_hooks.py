@@ -1,4 +1,11 @@
-"""Pipeline hooks: SQL QueryMemory pre-turn inject and post-tool auto-learn."""
+"""Pipeline hooks: SQL QueryMemory pre-turn inject and post-tool auto-learn.
+
+Saved queries are personal (phase 4 of ``PLAN_projects_phases.md``): the
+inject searches the queries of the user who is chatting, on the databases of
+the active profile, in classic and project chats alike. The tenant is the
+deployment tenant (``HookContext.tenant_id`` carries the user id for legacy
+reasons and is not used here).
+"""
 
 from __future__ import annotations
 
@@ -9,12 +16,12 @@ import re
 from typing import Any, Optional
 
 from src.memory.sql_query_memory import sql_query_memory, sql_query_memory_enabled
+from src.memory.sql_query_memory.database_key import profile_database_keys
 from src.memory.sql_query_memory.fingerprint import normalize_sql
+from src.memory.sql_query_memory.scope import default_tenant_id
 from src.runtime.hooks import HookContext, hook_registry
 from src.runtime.sql_query_memory_gate import extract_schemas_from_sql_text
 from src.runtime.sql_query_memory_tools import profile_wants_sql_query_memory
-
-from src.runtime.project_access_delegation import project_user
 
 logger = logging.getLogger("aion.sql_qm.hooks")
 
@@ -56,18 +63,20 @@ def _inject_verified_only() -> bool:
 async def _search_inject_candidates(
     *,
     user_input: str,
-    project: str,
     tenant_id: str,
     user_id: str,
     profile: str,
 ) -> list:
+    """Own queries similar to ``user_input`` above the inject threshold."""
     verified_only = _inject_verified_only()
+    db_keys = await profile_database_keys(
+        profile, user_id=user_id or "default", tenant_id=tenant_id
+    )
     hits = await sql_query_memory.search(
         request_text=user_input,
-        project_slug=project,
         tenant_id=tenant_id,
         user_id=user_id or "default",
-        profile_slug=profile,
+        database_keys=db_keys,
         limit=5,
         verified_only=verified_only,
     )
@@ -78,10 +87,9 @@ async def _search_inject_candidates(
     # Draft/suggested rows are still useful for inject when score is high (common after auto-learn off).
     hits_all = await sql_query_memory.search(
         request_text=user_input,
-        project_slug=project,
         tenant_id=tenant_id,
         user_id=user_id or "default",
-        profile_slug=profile,
+        database_keys=db_keys,
         limit=5,
         verified_only=False,
     )
@@ -107,25 +115,18 @@ async def _run_pre_turn_sql_query_memory(ctx: HookContext) -> None:
     profile = ctx.profile or ""
     if not profile_wants_sql_query_memory_by_slug(profile):
         return
-    settings = await sql_query_memory.get_tenant_settings(ctx.tenant_id)
+    tenant = default_tenant_id()
+    settings = await sql_query_memory.get_tenant_settings(tenant)
     if not settings.sql_search_before_run:
         return
     user_input = (ctx.payload.get("user_input") or "").strip()
     if not user_input:
         return
-    project = (
-        ctx.payload.get("sql_query_project")
-        or os.getenv("AION_SQL_QM_DEFAULT_PROJECT")
-        or "default"
-    ).strip()
     try:
         good = await _search_inject_candidates(
             user_input=user_input,
-            project=project,
-            tenant_id=ctx.tenant_id,
-            user_id=project_user(
-                ctx.conversation_id, ctx.user_id or "default", project
-            ),
+            tenant_id=tenant,
+            user_id=ctx.user_id or "default",
             profile=profile,
         )
     except Exception as exc:
@@ -145,7 +146,7 @@ async def _run_pre_turn_sql_query_memory(ctx: HookContext) -> None:
         )
     lines = [
         "\n\n## QueryMemory — server cache (this turn)",
-        f"**Active project:** `{project}` — search/save only in this drawer; other projects are ignored.",
+        "**Your saved queries** for the databases of this profile.",
         "**Mandatory:** run `execute_sql` with the best cached SQL below before any other tool. "
         "`list_tables`, `sql_memory_search`, `search_known_sql`, and `memory_recall` are "
         "**blocked** until you get a successful SQL result (server guard).",
@@ -167,8 +168,7 @@ async def _run_pre_turn_sql_query_memory(ctx: HookContext) -> None:
     merged["sql_query_memory_cache_hit_ids"] = [h.id for h in good]
     ctx.modified_payload = merged
     logger.info(
-        "sql_qm pre_turn inject project=%s hits=%s schemas=%s top_score=%.2f",
-        project,
+        "sql_qm pre_turn inject hits=%s schemas=%s top_score=%.2f",
         len(good),
         schemas,
         good[0].score,
@@ -239,7 +239,8 @@ async def _post_tool_sql_auto_learn(ctx: HookContext) -> None:
     profile = ctx.profile or ""
     if not profile_wants_sql_query_memory_by_slug(profile):
         return
-    settings = await sql_query_memory.get_tenant_settings(ctx.tenant_id)
+    tenant = default_tenant_id()
+    settings = await sql_query_memory.get_tenant_settings(tenant)
     if not sql_qm_auto_learn_enabled(tenant_sql_auto_learn=settings.sql_auto_learn):
         return
     tool_name = (ctx.payload.get("tool_name") or "").strip()
@@ -262,11 +263,6 @@ async def _post_tool_sql_auto_learn(ctx: HookContext) -> None:
     ).strip()
     if not user_request:
         user_request = "Query SQL automatica"
-    project = (
-        ctx.payload.get("sql_query_project")
-        or os.getenv("AION_SQL_QM_DEFAULT_PROJECT")
-        or "default"
-    ).strip()
     sql_to_store = (
         normalize_sql(sql)
         if os.getenv("AION_SQL_QM_PARAMETERIZE", "1").lower()
@@ -278,15 +274,17 @@ async def _post_tool_sql_auto_learn(ctx: HookContext) -> None:
         else sql
     )
     try:
+        from src.runtime.sql_query_memory_tools import _last_run_database_key
+
+        uid = ctx.user_id or "default"
         await sql_query_memory.save(
             request_text=user_request,
             sql_text=sql_to_store,
-            project_slug=project,
-            tenant_id=ctx.tenant_id,
-            user_id=project_user(
-                ctx.conversation_id, ctx.user_id or "default", project
+            tenant_id=tenant,
+            user_id=uid,
+            database_key=await _last_run_database_key(
+                ctx.conversation_id or "", tenant, uid
             ),
-            profile_slug=profile,
             is_verified=False,
         )
     except Exception as exc:

@@ -502,7 +502,6 @@ function TelegramBots({
                 <span className="mt-0.5 block truncate text-xs text-muted-foreground">
                   {[
                     b.profile_name ? t("settings.telegram.bot_profile", { profile: b.profile_name }) : null,
-                    b.project_slug ? t("settings.telegram.bot_project", { project: b.project_slug }) : null,
                   ]
                     .filter(Boolean)
                     .join(" · ")}

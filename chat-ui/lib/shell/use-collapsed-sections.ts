@@ -12,7 +12,8 @@
 
 import { useCallback, useSyncExternalStore } from "react";
 
-export type SidebarSectionId = "favorites" | "folders" | "recent";
+/** `recent` is the "Chat" section (id kept so remembered choices survive); `folders` is legacy. */
+export type SidebarSectionId = "favorites" | "projects" | "folders" | "recent";
 
 const STORAGE_KEY = "aion-chat-sidebar-collapsed-sections";
 /** Same-tab notification: the native `storage` event only fires in other tabs. */

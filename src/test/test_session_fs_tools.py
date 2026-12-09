@@ -225,6 +225,34 @@ class TestReadFileChunk(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):
             read_file_chunk(p)
 
+    def test_stray_nul_in_utf8_text_is_readable(self):
+        from src.tools.session_fs_tools import read_file_chunk
+
+        p = self.ws / "p0003.txt"
+        p.write_bytes("Network\n200Gbps ConnectX\x007 NIC\n".encode("utf-8"))
+        result = read_file_chunk(p)
+        self.assertEqual(result["total_lines"], 2)
+        self.assertIn("200Gbps ConnectX7 NIC", result["content"])
+        self.assertNotIn("\x00", result["content"])
+
+    def test_genuine_binary_still_rejected(self):
+        from src.tools.session_fs_tools import read_file_chunk
+
+        for name, payload in (
+            ("raw.bin", b"\x00\x01\x02\xff" * 8),
+            ("zeros.bin", b"\x00" * 64),
+            ("utf16.txt", "Hello world".encode("utf-16-le")),
+            (
+                "zipblob.bin",
+                b"PK\x03\x04\x14\x00\x00\x00\x08\x00\x00\x00!\x00\xab\xcd\xef",
+            ),
+        ):
+            p = self.ws / name
+            p.write_bytes(payload)
+            with self.assertRaises(ValueError, msg=name) as ctx:
+                read_file_chunk(p)
+            self.assertIn("sembra binario", str(ctx.exception))
+
 
 class TestFnmatchGlob(unittest.TestCase):
     def setUp(self):

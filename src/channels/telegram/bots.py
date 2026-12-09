@@ -80,9 +80,8 @@ GROUP_COMMANDS = [
 # Menu dei bot figli in chat privata.
 CHILD_COMMANDS = [
     BotCommand(command="new", description="Nuova conversazione"),
-    BotCommand(command="project", description="Scegli il progetto"),
     BotCommand(command="stop", description="Interrompi la risposta in corso"),
-    BotCommand(command="status", description="Profilo e progetto del bot"),
+    BotCommand(command="status", description="Profilo del bot"),
     BotCommand(command="help", description="Elenco dei comandi"),
 ]
 
@@ -174,7 +173,6 @@ class BotInfo:
     username: Optional[str]
     name: Optional[str]
     profile_slug: Optional[str]
-    project_slug: Optional[str]
     status: str
     last_error: Optional[str]
     has_token: bool
@@ -197,7 +195,6 @@ class BotInfo:
             username=row.username,
             name=row.name,
             profile_slug=row.profile_slug,
-            project_slug=row.project_slug,
             status=row.status,
             last_error=row.last_error,
             has_token=bool(row.token_enc),
@@ -225,7 +222,6 @@ class PendingCreation:
     request_id: int
     name: str
     profile_slug: Optional[str]
-    project_slug: Optional[str]
     expires_at: datetime
     mode: str = BotMode.PERSONAL.value
 
@@ -259,7 +255,6 @@ class TelegramBots:
         owner_aion_user_id: str,
         name: str,
         profile_slug: Optional[str],
-        project_slug: Optional[str],
         mode: str = BotMode.PERSONAL.value,
     ) -> PendingCreation:
         """Nuova richiesta /newbot; sostituisce quella precedente dello stesso account."""
@@ -270,7 +265,6 @@ class TelegramBots:
             request_id=secrets.randbelow(2**31 - 1) + 1,
             name=name,
             profile_slug=profile_slug,
-            project_slug=project_slug,
             expires_at=self._now() + PENDING_TTL,
             mode=mode,
         )
@@ -287,7 +281,6 @@ class TelegramBots:
                     request_id=pending.request_id,
                     name=name,
                     profile_slug=profile_slug,
-                    project_slug=project_slug,
                     mode=mode,
                     created_at=self._now(),
                     expires_at=pending.expires_at,
@@ -315,7 +308,6 @@ class TelegramBots:
                 request_id=row.request_id,
                 name=row.name,
                 profile_slug=row.profile_slug,
-                project_slug=row.project_slug,
                 expires_at=_as_utc(row.expires_at),
                 mode=row.mode or BotMode.PERSONAL.value,
             )
@@ -384,7 +376,6 @@ class TelegramBots:
         username: Optional[str],
         name: Optional[str],
         profile_slug: Optional[str],
-        project_slug: Optional[str],
         token: str,
         status: BotStatus = BotStatus.PROVISIONING,
         last_error: Optional[str] = None,
@@ -414,7 +405,6 @@ class TelegramBots:
             row.kind = "managed"
             row.mode = BotMode(mode).value
             row.profile_slug = profile_slug
-            row.project_slug = project_slug
             row.token_enc = seal_token(token)
             row.status = status.value
             row.last_error = last_error
@@ -441,7 +431,6 @@ class TelegramBots:
         status: Any = _UNSET,
         last_error: Any = _UNSET,
         profile_slug: Any = _UNSET,
-        project_slug: Any = _UNSET,
         token: Any = _UNSET,
         username: Any = _UNSET,
         name: Any = _UNSET,
@@ -463,8 +452,6 @@ class TelegramBots:
             values["last_error"] = last_error
         if profile_slug is not _UNSET:
             values["profile_slug"] = profile_slug
-        if project_slug is not _UNSET:
-            values["project_slug"] = project_slug
         if token is not _UNSET:
             values["token_enc"] = seal_token(token) if token else None
         if username is not _UNSET:
@@ -823,7 +810,6 @@ class BotFactory:
             username=bot_user.username,
             name=bot_user.first_name or (pending.name if pending else None),
             profile_slug=profile,
-            project_slug=pending.project_slug if pending else None,
             token=token,
             status=status,
             last_error=last_error,
@@ -857,7 +843,6 @@ class BotFactory:
             if info.profile_slug
             else "—"
         )
-        project = escape(info.project_slug) if info.project_slug else "nessuno"
         mode = MODE_LABELS.get(info.mode, info.mode)
         if not info.shared:
             usage = "Aprilo e scrivigli una domanda: risponde solo a te."
@@ -875,8 +860,8 @@ class BotFactory:
                 "in chat privata, con i propri permessi."
             )
         return (
-            f"{head}\n\nModalità: <b>{mode}</b>\nProfilo: <b>{profile}</b>\n"
-            f"Progetto: <b>{project}</b>\n\n{usage}\nGestiscilo da /mybots."
+            f"{head}\n\nModalità: <b>{mode}</b>\nProfilo: <b>{profile}</b>\n\n"
+            f"{usage}\nGestiscilo da /mybots."
         )
 
     async def provision(self, manager: Bot, info: BotInfo, token: str) -> BotInfo:

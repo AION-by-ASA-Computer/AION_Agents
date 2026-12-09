@@ -8,7 +8,8 @@ from . import (
     files,
     mcp_integrations,
     openai_compat,
-    project_memory,
+    projects,
+    project_workspace_memory,
     query_memory,
     runtime_settings,
     steps,
@@ -31,7 +32,10 @@ api_v1_router.include_router(conversations.router, tags=["v1-conversations"])
 api_v1_router.include_router(chat.router, tags=["v1-chat"])
 api_v1_router.include_router(openai_compat.router)
 api_v1_router.include_router(query_memory.router, tags=["v1-query-memory"])
-api_v1_router.include_router(project_memory.router, tags=["v1-project-memory"])
+# Project workspaces (PLAN_projects.md, phase 2).
+api_v1_router.include_router(projects.router)
+# Shared memory of a project (/v1/projects/{slug}/memory*, phase 4).
+api_v1_router.include_router(project_workspace_memory.router)
 api_v1_router.include_router(user_memory.router, tags=["v1-user-memory"])
 api_v1_router.include_router(files.router, tags=["v1-files"])
 api_v1_router.include_router(tools_web.router)

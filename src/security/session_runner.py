@@ -57,6 +57,7 @@ def _maybe_wrap_confined(
     confinement_venv: Optional[Path],
     confinement_mode: ConfinementMode,
     confinement_executables: Optional[Sequence[Path]] = None,
+    extra_read: Optional[Sequence[Path]] = None,
 ) -> List[str]:
     if confinement_mode == "off" or confinement_root is None:
         return argv
@@ -80,7 +81,12 @@ def _maybe_wrap_confined(
         confinement_root,
         venv_dir=confinement_venv,
         executables=executables or None,
+        extra_read=extra_read,
     )
+    if extra_read:
+        # Read-only extras also reach the Python guards of the child
+        # (``sandbox_subprocess_entry``), not only Landlock.
+        env["AION_SANDBOX_EXTRA_READ"] = os.pathsep.join(str(p) for p in extra_read)
     wrapper = Path(sys.executable)
     if confinement_mode == "python" and confinement_executables:
         for exe in confinement_executables:
@@ -125,6 +131,7 @@ def run_session_subprocess(
             confinement_venv=confinement_venv,
             confinement_mode=confinement_mode,
             confinement_executables=confinement_executables,
+            extra_read=project_read_paths(session_id),
         )
 
     if backend == "container":
@@ -161,6 +168,27 @@ def run_session_subprocess(
         timeout=timeout,
         stdin=stdin,
     )
+
+
+def project_read_paths(session_id: str) -> List[Path]:
+    """Read-only context folder of a project chat
+    (``data/projects/<slug>/context/``: ``SOUL.md``, ``docs/``,
+    ``derived/``), empty for classic chats.
+
+    Added to the confinement read list only: scripts can read the project
+    context through ``AION_PROJECT_ROOT`` but never write there. The other
+    members' chats live in the sibling ``sessions/``, outside this folder
+    (``PLAN_projects.md`` §5, D3).
+    """
+    try:
+        from src.session_workspace import session_project_root
+
+        root = session_project_root(session_id)
+    except ValueError:
+        return []
+    if root is None or not root.is_dir():
+        return []
+    return [root]
 
 
 def _container_runtime_available() -> bool:

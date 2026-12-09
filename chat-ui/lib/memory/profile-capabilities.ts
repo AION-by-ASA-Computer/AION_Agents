@@ -67,14 +67,14 @@ export function hasSqlQueryMemory(profile?: ProfileMemorySource | null): boolean
 }
 
 /**
- * Whether the memory UI exists at all: the "Memoria" dock tab, the "+" menu
- * project entry and the per-message "memorize" button.
+ * Whether the memory UI exists at all: the "Memoria" dock tab.
  *
- * Mnemos (notes) and query memory (saved SQL queries) are independent systems
- * that only share the `projects` table, so either one is enough. Inside the
- * panel each part is gated on its own: Mnemos cards by {@link hasMnemosTools},
- * the "Query SQL" card by {@link hasSqlQueryMemory}. With neither, no memory
- * control is shown.
+ * Mnemos (personal and project notes) and query memory (the user's personal
+ * saved SQL queries) are independent systems, so either one is enough. Inside
+ * the panel each part is gated on its own: Mnemos cards by
+ * {@link hasMnemosTools}, the "Query SQL" card by {@link hasSqlQueryMemory}.
+ * With neither, no memory control is shown. (The name is historical: there is
+ * no project selection anymore, a project chat uses its own project.)
  */
 export function showProjectMemoryUi(profile?: ProfileMemorySource | null): boolean {
   return hasMnemosTools(profile) || hasSqlQueryMemory(profile);

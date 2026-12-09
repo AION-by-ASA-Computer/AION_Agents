@@ -103,6 +103,7 @@ export const AUTHZ_SECTIONS: { id: string; rows: AuthzRow[] }[] = [
       { id: "profiles", admin: "profiles", chat: "private_profiles" },
       { id: "skills", admin: "skills" },
       { id: "mcp", admin: "mcp" },
+      { id: "projects", admin: "projects", chat: "projects" },
       { id: "schedules", admin: "schedules", chat: "schedules" },
     ],
   },

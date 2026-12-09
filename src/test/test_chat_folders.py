@@ -242,5 +242,133 @@ def test_migration_matches_models():
     with eng.begin() as conn:
         conn.execute(text("CREATE TABLE tenants (id VARCHAR(64) PRIMARY KEY)"))
     _run(eng, "upgrade")
+    # chat_folders.project_id comes from the later project-folders migration.
+    with eng.begin() as conn:
+        conn.execute(text("CREATE TABLE projects (id INTEGER PRIMARY KEY)"))
+    _run_project_folders(eng, "upgrade")
     cols = {c["name"] for c in inspect(eng).get_columns("chat_folders")}
     assert cols == {c.name for c in ChatFolder.__table__.columns}
+    uniques = {u["name"] for u in inspect(eng).get_unique_constraints("chat_folders")}
+    assert uniques == {"uq_chat_folders_scope_name"}
+
+
+def _run_project_folders(eng, fn_name):
+    """Run ``r6o7u8m046`` (``chat_folders.project_id``) on ``eng``."""
+    path = _ROOT / "migrations/versions/r6o7u8m046_project_chat_folders.py"
+    spec = importlib.util.spec_from_file_location("mig_r6o7u8m046", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    with eng.begin() as conn:
+        with Operations.context(MigrationContext.configure(conn)):
+            getattr(mod, fn_name)()
+
+
+def test_project_folders_migration_keeps_links(tmp_path):
+    """``r6o7u8m046`` rebuilds chat_folders without losing chats' folders,
+    is idempotent and its downgrade restores the old uniqueness."""
+    eng = create_engine(f"sqlite:///{tmp_path}/p.db")
+    with eng.begin() as conn:
+        conn.execute(text("CREATE TABLE tenants (id VARCHAR(64) PRIMARY KEY)"))
+        conn.execute(text("CREATE TABLE projects (id INTEGER PRIMARY KEY)"))
+        conn.execute(
+            text(
+                "CREATE TABLE conversations (id VARCHAR(64) PRIMARY KEY, "
+                "tenant_id VARCHAR(64), user_id VARCHAR(256), title VARCHAR(512))"
+            )
+        )
+    _run(eng, "upgrade")
+    with eng.begin() as conn:
+        conn.execute(text("PRAGMA foreign_keys=ON"))
+        conn.execute(text("INSERT INTO tenants (id) VALUES ('default')"))
+        conn.execute(
+            text(
+                "INSERT INTO chat_folders (id, tenant_id, user_id, name, position) "
+                "VALUES ('f1', 'default', 'u1', 'Bozze', 0)"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO conversations (id, tenant_id, user_id, title, folder_id) "
+                "VALUES ('c1', 'default', 'u1', 'T', 'f1')"
+            )
+        )
+    _run_project_folders(eng, "upgrade")
+    _run_project_folders(eng, "upgrade")  # idempotent
+    with eng.connect() as conn:
+        assert (
+            conn.execute(
+                text("SELECT folder_id FROM conversations WHERE id='c1'")
+            ).scalar_one()
+            == "f1"
+        )
+        # Same name in a project is now allowed.
+        conn.execute(text("INSERT INTO projects (id) VALUES (7)"))
+        conn.execute(
+            text(
+                "INSERT INTO chat_folders (id, tenant_id, user_id, name, position, project_id) "
+                "VALUES ('f2', 'default', 'u1', 'Bozze', 0, 7)"
+            )
+        )
+        conn.commit()
+    _run_project_folders(eng, "downgrade")
+    insp = inspect(eng)
+    assert "project_id" not in {c["name"] for c in insp.get_columns("chat_folders")}
+    with eng.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM chat_folders")).scalar_one() == 1
+
+
+@pytest.mark.anyio
+async def test_bootstrap_rebuilds_old_chat_folders(tmp_path):
+    """SQLite bootstrap (``_sqlite_patch_chat_folders_scope``) turns an old
+    ``chat_folders`` table (unique name per user) into the project-aware one,
+    keeping folders and the chats filed in them, and is idempotent."""
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    from src.data.bootstrap import _sqlite_patch_chat_folders_scope
+
+    db = tmp_path / "b.db"
+    eng = create_engine(f"sqlite:///{db}")
+    with eng.begin() as conn:
+        conn.execute(text("CREATE TABLE tenants (id VARCHAR(64) PRIMARY KEY)"))
+        conn.execute(text("INSERT INTO tenants (id) VALUES ('default')"))
+        conn.execute(text("CREATE TABLE projects (id INTEGER PRIMARY KEY)"))
+        conn.execute(
+            text(
+                "CREATE TABLE conversations (id VARCHAR(64) PRIMARY KEY, "
+                "tenant_id VARCHAR(64), user_id VARCHAR(256), title VARCHAR(512))"
+            )
+        )
+    _run(eng, "upgrade")  # old layout, as created by i7f8l9d037
+    with eng.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO chat_folders (id, tenant_id, user_id, name, position) "
+                "VALUES ('f1', 'default', 'u1', 'Bozze', 0)"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO conversations (id, tenant_id, user_id, title, folder_id) "
+                "VALUES ('c1', 'default', 'u1', 'T', 'f1')"
+            )
+        )
+    eng.dispose()
+
+    aeng = create_async_engine(f"sqlite+aiosqlite:///{db}")
+    for _ in range(2):  # second run is a no-op
+        async with aeng.begin() as conn:
+            await conn.execute(text("PRAGMA foreign_keys=ON"))
+            await _sqlite_patch_chat_folders_scope(conn)
+    async with aeng.connect() as conn:
+        ddl = (
+            await conn.execute(
+                text("SELECT sql FROM sqlite_master WHERE name='chat_folders'")
+            )
+        ).scalar_one()
+        assert "uq_chat_folders_scope_name" in ddl and "project_id" in ddl
+        assert (
+            await conn.execute(
+                text("SELECT folder_id FROM conversations WHERE id='c1'")
+            )
+        ).scalar_one() == "f1"
+    await aeng.dispose()

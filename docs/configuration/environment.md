@@ -84,6 +84,7 @@ These variables **enable/disable** advanced features:
 | `AION_MEMPALACE_NAV_AUTO_LEARN` | `0` | Auto-drawer post_tool (disabled: agent tools only) |
 | `AION_MEMPALACE_NAV_SKIP_WHEN_SQL_INJECT` | `1` | Skip MemPalace pre_turn search if QueryMemory has already injected SQL |
 | `AION_SQL_QM_AUTO_LEARN` | `0` | Auto-save SQL post_tool (disabled: agent `sql_memory_save` only) |
+| `AION_SQL_QM_DEFAULT_PROJECT`, `AION_SQL_QM_CURRENT_PROJECT`, `AION_SQL_QM_PROJECT_SCOPE_ENFORCE` | — | **Removed, ignored** since projects phase 4: saved SQL queries are personal (per user and database), no project to select. See [SQL QueryMemory](../memory/stm-ltm-and-query.md#querymemory-sql--postgres-select-cache) |
 | `AION_MEMPALACE_NAV_AUTO_KG` | `0` | After multi-table SELECT, `mempalace_kg_add` `joins_via` |
 | `AION_MEMPALACE_PALACE_PATH` | *(auto)* | Root palace; default `data/mempalace/{tenant_id}/` → `MEMPALACE_PALACE_PATH` |
 | `AION_LTM_MIN_IMPORTANCE` | `2` | LTM extraction: ignore drawer with `importance` below threshold |

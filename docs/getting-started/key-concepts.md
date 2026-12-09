@@ -29,7 +29,8 @@ This page is a small glossary. Each term is explained in one or two sentences, w
 | **Short-term memory (STM)** | The recent messages of the current conversation that are sent to the AI model at each turn. When the conversation gets long, older parts are summarized (*compaction*) so it fits. → [Context compaction](../memory/context-compaction.md) |
 | **Long-term memory (LTM)** | Facts the agent learns about you across conversations (preferences, recurring information) and reuses later. → [Memory overview](../memory/stm-ltm-and-query.md) |
 | **Instructions (USER.md)** | Personal instructions you write in the chat settings ("answer in Italian", "I work in the finance team"), added to every conversation. → [SOUL, MEMORY and USER](../configuration/soul-memory-user.md) |
-| **Query memory / project** | A shared catalogue of validated database queries, grouped by *project* (for example `sales`), so the agent reuses queries that are known to be correct. |
+| **Query memory** | Your personal catalogue of validated database queries, kept per database, so the agent reuses queries that are known to be correct. → [Memory overview](../memory/stm-ltm-and-query.md#querymemory-sql--postgres-select-cache) |
+| **Project memory** | Facts about a shared project's work, learned in the chats of that project and shared by its members. Used only inside the project's chats. → [Projects](../clients/projects.md#project-memory) |
 
 ## Access and security
 

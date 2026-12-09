@@ -16,7 +16,7 @@ import json
 from pathlib import Path
 from typing import Any, Dict, FrozenSet, Optional, Tuple, Union
 
-from ..security.session_env import build_session_env
+from ..security.session_env import add_skill_scripts_path, build_session_env
 from ..security.session_runner import run_session_subprocess
 from ..session_workspace import ensure_session_dirs, safe_resolve, session_root
 from .session_venv import resolve_run_python_executable, session_venv_dir
@@ -439,6 +439,8 @@ class SessionSandboxExecutor:
             session_root=self._root,
             venv_dir=venv,
         )
+        # Skill scripts import sibling modules (scripts/office/...).
+        add_skill_scripts_path(env, self._root, rel)
         try:
             proc = run_session_subprocess(
                 self.session_id,

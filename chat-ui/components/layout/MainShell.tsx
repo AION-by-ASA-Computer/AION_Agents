@@ -78,7 +78,6 @@ function MainShellInner({ children }: { children: ReactNode }) {
           onRenameConversation={actions.handleRenameConversation}
           onToggleFavorite={actions.handleToggleFavorite}
           activeSection={actions.activeSection}
-          chatHomeHref={actions.chatHomeHref}
           isCollapsed={sidebarCollapsed}
           onToggleCollapse={actions.toggleSidebar}
         />

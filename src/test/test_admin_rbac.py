@@ -112,15 +112,28 @@ def test_route_table_samples():
     assert r("POST", "/admin/smb/servers").areas == ("settings",)
     assert r("GET", "/admin/metrics/overview").areas == ("observability",)
     assert r("GET", "/admin/diagnostics/run-tests").action == "write"
-    # Pages of every panel user: dashboard, memory, security.
+    # Pages of every panel user: dashboard, security.
     for method, path in (
         ("GET", "/admin/stats"),
-        ("GET", "/admin/memory/facts"),
-        ("POST", "/admin/ltm/compress"),
         ("GET", "/admin/security/investigate"),
         ("POST", "/admin/mcp/scan"),
     ):
         assert r(method, path).kind == "panel", path
+    # Page Progetti (src/api/admin_projects.py): permission ``projects``.
+    assert r("GET", "/admin/projects").areas == ("projects",)
+    assert r("POST", "/admin/projects/p1/members").areas == ("projects",)
+    assert r("DELETE", "/admin/projects/p1/memory/notes/7").areas == ("projects",)
+    assert r("PUT", "/admin/project-settings").areas == ("projects",)
+    # The legacy SQL QueryMemory project routes are gone: super-admin debug.
+    assert r("GET", "/admin/query-memory/projects").kind == "superadmin"
+    # Memory debug endpoints without a page: super-admin only.
+    for method, path in (
+        ("GET", "/admin/memory/facts"),
+        ("POST", "/admin/ltm/compress"),
+        ("GET", "/admin/query-memory/queries"),
+        ("POST", "/admin/stm/consolidate"),
+    ):
+        assert r(method, path).kind == "superadmin", path
 
 
 # --- policy ------------------------------------------------------------------------

@@ -69,6 +69,7 @@ from .ltm_admin import router as ltm_admin_router
 from .admin_profile_memory import router as admin_profile_memory_router
 from .cron_admin import router as cron_admin_router
 from .admin_query_memory import router as admin_query_memory_router
+from .admin_projects import router as admin_projects_router
 from .llm_providers import router as llm_providers_router
 from .metrics_api import router as metrics_router
 from .version_check import router as version_check_router
@@ -308,6 +309,8 @@ router.include_router(ltm_admin_router)
 router.include_router(admin_profile_memory_router)
 router.include_router(cron_admin_router)
 router.include_router(admin_query_memory_router)
+# /admin/projects*, /admin/project-settings: page Progetti (projects phase 6).
+router.include_router(admin_projects_router)
 router.include_router(llm_providers_router)
 router.include_router(metrics_router)
 router.include_router(version_check_router)
@@ -4098,7 +4101,7 @@ async def get_stats():
         Conversation,
         LlmProvider,
         ScheduledJob,
-        SqlQueryProject,
+        Project,
     )
     from sqlalchemy import select
 
@@ -4122,10 +4125,8 @@ async def get_stats():
             jobs_total = len(jobs_rows)
             jobs_enabled = sum(1 for j in jobs_rows if j.enabled)
 
-            # 4) Get SQL query projects count
-            projects_rows = (
-                (await session.execute(select(SqlQueryProject))).scalars().all()
-            )
+            # 4) Count the projects (shared workspaces)
+            projects_rows = (await session.execute(select(Project.id))).scalars().all()
             projects_total = len(projects_rows)
     except Exception as e:
         logger.exception("Failed to query database stats: %s", e)

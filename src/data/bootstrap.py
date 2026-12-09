@@ -76,6 +76,13 @@ async def _patch_sqlite_columns(engine: AsyncEngine, conn) -> None:
             )
             logger.info("SQLite schema patch: added users.must_change_password")
 
+    # Project documents (s7p8v9n047): ``pages_done`` came after the first
+    # build of that revision, so a dev DB already stamped there lacks it.
+    if await _sqlite_table_exists(conn, "project_documents"):
+        await _sqlite_add_column_if_missing(
+            conn, "project_documents", "pages_done", "pages_done INTEGER"
+        )
+
     # 2FA TOTP (v4w5x6y024): stesso motivo del blocco users.roles qui sopra.
     if await _sqlite_table_exists(conn, "users"):
         for col, ddl in (
@@ -272,16 +279,50 @@ async def _patch_sqlite_columns(engine: AsyncEngine, conn) -> None:
             conn, "password_setup_tokens", "send_error", "send_error VARCHAR(64)"
         )
 
-    # scheduled_jobs.sql_query_project (m4n5o6p014). create_all() does not ALTER
-    # existing tables; legacy DBs can have scheduled_jobs without this column while
-    # alembic is blocked on k2l3m4n012 (llm_providers already from create_all).
+    # Project automations (v0s1y2q050). create_all() does not ALTER existing
+    # tables; legacy DBs can have scheduled_jobs without these columns while
+    # alembic is behind. SQLite allows ADD COLUMN with a FK because the
+    # default is NULL. (The legacy ``sql_query_project`` column is no longer
+    # added: phase 6, w1t2z3r051, drops it.)
     if await _sqlite_table_exists(conn, "scheduled_jobs"):
         await _sqlite_add_column_if_missing(
             conn,
             "scheduled_jobs",
-            "sql_query_project",
-            "sql_query_project VARCHAR(128)",
+            "project_id",
+            "project_id INTEGER REFERENCES projects(id) ON DELETE CASCADE",
         )
+        await _sqlite_add_column_if_missing(
+            conn, "scheduled_jobs", "pause_reason", "pause_reason VARCHAR(64)"
+        )
+        await _sqlite_create_index_if_missing(
+            conn,
+            "ix_scheduled_jobs_project_id",
+            "CREATE INDEX ix_scheduled_jobs_project_id ON scheduled_jobs (project_id)",
+        )
+    # Projects as workspaces, phase 0 (q5n6t7l045): create_all() builds the new
+    # tables (project_members, project_settings) but not the new columns of
+    # existing tables. The data copy (members, owners) is done by the migration.
+    if await _sqlite_table_exists(conn, "projects"):
+        for col, ddl in (
+            ("name", "name VARCHAR(256)"),
+            ("owner_user_id", "owner_user_id VARCHAR(64)"),
+            ("updated_at", "updated_at DATETIME"),
+            ("archived_at", "archived_at DATETIME"),
+        ):
+            await _sqlite_add_column_if_missing(conn, "projects", col, ddl)
+    if await _sqlite_table_exists(conn, "cached_sql_queries"):
+        for col, ddl in (
+            ("owner_user_id", "owner_user_id VARCHAR(64)"),
+            ("database_key", "database_key VARCHAR(256)"),
+        ):
+            await _sqlite_add_column_if_missing(conn, "cached_sql_queries", col, ddl)
+    # Author / profile of Mnemos notes.
+    if await _sqlite_table_exists(conn, "ltm_notes"):
+        for col, ddl in (
+            ("author", "author VARCHAR(256)"),
+            ("source_profile", "source_profile VARCHAR(128)"),
+        ):
+            await _sqlite_add_column_if_missing(conn, "ltm_notes", col, ddl)
     # Group anti-escalation flag (n2k3q4i042): same reason as the blocks above.
     if await _sqlite_table_exists(conn, "user_groups"):
         await _sqlite_add_column_if_missing(
@@ -290,6 +331,97 @@ async def _patch_sqlite_columns(engine: AsyncEngine, conn) -> None:
             "members_can_edit",
             "members_can_edit BOOLEAN NOT NULL DEFAULT 0",
         )
+    # Project chat folders (r6o7u8m046): same reason as the blocks above.
+    await _sqlite_patch_chat_folders_scope(conn)
+
+
+# New ``chat_folders`` layout (r6o7u8m046): ``project_id`` + uniqueness per
+# (tenant, user, project, name). Kept in sync with ``ChatFolder`` in models.py.
+_CHAT_FOLDERS_TABLE_SQL = """
+CREATE TABLE chat_folders__new (
+    id VARCHAR(64) NOT NULL PRIMARY KEY,
+    tenant_id VARCHAR(64) NOT NULL DEFAULT 'default' REFERENCES tenants(id),
+    user_id VARCHAR(256) NOT NULL,
+    name VARCHAR(128) NOT NULL,
+    project_id INTEGER REFERENCES projects(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL DEFAULT 0,
+    created_at DATETIME DEFAULT (CURRENT_TIMESTAMP),
+    updated_at DATETIME DEFAULT (CURRENT_TIMESTAMP),
+    CONSTRAINT uq_chat_folders_scope_name UNIQUE (tenant_id, user_id, project_id, name)
+)
+"""
+
+
+async def _sqlite_patch_chat_folders_scope(conn) -> None:
+    """Bring a SQLite ``chat_folders`` table to the project-aware layout.
+
+    ``create_all`` never alters an existing table, and the old unique
+    constraint ``(tenant_id, user_id, name)`` would refuse the same folder
+    name in two projects, so the table is rebuilt when it still carries it.
+    ``conversations.folder_id`` is saved and restored around the rebuild:
+    dropping the old table with foreign keys on would ``SET NULL`` it.
+    """
+    if not await _sqlite_table_exists(conn, "chat_folders"):
+        return
+    row = (
+        await conn.execute(
+            text(
+                "SELECT sql FROM sqlite_master WHERE type='table' AND name='chat_folders'"
+            )
+        )
+    ).first()
+    ddl = (row[0] if row else "") or ""
+    if "uq_chat_folders_tenant_user_name" not in ddl and "project_id" in ddl:
+        await _sqlite_create_index_if_missing(
+            conn,
+            "ix_chat_folders_project_id",
+            "CREATE INDEX IF NOT EXISTS ix_chat_folders_project_id ON chat_folders(project_id)",
+        )
+        return
+    logger.info("SQLite chat_folders: rebuild for project folders (r6o7u8m046)")
+    has_conversations = await _sqlite_table_exists(conn, "conversations")
+    if has_conversations:
+        await conn.execute(text("DROP TABLE IF EXISTS temp._chat_folder_links"))
+        await conn.execute(
+            text(
+                "CREATE TEMP TABLE _chat_folder_links AS "
+                "SELECT id, folder_id FROM conversations WHERE folder_id IS NOT NULL"
+            )
+        )
+    cols = await _sqlite_column_names(conn, "chat_folders")
+    project_expr = "project_id" if "project_id" in cols else "NULL"
+    await conn.execute(text("DROP TABLE IF EXISTS chat_folders__new"))
+    await conn.execute(text(_CHAT_FOLDERS_TABLE_SQL))
+    await conn.execute(
+        text(
+            "INSERT INTO chat_folders__new "
+            "(id, tenant_id, user_id, name, project_id, position, created_at, updated_at) "
+            f"SELECT id, tenant_id, user_id, name, {project_expr}, position, created_at, updated_at "
+            "FROM chat_folders"
+        )
+    )
+    await conn.execute(text("DROP TABLE chat_folders"))
+    await conn.execute(text("ALTER TABLE chat_folders__new RENAME TO chat_folders"))
+    await conn.execute(
+        text(
+            "CREATE INDEX IF NOT EXISTS ix_chat_folders_tenant_user "
+            "ON chat_folders(tenant_id, user_id)"
+        )
+    )
+    await conn.execute(
+        text(
+            "CREATE INDEX IF NOT EXISTS ix_chat_folders_project_id ON chat_folders(project_id)"
+        )
+    )
+    if has_conversations:
+        await conn.execute(
+            text(
+                "UPDATE conversations SET folder_id = "
+                "(SELECT l.folder_id FROM temp._chat_folder_links l WHERE l.id = conversations.id) "
+                "WHERE id IN (SELECT id FROM temp._chat_folder_links)"
+            )
+        )
+        await conn.execute(text("DROP TABLE temp._chat_folder_links"))
 
 
 async def patch_sqlite_schema_drift(engine: AsyncEngine) -> None:

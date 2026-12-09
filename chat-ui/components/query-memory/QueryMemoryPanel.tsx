@@ -1,20 +1,27 @@
 "use client";
 
+/**
+ * "Query SQL" tab of the memory dock: the user's personal saved SQL queries.
+ *
+ * Since projects phase 4 queries are personal (per user, per database) and no
+ * longer belong to a project: the panel lists the caller's queries saved with
+ * the active agent profile (`GET /v1/query-memory/queries?profile=`), shows
+ * the database each one ran against (`database_key`) and lets the user
+ * filter, verify, edit and delete them. Rendered by
+ * `components/memory/MemoryDockPanel.tsx`.
+ */
+
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Check,
   CheckCircle2,
   Copy,
   Database,
-  Filter,
   Loader2,
   Pencil,
-  Plus,
   RefreshCw,
   Search,
-  Sparkles,
   Trash2,
-  X,
   Zap,
 } from "lucide-react";
 import {
@@ -29,15 +36,15 @@ import { useT } from "@/lib/i18n/use-t";
 type Props = {
   userId: string;
   token?: string | null;
-  projectSlug: string;
+  /** Active agent profile: only the queries saved with it are listed. */
   profileSlug?: string;
-  onProjectChange: (slug: string) => void;
-  /** Render inside MemoryDockPanel (no project toolbar). */
+  /** Render inside MemoryDockPanel (tighter padding). */
   embedded?: boolean;
 };
 
 type FilterTab = "all" | "verified" | "draft";
 
+/** Minimal SQL keyword highlighting of a stored query (no parser, display only). */
 function highlightSql(sql: string) {
   const keywords = /\b(SELECT|FROM|WHERE|INSERT|INTO|UPDATE|SET|DELETE|JOIN|INNER|LEFT|RIGHT|FULL|OUTER|ON|GROUP BY|ORDER BY|HAVING|LIMIT|OFFSET|AS|AND|OR|NOT|IN|IS|NULL|LIKE|BETWEEN|CASE|WHEN|THEN|ELSE|END|COUNT|SUM|AVG|MIN|MAX|DISTINCT|UNION|ALL|CREATE|TABLE|DROP|ALTER|TOP|DESC|ASC)\b/gi;
   const parts = sql.split(keywords);
@@ -58,12 +65,14 @@ function highlightSql(sql: string) {
   });
 }
 
+/**
+ * Saved SQL query list with search, verified / draft filters, inline edit and
+ * delete confirmation. Every call works only on the caller's own rows.
+ */
 export function QueryMemoryPanel({
   userId,
   token,
-  projectSlug,
-  profileSlug: _profileSlug,
-  onProjectChange: _onProjectChange,
+  profileSlug,
   embedded = false,
 }: Props) {
   const t = useT();
@@ -92,11 +101,10 @@ export function QueryMemoryPanel({
   }, [deletingItem]);
 
   const load = useCallback(async () => {
-    if (!projectSlug) return;
     setLoading(true);
     setError(null);
     try {
-      const data = await fetchSqlQueries(userId, projectSlug, token, {
+      const data = await fetchSqlQueries(userId, profileSlug, token, {
         q: filter || undefined,
         verified_only: activeTab === "verified",
         limit: 100,
@@ -108,9 +116,10 @@ export function QueryMemoryPanel({
     } finally {
       setLoading(false);
     }
-  }, [userId, token, projectSlug, filter, activeTab]);
+  }, [userId, token, profileSlug, filter, activeTab]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch on mount / filter change
     void load();
   }, [load]);
 
@@ -199,7 +208,7 @@ export function QueryMemoryPanel({
             />
             <input
               className="focus-ring w-full rounded-xl border border-black/[0.08] dark:border-white/[0.08] bg-card/80 dark:bg-card/40 py-2 pl-8 pr-7 text-xs text-foreground placeholder:text-muted-foreground transition-all focus:border-primary/40 focus:ring-2 focus:ring-primary/20"
-              placeholder={t("query_memory.filter_placeholder") || "Cerca per richiesta o query SQL..."}
+              placeholder={t("query_memory.filter_placeholder")}
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && void load()}
@@ -208,6 +217,7 @@ export function QueryMemoryPanel({
               <button
                 type="button"
                 onClick={() => setFilter("")}
+                aria-label={t("project_memory.clear_search")}
                 className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground text-xs p-0.5 rounded-full cursor-pointer"
               >
                 ✕
@@ -219,7 +229,7 @@ export function QueryMemoryPanel({
             type="button"
             className="focus-ring shrink-0 rounded-xl border border-black/[0.08] dark:border-white/[0.08] bg-card/80 dark:bg-card/40 p-2 text-muted-foreground hover:bg-card hover:text-foreground transition-all cursor-pointer active:scale-95"
             onClick={() => void load()}
-            title={t("query_memory.refresh") || "Ricarica"}
+            title={t("query_memory.refresh")}
           >
             <RefreshCw size={14} className={cn(loading && "animate-spin text-primary")} />
           </button>
@@ -237,7 +247,7 @@ export function QueryMemoryPanel({
                 : "border-black/[0.06] dark:border-white/[0.08] bg-card/60 text-muted-foreground hover:bg-card hover:text-foreground"
             )}
           >
-            <span>Tutte</span>
+            <span>{t("query_memory.tab_all")}</span>
             <span
               className={cn(
                 "rounded-full px-1.5 py-0.2 text-[10px] font-mono",
@@ -259,7 +269,7 @@ export function QueryMemoryPanel({
             )}
           >
             <CheckCircle2 size={12} className={activeTab === "verified" ? "text-background" : "text-muted-foreground"} />
-            <span>Verificate</span>
+            <span>{t("query_memory.tab_verified")}</span>
             <span
               className={cn(
                 "rounded-full px-1.5 py-0.2 text-[10px] font-mono",
@@ -280,7 +290,7 @@ export function QueryMemoryPanel({
                 : "border-black/[0.06] dark:border-white/[0.08] bg-card/60 text-muted-foreground hover:bg-card hover:text-foreground"
             )}
           >
-            <span>Bozze</span>
+            <span>{t("query_memory.tab_draft")}</span>
             <span
               className={cn(
                 "rounded-full px-1.5 py-0.2 text-[10px] font-mono",
@@ -298,7 +308,7 @@ export function QueryMemoryPanel({
         {loading && rows.length === 0 && (
           <div className="flex flex-col items-center justify-center py-16 text-muted-foreground gap-2">
             <Loader2 className="animate-spin text-primary" size={24} />
-            <p className="text-xs">Caricamento query salvate...</p>
+            <p className="text-xs">{t("query_memory.loading")}</p>
           </div>
         )}
 
@@ -312,12 +322,10 @@ export function QueryMemoryPanel({
           <div className="rounded-2xl border border-dashed border-border/80 bg-muted/20 px-4 py-12 text-center">
             <Database size={24} className="mx-auto mb-2 text-muted-foreground/60" />
             <p className="text-xs font-semibold text-foreground">
-              {rows.length === 0 ? "Nessuna query SQL in memoria" : "Nessuna query corrispondente ai filtri"}
+              {rows.length === 0 ? t("query_memory.empty_title") : t("query_memory.no_match_title")}
             </p>
             <p className="text-[11px] text-muted-foreground mt-1">
-              {rows.length === 0
-                ? "Le query eseguite e verificate dall'agente per questo progetto verranno memorizzate qui."
-                : "Prova a modificare i termini di ricerca o la categoria selezionata."}
+              {rows.length === 0 ? t("query_memory.empty") : t("query_memory.no_match_hint")}
             </p>
           </div>
         )}
@@ -340,7 +348,7 @@ export function QueryMemoryPanel({
                     <div className="space-y-3">
                       <div className="space-y-1">
                         <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                          Richiesta Utente / Scopo
+                          {t("query_memory.request_label")}
                         </label>
                         <textarea
                           className="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground focus:border-primary/50 focus:outline-none"
@@ -353,7 +361,7 @@ export function QueryMemoryPanel({
 
                       <div className="space-y-1">
                         <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                          Query SQL
+                          {t("query_memory.sql_label")}
                         </label>
                         <textarea
                           className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs leading-relaxed text-slate-100 placeholder:text-slate-500 focus:border-primary/50 focus:outline-none"
@@ -372,7 +380,7 @@ export function QueryMemoryPanel({
                             checked={editVerified}
                             onChange={(e) => setEditVerified(e.target.checked)}
                           />
-                          <span>{t("query_memory.verified") || "Query Verificata"}</span>
+                          <span>{t("query_memory.verified")}</span>
                         </label>
                         <div className="flex gap-2">
                           <button
@@ -380,7 +388,7 @@ export function QueryMemoryPanel({
                             className="rounded-xl border border-border px-3 py-1.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
                             onClick={cancelEdit}
                           >
-                            {t("btn.cancel") || "Annulla"}
+                            {t("btn.cancel")}
                           </button>
                           <button
                             type="button"
@@ -388,7 +396,7 @@ export function QueryMemoryPanel({
                             className="focus-ring rounded-2xl bg-gradient-to-r from-rose-500 to-brand-end hover:from-rose-600 hover:to-brand-end-hover px-4 py-1.5 text-xs font-bold text-white shadow-md shadow-rose-500/25 border border-rose-400/30 backdrop-blur-xl transition-all duration-200 hover:scale-[1.01] active:scale-[0.98] disabled:opacity-50 cursor-pointer"
                             onClick={() => void onSaveEdit()}
                           >
-                            {t("btn.save") || "Salva"}
+                            {t("btn.save")}
                           </button>
                         </div>
                       </div>
@@ -401,6 +409,22 @@ export function QueryMemoryPanel({
                           <p className="text-xs font-bold leading-snug text-foreground">
                             {row.user_request}
                           </p>
+                          {/* Database the query ran against (queries are per user, per
+                              database); null = recorded before database tracking. */}
+                          <span
+                            className={cn(
+                              "mt-1 inline-flex max-w-full items-center gap-1 rounded-md border px-1.5 py-px font-mono text-[10px]",
+                              row.database_key
+                                ? "border-sky-500/25 bg-sky-500/10 text-sky-700 dark:text-sky-300"
+                                : "border-black/[0.06] dark:border-white/[0.08] bg-muted/50 text-muted-foreground"
+                            )}
+                            title={row.database_key ?? t("query_memory.database_unknown")}
+                          >
+                            <Database size={10} className="shrink-0" aria-hidden />
+                            <span className="truncate">
+                              {row.database_key ?? t("query_memory.database_unknown")}
+                            </span>
+                          </span>
                         </div>
                         <span
                           className={cn(
@@ -412,9 +436,7 @@ export function QueryMemoryPanel({
                         >
                           {row.is_verified && <CheckCircle2 size={11} className="shrink-0" />}
                           <span>
-                            {row.is_verified
-                              ? (t("query_memory.verified") || "Verificata")
-                              : (t("query_memory.draft") || "Bozza")}
+                            {row.is_verified ? t("query_memory.verified") : t("query_memory.draft")}
                           </span>
                         </span>
                       </div>
@@ -429,17 +451,17 @@ export function QueryMemoryPanel({
                             type="button"
                             onClick={() => void handleCopy(row.id, row.sql_text)}
                             className="flex items-center gap-1 rounded-lg px-2 py-0.5 text-[10px] font-medium text-muted-foreground hover:bg-black/5 dark:hover:bg-white/10 hover:text-foreground transition-all cursor-pointer"
-                            title={t("query_memory.copy_sql") || "Copia query"}
+                            title={t("query_memory.copy_sql")}
                           >
                             {copiedId === row.id ? (
                               <>
                                 <Check size={11} className="text-emerald-500" />
-                                <span className="text-emerald-500 font-bold">Copiato</span>
+                                <span className="text-emerald-500 font-bold">{t("query_memory.copied")}</span>
                               </>
                             ) : (
                               <>
                                 <Copy size={11} />
-                                <span>Copia</span>
+                                <span>{t("query_memory.copy")}</span>
                               </>
                             )}
                           </button>
@@ -454,28 +476,28 @@ export function QueryMemoryPanel({
                         <div className="flex items-center gap-1">
                           <button
                             type="button"
-                            title={t("query_memory.edit") || "Modifica"}
+                            title={t("query_memory.edit")}
                             className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-muted-foreground hover:bg-amber-500/10 hover:text-amber-600 dark:hover:text-amber-400 transition-all cursor-pointer"
                             onClick={() => startEdit(row)}
                           >
                             <Pencil size={12} />
-                            <span className="text-[11px] font-medium">Modifica</span>
+                            <span className="text-[11px] font-medium">{t("query_memory.edit_short")}</span>
                           </button>
                           <button
                             type="button"
-                            title={t("btn.delete") || "Elimina"}
+                            title={t("btn.delete")}
                             className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-muted-foreground hover:bg-destructive/10 hover:text-destructive transition-all cursor-pointer"
                             onClick={() => onDelete(row)}
                           >
                             <Trash2 size={12} />
-                            <span className="text-[11px] font-medium">Elimina</span>
+                            <span className="text-[11px] font-medium">{t("btn.delete")}</span>
                           </button>
                         </div>
 
                         <div className="flex items-center gap-1 text-[10px] text-muted-foreground font-mono bg-muted/40 px-2 py-0.5 rounded-lg border border-black/[0.04] dark:border-white/[0.04]">
                           <Zap size={11} className="text-sky-500" />
                           <span>
-                            {row.success_count} {row.success_count === 1 ? "esecuzione" : "esecuzioni"}
+                            {t(row.success_count === 1 ? "query_memory.runs_one" : "query_memory.runs_many", { count: row.success_count })}
                           </span>
                         </div>
                       </div>
@@ -506,15 +528,15 @@ export function QueryMemoryPanel({
                 <Trash2 size={18} />
               </div>
               <div>
-                <h3 className="text-sm font-bold text-foreground">Elimina Query</h3>
-                <p className="text-xs text-muted-foreground">Questa azione è irreversibile.</p>
+                <h3 className="text-sm font-bold text-foreground">{t("query_memory.delete_title")}</h3>
+                <p className="text-xs text-muted-foreground">{t("query_memory.delete_irreversible")}</p>
               </div>
             </div>
 
             <p className="text-xs text-muted-foreground mb-4">
-              Sei sicuro di voler eliminare la query memorizzata per:
+              {t("query_memory.delete_confirm")}
               <br />
-              <strong className="text-foreground mt-1 block truncate">"{deletingItem.user_request}"</strong>
+              <strong className="text-foreground mt-1 block truncate">&ldquo;{deletingItem.user_request}&rdquo;</strong>
             </p>
 
             <div className="flex justify-end gap-2">
@@ -523,14 +545,14 @@ export function QueryMemoryPanel({
                 className="rounded-xl border border-border px-3.5 py-1.5 text-xs font-semibold text-muted-foreground hover:bg-muted cursor-pointer"
                 onClick={() => setDeletingItem(null)}
               >
-                {t("btn.cancel") || "Annulla"}
+                {t("btn.cancel")}
               </button>
               <button
                 type="button"
                 className="rounded-xl bg-destructive px-4 py-1.5 text-xs font-bold text-destructive-foreground hover:bg-destructive/90 cursor-pointer shadow-xs"
                 onClick={() => void confirmDelete()}
               >
-                {t("btn.delete") || "Elimina"}
+                {t("btn.delete")}
               </button>
             </div>
           </div>

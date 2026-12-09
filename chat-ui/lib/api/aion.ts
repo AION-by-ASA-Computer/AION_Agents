@@ -188,8 +188,6 @@ export type ChatRequestBody = {
   agent_mode?: string;
   plan_mode?: boolean;
   deep_research_mode?: boolean;
-  /** SQL QueryMemory project slug (cassetti). */
-  sql_query_project?: string;
   /** Tools view mode: compact, partial, full, hidden. */
   tools_view?: "compact" | "hidden" | "partial" | "full";
   compact_mode?: boolean;
@@ -543,6 +541,9 @@ export async function listChatUiConversations(
   const params = new URLSearchParams({
     limit: opts?.folderId ? "200" : "80",
     exclude_scheduled: "true",
+    // Chats of project workspaces live on their project page, not in the
+    // sidebar (PLAN_projects.md §11).
+    exclude_projects: "true",
   });
   if (opts?.folderId) params.set("folder_id", opts.folderId);
   const r = await fetch(`${apiBase()}/chat-ui/conversations?${params.toString()}`, {
@@ -1032,6 +1033,10 @@ export async function patchMessageTimeline(
 }
 
 
+/**
+ * A scheduled job ("automazione") of the caller. Personal jobs have no
+ * project; project jobs (projects phase 5) carry the project they run in.
+ */
 export type ScheduledJobRow = {
   job_id: string;
   name: string;
@@ -1041,7 +1046,15 @@ export type ScheduledJobRow = {
   prompt: string;
   session_mode: string;
   session_id?: string | null;
-  sql_query_project?: string | null;
+  /** Project workspace of the job; null/absent for a personal job. */
+  project_id?: number | null;
+  project_slug?: string | null;
+  project_name?: string | null;
+  /**
+   * Why the system paused the job (`project_access_lost`,
+   * `schedules_not_allowed`); null when enabled or paused by hand.
+   */
+  pause_reason?: string | null;
   enabled: boolean;
   next_run_at?: string | null;
   last_run?: { status?: string; started_at?: string } | null;
@@ -1109,11 +1122,18 @@ export async function fetchCronJobsStatus(): Promise<CronJobsStatus> {
   return r.json();
 }
 
+/**
+ * The caller's scheduled jobs of one scope: personal jobs (sidebar
+ * "Automazioni") when `projectSlug` is omitted, otherwise the caller's jobs of
+ * that project (project panel "Automazioni" tab). The two lists never mix.
+ */
 export async function listCronJobs(
   userId: string,
   token?: string | null,
+  projectSlug?: string | null,
 ): Promise<ScheduledJobRow[]> {
-  const r = await fetch(`${apiBase()}/v1/cron-jobs`, { headers: jsonHeaders(userId, token) });
+  const qs = projectSlug ? `?project=${encodeURIComponent(projectSlug)}` : "";
+  const r = await fetch(`${apiBase()}/v1/cron-jobs${qs}`, { headers: jsonHeaders(userId, token) });
   if (!r.ok) {
     throw await cronApiError(r);
   }
@@ -1129,9 +1149,10 @@ export async function createCronJob(
     prompt: string;
     profile_slug?: string;
     session_mode?: string;
-    sql_query_project?: string | null;
     timezone?: string;
     enabled?: boolean;
+    /** Create the job inside this project (fixed at creation); omit for a personal job. */
+    project_slug?: string;
   },
   token?: string | null,
 ): Promise<ScheduledJobRow | null> {
@@ -1158,6 +1179,26 @@ export async function patchCronJob(
     body: JSON.stringify(patch),
   });
   if (!r.ok) return null;
+  return r.json();
+}
+
+/**
+ * Same as `patchCronJob` but throws a `CronApiError` on failure, so callers
+ * can show why (e.g. `403 project_access_lost` when resuming a project job
+ * whose project the user can no longer enter).
+ */
+export async function patchCronJobOrThrow(
+  userId: string,
+  jobId: string,
+  patch: Record<string, unknown>,
+  token?: string | null,
+): Promise<ScheduledJobRow> {
+  const r = await fetch(`${apiBase()}/v1/cron-jobs/${encodeURIComponent(jobId)}`, {
+    method: "PATCH",
+    headers: jsonHeaders(userId, token),
+    body: JSON.stringify(patch),
+  });
+  if (!r.ok) throw await cronApiError(r);
   return r.json();
 }
 

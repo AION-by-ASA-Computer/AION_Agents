@@ -6,6 +6,12 @@ A conversation belongs to at most one folder (``conversations.folder_id``);
 ``NULL`` means "no folder" and is the default for new chats, channel chats
 (Telegram/WhatsApp) and every chat created before this feature.
 
+Folders have a scope (``chat_folders.project_id``): the routes here manage
+the folders of classic chats (``project_id`` NULL); the same operations,
+scoped to one project workspace, back ``/v1/projects/<slug>/folders*`` in
+``src/api/v1/projects.py``. A chat only goes in a folder of its own scope and
+folders never nest (one level).
+
 Mounted by ``src/api/main.py`` next to the ``/chat-ui`` router in
 ``src/api/chat_ui.py`` and called by ``chat-ui/lib/api/aion.ts``. Ownership
 follows the rest of ``/chat-ui``: tenant from ``AION_DEFAULT_TENANT_ID`` and
@@ -38,6 +44,7 @@ router = APIRouter(prefix="/chat-ui", tags=["chat-ui"])
 # Same limit as the DB column; longer names would not fit the sidebar anyway.
 FOLDER_NAME_MAX = 128
 # Guard rail against runaway clients: a sidebar with more folders is unusable.
+# Counted over every scope (classic + all projects) of the user.
 MAX_FOLDERS_PER_USER = 200
 
 
@@ -72,21 +79,51 @@ def _serialize(folder: ChatFolder, count: int = 0) -> Dict[str, Any]:
     }
 
 
-async def _get_owned_folder(session, folder_id: str, user_id: str) -> ChatFolder:
-    """Load a folder of this user, else 404 (never reveal other users' folders)."""
+def _scope_cond(project_id: Optional[int]):
+    """SQL condition selecting the folders of one scope (NULL = classic chats)."""
+    return (
+        ChatFolder.project_id.is_(None)
+        if project_id is None
+        else ChatFolder.project_id == project_id
+    )
+
+
+async def _get_owned_folder(
+    session, folder_id: str, user_id: str, project_id: Optional[int] = None
+) -> ChatFolder:
+    """Load a folder of this user in this scope, else 404.
+
+    ``project_id`` is the scope: ``None`` for the classic chat folders, a
+    project id for the folders of that project workspace. A folder of another
+    user or another scope is never revealed.
+    """
     folder = await session.get(ChatFolder, folder_id)
-    if folder is None or folder.tenant_id != _tenant() or folder.user_id != user_id:
+    if (
+        folder is None
+        or folder.tenant_id != _tenant()
+        or folder.user_id != user_id
+        or folder.project_id != project_id
+    ):
         raise HTTPException(404, detail="folder_not_found")
     return folder
 
 
 async def _name_taken(
-    session, user_id: str, name: str, exclude_id: Optional[str] = None
+    session,
+    user_id: str,
+    name: str,
+    exclude_id: Optional[str] = None,
+    project_id: Optional[int] = None,
 ) -> bool:
-    """Case-insensitive duplicate check (the DB unique index is case-sensitive)."""
+    """Case-insensitive duplicate check within one scope.
+
+    The DB unique index is case-sensitive and treats NULL project ids as
+    distinct, so this check is what keeps classic folder names unique.
+    """
     q = select(ChatFolder.id).where(
         ChatFolder.tenant_id == _tenant(),
         ChatFolder.user_id == user_id,
+        _scope_cond(project_id),
         func.lower(ChatFolder.name) == name.lower(),
     )
     if exclude_id:
@@ -111,17 +148,19 @@ class ConversationFolderBody(BaseModel):
     folder_id: Optional[str] = None
 
 
-@router.get("/folders")
-async def list_folders_chat_ui(
-    user_id: str = Depends(chat_user_id_scope(Scope.CONVERSATIONS_READ)),
-):
-    """Folders of the caller in sidebar order, each with its chat count.
+# --- scope-aware operations (classic folders below, project folders in
+# --- src/api/v1/projects.py) -----------------------------------------------------------
+
+
+async def list_folders(
+    user_id: str, project_id: Optional[int] = None
+) -> List[Dict[str, Any]]:
+    """Folders of the user in one scope, in sidebar order, with chat counts.
 
     The count covers the same conversations the sidebar lists (not archived,
-    no side threads, no branches), so the badge matches what opening the
-    folder shows.
+    no side threads, no branches, no sub-agent transcripts), so the badge
+    matches what opening the folder shows.
     """
-    _require_unified()
     tenant = _tenant()
     async with get_async_session_maker()() as session:
         folders = (
@@ -129,7 +168,9 @@ async def list_folders_chat_ui(
                 await session.execute(
                     select(ChatFolder)
                     .where(
-                        ChatFolder.tenant_id == tenant, ChatFolder.user_id == user_id
+                        ChatFolder.tenant_id == tenant,
+                        ChatFolder.user_id == user_id,
+                        _scope_cond(project_id),
                     )
                     .order_by(ChatFolder.position, ChatFolder.created_at)
                 )
@@ -148,41 +189,49 @@ async def list_folders_chat_ui(
                     Conversation.archived_at.is_(None),
                     Conversation.parent_conversation_id.is_(None),
                     Conversation.forked_from_id.is_(None),
+                    Conversation.spawned_by_conversation_id.is_(None),
                 )
                 .group_by(Conversation.folder_id)
             )
             counts = {fid: int(n) for fid, n in rows.all()}
-    return {"data": [_serialize(f, counts.get(f.id, 0)) for f in folders]}
+    return [_serialize(f, counts.get(f.id, 0)) for f in folders]
 
 
-@router.post("/folders", status_code=201)
-async def create_folder_chat_ui(
-    body: FolderCreateBody,
-    user_id: str = Depends(chat_user_id_scope(Scope.CONVERSATIONS_WRITE)),
-):
-    """Create a folder at the end of the caller's list. 409 if the name exists."""
-    _require_unified()
-    name = _clean_name(body.name)
+async def create_folder(
+    user_id: str, raw_name: Optional[str], project_id: Optional[int] = None
+) -> Dict[str, Any]:
+    """Create a folder at the end of its scope. 409 if the name exists there."""
+    name = _clean_name(raw_name)
     tenant = _tenant()
     async with get_async_session_maker()() as session:
-        if await _name_taken(session, user_id, name):
+        if await _name_taken(session, user_id, name, project_id=project_id):
             raise HTTPException(409, detail="folder_name_taken")
-        # Count + max position in one query: limit check and "append last".
-        n, max_pos = (
+        total = (
             await session.execute(
-                select(func.count(ChatFolder.id), func.max(ChatFolder.position)).where(
+                select(func.count(ChatFolder.id)).where(
                     ChatFolder.tenant_id == tenant, ChatFolder.user_id == user_id
                 )
             )
-        ).one()
-        if int(n or 0) >= MAX_FOLDERS_PER_USER:
+        ).scalar()
+        if int(total or 0) >= MAX_FOLDERS_PER_USER:
             raise HTTPException(409, detail="folder_limit_reached")
+        # "Append last" within the scope: each scope has its own order.
+        max_pos = (
+            await session.execute(
+                select(func.max(ChatFolder.position)).where(
+                    ChatFolder.tenant_id == tenant,
+                    ChatFolder.user_id == user_id,
+                    _scope_cond(project_id),
+                )
+            )
+        ).scalar()
         now = datetime.now(timezone.utc)
         folder = ChatFolder(
             id=str(uuid.uuid4()),
             tenant_id=tenant,
             user_id=user_id,
             name=name,
+            project_id=project_id,
             position=(int(max_pos) + 1) if max_pos is not None else 0,
             created_at=now,
             updated_at=now,
@@ -197,19 +246,20 @@ async def create_folder_chat_ui(
         return _serialize(folder, 0)
 
 
-@router.patch("/folders/{folder_id}")
-async def update_folder_chat_ui(
+async def update_folder(
+    user_id: str,
     folder_id: str,
     body: FolderUpdateBody,
-    user_id: str = Depends(chat_user_id_scope(Scope.CONVERSATIONS_WRITE)),
-):
-    """Rename a folder and/or change its position in the sidebar."""
-    _require_unified()
+    project_id: Optional[int] = None,
+) -> Dict[str, Any]:
+    """Rename a folder and/or change its position within its scope."""
     async with get_async_session_maker()() as session:
-        folder = await _get_owned_folder(session, folder_id, user_id)
+        folder = await _get_owned_folder(session, folder_id, user_id, project_id)
         if body.name is not None:
             name = _clean_name(body.name)
-            if await _name_taken(session, user_id, name, exclude_id=folder.id):
+            if await _name_taken(
+                session, user_id, name, exclude_id=folder.id, project_id=project_id
+            ):
                 raise HTTPException(409, detail="folder_name_taken")
             folder.name = name
         if body.position is not None:
@@ -223,20 +273,17 @@ async def update_folder_chat_ui(
         return _serialize(folder)
 
 
-@router.delete("/folders/{folder_id}")
-async def delete_folder_chat_ui(
-    folder_id: str,
-    user_id: str = Depends(chat_user_id_scope(Scope.CONVERSATIONS_WRITE)),
-):
+async def delete_folder(
+    user_id: str, folder_id: str, project_id: Optional[int] = None
+) -> Dict[str, Any]:
     """Delete a folder; its chats are kept and go back to "no folder".
 
     The explicit UPDATE does what ``ON DELETE SET NULL`` would do, so the
     result does not depend on SQLite's ``PRAGMA foreign_keys`` setting or on
     databases patched by ``bootstrap.py`` without the FK constraint.
     """
-    _require_unified()
     async with get_async_session_maker()() as session:
-        folder = await _get_owned_folder(session, folder_id, user_id)
+        folder = await _get_owned_folder(session, folder_id, user_id, project_id)
         released = await session.execute(
             update(Conversation)
             .where(
@@ -250,31 +297,94 @@ async def delete_folder_chat_ui(
     return {"deleted": True, "released_conversations": int(released.rowcount or 0)}
 
 
+async def move_conversation(
+    user_id: str,
+    conv_id: str,
+    folder_id: Optional[str],
+    project_id: Optional[int] = None,
+) -> Dict[str, Any]:
+    """Put a conversation in a folder of its own scope, or out of any (``None``).
+
+    A classic chat only goes in a classic folder and a project chat only in a
+    folder of the same project (``422 folder_project_mismatch``): folders never
+    move chats between projects. Only persisted conversations can be moved.
+    ``updated_at`` is left untouched on purpose, so filing a chat does not
+    move it to the top of the list.
+    """
+    tenant = _tenant()
+    async with get_async_session_maker()() as session:
+        conv = await session.get(Conversation, conv_id)
+        if conv is None or conv.tenant_id != tenant or conv.user_id != user_id:
+            raise HTTPException(404, detail="Conversation not found")
+        if conv.project_id != project_id:
+            raise HTTPException(422, detail="folder_project_mismatch")
+        target: Optional[str] = None
+        if folder_id:
+            # The folder must belong to the same user and the same scope.
+            target = (
+                await _get_owned_folder(session, folder_id, user_id, project_id)
+            ).id
+        conv.folder_id = target
+        await session.commit()
+    return {"id": conv_id, "folder_id": target}
+
+
+# --- classic chat folders (/chat-ui/folders) -------------------------------------------
+
+
+@router.get("/folders")
+async def list_folders_chat_ui(
+    user_id: str = Depends(chat_user_id_scope(Scope.CONVERSATIONS_READ)),
+):
+    """Folders of the caller's classic chats (project folders excluded)."""
+    _require_unified()
+    return {"data": await list_folders(user_id)}
+
+
+@router.post("/folders", status_code=201)
+async def create_folder_chat_ui(
+    body: FolderCreateBody,
+    user_id: str = Depends(chat_user_id_scope(Scope.CONVERSATIONS_WRITE)),
+):
+    """Create a classic folder at the end of the caller's list. 409 if the name exists."""
+    _require_unified()
+    return await create_folder(user_id, body.name)
+
+
+@router.patch("/folders/{folder_id}")
+async def update_folder_chat_ui(
+    folder_id: str,
+    body: FolderUpdateBody,
+    user_id: str = Depends(chat_user_id_scope(Scope.CONVERSATIONS_WRITE)),
+):
+    """Rename a classic folder and/or change its position in the sidebar."""
+    _require_unified()
+    return await update_folder(user_id, folder_id, body)
+
+
+@router.delete("/folders/{folder_id}")
+async def delete_folder_chat_ui(
+    folder_id: str,
+    user_id: str = Depends(chat_user_id_scope(Scope.CONVERSATIONS_WRITE)),
+):
+    """Delete a classic folder; its chats go back to "no folder"."""
+    _require_unified()
+    return await delete_folder(user_id, folder_id)
+
+
 @router.put("/conversations/{conv_id}/folder")
 async def move_conversation_to_folder_chat_ui(
     conv_id: str,
     body: ConversationFolderBody,
     user_id: str = Depends(chat_user_id_scope(Scope.CONVERSATIONS_WRITE)),
 ):
-    """Put a conversation in a folder (``folder_id``) or out of any (``null``).
+    """Put a classic chat in a classic folder (``folder_id``) or out of any (``null``).
 
-    Only persisted conversations can be moved: the sidebar lists nothing else.
-    ``updated_at`` is left untouched on purpose, so filing a chat does not
-    move it to the top of "Recent".
+    Project chats are filed through
+    ``PUT /v1/projects/<slug>/conversations/<id>/folder``.
     """
     _require_unified()
-    tenant = _tenant()
-    async with get_async_session_maker()() as session:
-        conv = await session.get(Conversation, conv_id)
-        if conv is None or conv.tenant_id != tenant or conv.user_id != user_id:
-            raise HTTPException(404, detail="Conversation not found")
-        target: Optional[str] = None
-        if body.folder_id:
-            # The folder must belong to the same user as the conversation.
-            target = (await _get_owned_folder(session, body.folder_id, user_id)).id
-        conv.folder_id = target
-        await session.commit()
-    return {"id": conv_id, "folder_id": target}
+    return await move_conversation(user_id, conv_id, body.folder_id)
 
 
 def folder_filter_values(raw: Optional[str]) -> Optional[List[Any]]:

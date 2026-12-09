@@ -168,3 +168,27 @@ def test_download_attachment_normalizes_custom_save_path():
         args["save_path"].endswith("uploads/report.pdf")
         or args["save_path"] == "uploads/report.pdf"
     )
+
+
+def test_project_paths_preserved_without_workspace_prefix():
+    assert (
+        normalize_workspace_relative_path("project/derived/docs/spec/pages/p0001.txt")
+        == "project/derived/docs/spec/pages/p0001.txt"
+    )
+    for tool_name in (
+        "sandbox_read_text_file",
+        "session_sandbox-sandbox_read_text_file",
+    ):
+        args, err = prepare_mcp_tool_arguments(
+            tool_name,
+            {"relative_path": "project/derived/docs/spec/pages/p0001.txt"},
+        )
+        assert err is None
+        assert args["relative_path"] == "project/derived/docs/spec/pages/p0001.txt"
+
+    args, err = prepare_mcp_tool_arguments(
+        "sandbox_write_workspace_file",
+        {"relative_path": "project/SOUL.md", "content": "nope"},
+    )
+    assert err is None
+    assert args["relative_path"] == "project/SOUL.md"

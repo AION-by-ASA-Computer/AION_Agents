@@ -26,7 +26,6 @@ class ChatSession:
     aion_user_id: str
     conversation_id: Optional[str]
     profile_slug: Optional[str]
-    project_slug: Optional[str]
 
 
 def _snapshot(row: TgSession) -> ChatSession:
@@ -35,7 +34,6 @@ def _snapshot(row: TgSession) -> ChatSession:
         aion_user_id=row.aion_user_id,
         conversation_id=row.conversation_id,
         profile_slug=row.profile_slug,
-        project_slug=row.project_slug,
     )
 
 
@@ -76,7 +74,6 @@ class TelegramSessions:
                 row.aion_user_id = aion_user_id
                 row.conversation_id = None
                 row.profile_slug = None
-                row.project_slug = None
                 row.updated_at = datetime.now(timezone.utc)
             else:
                 return _snapshot(row)
@@ -96,7 +93,6 @@ class TelegramSessions:
         *,
         conversation_id: Any = _UNSET,
         profile_slug: Any = _UNSET,
-        project_slug: Any = _UNSET,
     ) -> ChatSession:
         async with self._session() as session:
             row = await session.get(TgSession, session_id)
@@ -106,8 +102,6 @@ class TelegramSessions:
                 row.conversation_id = conversation_id
             if profile_slug is not _UNSET:
                 row.profile_slug = profile_slug
-            if project_slug is not _UNSET:
-                row.project_slug = project_slug
             row.updated_at = datetime.now(timezone.utc)
             await session.commit()
             return _snapshot(row)

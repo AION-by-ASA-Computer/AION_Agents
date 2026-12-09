@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, Clock, Bot, Database, Loader2, Trash2, X } from "lucide-react";
+import { AlertTriangle, Clock, Bot, Loader2, Trash2, X } from "lucide-react";
 import { describeCronHuman } from "@/components/schedules/CronScheduleBuilder";
 import type { ScheduledJobRow } from "@/lib/api/aion";
 import { useT } from "@/lib/i18n/use-t";
@@ -91,15 +91,6 @@ export function DeleteScheduleDialog({
               </span>
               <span className="font-semibold text-foreground">{job.profile_slug}</span>
             </div>
-            {job.sql_query_project && (
-              <div className="flex items-center justify-between gap-2 pt-1 border-t border-border/60 dark:border-white/10">
-                <span className="inline-flex items-center gap-1.5 text-muted-foreground font-medium">
-                  <Database className="h-3.5 w-3.5 text-primary opacity-80" />
-                  <span>Progetto Memoria:</span>
-                </span>
-                <span className="font-semibold text-foreground">{job.sql_query_project}</span>
-              </div>
-            )}
           </div>
         </div>
 

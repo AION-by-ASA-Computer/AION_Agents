@@ -69,7 +69,7 @@ This page is the to-do list for whoever runs AION for a company: from the first 
 | **Users** / **Service accounts** | Accounts, roles, profile access, API key policy, password links. |
 | **Profiles** / **Skills** | The agents and the procedures they follow. |
 | **MCP Hub** | Connectors (tools), their credentials and availability. |
-| **Memory** | Memory projects and their members. |
+| **Projects** | Shared projects and their members (the former **Memory** page). |
 | **Schedules** | Scheduled jobs across users. |
 | **Settings** | LLM, embeddings, OCR, audio, web search, SMTP, file server, sign-in mode. |
 | **Security** | Audit log and security posture. |

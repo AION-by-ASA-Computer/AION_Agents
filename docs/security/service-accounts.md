@@ -20,7 +20,7 @@ Only administrators create and manage service accounts and their keys, from **ad
 
 ## Model
 
-A service account is a regular `users` row with `account_type='service'`. Because conversations, profile access, memory, MCP credentials and SQL project membership are all keyed on `users.id` / `users.identifier`, every one of them works unchanged.
+A service account is a regular `users` row with `account_type='service'`. Because conversations, profile access, memory, saved SQL queries, MCP credentials and project membership are all keyed on `users.id` / `users.identifier`, every one of them works unchanged.
 
 | Field | Meaning |
 |---|---|

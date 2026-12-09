@@ -494,6 +494,12 @@ class UnifiedHistoryBridge:
             now = datetime.now(timezone.utc)
 
             async def _update_existing(row: Message) -> bool:
+                # A user message stored earlier by another path (chat-ui
+                # saves it before the stream) still titles an untitled chat.
+                if role == "user" and not (conversation.title or "").strip():
+                    conversation.title = (
+                        _conversation_title_from_user_message(content) or None
+                    )
                 self._patch_message_row(
                     row,
                     role=role,

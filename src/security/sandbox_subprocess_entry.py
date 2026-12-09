@@ -28,6 +28,13 @@ def _session_root() -> Path:
     return Path(raw).resolve()
 
 
+def _extra_read() -> list[Path]:
+    """Read-only extra roots (project context of a project chat), set by
+    ``src.security.session_runner`` in ``AION_SANDBOX_EXTRA_READ``."""
+    raw = (os.environ.get("AION_SANDBOX_EXTRA_READ") or "").strip()
+    return [Path(p) for p in raw.split(os.pathsep) if p.strip()]
+
+
 def _venv_dir() -> Path | None:
     raw = (os.environ.get("VIRTUAL_ENV") or "").strip()
     return Path(raw).resolve() if raw else None
@@ -81,7 +88,7 @@ def _run_python_script(script_args: list[str]) -> int:
     _apply_landlock()
     from .session_confinement import activate_python_guards
 
-    activate_python_guards(session_root, venv_dir=venv_dir)
+    activate_python_guards(session_root, venv_dir=venv_dir, extra_read=_extra_read())
 
     sys.argv = [str(script), *script_args[1:]]
     runpy.run_path(str(script), run_name="__main__")

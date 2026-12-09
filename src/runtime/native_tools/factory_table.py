@@ -223,14 +223,6 @@ def build_sql_memory_delete_tool(
     return _build_sql_memory_tool("sql_memory_delete", session_id, user_id, profile)
 
 
-def build_sql_memory_list_projects_tool(
-    session_id: str, user_id: str, profile: Optional["AgentProfile"] = None
-) -> Tool:
-    return _build_sql_memory_tool(
-        "sql_memory_list_projects", session_id, user_id, profile
-    )
-
-
 def build_sql_memory_list_saved_tool(
     session_id: str, user_id: str, profile: Optional["AgentProfile"] = None
 ) -> Tool:
@@ -527,7 +519,6 @@ NATIVE_TOOL_FACTORIES: Dict[str, NativeToolBuilder] = {
     "sql_memory_save": build_sql_memory_save_tool,
     "sql_memory_update": build_sql_memory_update_tool,
     "sql_memory_delete": build_sql_memory_delete_tool,
-    "sql_memory_list_projects": build_sql_memory_list_projects_tool,
     "sql_memory_list_saved": build_sql_memory_list_saved_tool,
     "memory_recall": build_memory_recall_tool,
     "memory_note": build_memory_note_tool,

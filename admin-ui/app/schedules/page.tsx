@@ -19,7 +19,8 @@ import { useCanWrite } from "@/lib/auth/admin-access";
 
 const k = "admin_schedules";
 const ALL = "__all";
-const GRID = "md:grid-cols-[minmax(0,2fr)_minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,1.1fr)_7.5rem_10.5rem]";
+// Columns: job, user, project (projects phase 5), profile, next run, last run, actions.
+const GRID = "md:grid-cols-[minmax(0,2fr)_minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.1fr)_7.5rem_10.5rem]";
 
 type CronJob = {
   job_id: string;
@@ -34,7 +35,11 @@ type CronJob = {
   enabled: boolean;
   next_run_at?: string | null;
   last_run?: { status?: string; started_at?: string } | null;
-  sql_query_project?: string | null;
+  /** Project workspace the job runs in; null = personal job (projects phase 5). */
+  project_slug?: string | null;
+  project_name?: string | null;
+  /** Why the system paused the job (e.g. `project_access_lost`). */
+  pause_reason?: string | null;
   /** User-created job: the prompt is private and not returned to admins. */
   prompt_hidden?: boolean;
 };
@@ -235,11 +240,10 @@ export default function SchedulesPage() {
   const [userFilter, setUserFilter] = useState(ALL);
 
   const [profiles, setProfiles] = useState<Record<string, string>>({});
-  const [sqlProjects, setSqlProjects] = useState<Option[]>([]);
 
   const [editing, setEditing] = useState<CronJob | null>(null);
   const [saving, setSaving] = useState(false);
-  const [form, setForm] = useState({ name: "", cron: "", prompt: "", profile: "", tz: "", sessionMode: "fixed", enabled: true, sql: "" });
+  const [form, setForm] = useState({ name: "", cron: "", prompt: "", profile: "", tz: "", sessionMode: "fixed", enabled: true });
   const patch = (p: Partial<typeof form>) => setForm((f) => ({ ...f, ...p }));
 
   const [runsJob, setRunsJob] = useState<CronJob | null>(null);
@@ -258,15 +262,6 @@ export default function SchedulesPage() {
   const fail = useCallback((e: unknown, fallback: string) => setToast({ message: e instanceof Error && e.message ? e.message : fallback, variant: "error" }), []);
 
   const fetchSetup = useCallback(async () => {
-    try {
-      const res = await apiFetch(`${apiBase()}/admin/query-memory/projects`);
-      if (res.ok) {
-        const data = await res.json();
-        setSqlProjects((data.projects || []).map((p: { slug: string; display_name: string }) => ({ value: p.slug, label: `${p.display_name} (${p.slug})` })));
-      }
-    } catch {
-      // optional: the SQL project picker just stays empty
-    }
     try {
       const res = await apiFetch(`${apiBase()}/admin/profiles`);
       if (res.ok) {
@@ -360,7 +355,7 @@ export default function SchedulesPage() {
 
   const openEdit = (j: CronJob) => {
     setEditing(j);
-    setForm({ name: j.name, cron: j.cron_expression, prompt: j.prompt, profile: j.profile_slug, tz: j.timezone, sessionMode: j.session_mode, enabled: j.enabled, sql: j.sql_query_project ?? "" });
+    setForm({ name: j.name, cron: j.cron_expression, prompt: j.prompt, profile: j.profile_slug, tz: j.timezone, sessionMode: j.session_mode, enabled: j.enabled });
   };
 
   const save = async () => {
@@ -378,7 +373,6 @@ export default function SchedulesPage() {
           timezone: form.tz.trim(),
           session_mode: form.sessionMode,
           enabled: form.enabled,
-          sql_query_project: form.sql || null,
         }),
       });
       if (!res.ok) {
@@ -590,6 +584,7 @@ export default function SchedulesPage() {
               <div className={cn("hidden items-center gap-4 border-b border-border/60 px-5 py-2.5 text-xs font-medium text-muted-foreground md:grid", GRID)}>
                 <span>{t(`${k}.list.col_job`)}</span>
                 <span>{t(`${k}.list.col_user`)}</span>
+                <span>{t(`${k}.list.col_project`)}</span>
                 <span>{t(`${k}.list.col_profile`)}</span>
                 <span>{t(`${k}.list.col_next`)}</span>
                 <span>{t(`${k}.list.col_last`)}</span>
@@ -616,6 +611,13 @@ export default function SchedulesPage() {
 
                       <div className="min-w-0 truncate text-sm text-muted-foreground md:text-foreground" title={j.user_id}>
                         {j.user_id}
+                      </div>
+                      {/* Project of the job, or "Personale" for jobs outside projects. */}
+                      <div
+                        className="min-w-0 truncate text-sm text-muted-foreground"
+                        title={j.pause_reason ? t(`${k}.list.auto_paused`) : (j.project_slug ?? undefined)}
+                      >
+                        {j.project_slug ? (j.project_name || j.project_slug) : t(`${k}.list.personal`)}
                       </div>
                       <div className="min-w-0 truncate text-sm text-muted-foreground">{profileName(j.profile_slug) || "—"}</div>
 
@@ -712,12 +714,6 @@ export default function SchedulesPage() {
                   ]}
                 />
               </div>
-            </div>
-
-            <div className="flex flex-col gap-1.5">
-              <span className="text-sm font-medium">{t(`${k}.edit.sql_project`)}</span>
-              <Select value={form.sql} onChange={(v) => patch({ sql: v })} options={[{ value: "", label: t(`${k}.edit.sql_none`) }, ...sqlProjects]} aria-label={t(`${k}.edit.sql_project`)} />
-              {sqlProjects.length === 0 && <span className="text-xs text-muted-foreground">{t(`${k}.edit.sql_empty`)}</span>}
             </div>
 
             <div className="flex items-center justify-between gap-4 rounded-2xl border border-border/70 px-4 py-3">

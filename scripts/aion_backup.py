@@ -31,6 +31,19 @@ def main(out_dir: Path) -> Path:
             if p.exists():
                 tf.add(p, arcname=rel, recursive=True)
                 manifest["components"].append(rel)
+        # Project context (PLAN_projects.md §5): context/ holds SOUL.md,
+        # documents and their extracted text, uploaded by the owner and not
+        # rebuildable. The project's sessions/ are skipped, like data/sessions/.
+        # The root-level names cover projects not yet moved to context/.
+        projects = ROOT / "data" / "projects"
+        if projects.is_dir():
+            for project in sorted(p for p in projects.iterdir() if p.is_dir()):
+                for name in ("context", "SOUL.md", "docs", "derived"):
+                    item = project / name
+                    if item.exists():
+                        rel = item.relative_to(ROOT).as_posix()
+                        tf.add(item, arcname=rel, recursive=True)
+                        manifest["components"].append(rel)
     (out_dir / f"aion_backup_{ts}.manifest.json").write_text(
         json.dumps(manifest, indent=2), encoding="utf-8"
     )

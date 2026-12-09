@@ -289,7 +289,18 @@ Tool events (start/end/error) are emitted via `TOOL_EVENT_QUEUE` in `src/main.py
 ### Session Management
 - Sessions indexed by `(session_id, profile_name, user_id)`
 - MCP tools cached per session to avoid re-discovery
-- Sandbox files written to `data/sessions/<session_id>/`
+- Sandbox files written to `data/sessions/<session_id>/` (classic chats) or
+  `data/projects/<slug>/sessions/<session_id>/` (project chats, from
+  `conversations.project_id`). Single resolver: `session_fs` / `session_root`
+  in `src/session_workspace.py` (never build `data/sessions` by hand); the
+  backend primes it with `src.projects.sessions.prime_session_root` (in
+  `get_agent`, session file endpoints, purge) and hands
+  `AION_SESSION_ROOT` / `AION_PROJECT_ROOT` to MCP workers and the sandbox.
+  Project chats read `data/projects/<slug>/context/` (`SOUL.md`, `docs/`,
+  `derived/`) under the read-only prefix `project/` (`resolve_for_read`;
+  `safe_resolve` refuses it; container mount of `context/` only on
+  `/project:ro`, so `sessions/` of other members is never mounted). Never
+  delete/recreate `context/` itself: running containers keep the old mount.
 
 ### Testing
 - Tests live in `src/test/` (e.g., `test_memory.py`, `test_search.py`)
@@ -405,11 +416,12 @@ API `/v1/me/profiles*`, chat-ui page `/profiles`; `usr_*` slugs are owner-only,
 mirrored in `profile_manager` (overlay loaded at startup) and filtered by the
 owner's current permissions in `get_agent`. Permissions come in pairs on the
 same resource, shown in the admin-ui "Autorizzazioni" tab (columns "Pannello
-admin" / "Chat"): `admin_section` ids `profiles`/`skills`/`mcp`/`schedules`/
+admin" / "Chat"): `admin_section` ids `profiles`/`skills`/`mcp`/`projects`/`schedules`/
 `whatsapp`/`telegram`/`accounts`/`groups`/`signin`/`service_accounts`/
 `settings`/`observability` (each full access; none = no admin panel;
-dashboard, memory and security open to every panel user) and `chat_feature`
-ids `private_profiles`/`schedules`/`whatsapp`/`telegram` (gate in
+dashboard and security open to every panel user; the old Memoria page is now
+Progetti, `/admin/memory|ltm|stm` debug routes are super-admin only) and `chat_feature`
+ids `private_profiles`/`schedules`/`whatsapp`/`telegram`/`projects` (gate in
 `src/api/chat_features.py`, `403 feature_not_allowed`; `/auth/me` sends
 `chat_features`). `profiles`/`skills`/`mcp` only manage the items allowed in
 the matching tab or created by the user (`src/access/manage.py`, table
@@ -420,6 +432,55 @@ assigning groups needs `groups`. Every `/admin/*` route must be in the table of
 are a per-user setting (`users.can_create_api_keys`). Migration `m1j2p3h041`
 reset the old rules. See `docs/security/groups-and-permissions.md` and
 `docs/clients/private-profiles.md`.
+
+### Projects (shared workspaces)
+
+Projects are optional shared workspaces (`PLAN_projects.md`, phases in
+`PLAN_projects_phases.md`); nobody is auto-joined. Single entry point `src/projects/` (`service.py`
+projects/members/access rule, `settings.py` per-tenant limits in
+`project_settings`, `conversation.py` chat → project). Members live in
+`project_members` (`users.id`, roles `owner`/`member`; migration
+`q5n6t7l045`).
+Access = super-admin OR (chat feature `projects` AND member); only existing,
+active, human users can be invited. Context documents (phase 3):
+`src/projects/documents.py` (table `project_documents`, limits of
+`project_settings`, background extraction into
+`context/derived/docs/<doc>/pages/`, list in the project prompt), API
+`/v1/projects/{slug}/documents*` (owner uploads/deletes, members read). Memory (phase 4):
+the project of a turn comes **only** from `conversations.project_id`
+(`prime_session_root`); no request field selects it. Classic chats have only personal (+ `global`) Mnemos
+memory; project chats add `project:<slug>`. Notes record `author` and
+`source_profile` (migration `u9r0x1p049`). Project memory API
+`/v1/projects/{slug}/memory*` (`src/api/v1/project_workspace_memory.py`):
+members read and correct, only the owner adds / deletes by hand (D9,
+`403 project_memory_owner_only`); in a project chat `memory_forget` is built
+only for the owner, always scoped to the current user / active project; the
+legacy `project:default` is never a Mnemos scope. SQL QueryMemory is
+**personal** everywhere: per user and `database_key`
+(`src/memory/sql_query_memory/database_key.py`, `server:host/db` from the MCP
+env resolved per user), search filtered by the active profile's databases;
+no SQL project (migration `t8q9w0o048` copied shared rows to members).
+Automations (phase 5): `scheduled_jobs.project_id` (NULL = personal job,
+sidebar "Automazioni"; set = job of that project, project panel tab
+"Automazioni", runs are project chats), private to the creator; rules in
+`src/projects/automations.py` (`schedules` feature AND project access, checked
+on create / resume / run; otherwise paused with `pause_reason`); project
+deletion deletes its jobs (migration `v0s1y2q050`).
+Admin and migration (phase 6): `/admin/projects*` + `/admin/project-settings`
+(`src/api/admin_projects.py`, admin area `projects`), admin-ui page
+`app/projects/page.tsx` (table, detail, members, ownership, memory
+moderation, limits tab). Migration `w1t2z3r051` deleted the legacy `default`
+project (chats made classic; its notes and those of other orphan project
+scopes are moved by `x2u3a4s052` to the personal memory of the source chat's
+user, unresolvable ones kept `archived`; slug reserved in
+`service.RESERVED_SLUGS`), put legacy members in the group
+`progetti-migrazione` (chat feature `projects`), seeded folders / `SOUL.md`,
+and dropped the legacy schema (`projects.display_name|datasource_key|
+profile_slug|scope_mode`, `sql_query_project_members`,
+`cached_sql_queries.project_id`, `scheduled_jobs.sql_query_project`,
+`tg_*.project_slug`) and the APIs `/v1/query-memory/projects*`,
+`/admin/query-memory/projects*`, `/v1/project-memory/*`. Telegram has no
+projects.
 
 ### Service accounts
 

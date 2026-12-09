@@ -29,7 +29,7 @@ from src.data.history_bridge import (
     fetch_message_by_id_for_conversation,
 )
 from src.data.ids import new_uuid7_str
-from src.data.models import Conversation, Message, Step, Attachment
+from src.data.models import Attachment, Conversation, Message, Project, Step
 from src.data.message_roles import (
     normalize_message_role,
     is_ui_visible_role,
@@ -198,6 +198,13 @@ async def list_conversations_chat_ui(
             "folder. Omitted = every chat (see src/api/chat_folders.py)."
         ),
     ),
+    exclude_projects: bool = Query(
+        False,
+        description=(
+            "Hide chats of project workspaces (conversations.project_id set): "
+            "chat-ui lists them on the project page instead."
+        ),
+    ),
     user_id: str = Depends(chat_user_id_scope(Scope.CONVERSATIONS_READ)),
 ):
     _require_unified()
@@ -212,6 +219,8 @@ async def list_conversations_chat_ui(
         include_threads = include_threads.default
     if hasattr(include_branches, "default"):
         include_branches = include_branches.default
+    if hasattr(exclude_projects, "default"):
+        exclude_projects = exclude_projects.default
     tenant = (os.getenv("AION_DEFAULT_TENANT_ID") or "default").strip() or "default"
     async with get_async_session_maker()() as session:
         conds = [
@@ -226,6 +235,8 @@ async def list_conversations_chat_ui(
         # Sub-agent conversations are never listed: they are reached from the
         # delegate_to_agent card of the parent message (read-only transcript).
         conds.append(Conversation.spawned_by_conversation_id.is_(None))
+        if exclude_projects:
+            conds.append(Conversation.project_id.is_(None))
         folder_values = folder_filter_values(folder_id)
         if folder_values == [None]:
             conds.append(Conversation.folder_id.is_(None))
@@ -258,6 +269,7 @@ async def list_conversations_chat_ui(
                 "parent_conversation_id": r.parent_conversation_id,
                 "thread_count": thread_counts.get(r.id, 0),
                 "folder_id": r.folder_id,
+                "project_id": r.project_id,
             }
         )
         if len(data) >= limit:
@@ -414,7 +426,6 @@ async def create_side_thread_chat_ui(
         parent_meta = json.loads(parent.metadata_json or "{}")
         meta: Dict[str, Any] = {"source": "side_thread"}
         for key in (
-            "sql_query_project",
             "agent_mode",
             "thinking_enabled",
             "reasoning_effort",
@@ -439,6 +450,12 @@ async def create_side_thread_chat_ui(
         await session.commit()
         await session.refresh(child)
         out = _serialize_thread(child)
+
+    # A side thread of a project chat lives in the same project folder
+    # (PLAN_projects.md §5.6): bind it before any file is copied.
+    from src.projects.sessions import prime_session_root
+
+    await prime_session_root(out["id"])
 
     try:
         from src.session_workspace import sync_parent_uploads_to_child
@@ -853,6 +870,17 @@ async def get_conversation_chat_ui(
             spawner = await session.get(Conversation, r.spawned_by_conversation_id)
             if spawner is not None and spawner.user_id == user_id:
                 spawned_by_title = spawner.title
+        # Project workspace chat: chat-ui shows the project badge and a link
+        # back to the project page (PLAN_projects.md §11).
+        project_info: Optional[Dict[str, Any]] = None
+        if r.project_id is not None:
+            project_row = await session.get(Project, r.project_id)
+            if project_row is not None:
+                project_info = {
+                    "id": project_row.id,
+                    "slug": project_row.slug,
+                    "name": project_row.name or project_row.slug,
+                }
         return {
             "id": r.id,
             "user_id": r.user_id,
@@ -874,6 +902,7 @@ async def get_conversation_chat_ui(
             "spawned_by_title": spawned_by_title,
             "read_only": bool(r.spawned_by_conversation_id),
             "folder_id": r.folder_id,
+            "project": project_info,
         }
 
 
@@ -897,6 +926,12 @@ async def update_conversation_metadata_chat_ui(
     # Upsert con id scelto dal client: la sessione puo' gia' essere di altri.
     await claim_conversation_for_write(conv_id, user_id)
     tenant = (os.getenv("AION_DEFAULT_TENANT_ID") or "default").strip() or "default"
+    # The legacy per-chat memory project (metadata["sql_query_project"]) no
+    # longer means anything since projects phase 4: a chat belongs to a
+    # project only through conversations.project_id, fixed at creation.
+    # Old clients may still send it: drop it instead of storing it.
+    if body.metadata:
+        body.metadata.pop("sql_query_project", None)
     async with get_async_session_maker()() as session:
         r = await session.get(Conversation, conv_id)
         if r:
@@ -1315,7 +1350,15 @@ async def save_partial_message_chat_ui(
     body: MessageCreateBody,
     user_id: str = Depends(chat_user_id_scope(Scope.CONVERSATIONS_WRITE)),
 ):
-    """Salva (o ignora se già presente) un messaggio assistente — usato per risposta parziale su Stop."""
+    """Save (or ignore if already present) a message of the conversation.
+
+    Used for the partial assistant answer on Stop and, by chat-ui, for the
+    user message right before the stream starts. A user message also titles
+    a conversation that has no title yet (same rule as
+    ``src.data.history_bridge``): project chats are created untitled by
+    ``POST /v1/projects/{slug}/conversations`` and their first message lands
+    here, so the stream's own write later finds it already stored.
+    """
     _require_unified()
     # Sub-agent conversations are read-only (409, see src/api/ownership.py).
     await assert_not_subagent_conversation(conv_id)
@@ -1381,6 +1424,13 @@ async def save_partial_message_chat_ui(
             seq=max_seq + 1,
         )
         session.add(msg)
+        # Title an untitled chat from its first user message.
+        if role == "user" and not (conv.title or "").strip():
+            from src.data.history_bridge import _conversation_title_from_user_message
+
+            conv.title = (
+                _conversation_title_from_user_message(body.content or "") or None
+            )
 
         conv.message_count = (conv.message_count or 0) + 1
         conv.updated_at = datetime.now(timezone.utc)

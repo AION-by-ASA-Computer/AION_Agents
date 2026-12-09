@@ -42,7 +42,7 @@ export function useCanWrite(area: AdminArea): boolean {
 
 /**
  * Permissions that open the current page (from the nav item that owns the
- * URL), `undefined` on pages open to every panel user (dashboard, memory,
+ * URL), `undefined` on pages open to every panel user (dashboard,
  * security).
  */
 export function usePageAreas(): AdminArea[] | undefined {

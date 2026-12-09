@@ -1,4 +1,11 @@
-"""Per-turn context for SQL QueryMemory (project slug, tenant, user)."""
+"""Per-turn context for SQL QueryMemory (tenant, user, profile, last SQL run).
+
+Saved queries are personal since phase 4 of ``PLAN_projects_phases.md``:
+the context carries who is asking (owner of the queries) and, after a
+successful SQL execution, the MCP server that ran it (``last_success.server``),
+from which ``sql_memory_save`` derives the ``database_key``. No project: the
+same rules apply to classic and project chats.
+"""
 
 from __future__ import annotations
 
@@ -24,7 +31,6 @@ class SqlQmTurnContext:
     tenant_id: str
     user_id: str
     profile_slug: str
-    project_slug: str
     session_id: str
     sql_cache_inject_active: bool = False
     sql_cache_schemas: tuple[str, ...] = ()
@@ -46,7 +52,6 @@ def set_sql_qm_turn_context(
     tenant_id: Optional[str] = None,
     user_id: str,
     profile_slug: str,
-    project_slug: Optional[str] = None,
     session_id: str,
     sql_cache_inject_active: bool = False,
     sql_cache_schemas: Optional[tuple[str, ...]] = None,
@@ -55,18 +60,11 @@ def set_sql_qm_turn_context(
     tid = (
         tenant_id or os.getenv("AION_DEFAULT_TENANT_ID") or "default"
     ).strip() or "default"
-    proj = (
-        project_slug or os.getenv("AION_SQL_QM_DEFAULT_PROJECT") or "default"
-    ).strip() or "default"
-    from src.runtime.project_access_delegation import project_user
-
     _store(
         SqlQmTurnContext(
             tenant_id=tid,
-            # Accesso al progetto delegato per questa conversazione (bot condivisi).
-            user_id=project_user(session_id, user_id, proj),
+            user_id=user_id,
             profile_slug=profile_slug,
-            project_slug=proj,
             session_id=session_id,
             sql_cache_inject_active=sql_cache_inject_active,
             sql_cache_schemas=sql_cache_schemas or (),
@@ -95,7 +93,6 @@ def _update_session(session_id: str, **changes) -> None:
         "tenant_id": cur.tenant_id,
         "user_id": cur.user_id,
         "profile_slug": cur.profile_slug,
-        "project_slug": cur.project_slug,
         "session_id": cur.session_id,
         "sql_cache_inject_active": cur.sql_cache_inject_active,
         "sql_cache_schemas": cur.sql_cache_schemas,
@@ -145,8 +142,12 @@ def record_last_success(
     user_request: str = "",
     schemas: Optional[List[str]] = None,
     tables: Optional[List[str]] = None,
+    server: Optional[str] = None,
 ) -> None:
+    """Remember the last successful SQL of the session (follow-up inject) and
+    the MCP ``server`` that ran it (database of ``sql_memory_save``)."""
     payload = {
+        "server": (server or "").strip() or None,
         "sql_text": (sql_text or "")[:2000],
         "user_request": (user_request or "")[:500],
         "schemas": schemas or [],
@@ -202,7 +203,11 @@ def increment_cache_hits_sync(session_id: str) -> None:
 
         for entry_id in ctx.sql_cache_hit_ids:
             try:
-                _run_async(sql_query_memory.increment_success(entry_id))
+                _run_async(
+                    sql_query_memory.increment_success(
+                        entry_id, user_id=ctx.user_id, tenant_id=ctx.tenant_id
+                    )
+                )
             except Exception:
                 pass
     except Exception:

@@ -7,7 +7,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
-import { Loader2, Send, FolderOpen, Square, Sparkles, Paperclip, Plus, ChevronRight, User, Check, ChevronDown, X, Wrench, Pencil, Globe, GlobeLock, Settings, Download, AlertCircle, FileText, AlertTriangle, MessageSquare, HelpCircle, Bug, Database, BookOpen, Brain, ThumbsDown, Star, Search, Cpu, Bot, Shield, MessageSquareQuote, CornerUpLeft } from "lucide-react";
+import { Loader2, Send, Square, Sparkles, Paperclip, Plus, ChevronRight, User, Check, ChevronDown, X, Wrench, Pencil, Globe, GlobeLock, Settings, Download, AlertCircle, FileText, AlertTriangle, MessageSquare, HelpCircle, Bug, Database, BookOpen, Brain, ThumbsDown, Star, Search, Cpu, Bot, Shield, MessageSquareQuote, CornerUpLeft } from "lucide-react";
 import { apiBase } from "@/lib/config";
 import {
   AION_CHAT_STREAM_DEBUG_ENABLED,
@@ -136,11 +136,11 @@ import {
 import { rememberWatchedResearch } from "@/lib/api/research";
 import { researchLog } from "@/lib/research-debug";
 import { ArtifactsPanel, type DockArtifactItem } from "@/components/dock/ArtifactsPanel";
+import { ProjectFilesSection } from "@/components/dock/ProjectFilesSection";
 import { PromptDebugPanel, type PromptSnapshot } from "@/components/dock/PromptDebugPanel";
 import { MemoryDockPanel } from "@/components/memory/MemoryDockPanel";
-import { readStoredSqlProject } from "@/components/memory/ProjectMemoryToolbar";
-import { ProjectCreateModal } from "@/components/memory/ProjectCreateModal";
-import { fetchSqlProjects, type SqlProject } from "@/lib/api/query-memory";
+import type { ChatProjectRef } from "@/components/layout/ChatHeader";
+import { fetchProjectMemoryOverview } from "@/lib/api/project-memory";
 import {
   hasMemoryProtocolSkill,
   hasMnemosTools,
@@ -176,6 +176,12 @@ import { formatMessageTime, formatTurnDuration } from "@/lib/format-turn-time";
 
 import type { DockTab } from "@/lib/layout/dock-tab";
 import { randomUUID } from "@/lib/uuid";
+import {
+  peekPendingFirstTurnText,
+  setPendingFirstTurn,
+  takePendingFirstTurn,
+} from "@/lib/chat/pending-first-message";
+import { createProjectConversation, ProjectsError } from "@/lib/api/projects";
 
 type PlanPendingChunk = ChatChunk & { type: "orchestration_plan_pending" };
 /** Id prefix of the temporary chat bubble showing the plan's final summary while it streams. */
@@ -433,7 +439,27 @@ export type SkillStatus = {
   loadState: "loaded" | "failed" | "pending";
 };
 
-export function ChatWorkspace({ conversationId: initialConversationId }: { conversationId: string }) {
+/**
+ * Launcher mode: the workspace renders only its composer (profile, files,
+ * modes, voice…) inside another page, bound to a chat that does not exist
+ * yet. Used by the project page: the project chat is created with the
+ * composer's id before the first upload or at send, then everything typed /
+ * attached is handed to `/c/<id>` (lib/chat/pending-first-message.ts).
+ * In this mode the workspace never streams and never touches the shell
+ * header / dock.
+ */
+export type ProjectChatLauncher = {
+  projectSlug: string;
+  projectName: string;
+};
+
+export function ChatWorkspace({
+  conversationId: initialConversationId,
+  launcher,
+}: {
+  conversationId: string;
+  launcher?: ProjectChatLauncher;
+}) {
   const t = useT();
   const showPromptDebug = AION_PROMPT_DEBUG_UI_ENABLED;
   const chatStreamDebug = AION_CHAT_STREAM_DEBUG_ENABLED;
@@ -457,7 +483,13 @@ export function ChatWorkspace({ conversationId: initialConversationId }: { conve
     isUploading: pendingUploadsInProgress,
     hasUploadErrors: pendingUploadsFailed,
     completedAttachments: pendingUploadedAttachments,
-  } = usePendingSessionUploads(conversationId, userId, token);
+    adoptItems: adoptPendingUploads,
+  } = usePendingSessionUploads(conversationId, userId, token, {
+    // Launcher: the project chat must exist before a file lands in its folder.
+    beforeUpload: launcher ? () => ensureProjectChatRef.current() : undefined,
+  });
+  /** Set below once the profile state exists (launcher mode only). */
+  const ensureProjectChatRef = useRef<() => Promise<void>>(() => Promise.resolve());
 
   const sendBlockedByUploads = pendingUploadsInProgress || pendingUploadsFailed;
 
@@ -756,21 +788,15 @@ export function ChatWorkspace({ conversationId: initialConversationId }: { conve
   // details read). Until then `profile` may still be a provisional default, and
   // warming the agent with it would build an agent for the wrong profile.
   const [profileResolvedFor, setProfileResolvedFor] = useState<string | null>(null);
+  // Conversation whose history has been loaded at least once: a first message
+  // handed over by the project page is sent only after it (see auto-send below),
+  // so the history load cannot replace the turn being streamed.
+  const [historyLoadedFor, setHistoryLoadedFor] = useState<string | null>(null);
   const [favoriteProfileSlug, setFavoriteProfileSlug] = useState<string | null>(() =>
     readStoredDefaultProfileSlug(),
   );
   const favoriteProfileSlugRef = useRef(favoriteProfileSlug);
   favoriteProfileSlugRef.current = favoriteProfileSlug;
-  const [sqlQueryProject, setSqlQueryProject] = useState(() =>
-    typeof window !== "undefined" ? readStoredSqlProject() : "default"
-  );
-
-  useEffect(() => {
-    if (typeof window !== "undefined" && sqlQueryProject) {
-      localStorage.setItem("aion_sql_query_project", sqlQueryProject);
-    }
-  }, [sqlQueryProject]);
-
   const activeProfileSlug = useMemo(() => {
     const row = profiles.find((p) => p.slug === profile || p.name === profile);
     if (row?.slug) return row.slug;
@@ -872,77 +898,8 @@ export function ChatWorkspace({ conversationId: initialConversationId }: { conve
     [activeProfileRow]
   );
 
-  const [projectCreateOpen, setProjectCreateOpen] = useState(false);
   const [isSavingInfo, setIsSavingInfo] = useState(false);
   const [memorizingMessageId, setMemorizingMessageId] = useState<string | null>(null);
-  const [projectWarningModalOpen, setProjectWarningModalOpen] = useState(false);
-
-  // States for available SQL QueryMemory projects
-  const [sqlProjects, setSqlProjects] = useState<SqlProject[]>([]);
-  const [loadingSqlProjects, setLoadingSqlProjects] = useState(false);
-
-  // Fetch available projects from backend
-  const fetchProjectsList = useCallback(async () => {
-    if (!userId) return;
-    setLoadingSqlProjects(true);
-    try {
-      const list = await fetchSqlProjects(userId, token, activeProfileSlug);
-      setSqlProjects(list);
-    } catch (err) {
-      if (token || !String(err).includes("Authentication required")) {
-        console.error("Error fetching SQL projects:", err);
-      }
-    } finally {
-      setLoadingSqlProjects(false);
-    }
-  }, [userId, token, activeProfileSlug]);
-
-  // Load project list when memory capabilities are enabled
-  useEffect(() => {
-    if (showSqlQueryMemory) {
-      void fetchProjectsList();
-    } else {
-      setSqlProjects([]);
-    }
-  }, [showSqlQueryMemory, fetchProjectsList]);
-
-  // Auto-resolve stale or invalid project slug selections
-  useEffect(() => {
-    if (!showSqlQueryMemory || loadingSqlProjects) return;
-
-    const isValid = sqlProjects.some((p) => p.slug === sqlQueryProject);
-    if (!isValid && sqlProjects.length > 0) {
-      const firstProj = sqlProjects[0].slug;
-      setSqlQueryProject(firstProj);
-      localStorage.setItem("aion_sql_query_project", firstProj);
-      if (messages.length > 0) {
-        updateConversationMetadata(conversationId, { sql_query_project: firstProj }, userId, token)
-          .catch((err) => console.error("Error saving auto-selected project preference to DB:", err));
-      }
-    }
-  }, [
-    sqlProjects,
-    sqlQueryProject,
-    showSqlQueryMemory,
-    loadingSqlProjects,
-    conversationId,
-    messages.length,
-    userId,
-    token,
-  ]);
-
-
-
-  const isProjectRequiredButMissing = useMemo(() => {
-    if (!showSqlQueryMemory) return false;
-    if (loadingSqlProjects) return false;
-    if (sqlProjects.length === 0) return true;
-    return (
-      !sqlQueryProject ||
-      sqlQueryProject.trim().toLowerCase() === "default" ||
-      !sqlProjects.some((p) => p.slug === sqlQueryProject)
-    );
-  }, [showSqlQueryMemory, sqlProjects, sqlQueryProject, loadingSqlProjects]);
 
   const [thinkingEnabled, setThinkingEnabled] = useState(false);
   const [reasoningEffort, setReasoningEffort] = useState<"min" | "medium" | "max">("medium");
@@ -977,6 +934,9 @@ export function ChatWorkspace({ conversationId: initialConversationId }: { conve
     parentTitle: string | null;
     profile: string | null;
   } | null>(null);
+  /** Project workspace of this chat (conversations.project_id), shown as a
+   *  badge in the header with a link back to the project page. */
+  const [chatProject, setChatProject] = useState<ChatProjectRef | null>(null);
   const [sideThreads, setSideThreads] = useState<SideThreadSummary[]>([]);
   const [sideThreadTarget, setSideThreadTarget] = useState<SideThreadTarget | null>(null);
   /**
@@ -1031,6 +991,7 @@ export function ChatWorkspace({ conversationId: initialConversationId }: { conve
   // Runs only once the conversation's profile is final, so the backend builds
   // the agent for the selected profile and never for a provisional default.
   useEffect(() => {
+    if (launcher) return;
     if (!conversationId || !userId || !activeProfileSlug) return;
     if (profileResolvedFor !== conversationId) return;
     prepareAbortRef.current?.abort();
@@ -1093,7 +1054,7 @@ export function ChatWorkspace({ conversationId: initialConversationId }: { conve
     return () => {
       ac.abort();
     };
-  }, [conversationId, activeProfileSlug, profileResolvedFor, userId, token, agentMode, refreshMcpAlerts, selectedProvider]);
+  }, [launcher, conversationId, activeProfileSlug, profileResolvedFor, userId, token, agentMode, refreshMcpAlerts, selectedProvider]);
 
   const handleToggleThinking = useCallback((enabled: boolean) => {
     setThinkingEnabled(enabled);
@@ -1134,19 +1095,6 @@ export function ChatWorkspace({ conversationId: initialConversationId }: { conve
       }
     }
   }, [token, handleProfileChange]);
-
-  const handleProjectChange = useCallback((newProject: string) => {
-    const proj = newProject.trim();
-    setSqlQueryProject(proj);
-    if (typeof window !== "undefined") {
-      localStorage.setItem("aion_sql_query_project", proj);
-    }
-    if (messages.length > 0) {
-      updateConversationMetadata(conversationId, { sql_query_project: proj }, userId, token)
-        .catch((err) => console.error("Error saving project preference to DB:", err));
-    }
-    void fetchProjectsList();
-  }, [conversationId, messages.length, userId, token, fetchProjectsList]);
 
   const handleAgentModeChange = useCallback((mode: AgentMode) => {
     setAgentMode(mode);
@@ -1189,7 +1137,6 @@ export function ChatWorkspace({ conversationId: initialConversationId }: { conve
   const [isModelSubOpen, setIsModelSubOpen] = useState(false);
   const [isAgentModeSubOpen, setIsAgentModeSubOpen] = useState(false);
   const [isPiiTagsSubOpen, setIsPiiTagsSubOpen] = useState(false);
-  const [isProjectSubOpen, setIsProjectSubOpen] = useState(false);
 
   const closePlusSubMenus = useCallback(() => {
     setIsToolsViewSubOpen(false);
@@ -1198,7 +1145,6 @@ export function ChatWorkspace({ conversationId: initialConversationId }: { conve
     setIsModelSubOpen(false);
     setIsAgentModeSubOpen(false);
     setIsPiiTagsSubOpen(false);
-    setIsProjectSubOpen(false);
   }, []);
 
   const [toolsView, setToolsView] = useState<"compact" | "hidden" | "partial" | "full">(() => {
@@ -2098,8 +2044,34 @@ export function ChatWorkspace({ conversationId: initialConversationId }: { conve
     ),
   );
 
+  /*
+   * First turn handed over by the project page composer: until it is sent
+   * (profile resolved, history loaded, MCP warm-up), the new chat shows it as
+   * the user's message plus a status line instead of the empty state, so the
+   * wait reads as "preparing", and the real message then takes its place.
+   */
+  const [pendingFirstTurnText, setPendingFirstTurnText] = useState<string | null>(() =>
+    launcher ? null : peekPendingFirstTurnText(conversationId),
+  );
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- follow the open chat
+    setPendingFirstTurnText(launcher ? null : peekPendingFirstTurnText(conversationId));
+  }, [launcher, conversationId]);
+  const showPendingFirstTurn =
+    Boolean(pendingFirstTurnText) &&
+    chatView.kind === "main" &&
+    mainFeedMessages.length === 0 &&
+    !streaming &&
+    !historyError;
+  useEffect(() => {
+    // Once the real messages exist the preview is done for good.
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-shot clear
+    if (pendingFirstTurnText && mainFeedMessages.length > 0) setPendingFirstTurnText(null);
+  }, [pendingFirstTurnText, mainFeedMessages.length]);
+
   const showEmptyState = useMemo(
     () =>
+      !showPendingFirstTurn &&
       chatView.kind === "main" &&
       mainFeedMessages.length === 0 &&
       !streaming &&
@@ -2107,6 +2079,7 @@ export function ChatWorkspace({ conversationId: initialConversationId }: { conve
       !showMainTurnVisual &&
       !historyError,
     [
+      showPendingFirstTurn,
       chatView.kind,
       mainFeedMessages.length,
       streaming,
@@ -2348,9 +2321,6 @@ export function ChatWorkspace({ conversationId: initialConversationId }: { conve
             message_source: opts?.message_source ?? "user_input",
             web_search_enabled: webSearchEnabled,
             web_search_restrict_hosts: webRestrictHosts.length ? webRestrictHosts : undefined,
-            sql_query_project: showProjectMemory && sqlQueryProject.trim()
-              ? sqlQueryProject.trim()
-              : undefined,
             tools_view: toolsView,
             compact_mode: toolsView === "compact",
             llm_provider_name: selectedProvider || undefined,
@@ -2744,8 +2714,6 @@ export function ChatWorkspace({ conversationId: initialConversationId }: { conve
       piiReviewEnabled,
       piiExcludeTagsForTurn,
       agentMode,
-      sqlQueryProject,
-      showProjectMemory,
       showPromptDebug,
       chatStreamDebug,
       adoptResearchSession,
@@ -2842,18 +2810,31 @@ export function ChatWorkspace({ conversationId: initialConversationId }: { conve
       `[Risposta Agente]\n${assistantResponse.trim()}`
     ].filter(Boolean).join("\n\n");
 
-    const hasNoActiveProject = !sqlQueryProject || sqlQueryProject === "default";
-    if (hasNoActiveProject) {
-      setProjectWarningModalOpen(true);
-      return;
-    }
-
     setMemorizingMessageId(msgId);
     setIsSavingInfo(true);
     try {
-      const activeProject = sqlQueryProject;
-      const instruction = t("chat.actions.memorize_instruction");
-      const prompt = `${instruction}\n\n[Active Project Context]\nActive SQL QueryMemory project slug: "${activeProject}"\n\n[Conversation Turn to Memorize]\n${turnDetails}`;
+      // Where the note goes (projects phase 4, D9): in a project chat into the
+      // shared project memory only when the caller may edit it by hand (owner
+      // or super-admin, `can_edit` of GET /v1/projects/{slug}/memory); members
+      // and classic chats save into the personal memory (scope 'user').
+      // Classic chats have no project memory at all anymore.
+      let projectScope = false;
+      if (chatProject) {
+        try {
+          const overview = await fetchProjectMemoryOverview(userId, chatProject.slug, token);
+          projectScope = overview.can_edit === true;
+        } catch {
+          // Unknown rights: fall back to the personal memory, always allowed.
+          projectScope = false;
+        }
+      }
+      const instruction = projectScope
+        ? t("chat.actions.memorize_instruction")
+        : t("chat.actions.memorize_instruction_user");
+      const context = projectScope && chatProject
+        ? `\n\n[Active Project]\nProject: "${chatProject.name}" (slug "${chatProject.slug}")`
+        : "";
+      const prompt = `${instruction}${context}\n\n[Conversation Turn to Memorize]\n${turnDetails}`;
       await runChatRequest(prompt, {
         message_source: "internal_trigger",
         showUserBubble: false,
@@ -2865,7 +2846,7 @@ export function ChatWorkspace({ conversationId: initialConversationId }: { conve
       setIsSavingInfo(false);
       setMemorizingMessageId(null);
     }
-  }, [messages, sqlQueryProject, runChatRequest, t]);
+  }, [messages, chatProject, userId, token, runChatRequest, t]);
 
   const handleSaveEdit = useCallback(async (msgId: string) => {
     const newText = editInput.trim();
@@ -3098,10 +3079,10 @@ export function ChatWorkspace({ conversationId: initialConversationId }: { conve
     // Reset immediato al profilo predefinito utente (o fallback) per le nuove chat
     const defaultProfile = resolveDefaultProfileSlug(profiles, favoriteProfileSlugRef.current) || favoriteProfileSlugRef.current || "generic_assistant";
     setProfile(defaultProfile);
-    setSqlQueryProject(readStoredSqlProject());
     setConversationTitle(null);
     setThreadOrigin(null);
     setSubagentOrigin(null);
+    setChatProject(null);
 
     // 1. Carica prima i valori di fallback locali (localStorage)
     const storedThinking = localStorage.getItem("aion_last_thinking_enabled");
@@ -3145,6 +3126,9 @@ export function ChatWorkspace({ conversationId: initialConversationId }: { conve
               profile: details.metadata?.profile ?? details.profile_slug ?? null,
             });
           }
+          if (details.project && typeof details.project.slug === "string") {
+            setChatProject({ slug: details.project.slug, name: String(details.project.name ?? details.project.slug) });
+          }
           if (details.parent_conversation_id) {
             setThreadOrigin({
               parentId: String(details.parent_conversation_id),
@@ -3180,9 +3164,6 @@ export function ChatWorkspace({ conversationId: initialConversationId }: { conve
             ) {
               setAgentMode(meta.agent_mode as AgentMode);
               localStorage.setItem("aion_agent_mode", meta.agent_mode);
-            }
-            if (typeof meta.sql_query_project === "string" && meta.sql_query_project.trim()) {
-              setSqlQueryProject(meta.sql_query_project.trim());
             }
           }
         }
@@ -3311,6 +3292,7 @@ export function ChatWorkspace({ conversationId: initialConversationId }: { conve
         });
 
         const hist = result.ok ? result.messages : [];
+        if (activeConversationRef.current === cid) setHistoryLoadedFor(cid);
         const ratingsMap: Record<string, MessageRating> = {};
         hist.forEach((m) => {
           if (m.rating === 1 || m.rating === -1) {
@@ -3647,15 +3629,77 @@ export function ChatWorkspace({ conversationId: initialConversationId }: { conve
     adoptPlanExecution,
   ]);
 
+  /** Launcher mode: a send in progress (creating the chat / opening it). */
+  const [launching, setLaunching] = useState(false);
+  const [launchError, setLaunchError] = useState<string | null>(null);
+  /** Launcher mode: text just sent, shown as a user bubble under the composer. */
+  const [launchingText, setLaunchingText] = useState<string | null>(null);
+  const ensuredProjectChatRef = useRef<Promise<void> | null>(null);
+
+  /**
+   * Launcher mode: creates the project chat with this composer's id (once;
+   * the backend call is idempotent anyway). Uses the selected profile, or the
+   * backend default when that profile is not allowed in projects.
+   */
+  const launcherSlug = launcher?.projectSlug ?? null;
+  const ensureProjectChat = useCallback((): Promise<void> => {
+    if (!launcherSlug) return Promise.resolve();
+    if (!ensuredProjectChatRef.current) {
+      const slug = launcherSlug;
+      const wanted = activeProfileSlug || null;
+      ensuredProjectChatRef.current = createProjectConversation(userId, slug, token, wanted, conversationId)
+        .catch((err: unknown) => {
+          if (wanted && err instanceof ProjectsError && err.code === "profile_not_allowed") {
+            return createProjectConversation(userId, slug, token, null, conversationId);
+          }
+          throw err;
+        })
+        .then(() => undefined)
+        .catch((err: unknown) => {
+          ensuredProjectChatRef.current = null; // let the next attempt retry
+          throw err;
+        });
+    }
+    return ensuredProjectChatRef.current;
+  }, [launcherSlug, activeProfileSlug, userId, token, conversationId]);
+  // The uploads hook (declared earlier) reaches it through the ref.
+  useEffect(() => {
+    ensureProjectChatRef.current = ensureProjectChat;
+  }, [ensureProjectChat]);
+
+  /** Launcher mode send: create the chat, hand the turn over, open `/c/<id>`. */
+  const launchProjectChat = async (text: string) => {
+    setLaunching(true);
+    setLaunchError(null);
+    // The text leaves the composer at once and drops below it as a bubble.
+    setLaunchingText(text);
+    setInput("");
+    try {
+      await ensureProjectChat();
+      setPendingFirstTurn(conversationId, {
+        text,
+        uploads: pendingUploadItems.filter((it) => it.status === "done"),
+        profile: activeProfileSlug || undefined,
+      });
+      router.push(`/c/${conversationId}`);
+    } catch (err) {
+      // Give the text back to the composer so nothing typed is lost.
+      setLaunchError(err instanceof Error ? err.message : String(err));
+      setLaunchingText(null);
+      setInput(text);
+      setLaunching(false);
+    }
+  };
+
   const send = async () => {
     const t = input.trim();
     if (!t) return;
+    if (launcher) {
+      if (!launching && !sendBlockedByUploads) await launchProjectChat(t);
+      return;
+    }
     if (streaming || streamRecoveryRef.current) {
       await stopActiveStream();
-    }
-    if (isProjectRequiredButMissing) {
-      setProjectCreateOpen(true);
-      return;
     }
     /*
     if (t.startsWith("/db")) {
@@ -3688,6 +3732,32 @@ export function ChatWorkspace({ conversationId: initialConversationId }: { conve
   const stop = () => {
     void stopActiveStream();
   };
+
+  // First turn prepared in the project page composer (launcher mode above ->
+  // lib/chat/pending-first-message.ts): once the new chat is ready (final
+  // profile, empty history loaded) its files, profile and text are put in the
+  // composer and sent, so the chat goes on as a normal chat. Consumed once;
+  // never for a chat with messages.
+  const autoSendTextRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (launcher || !conversationId || streaming) return;
+    if (profileResolvedFor !== conversationId || historyLoadedFor !== conversationId) return;
+    if (messages.length > 0) return;
+    const turn = takePendingFirstTurn(conversationId);
+    if (!turn) return;
+    adoptPendingUploads(turn.uploads);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-shot hand-off from the project page
+    if (turn.profile) setProfile(turn.profile);
+    autoSendTextRef.current = turn.text;
+    setInput(turn.text);
+  }, [launcher, conversationId, streaming, profileResolvedFor, historyLoadedFor, messages.length, adoptPendingUploads]);
+  useEffect(() => {
+    // `send` reads `input`: fire on the render where the handed-over text is in place.
+    if (autoSendTextRef.current === null || input !== autoSendTextRef.current) return;
+    autoSendTextRef.current = null;
+    void send();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `send` is recreated every render; runs once per hand-off
+  }, [input]);
 
   useEffect(() => {
     if (!composerResizing) return;
@@ -4088,6 +4158,14 @@ export function ChatWorkspace({ conversationId: initialConversationId }: { conve
           onRefreshFiles={fetchSessionFiles}
           conversationId={conversationId}
           token={token}
+          projectSection={
+            chatProject ? (
+              <ProjectFilesSection
+                projectSlug={chatProject.slug}
+                projectName={chatProject.name}
+              />
+            ) : null
+          }
         />
       )}
       {dockTab === "prompt_debug" && (
@@ -4099,8 +4177,7 @@ export function ChatWorkspace({ conversationId: initialConversationId }: { conve
           sessionId={conversationId}
           token={token}
           profileSlug={activeProfileSlug}
-          projectSlug={sqlQueryProject}
-          onProjectChange={handleProjectChange}
+          project={chatProject ? { slug: chatProject.slug, name: chatProject.name } : null}
           showSqlQueryMemory={showSqlQueryMemory}
           showNavigationMemory={showNavigationMemory}
           missingMemoryProtocol={missingMemoryProtocol}
@@ -4210,11 +4287,13 @@ export function ChatWorkspace({ conversationId: initialConversationId }: { conve
   } = shellActions;
 
   useLayoutEffect(() => {
+    if (launcher) return;
     setDockCloseHandler(closeDock);
     return () => setDockCloseHandler(null);
-  }, [setDockCloseHandler, closeDock]);
+  }, [launcher, setDockCloseHandler, closeDock]);
 
   useLayoutEffect(() => {
+    if (launcher) return;
     setHeader(
       <ChatHeader
         conversationId={conversationId}
@@ -4235,9 +4314,12 @@ export function ChatWorkspace({ conversationId: initialConversationId }: { conve
         onProviderChange={setSelectedProvider}
         usedTools={usedTools}
         skillStatuses={skillStatuses}
+        project={chatProject}
       />,
     );
   }, [
+    launcher,
+    chatProject,
     setHeader,
     sidebarOpen,
     toggleSidebar,
@@ -4259,6 +4341,7 @@ export function ChatWorkspace({ conversationId: initialConversationId }: { conve
   ]);
 
   useLayoutEffect(() => {
+    if (launcher) return;
     setDockOpen(dockTab !== "none");
     setDock(
       <>
@@ -4266,7 +4349,7 @@ export function ChatWorkspace({ conversationId: initialConversationId }: { conve
         {dockBody}
       </>,
     );
-  }, [setDockOpen, setDock, dockTab, dockTabs, dockBody]);
+  }, [launcher, setDockOpen, setDock, dockTab, dockTabs, dockBody]);
 
   const renderComposer = () => {
     if (noProfiles) return null;
@@ -4458,104 +4541,9 @@ export function ChatWorkspace({ conversationId: initialConversationId }: { conve
               <span>{t("chat.upload.button")}</span>
             </button>
 
-            {/* Memory project picker: lives in the "+" menu (not as a composer chip) to keep the
-                composer uncluttered now that the dictation button shares that row. */}
-            {showProjectMemory ? (
-              <div className="relative" onMouseLeave={() => setIsProjectSubOpen(false)}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsProjectSubOpen((prev) => !prev);
-                    setIsModelSubOpen(false);
-                    setIsAgentModeSubOpen(false);
-                    setIsToolsViewSubOpen(false);
-                    setIsWebSearchSubOpen(false);
-                    setIsThinkingSubOpen(false);
-                  }}
-                  onMouseEnter={() => {
-                    closePlusSubMenus();
-                    setIsProjectSubOpen(true);
-                  }}
-                  aria-haspopup="listbox"
-                  aria-expanded={isProjectSubOpen}
-                  className={cn(
-                    "flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs font-medium transition-colors text-left",
-                    isProjectSubOpen
-                      ? "bg-primary/10 text-foreground dark:bg-white/10"
-                      : "text-muted-foreground hover:bg-primary/10 hover:text-foreground dark:hover:bg-white/10"
-                  )}
-                >
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    <FolderOpen size={14} className="shrink-0 opacity-80" aria-hidden />
-                    <span className="truncate">
-                      {t("chat.project_menu.label")}
-                      {sqlQueryProject && sqlQueryProject !== "default"
-                        ? `: ${sqlProjects.find((p) => p.slug === sqlQueryProject)?.display_name ?? sqlQueryProject}`
-                        : ""}
-                    </span>
-                  </div>
-                  <ChevronRight size={13} className="shrink-0 opacity-60" aria-hidden />
-                </button>
-
-                {isProjectSubOpen && (
-                  <div className="absolute bottom-full left-0 z-50 pb-1.5 w-60 sm:bottom-0 sm:left-full sm:pb-0 sm:pl-1.5">
-                    <div
-                      onMouseEnter={() => setIsProjectSubOpen(true)}
-                      className="w-full rounded-2xl border border-border bg-popover p-1.5 text-popover-foreground shadow-2xl ring-1 ring-border/50 animate-in fade-in-0 zoom-in-95 slide-in-from-bottom-2 duration-200 sm:slide-in-from-left-2"
-                    >
-                      <div className="space-y-0.5 max-h-60 overflow-y-auto custom-scrollbar" role="listbox">
-                        {sqlProjects.length === 0 ? (
-                          <div className="px-2.5 py-2 text-center text-[0.714em] text-muted-foreground">
-                            {t("chat.project_menu.none")}
-                          </div>
-                        ) : (
-                          sqlProjects.map((p) => {
-                            const isSelected = p.slug === sqlQueryProject;
-                            return (
-                              <button
-                                key={p.slug}
-                                type="button"
-                                role="option"
-                                aria-selected={isSelected}
-                                onClick={() => {
-                                  handleProjectChange(p.slug);
-                                  setIsPlusOpen(false);
-                                  closePlusSubMenus();
-                                }}
-                                className={cn(
-                                  "flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-xs font-medium transition-colors text-left",
-                                  isSelected
-                                    ? "bg-primary/10 text-primary"
-                                    : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
-                                )}
-                              >
-                                <span className="truncate">{p.display_name}</span>
-                                {isSelected && <Check size={12} className="shrink-0 text-primary ml-2" />}
-                              </button>
-                            );
-                          })
-                        )}
-                      </div>
-                      <div className="mt-1 border-t border-border/45 pt-1">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setDockTab("memory");
-                            setIsPlusOpen(false);
-                            closePlusSubMenus();
-                          }}
-                          className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground text-left"
-                        >
-                          <span className="truncate">{t("chat.project_menu.open_panel")}</span>
-                          <ChevronRight size={12} className="shrink-0 opacity-60" aria-hidden />
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
-            ) : null}
-
+            {/* No project picker in the "+" menu: projects are workspaces opened
+                from the sidebar (PLAN_projects.md). A project chat uses its own
+                project memory; SQL queries are personal (MemoryDockPanel). */}
             <div className="my-1 border-t border-border/45" />
 
             <div className="relative" onMouseLeave={() => setIsModelSubOpen(false)}>
@@ -5307,7 +5295,7 @@ export function ChatWorkspace({ conversationId: initialConversationId }: { conve
           <VoiceInputButton
             state={voice.state}
             elapsedSec={voice.elapsedSec}
-            disabled={streaming || isProjectRequiredButMissing}
+            disabled={streaming}
             onStart={() => void voice.start()}
             onStop={voice.stop}
             onCancel={voice.cancel}
@@ -5327,7 +5315,6 @@ export function ChatWorkspace({ conversationId: initialConversationId }: { conve
             type="submit"
             disabled={
               !input.trim() ||
-              isProjectRequiredButMissing ||
               sendBlockedByUploads ||
               voiceBusy
             }
@@ -5340,7 +5327,7 @@ export function ChatWorkspace({ conversationId: initialConversationId }: { conve
             }
             className={cn(
               "focus-ring inline-flex size-9 sm:size-9.5 items-center justify-center rounded-full transition-all duration-300 ease-out",
-              input.trim() && !isProjectRequiredButMissing && !sendBlockedByUploads && !voiceBusy
+              input.trim() && !sendBlockedByUploads && !voiceBusy
                 ? "bg-primary text-primary-foreground shadow-md shadow-primary/25 hover:scale-105 hover:bg-primary/95 active:scale-95 cursor-pointer"
                 : "bg-muted text-muted-foreground/40 opacity-40 cursor-not-allowed pointer-events-none scale-95"
             )}
@@ -5429,22 +5416,6 @@ export function ChatWorkspace({ conversationId: initialConversationId }: { conve
             })}
           </div>
         )}
-        {isProjectRequiredButMissing && (
-          <div className="mb-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs text-amber-800 dark:text-amber-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-in fade-in slide-in-from-bottom-2 duration-200">
-            <div className="flex-1 leading-relaxed">
-              <span className="font-semibold block mb-0.5 text-amber-900 dark:text-amber-300 text-sm">{t("chat.project_required.title")}</span>
-              {t("chat.project_required.desc")}
-            </div>
-            <button
-              type="button"
-              onClick={() => setProjectCreateOpen(true)}
-              className="shrink-0 self-start sm:self-center inline-flex items-center justify-center rounded-lg bg-amber-600 hover:bg-amber-500 active:bg-amber-700 px-3.5 py-1.5 font-semibold text-white dark:text-black dark:bg-amber-400 dark:hover:bg-amber-300 transition-colors"
-            >
-              {t("chat.project_required.button")}
-            </button>
-          </div>
-        )}
-
         {voice.error && (
           <div
             role="alert"
@@ -5516,7 +5487,7 @@ export function ChatWorkspace({ conversationId: initialConversationId }: { conve
               <textarea
                 ref={composerTextareaRef}
                 value={input}
-                disabled={streaming || isProjectRequiredButMissing}
+                disabled={streaming || launching}
                 onChange={(e) => {
                   setInput(e.target.value);
                 }}
@@ -5532,7 +5503,11 @@ export function ChatWorkspace({ conversationId: initialConversationId }: { conve
                     voice.cancel();
                   }
                 }}
-                placeholder={isProjectRequiredButMissing ? t("chat.project_required.textarea_placeholder") : t("chat.composer_placeholder")}
+                placeholder={
+                  launcher
+                    ? t("projects_ws.composer_placeholder", { name: launcher.projectName })
+                    : t("chat.composer_placeholder")
+                }
                 className={cn(
                   "chat-font box-border w-full resize-none break-words border-0 bg-transparent text-[0.95rem] sm:text-[1.025rem] text-foreground [overflow-wrap:anywhere] placeholder:text-muted-foreground/60 outline-none focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0",
                   isMultiLine
@@ -5566,6 +5541,36 @@ export function ChatWorkspace({ conversationId: initialConversationId }: { conve
       </div>
     );
   };
+
+  if (launcher) {
+    // Only the composer: the project page around it is the host.
+    return (
+      <div className="w-full">
+        {renderComposer()}
+        {launchingText ? (
+          // Row opens smoothly (no jump of the chat list below), the bubble
+          // drops into it from the composer; the status covers the chat setup.
+          <div className="launch-reveal">
+            <div className="min-h-0 overflow-hidden">
+              <div className="flex flex-col gap-2.5 pt-5">
+                <div className="launch-drop chat-font ml-auto w-fit max-w-[min(92%,42rem)] whitespace-pre-wrap break-words rounded-3xl border border-border/60 bg-muted/60 px-4 py-3 text-foreground shadow-2xs sm:max-w-[min(70%,42rem)] dark:border-border dark:bg-muted/80">
+                  {launchingText}
+                </div>
+                <div className="launch-status px-1">
+                  <ShimmerText className="text-sm leading-relaxed">{t("projects_ws.launching")}</ShimmerText>
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : null}
+        {launchError ? (
+          <p role="alert" className="mt-2 text-center text-xs text-destructive">
+            {launchError}
+          </p>
+        ) : null}
+      </div>
+    );
+  }
 
   return (
     // Lets SubagentCards in the chat pane open their transcript in the dock.
@@ -6152,6 +6157,17 @@ export function ChatWorkspace({ conversationId: initialConversationId }: { conve
                       );
                     })
                     : null}
+                  {showPendingFirstTurn ? (
+                    // Same look as a sent user message, so the real one replaces it in place.
+                    <div className="flex w-full flex-col">
+                      <div className="pending-turn-in chat-font ml-auto w-full max-w-[min(92%,42rem)] rounded-3xl border border-border/60 bg-muted/60 px-4 py-3 text-foreground shadow-2xs sm:max-w-[min(70%,42rem)] dark:border-border dark:bg-muted/80">
+                        <div className="prose-chat whitespace-pre-wrap break-words">{pendingFirstTurnText}</div>
+                      </div>
+                      <div className="launch-status mr-auto px-5 pt-3">
+                        <ShimmerText className="text-sm leading-relaxed">{t("chat.pending_first_turn")}</ShimmerText>
+                      </div>
+                    </div>
+                  ) : null}
                   {chatView.kind === "main" && streamRecovery ? (
                     <div
                       className="mx-auto mb-3 flex max-w-3xl items-center gap-2 rounded-xl border border-border/60 bg-muted/30 px-4 py-2.5 text-sm"
@@ -6221,64 +6237,6 @@ export function ChatWorkspace({ conversationId: initialConversationId }: { conve
           )}
         </div>
       </ChatDragDrop>
-      <ProjectCreateModal
-        open={projectCreateOpen}
-        onClose={() => setProjectCreateOpen(false)}
-        userId={userId}
-        token={token}
-        profileSlug={activeProfileSlug}
-        onCreated={(slug) => {
-          setProjectCreateOpen(false);
-          handleProjectChange(slug);
-        }}
-      />
-      {projectWarningModalOpen ? (
-        <div
-          className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm transition-all"
-          role="presentation"
-          onClick={() => setProjectWarningModalOpen(false)}
-        >
-          <div
-            className="w-full max-w-md rounded-2xl border border-border bg-background p-6 shadow-xl"
-            role="dialog"
-            aria-modal="true"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start gap-3">
-              <div className="rounded-full bg-warning/10 p-2 text-warning">
-                <AlertTriangle className="size-6 text-amber-500" />
-              </div>
-              <div className="flex-1">
-                <h3 className="text-lg font-semibold text-foreground">
-                  {t("chat.project_warning.title")}
-                </h3>
-                <p className="mt-2 text-sm text-muted-foreground leading-relaxed">
-                  {t("chat.project_warning.desc")}
-                </p>
-                <div className="mt-4 flex justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setProjectWarningModalOpen(false)}
-                    className="rounded-lg border border-border/60 bg-muted/10 px-3 py-1.5 text-xs text-muted-foreground hover:bg-muted/40 hover:text-foreground transition-all duration-200"
-                  >
-                    {t("cancel") || "Annulla"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setProjectWarningModalOpen(false);
-                      setProjectCreateOpen(true);
-                    }}
-                    className="rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 transition-all duration-200"
-                  >
-                    {t("chat.project_warning.action")}
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      ) : null}
       {webRestrictModalOpen ? (
         <div
           className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm transition-all"

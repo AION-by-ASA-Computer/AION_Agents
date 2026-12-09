@@ -165,7 +165,7 @@ For **direct APIs**: `POST /chat` accepts `user_id` in the JSON and/or the **`X-
 
 If **`AION_ADMIN_MEMORY_TOKEN`** is set, administrative requests can include the expected bearer token.
 
-Memory Hub (**`/memory`** in the admin UI) instead concerns **memory projects** (SQL QueryMemory and Mnemos notes) — a separate concept from SOUL/MEMORY/USER; see [STM, LTM and QueryMemory Memory](../memory/stm-ltm-and-query.md).
+Project memory (Mnemos notes shared by the members of a [project](../clients/projects.md#project-memory)) and personal saved SQL queries are a separate concept from SOUL/MEMORY/USER; see [STM, LTM and QueryMemory Memory](../memory/stm-ltm-and-query.md). The former admin **`/memory`** page now redirects to **`/projects`**, which manages projects and members only.
 
 ## What changes compared to "YAML only"
 

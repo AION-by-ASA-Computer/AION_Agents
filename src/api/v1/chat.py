@@ -29,6 +29,7 @@ from src.api.profile_access import enforce_auth_profile_access
 from src.chart_queue import chart_queue
 from src.main import get_agent, set_event_loop
 from src.runtime.reasoning_effort import resolve_turn_reasoning
+from src.projects.workspace import project_for_turn
 from src.session_workspace import normalize_session_id
 from src.runtime.runtime_settings import (
     profile_step_cap,
@@ -103,7 +104,6 @@ async def _run_pipeline_in_background(
     body: ChatStreamBody,
     uid: str,
     resolved_agent_mode: str,
-    sql_project_resolved: Optional[str],
     att: Optional[list],
     turn_att: Optional[list] = None,
 ):
@@ -146,7 +146,6 @@ async def _run_pipeline_in_background(
             web_search_restrict_hosts=normalize_web_search_restrict_hosts(
                 body.web_search_restrict_hosts
             ),
-            sql_query_project=sql_project_resolved,
             tools_view=body.tools_view,
             compact_mode=body.compact_mode,
             metadata={
@@ -298,10 +297,6 @@ class ChatStreamBody(BaseModel):
     agent_mode: Optional[str] = "normal"
     plan_mode: Optional[bool] = None
     deep_research_mode: Optional[bool] = None
-    sql_query_project: Optional[str] = Field(
-        default=None,
-        description="Slug cassetto QueryMemory SQL (es. default, vendite, tecnico).",
-    )
     tools_view: Optional[str] = Field(
         default=None,
         description="Modalità di visualizzazione tool: compact, partial, full, hidden.",
@@ -364,7 +359,6 @@ class ChatSyncBody(BaseModel):
     agent_mode: Optional[str] = "normal"
     plan_mode: Optional[bool] = None
     deep_research_mode: Optional[bool] = None
-    sql_query_project: Optional[str] = None
     tools_view: Optional[str] = None
     compact_mode: Optional[bool] = None
     llm_provider_name: Optional[str] = None
@@ -631,9 +625,6 @@ async def chat_stream(
         message_source=body.message_source,
     )
 
-    sql_project_resolved = (body.sql_query_project or "").strip() or None
-    conversation_project: str | None = None
-
     try:
         from opentelemetry import trace
 
@@ -671,8 +662,6 @@ async def chat_stream(
                         meta["plan_mode"] = body.plan_mode
                     if body.deep_research_mode is not None:
                         meta["deep_research_mode"] = body.deep_research_mode
-                    if body.sql_query_project is not None:
-                        meta["sql_query_project"] = body.sql_query_project
                     if body.llm_provider_name is not None:
                         meta["llm_provider_name"] = body.llm_provider_name
 
@@ -720,12 +709,6 @@ async def chat_stream(
                         meta["plan_mode"] = body.plan_mode
                         updated = True
                     if (
-                        body.sql_query_project is not None
-                        and meta.get("sql_query_project") != body.sql_query_project
-                    ):
-                        meta["sql_query_project"] = body.sql_query_project
-                        updated = True
-                    if (
                         body.llm_provider_name is not None
                         and meta.get("llm_provider_name") != body.llm_provider_name
                     ):
@@ -736,9 +719,6 @@ async def chat_stream(
                         r.updated_at = datetime.now(timezone.utc)
                         session.add(r)
                         await session.commit()
-                    conversation_project = (
-                        meta.get("sql_query_project") or ""
-                    ).strip() or None
         except Exception as e:
             logger.error(
                 "Error ensuring/updating conversation metadata in v1 chat: %s", e
@@ -746,36 +726,14 @@ async def chat_stream(
     if conversation_owner_mismatch:
         raise HTTPException(status_code=404, detail="Conversation not found")
 
-    from src.runtime.sql_query_project_resolve import resolve_sql_query_project
-
-    sql_project_resolved = resolve_sql_query_project(
-        request_project=body.sql_query_project,
-        conversation_project=conversation_project,
+    # Project of the turn: only ``conversations.project_id`` counts (projects
+    # phase 4). The caller
+    # must still be allowed in the project on every turn; classic chats have
+    # no project.
+    _, _workspace_err = await project_for_turn(
+        body.conversation_id, auth.user_row_id or uid
     )
-    if sql_project_resolved:
-        logger.info(
-            "v1 chat sql_query_project resolved=%s request=%s conversation=%s conv=%s",
-            sql_project_resolved,
-            body.sql_query_project,
-            conversation_project,
-            body.conversation_id[:12],
-        )
-
-    _tenant_qm = (os.getenv("AION_DEFAULT_TENANT_ID") or "default").strip() or "default"
-    _project_access_err: str | None = None
-    try:
-        from src.runtime.query_memory_hooks import profile_has_memory_capability_by_slug
-        from src.runtime.sql_query_project_scope import verify_user_project_access
-
-        if sql_project_resolved and profile_has_memory_capability_by_slug(body.profile):
-            _project_access_err = await verify_user_project_access(
-                project_slug=sql_project_resolved,
-                tenant_id=_tenant_qm,
-                user_id=uid,
-                profile_slug=body.profile,
-            )
-    except Exception as access_exc:
-        logger.warning("sql project access check skipped: %s", access_exc)
+    _project_access_err: str | None = _workspace_err
 
     att = None
     if body.attachments:
@@ -807,7 +765,6 @@ async def chat_stream(
                 body=body,
                 uid=uid,
                 resolved_agent_mode=resolved_agent_mode,
-                sql_project_resolved=sql_project_resolved,
                 att=att,
                 turn_att=turn_att,
             ),
@@ -927,7 +884,6 @@ async def chat_sync(
         message_source=body.message_source,
     )
 
-    conversation_project: str | None = None
     await claim_conversation_for_write(conversation_id, uid)
     conversation_owner_mismatch = False
     if os.getenv("AION_UNIFIED_DB", "1").lower() in ("1", "true", "yes"):
@@ -944,8 +900,6 @@ async def chat_sync(
                         meta["thinking_enabled"] = body.thinking_enabled
                     if body.reasoning_effort is not None:
                         meta["reasoning_effort"] = body.reasoning_effort
-                    if body.sql_query_project is not None:
-                        meta["sql_query_project"] = body.sql_query_project
                     if body.llm_provider_name is not None:
                         meta["llm_provider_name"] = body.llm_provider_name
                     tenant = (
@@ -966,10 +920,6 @@ async def chat_sync(
                 elif (r.user_id or "") != (uid or ""):
                     conversation_owner_mismatch = True
                 else:
-                    meta = json.loads(r.metadata_json or "{}")
-                    conversation_project = (
-                        meta.get("sql_query_project") or ""
-                    ).strip() or None
                     if r.profile_slug != body.profile:
                         r.profile_slug = body.profile
                         r.updated_at = datetime.now(timezone.utc)
@@ -980,13 +930,14 @@ async def chat_sync(
     if conversation_owner_mismatch:
         raise HTTPException(status_code=404, detail="Conversation not found")
 
-    from src.runtime.sql_query_project_resolve import resolve_sql_query_project
-
-    sql_project_resolved = resolve_sql_query_project(
-        request_project=body.sql_query_project,
-        conversation_project=conversation_project,
-    )
-
+    # Project workspace chat: per-turn access check and project of the turn
+    # (only ``conversations.project_id`` counts, projects phase 4).
+    _, _workspace_err = await project_for_turn(conversation_id, auth.user_row_id or uid)
+    if _workspace_err:
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "project_access_denied", "message": _workspace_err},
+        )
     raw_runtime = _runtime_dict(body.runtime)
     effort_in, thinking_in = _thinking_from_runtime(
         body.reasoning_effort, body.thinking_enabled, raw_runtime
@@ -1024,7 +975,6 @@ async def chat_sync(
                 web_search_restrict_hosts=normalize_web_search_restrict_hosts(
                     body.web_search_restrict_hosts
                 ),
-                sql_query_project=sql_project_resolved,
                 metadata={
                     **(body.metadata or {}),
                     **(

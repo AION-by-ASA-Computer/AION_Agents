@@ -12,7 +12,7 @@ version: 1
 ## Tool disponibili
 
 - **memory_recall(query, scope?, mode?)** — ricerca testuale su note Mnemos. Default `scope=auto`
-  (user + progetto attivo). Usa per fatti/lezioni già memorizzati (es. caratteristiche prodotti).
+  (memoria personale + memoria del progetto, se la chat è in un progetto). Usa per fatti/lezioni già memorizzati (es. caratteristiche prodotti).
   **Non** usare `session_search` per questo — quello cerca solo trascrizioni di chat passate
   e sta su `query_memory`. Se non è nella lista tool, prima `tool_search("session_search")`.
 - **memory_note(text, scope?, category?, importance?)** — usalo quando l'utente
@@ -24,14 +24,19 @@ version: 1
 
 ## Scope
 
-Lo scope (`user` / `project` / `global`) è impostato automaticamente dal server in base
-al progetto attivo nella conversazione.
+- **Chat classica**: c'è solo la memoria personale (`user`) dell'utente che scrive
+  (più `global` per i fatti aziendali). Non esiste memoria di progetto.
+- **Chat di progetto**: si leggono la memoria del progetto (condivisa da tutti i membri)
+  e quella personale di chi scrive. Con `scope=auto` il server sceglie; passa
+  `scope="user"` per fatti sulla persona (nome, preferenze, stile) e `scope="project"`
+  per fatti sul lavoro del progetto. Nel dubbio, `user`.
+- `memory_forget` su note di progetto è disponibile solo per l'owner del progetto.
 
-## Due layer sullo stesso progetto
+## Due layer di memoria
 
 | Layer | Tool | Contenuto |
 |-------|------|-----------|
-| SQL QueryMemory | `sql_memory_*` | Query SELECT validate, fingerprint SQL |
+| SQL QueryMemory | `sql_memory_*` | Query SELECT validate, **personali** dell'utente, per database |
 | Mnemos LTM | `memory_*` | Lezioni, pitfall, decisioni, preferenze |
 
 ## Cosa NON salvare manualmente

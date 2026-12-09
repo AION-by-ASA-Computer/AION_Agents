@@ -510,18 +510,6 @@
             ],
             "description": "Allowlisted turn overrides (steps, sampling, thinking)."
           },
-          "sql_query_project": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Slug cassetto QueryMemory SQL (es. default, vendite, tecnico).",
-            "title": "Sql Query Project"
-          },
           "thinking_enabled": {
             "anyOf": [
               {
@@ -612,53 +600,6 @@
           "message"
         ],
         "title": "ChatStreamBody",
-        "type": "object"
-      },
-      "ConversationCreate": {
-        "properties": {
-          "metadata": {
-            "additionalProperties": true,
-            "title": "Metadata",
-            "type": "object"
-          },
-          "profile": {
-            "title": "Profile",
-            "type": "string"
-          },
-          "tags": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Tags",
-            "type": "array"
-          },
-          "title": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Title"
-          },
-          "user_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "User Id"
-          }
-        },
-        "required": [
-          "profile"
-        ],
-        "title": "ConversationCreate",
         "type": "object"
       },
       "ConversationCreated": {
@@ -3190,6 +3131,53 @@
         ],
         "title": "AttachmentRef",
         "type": "object"
+      },
+      "src__api__v1__conversations__ConversationCreate": {
+        "properties": {
+          "metadata": {
+            "additionalProperties": true,
+            "title": "Metadata",
+            "type": "object"
+          },
+          "profile": {
+            "title": "Profile",
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          }
+        },
+        "required": [
+          "profile"
+        ],
+        "title": "ConversationCreate",
+        "type": "object"
       }
     }
   },
@@ -4483,7 +4471,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ConversationCreate"
+                "$ref": "#/components/schemas/src__api__v1__conversations__ConversationCreate"
               }
             }
           },

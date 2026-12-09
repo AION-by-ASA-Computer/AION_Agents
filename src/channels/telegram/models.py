@@ -123,7 +123,6 @@ class TgSession(TelegramBase):
     )
     conversation_id: Mapped[Optional[str]] = mapped_column(String(64))
     profile_slug: Mapped[Optional[str]] = mapped_column(String(128))
-    project_slug: Mapped[Optional[str]] = mapped_column(String(128))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
@@ -154,7 +153,6 @@ class TgBot(TelegramBase):
         String(16), nullable=False, default="personal", server_default="personal"
     )
     profile_slug: Mapped[Optional[str]] = mapped_column(String(128))
-    project_slug: Mapped[Optional[str]] = mapped_column(String(128))
     token_enc: Mapped[Optional[str]] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(16), nullable=False)
     # Account Telegram a cui il bot è passato (sospeso finché un admin non conferma).
@@ -189,7 +187,6 @@ class TgPendingCreation(TelegramBase):
         String(16), nullable=False, default="personal", server_default="personal"
     )
     profile_slug: Mapped[Optional[str]] = mapped_column(String(128))
-    project_slug: Mapped[Optional[str]] = mapped_column(String(128))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

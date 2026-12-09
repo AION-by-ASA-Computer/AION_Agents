@@ -1,8 +1,8 @@
 import {
   Bot,
-  Brain,
   Clock,
   Database,
+  FolderKanban,
   Plug,
   Layers,
   Cpu,
@@ -426,7 +426,7 @@ export function deriveDashboard(d: DashboardData, t: T, locale: string) {
       id: "tools",
       label: t(`${k}.map.col_tools`),
       nodes: [
-        node("memory", Brain, "/memory", s?.total_projects, t(`${k}.nodes.memory_detail`)),
+        node("memory", FolderKanban, "/projects", s?.total_projects, t(`${k}.nodes.memory_detail`)),
         node("skills", Sparkles, "/skills", s?.total_skills, t(`${k}.nodes.skills_detail`)),
         node(
           "mcp",

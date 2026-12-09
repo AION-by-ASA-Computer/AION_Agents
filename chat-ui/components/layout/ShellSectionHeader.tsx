@@ -16,6 +16,9 @@ type Props = {
   className?: string;
   /** Show the "back" button at the top left (default: true). */
   showBack?: boolean;
+  /** Fixed destination of the "back" button (e.g. `/projects` from a project
+   *  page) instead of the browser history. */
+  backHref?: string;
 };
 
 /**
@@ -26,13 +29,17 @@ type Props = {
  * the app, or to the chat when the page was opened directly (no history,
  * e.g. a bookmark or a new tab).
  */
-export function ShellSectionHeader({ title, subtitle, icon, action, className, showBack = true }: Props) {
+export function ShellSectionHeader({ title, subtitle, icon, action, className, showBack = true, backHref }: Props) {
   const { toggleSidebar } = useShellActions();
   const sidebarOpen = useSidebarOpen();
   const router = useRouter();
   const t = useT();
 
   const goBack = () => {
+    if (backHref) {
+      router.push(backHref);
+      return;
+    }
     if (typeof window !== "undefined" && window.history.length > 1) router.back();
     else router.push("/");
   };
