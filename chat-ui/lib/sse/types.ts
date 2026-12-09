@@ -233,6 +233,33 @@ type ChartSegment = {
   chart?: ChartPayload;
 };
 
+/**
+ * Approval card requested by a remote MCP server through form elicitation
+ * (e.g. Google Gmail asks "allow the agent to read these emails?"). Built from
+ * the `mcp_elicitation` / `mcp_elicitation_resolved` tool events emitted by
+ * `src/runtime/elicitation_wait_registry.py`. Once answered it renders as a
+ * one-line notice; the backend timeline persists it without `message` and
+ * with empty `options` (it can no longer be answered after the turn).
+ */
+export type ElicitationSegment = {
+  kind: "elicitation";
+  /** Elicitation id, used in POST /v1/conversations/{id}/elicitations/{eid}. */
+  id: string;
+  server: string;
+  toolName: string;
+  title?: string;
+  /** Markdown written by the MCP server (what will be read/sent). */
+  message?: string;
+  /** Choices exactly as the server offered them (value sent back, label shown). */
+  options: { value: string; label: string }[];
+  status: "pending" | "answered" | "declined" | "expired";
+  choice?: string | null;
+  /** Label of the chosen option (kept for the persisted notice). */
+  choiceLabel?: string | null;
+  /** Unix seconds after which the backend cancels the request. */
+  expiresAt?: number;
+};
+
 /** Transient indicator while plan or document artifact streams (not persisted). */
 type GeneratingSegment = {
   kind: "generating";
@@ -248,7 +275,8 @@ export type TurnSegment =
   | TextSegment
   | StatusSegment
   | GeneratingSegment
-  | ChartSegment;
+  | ChartSegment
+  | ElicitationSegment;
 
 export type ContextBudgetPart = {
   key: string;

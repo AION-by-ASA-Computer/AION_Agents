@@ -297,6 +297,67 @@ def _is_remote_bridge(config: Dict[str, Any]) -> bool:
     return any(is_mcp_remote_proxy_arg(a) for a in config.get("args") or [])
 
 
+def _build_native_http_session(
+    server_name: str,
+    config: Dict[str, Any],
+    env: Dict[str, Any],
+    *,
+    user_id: str,
+    tenant_id: str,
+    chat_session_id: str,
+):
+    """Create the direct HTTP session used instead of the ``mcp-remote`` bridge.
+
+    Used for catalog connectors flagged ``transport: native_http`` (see
+    ``src/mcp_native_http.py``). Headers come from the same ``--header`` args
+    and ``env`` placeholders as the bridge entry, so install/config are shared.
+    The OAuth token is re-resolved on every request: ``resolve_mcp_env_for_user``
+    refreshes it when expired, which a long-lived bridge process could not do.
+    """
+    from .mcp_native_http import (
+        NativeHttpMcpSession,
+        expand_header_templates,
+        header_templates_from_config,
+        remote_url_from_config,
+    )
+    from .runtime.elicitation_wait_registry import make_chat_elicitation_handler
+
+    templates = header_templates_from_config(config)
+    spawn_env = dict(env)
+
+    async def _headers(force_refresh: bool) -> Dict[str, str]:
+        # ``force_refresh`` (after a 401) needs nothing extra: the lookup below
+        # already returns a refreshed token when the stored one has expired.
+        current = spawn_env
+        if config.get("env"):
+            try:
+                from .runtime.credential_store import resolve_mcp_env_for_user
+
+                fresh = await resolve_mcp_env_for_user(
+                    config.get("env"),
+                    user_id=sanitize_user_id(user_id),
+                    tenant_id=tenant_id,
+                    server_slug=server_name,
+                )
+                current = {**spawn_env, **{k: v for k, v in fresh.items() if v}}
+            except Exception as exc:
+                logger.warning(
+                    "native_http '%s': credential refresh failed (%s), using spawn env",
+                    server_name,
+                    exc,
+                )
+        return expand_header_templates(templates, current)
+
+    return NativeHttpMcpSession(
+        server_name=server_name,
+        url=remote_url_from_config(config),
+        header_provider=_headers,
+        elicitation_handler=make_chat_elicitation_handler(
+            session_id=chat_session_id, user_id=user_id
+        ),
+    )
+
+
 def _server_needs_user_credentials(config: Optional[Dict[str, Any]]) -> bool:
     """True se il server usa credenziali per utente (placeholder ${AION_USER_*})."""
     if not config:
@@ -651,6 +712,14 @@ class MCPStdioWorker:
                 self._abort_spawn(RuntimeError(auth_missing))
                 return
 
+            # Public remote servers that need user approvals (Gmail, ...): talk
+            # HTTP directly instead of spawning the mcp-remote Node bridge.
+            from .mcp_native_http import uses_native_http
+
+            if uses_native_http(self.server_name, config):
+                await self._run_native_http(config, env, uid=uid, tid=tid)
+                return
+
             if (
                 self.server_name == "session_sandbox"
                 and not sandbox_container_mode_enabled()
@@ -842,6 +911,77 @@ class MCPStdioWorker:
                 )
             if not self._ready.is_set():
                 self._ready.set()
+
+    async def _run_native_http(
+        self, config: Dict[str, Any], env: Dict[str, Any], *, uid: str, tid: str
+    ) -> None:
+        """Serve the worker queue with a stateless HTTP session (no subprocess).
+
+        Unlike the stdio loop, operations run concurrently: the protocol keeps
+        no connection state, and one call may wait minutes for the user to
+        answer an approval card; it must not block other sessions of the same
+        user pool. Called from ``_run``; its ``finally`` releases the metrics.
+        """
+        session = _build_native_http_session(
+            self.server_name,
+            config,
+            env,
+            user_id=uid,
+            tenant_id=tid,
+            chat_session_id=self._chat_session_id or "",
+        )
+        await session.initialize()
+        self._init_error = None
+        self._ready.set()
+        await self._manager._increment_active_server(self.server_name)
+        self._is_active = True
+        logger.info("✅ MCP '%s' pronto (HTTP diretto, elicitation)", self.server_name)
+
+        from .runtime.elicitation_wait_registry import make_chat_elicitation_handler
+
+        async def _serve(kind: str, fut: "asyncio.Future", payload: Any) -> None:
+            try:
+                if kind == "list_tools":
+                    res = await session.list_tools()
+                elif kind == "list_resources":
+                    res = await session.list_resources()
+                elif kind == "read_resource":
+                    res = await session.read_resource(payload["uri"])
+                elif kind == "call_tool":
+                    # A user pool serves several chats: ask approvals in the
+                    # chat that made this call, not the one that started it.
+                    sid = (
+                        payload.get("chat_session_id") or self._chat_session_id or ""
+                    ).strip()
+                    res = await session.call_tool(
+                        payload.get("name") or "",
+                        sanitize_mcp_tool_arguments(payload.get("arguments") or {}),
+                        elicitation_handler=make_chat_elicitation_handler(
+                            session_id=sid, user_id=uid
+                        ),
+                    )
+                else:
+                    raise ValueError(f"unsupported MCP operation '{kind}'")
+                if not fut.done():
+                    fut.set_result(res)
+                self.last_access = asyncio.get_event_loop().time()
+            except Exception as exc:
+                if not fut.done():
+                    fut.set_exception(exc)
+
+        running: set = set()
+        try:
+            while True:
+                op = await self._queue.get()
+                if op is None:
+                    break
+                kind, fut, payload = op
+                task = asyncio.create_task(_serve(kind, fut, payload))
+                running.add(task)
+                task.add_done_callback(running.discard)
+        finally:
+            for task in list(running):
+                task.cancel()
 
     async def list_tools(self):
         await self.start()
@@ -2382,6 +2522,26 @@ class MCPManager:
             auth_missing = _remote_bridge_auth_missing(name, config, env)
             if auth_missing:
                 raise RuntimeError(auth_missing)
+            from .mcp_native_http import uses_native_http
+
+            if uses_native_http(name, config):
+                # Ephemeral direct HTTP session (pool disabled): same behaviour
+                # as the pooled worker, see MCPStdioWorker._run_native_http.
+                native = _build_native_http_session(
+                    name,
+                    config,
+                    env,
+                    user_id=uid,
+                    tenant_id=tid,
+                    chat_session_id=chat_session_id or "",
+                )
+                await native.initialize()
+                await self._increment_active_server(name)
+                try:
+                    yield native
+                finally:
+                    await self._decrement_active_server(name)
+                return
             server_params = StdioServerParameters(command=command, args=args, env=env)
             init_timeout = float(os.getenv("AION_MCP_INIT_TIMEOUT", "60"))
             is_active = False

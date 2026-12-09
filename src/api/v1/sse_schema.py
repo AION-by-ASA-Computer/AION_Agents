@@ -190,6 +190,40 @@ class SseSubagentEnd(_SseSubagentBase):
     files: Optional[List[str]] = None
 
 
+# --- MCP approvals (src/runtime/elicitation_wait_registry.py) ---------------
+# A remote MCP server (form elicitation) asks the user to approve a tool call.
+# The client answers with POST /v1/conversations/{id}/elicitations/{eid}.
+
+
+class SseMcpElicitationOption(BaseModel):
+    value: str
+    label: str
+
+
+class SseMcpElicitation(_Event):
+    """Approval card: show ``message`` (Markdown) and one button per option."""
+
+    type: Literal["mcp_elicitation"]
+    id: str
+    server: str
+    tool_name: str
+    title: Optional[str] = None
+    message: Optional[str] = None
+    field: str
+    options: List[SseMcpElicitationOption]
+    expires_at: Optional[float] = Field(None, description="Unix time of auto-cancel")
+
+
+class SseMcpElicitationResolved(_Event):
+    """The approval was answered, declined or expired."""
+
+    type: Literal["mcp_elicitation_resolved"]
+    id: str
+    status: Literal["answered", "declined", "expired"]
+    choice: Optional[str] = None
+    choice_label: Optional[str] = Field(None, description="Label of the chosen option")
+
+
 SseToolEventPayload = Annotated[
     Union[
         SseToolStart,
@@ -199,6 +233,8 @@ SseToolEventPayload = Annotated[
         SseSubagentStart,
         SseSubagentStep,
         SseSubagentEnd,
+        SseMcpElicitation,
+        SseMcpElicitationResolved,
     ],
     Field(discriminator="type"),
 ]

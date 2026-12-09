@@ -71,6 +71,10 @@ export type IntegrationPolicyRow = {
     scopes?: string[];
     client_id_source?: string;
     client_secret_set?: boolean;
+    /** Admin-added scopes on top of the catalog ones (preinstalled connectors). */
+    extra_scopes?: string[];
+    /** Microsoft sign-in authority chosen by the admin (Microsoft 365). */
+    tenant?: string;
   };
   aion_connector_id?: string | null;
   user_may_disable?: boolean;

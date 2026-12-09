@@ -1097,7 +1097,18 @@
         "read_only": "Sola lettura · scritta dall'agente principale"
       }
     },
-    "pending_first_turn": "Preparo la chat e collego gli strumenti…"
+    "pending_first_turn": "Preparo la chat e collego gli strumenti…",
+    "elicitation": {
+      "heading": "{{server}} chiede la tua autorizzazione",
+      "wants": "L'agente vuole usare",
+      "batch_hint": "La risposta vale per tutte le richieste uguali di questo turno; con «Consenti sempre» non te lo chiederà più in questa chat.",
+      "granted": "Autorizzazione concessa",
+      "denied": "Autorizzazione negata",
+      "unanswered": "Nessuna risposta: azione non eseguita",
+      "error_expired": "La richiesta è scaduta. Chiedi di nuovo all'agente.",
+      "error_answered": "Hai già risposto a questa richiesta.",
+      "error_generic": "Non è stato possibile inviare la risposta. Riprova."
+    }
   },
   "login": {
     "btn": "Entra",

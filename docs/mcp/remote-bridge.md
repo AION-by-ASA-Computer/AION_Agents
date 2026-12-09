@@ -12,6 +12,8 @@ A remote MCP server (streamable HTTP or SSE) is installed as a `type: remote-bri
 
 This is how AION SRE connects its brokers (one container per data source, read-only tools, Bearer token).
 
+Exception: catalog connectors flagged `transport: native_http` (Gmail, Google Drive, Google Calendar) keep the same registry entry but are called directly over HTTP, because their servers ask the user for approvals the bridge cannot handle. See [Approvals for remote MCP servers](./native-http-elicitation.md).
+
 ## Registry entry
 
 The admin "install from URL" action (`build_remote_bridge_registry_config` in `src/mcp_remote_install.py`) produces an entry like this:

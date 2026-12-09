@@ -27,7 +27,7 @@ from haystack.dataclasses import ChatMessage, FileContent, ImageContent
 from .haystack_chat import chat_message_text
 from .main import set_event_loop
 from .runtime.tool_events import tool_event_bus
-from .runtime.timeline_builder import SUBAGENT_EVENT_TYPES
+from .runtime.timeline_builder import ELICITATION_EVENT_TYPES, SUBAGENT_EVENT_TYPES
 from .runtime.redis_client import (
     redis_clear_stream_active,
     redis_consume_stream_cancel,
@@ -2884,6 +2884,14 @@ class AgentPipeline:
                             ):
                                 # Sub-agent progress (see StreamLoop): display
                                 # only, but it proves the turn is alive.
+                                last_progress_at = loop.time()
+                                yield _track_sse(chunk)
+                            elif chunk.get("type") == "tool_event" and (
+                                (chunk.get("event") or {}).get("type")
+                                in ELICITATION_EVENT_TYPES
+                            ):
+                                # MCP approval card (see StreamLoop): display
+                                # only, not an extra tool event.
                                 last_progress_at = loop.time()
                                 yield _track_sse(chunk)
                             elif chunk.get("type") == "tool_event":

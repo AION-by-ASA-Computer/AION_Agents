@@ -35,6 +35,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 import urllib.parse
 from sse_starlette.sse import EventSourceResponse
+from ..mcp_connector_catalog import MS_TENANT_RE
 from ..mcp_remote_install import build_remote_bridge_registry_config
 from ..runtime.mcp_health import (
     classify_mcp_error,
@@ -1601,10 +1602,33 @@ def _merge_admin_oauth_config(
     for key, value in incoming.items():
         if key in ("client_id", "client_secret_set", "client_id_source"):
             continue
+        if key == "extra_scopes":
+            # The admin may remove every extra scope: an empty list is a value here.
+            merged[key] = _clean_extra_scopes(value)
+            continue
+        if key == "tenant":
+            # Microsoft authority picked in the preinstalled dialog (see
+            # with_microsoft_tenant): an unknown value is dropped, not stored.
+            tenant = str(value or "").strip()
+            if tenant and MS_TENANT_RE.match(tenant):
+                merged[key] = tenant
+            else:
+                merged.pop(key, None)
+            continue
         if value in (None, "", [], {}):
             continue
         merged[key] = value
     return merged
+
+
+def _clean_extra_scopes(value: Any) -> List[str]:
+    """Admin-added OAuth scopes: trimmed, deduplicated, no spaces inside a scope."""
+    out: List[str] = []
+    for item in value if isinstance(value, list) else []:
+        for part in str(item or "").split():
+            if part and part not in out:
+                out.append(part[:512])
+    return out[:50]
 
 
 def _mcp_integration_to_dict(
@@ -4153,6 +4177,12 @@ async def delete_mcp(name: str):
         raise HTTPException(
             status_code=400, detail="Impossibile eliminare i moduli MCP di sistema."
         )
+    # Preinstalled catalog connectors (Gmail, ...) are always present: the
+    # startup bootstrap would reinstall them anyway (src/mcp_preinstalled.py).
+    from ..mcp_preinstalled import preinstalled_connector_for_server
+
+    if preinstalled_connector_for_server(name):
+        raise HTTPException(status_code=409, detail="preinstalled_connector")
 
     from ..agent_profile import profile_manager
 

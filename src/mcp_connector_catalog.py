@@ -310,7 +310,62 @@ def merge_oauth_config(
             merged[key] = val
         elif merged.get(key) in (None, ""):
             merged[key] = val
-    return merged
+    return with_microsoft_tenant(with_extra_scopes(merged))
+
+
+# Microsoft identity platform: the catalog endpoints use the multi-account
+# authority ``common``; the admin may pick another one (``oauth_config.tenant``).
+_MS_LOGIN_HOST = "login.microsoftonline.com"
+MS_TENANT_RE = re.compile(
+    r"^(common|organizations|consumers|[A-Za-z0-9][A-Za-z0-9.-]{0,252})$"
+)
+_MS_ENDPOINT_KEYS = ("authorization_server", "authorization_endpoint", "token_url")
+
+
+def with_microsoft_tenant(oauth_cfg: Dict[str, Any]) -> Dict[str, Any]:
+    """Swap ``/common`` in Microsoft endpoints for the admin's ``tenant``.
+
+    Why: personal accounts (outlook.com/.it, hotmail, live) must sign in on the
+    ``consumers`` authority: refresh tokens issued on ``common`` are rejected at
+    the first renewal (June 2026), so the session dies after an hour. A single
+    company may pin its directory id or domain; ``organizations`` = work
+    accounts only. Values: ``common``, ``organizations``, ``consumers``, a
+    tenant GUID or domain. Applied after the catalog override, so it also wins
+    over the catalog's ``common``. See docs/mcp/microsoft-365.md.
+    """
+    tenant = str(oauth_cfg.get("tenant") or "").strip()
+    if not tenant or tenant == "common" or not MS_TENANT_RE.match(tenant):
+        return oauth_cfg
+    out = dict(oauth_cfg)
+    for key in _MS_ENDPOINT_KEYS:
+        val = out.get(key)
+        if isinstance(val, str) and _MS_LOGIN_HOST in val:
+            out[key] = val.replace(
+                f"{_MS_LOGIN_HOST}/common", f"{_MS_LOGIN_HOST}/{tenant}", 1
+            )
+    return out
+
+
+def with_extra_scopes(oauth_cfg: Dict[str, Any]) -> Dict[str, Any]:
+    """Append the admin's ``extra_scopes`` to ``scopes`` (dedup, order kept).
+
+    The catalog scopes are the base the connector's tools need and always win
+    over the DB (``catalog_overrides``); ``extra_scopes`` are permissions the
+    admin added in the Hub for the actions they enabled in their own cloud
+    console (e.g. ``gmail.labels``). Keeping them in a separate key means a
+    catalog update never drops them. See ``docs/mcp/gmail-setup.md``.
+    """
+    extra = oauth_cfg.get("extra_scopes")
+    if not isinstance(extra, list) or not extra:
+        return oauth_cfg
+    scopes = [str(s) for s in (oauth_cfg.get("scopes") or []) if str(s).strip()]
+    for s in extra:
+        text = str(s or "").strip()
+        if text and text not in scopes:
+            scopes.append(text)
+    out = dict(oauth_cfg)
+    out["scopes"] = scopes
+    return out
 
 
 def _parse_runtime_env_alias_entries(raw: Any) -> List[Tuple[str, List[str]]]:

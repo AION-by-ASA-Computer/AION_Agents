@@ -4,6 +4,7 @@ from . import (
     chat,
     connections,
     conversations,
+    elicitation,
     extensions_settings,
     files,
     mcp_integrations,
@@ -41,6 +42,8 @@ api_v1_router.include_router(files.router, tags=["v1-files"])
 api_v1_router.include_router(tools_web.router)
 api_v1_router.include_router(steps.router, tags=["v1-steps"])
 api_v1_router.include_router(mcp_integrations.router, tags=["v1-mcp-integrations"])
+# Approval cards for remote MCP servers that use form elicitation (Gmail, ...).
+api_v1_router.include_router(elicitation.router)
 # Data bridge (#201): scope-gated programmatic access to MCP connections.
 api_v1_router.include_router(connections.router)
 api_v1_router.include_router(runtime_settings.router)

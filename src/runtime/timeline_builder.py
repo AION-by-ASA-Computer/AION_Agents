@@ -15,6 +15,12 @@ from src.runtime.plan_display import (
 # on the parent session bus.
 SUBAGENT_EVENT_TYPES = frozenset({"subagent_start", "subagent_step", "subagent_end"})
 
+# ``tool_event`` payload types of MCP approval cards
+# (src/runtime/elicitation_wait_registry.py). The timeline keeps only a small
+# ``elicitation`` segment (server, tool, outcome), never the server's message,
+# so the chat shows "permission granted / denied" after a reload too.
+ELICITATION_EVENT_TYPES = frozenset({"mcp_elicitation", "mcp_elicitation_resolved"})
+
 # Max child tool steps kept per sub-agent in the persisted timeline.
 SUBAGENT_MAX_STEPS = 40
 
@@ -94,6 +100,10 @@ class TimelineBuilder:
 
             if et in SUBAGENT_EVENT_TYPES:
                 self._apply_subagent_event(ev)
+                return
+
+            if et in ELICITATION_EVENT_TYPES:
+                self._apply_elicitation_event(et, ev)
                 return
 
             if et == "request_sync":
@@ -488,6 +498,47 @@ class TimelineBuilder:
         )
         if idx >= 0:
             self.segments[idx] = {**self.segments[idx], "subagent": dict(state)}
+
+    def _apply_elicitation_event(self, et: str, ev: Dict[str, Any]) -> None:
+        """Record an MCP approval card and its outcome (same shape as chat-ui's ElicitationSegment).
+
+        The pending event creates the segment where the card appeared; the
+        resolved event fills in status and choice. Options and message are not
+        stored: a persisted card can no longer be answered.
+        """
+        eid = str(ev.get("id") or "").strip()
+        if not eid:
+            return
+        idx = next(
+            (
+                i
+                for i, s in enumerate(self.segments)
+                if s.get("kind") == "elicitation" and s.get("id") == eid
+            ),
+            -1,
+        )
+        if et == "mcp_elicitation":
+            if idx < 0:
+                self.segments.append(
+                    {
+                        "kind": "elicitation",
+                        "id": eid,
+                        "server": str(ev.get("server") or ""),
+                        "toolName": str(ev.get("tool_name") or ""),
+                        "options": [],
+                        "status": "pending",
+                    }
+                )
+            return
+        if idx < 0:
+            return
+        status = str(ev.get("status") or "")
+        seg = dict(self.segments[idx])
+        seg["status"] = status if status in ("answered", "declined") else "expired"
+        seg["choice"] = ev.get("choice") if isinstance(ev.get("choice"), str) else None
+        if isinstance(ev.get("choice_label"), str):
+            seg["choiceLabel"] = ev["choice_label"]
+        self.segments[idx] = seg
 
     def _upsert_tool(self, seg: Dict[str, Any]) -> None:
         tid = seg.get("id")

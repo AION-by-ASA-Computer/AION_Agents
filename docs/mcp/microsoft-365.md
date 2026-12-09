@@ -27,7 +27,7 @@ stay as they are. `ms365` is the Softeria server, running locally next to the AI
 | Who | What | Where |
 |-----|------|-------|
 | Admin | Register an Entra app, copy client ID and secret | Microsoft Entra admin center |
-| Admin | Install **Microsoft 365**, paste client ID and secret, add `ms365` to profiles | admin-ui → MCP Hub |
+| Admin | Open **Microsoft 365** (already installed), pick the account type, paste client ID and secret, add `ms365` to profiles | admin-ui → MCP Hub |
 | User | Click **Sign in** on Microsoft 365, then start a new chat | chat-ui → integrations |
 
 ## Why you need your own Entra app
@@ -103,19 +103,27 @@ Node.js 20 or later, because the server starts with `npx`.
 Do not commit the secret. It lives only in the MCP server's OAuth configuration, in the database.
 :::
 
-## 2. Install the connector (admin)
+## 2. Configure the connector (admin)
 
-In **Admin → MCP Hub**, in the list of recommended connectors, install **Microsoft 365**
-(`POST /admin/mcp/install-from-catalog?connector_id=ms365`).
+Microsoft 365 is **preinstalled** (`preinstalled: true` in the catalog, installed at startup by
+`ensure_preinstalled_connectors()` in `src/mcp_preinstalled.py`). It cannot be uninstalled and stays
+hidden from users until the client ID and secret are saved.
 
-Then, in that server's OAuth configuration:
+In **Admin → MCP Hub**, select **Configure** on Microsoft 365. The dialog has the step-by-step Entra
+guide with screenshots, and only these fields:
 
-- **Client ID**: the Application (client) ID of the Entra app.
-- **Client secret**: the secret you just created.
+- **Account type**: which Microsoft accounts can sign in. It must match the Entra app's supported
+  account types.
 
-The endpoints are already set to `https://login.microsoftonline.com/common/oauth2/v2.0/authorize`
-and `.../token`. Change them only if you change tenant (see
-[Personal accounts](#personal-accounts-and-the-consumers-tenant)).
+  | Choice | Authority (`oauth_config.tenant`) | Entra setting |
+  |--------|-----------------------------------|---------------|
+  | Work | `organizations` | Any Entra ID tenant (multitenant) |
+  | My organization only | directory ID or domain | Single tenant only |
+  | Personal | `consumers` | An option with personal Microsoft accounts |
+
+- **Client ID** and **Client secret** of the Entra app.
+- **Permissions**: the catalog scopes are fixed; extra Graph scopes go in `extra_scopes`.
+- **Who can use it**.
 
 Add `ms365` to the profiles that should use it (`mcp_servers` in the profile YAML, or the profiles
 UI).
@@ -136,13 +144,18 @@ after about an hour.
 
 For those accounts:
 
-1. In the Entra app, set supported accounts to personal only, if you do not also need work accounts.
-2. In the Hub, replace `common` with `consumers` in the authorization endpoint and token URL.
-3. In the server registry (`config/mcp_registry.local.yaml`, entry `ms365`), set
-   `MS365_MCP_TENANT_ID: "consumers"`.
+1. In the Entra app, set supported accounts to *Personal Microsoft accounts only*, if you do not
+   also need work accounts.
+2. Choose **Personal** as account type in the dialog (`tenant: consumers` in
+   `oauth_config`). AION then rewrites `/common` in the catalog endpoints at every sign-in and
+   token refresh (`with_microsoft_tenant` in `src/mcp_connector_catalog.py`). Editing the
+   endpoints by hand does not work: the catalog endpoints override them.
 
-For a single company, use the directory GUID instead of `common` in the same three places, and
-restrict the app to that tenant.
+`MS365_MCP_TENANT_ID` is not needed: with the token passed by AION the Softeria process never
+signs in or refreshes on its own.
+
+For a single company choose **My organization only** and enter the directory ID or domain;
+**Work** uses `organizations`.
 
 ## Write access, Teams, other presets
 

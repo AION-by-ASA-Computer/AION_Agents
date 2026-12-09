@@ -364,6 +364,15 @@ async def _lifespan(app: FastAPI):
     except Exception as e:
         logger.warning("pii hook: %s", e)
 
+    # Preinstalled catalog connectors (Gmail): install them if missing, before
+    # the MCP warm-up so they are part of it. See src/mcp_preinstalled.py.
+    try:
+        from src.mcp_preinstalled import ensure_preinstalled_connectors
+
+        await ensure_preinstalled_connectors()
+    except Exception as e:
+        logger.warning("MCP preinstalled connectors: %s", e)
+
     try:
         from src.runtime.mcp_startup_warm import (
             startup_warm_async,

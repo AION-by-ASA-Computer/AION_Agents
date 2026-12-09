@@ -1097,7 +1097,18 @@
         "read_only": "Lecture seule · rédigée par l'agent principal"
       }
     },
-    "pending_first_turn": "Préparation du chat et connexion des outils…"
+    "pending_first_turn": "Préparation du chat et connexion des outils…",
+    "elicitation": {
+      "heading": "{{server}} demande ton autorisation",
+      "wants": "L'agent veut utiliser",
+      "batch_hint": "Ta réponse vaut pour toutes les demandes identiques de ce tour ; avec « Toujours autoriser », on ne te le demandera plus dans ce chat.",
+      "granted": "Autorisation accordée",
+      "denied": "Autorisation refusée",
+      "unanswered": "Pas de réponse : action non exécutée",
+      "error_expired": "La demande a expiré. Redemande à l'agent.",
+      "error_answered": "Tu as déjà répondu à cette demande.",
+      "error_generic": "Impossible d'envoyer la réponse. Réessaie."
+    }
   },
   "login": {
     "btn": "Entrer",

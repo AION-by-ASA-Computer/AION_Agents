@@ -1097,7 +1097,18 @@
         "read_only": "Read-only · written by the main agent"
       }
     },
-    "pending_first_turn": "Preparing the chat and connecting the tools…"
+    "pending_first_turn": "Preparing the chat and connecting the tools…",
+    "elicitation": {
+      "heading": "{{server}} asks for your permission",
+      "wants": "The agent wants to use",
+      "batch_hint": "Your answer applies to all identical requests in this turn; with “Always allow” you won't be asked again in this chat.",
+      "granted": "Permission granted",
+      "denied": "Permission denied",
+      "unanswered": "No answer: action not performed",
+      "error_expired": "The request expired. Ask the agent again.",
+      "error_answered": "You already answered this request.",
+      "error_generic": "Your answer could not be sent. Try again."
+    }
   },
   "login": {
     "btn": "Sign in",

@@ -9,6 +9,7 @@ import { KeyValueBuilder } from "@/components/KeyValueBuilder";
 import { CredentialSchemaEditor } from "@/components/CredentialSchemaEditor";
 import { RegistryEnvPanel, SchemaSuggestion } from "@/components/hub/CredentialSetup";
 import { McpOAuthAdminSetupPanel } from "@/components/McpOAuthAdminSetupPanel";
+import { PreinstalledConnectorDialog } from "@/components/hub/PreinstalledConnectorDialog";
 import type { CredentialMode } from "@/lib/mcpIntegrationPolicy";
 import { schemaSig, type Hub } from "@/components/hub/useHub";
 import { useState } from "react";
@@ -52,6 +53,11 @@ export function ConfigDialog({ hub }: { hub: Hub }) {
   // the configuration, but every field is disabled and Save is hidden.
   const canWrite = useCanWrite("mcp");
   if (!editing) return null;
+
+  // Preinstalled catalog connectors (Gmail) get the simplified dialog with the
+  // setup guide: runtime and credential model are fixed by the catalog.
+  const matchedRow = hub.formContext.matched as Record<string, unknown> | null;
+  if (matchedRow?.preinstalled === true) return <PreinstalledConnectorDialog hub={hub} connector={matchedRow} />;
 
   const v = editing.values;
   const setValues = (patch: Record<string, unknown>) => hub.setEditing({ ...editing, values: { ...v, ...patch } });

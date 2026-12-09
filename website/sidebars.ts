@@ -147,6 +147,8 @@ const sidebars: SidebarsConfig = {
         'mcp/microsoft-365',
         'mcp/speech-to-text',
         'mcp/remote-bridge',
+        'mcp/native-http-elicitation',
+        'mcp/gmail-setup',
         'mcp/promo-render',
         'mcp/orchestration',
         'integrations/deep-research',

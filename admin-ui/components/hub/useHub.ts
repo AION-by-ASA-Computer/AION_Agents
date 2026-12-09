@@ -36,6 +36,18 @@ export type OAuthConfig = {
   client_id_source?: string;
   /** The backend never returns the secret: this says one is stored. */
   client_secret_set?: boolean;
+  /**
+   * Scopes the admin added on top of the catalog ones (preinstalled connectors).
+   * Stored apart from `scopes` so catalog updates never drop them; the backend
+   * appends them at OAuth start (`with_extra_scopes` in src/mcp_connector_catalog.py).
+   */
+  extra_scopes?: string[];
+  /**
+   * Microsoft sign-in authority (`common`, `organizations`, `consumers`, tenant id or domain).
+   * Replaces `/common` in the catalog endpoints (`with_microsoft_tenant`); only the
+   * Microsoft 365 preinstalled dialog sets it.
+   */
+  tenant?: string;
 };
 
 /** Order-insensitive fingerprint of the fields that get persisted. */
@@ -476,6 +488,8 @@ export function useHub() {
         scopes: oauth.scopes || [],
         client_id_source: oauth.client_id_source || "",
         client_secret_set: Boolean(oauth.client_secret_set),
+        extra_scopes: Array.isArray(oauth.extra_scopes) ? oauth.extra_scopes.map(String) : [],
+        tenant: typeof oauth.tenant === "string" ? oauth.tenant : "",
       });
       void loadPolicyPreview(name, policy?.credential_mode);
     },
@@ -518,6 +532,10 @@ export function useHub() {
         client_id: oauthConfig.client_id,
         client_secret: oauthConfig.client_secret,
         scopes: oauthConfig.scopes?.length ? oauthConfig.scopes : hints.scopes,
+        // Always sent (also empty) so removing the last extra scope is saved.
+        ...(oauthConfig.extra_scopes ? { extra_scopes: oauthConfig.extra_scopes } : {}),
+        // Sent also when empty, so switching away from a tenant clears it.
+        ...(oauthConfig.tenant !== undefined ? { tenant: oauthConfig.tenant } : {}),
       };
     } else {
       body.oauth_config = {};

@@ -1702,6 +1702,156 @@
         "title": "SseLlmError",
         "type": "object"
       },
+      "SseMcpElicitation": {
+        "additionalProperties": true,
+        "description": "Approval card: show ``message`` (Markdown) and one button per option.",
+        "properties": {
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Unix time of auto-cancel",
+            "title": "Expires At"
+          },
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/SseMcpElicitationOption"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "server": {
+            "title": "Server",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "tool_name": {
+            "title": "Tool Name",
+            "type": "string"
+          },
+          "type": {
+            "const": "mcp_elicitation",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "server",
+          "tool_name",
+          "field",
+          "options"
+        ],
+        "title": "SseMcpElicitation",
+        "type": "object"
+      },
+      "SseMcpElicitationOption": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ],
+        "title": "SseMcpElicitationOption",
+        "type": "object"
+      },
+      "SseMcpElicitationResolved": {
+        "additionalProperties": true,
+        "description": "The approval was answered, declined or expired.",
+        "properties": {
+          "choice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Choice"
+          },
+          "choice_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Label of the chosen option",
+            "title": "Choice Label"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "answered",
+              "declined",
+              "expired"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "type": {
+            "const": "mcp_elicitation_resolved",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "status"
+        ],
+        "title": "SseMcpElicitationResolved",
+        "type": "object"
+      },
       "SseOrchestrationPlanPending": {
         "additionalProperties": true,
         "description": "Piano di esecuzione registrato, in attesa di approvazione.",
@@ -2429,6 +2579,8 @@
           "event": {
             "discriminator": {
               "mapping": {
+                "mcp_elicitation": "#/components/schemas/SseMcpElicitation",
+                "mcp_elicitation_resolved": "#/components/schemas/SseMcpElicitationResolved",
                 "orchestration_plan_pending": "#/components/schemas/SseOrchestrationPlanPending",
                 "subagent_end": "#/components/schemas/SseSubagentEnd",
                 "subagent_start": "#/components/schemas/SseSubagentStart",
@@ -2460,6 +2612,12 @@
               },
               {
                 "$ref": "#/components/schemas/SseSubagentEnd"
+              },
+              {
+                "$ref": "#/components/schemas/SseMcpElicitation"
+              },
+              {
+                "$ref": "#/components/schemas/SseMcpElicitationResolved"
               }
             ],
             "title": "Event"
