@@ -75,6 +75,19 @@ export const KEY_TTL_DAYS = { min: 1, max: 365, default: 90 };
 /** Fallback scope list when the backend policy does not send one (same as user API keys). */
 export const DEFAULT_SCOPES = ["chat", "conversations:read", "conversations:write", "files:read", "files:write"];
 
+/**
+ * Scopes an extension can be registered with: every user scope the backend accepts
+ * (`ALLOWED_USER_SCOPES`). `extensions:read` is what lets the extension read the shared settings;
+ * without it in this list the admin could not grant it. Keep in sync with `src/api/auth/scopes.py`.
+ */
+export const EXTENSION_SCOPES = [
+  ...DEFAULT_SCOPES,
+  "tools:web",
+  "connections:read",
+  "connections:call",
+  "extensions:read",
+];
+
 /** i18n-safe key for a scope name (":" would read oddly in JSON keys). */
 export const scopeKey = (scope: string) => scope.replace(/[^a-z0-9]+/gi, "_");
 

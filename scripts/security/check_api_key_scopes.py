@@ -83,6 +83,9 @@ SCOPES = (
     "conversations:write",
     "files:read",
     "files:write",
+    "connections:read",
+    "connections:call",
+    "extensions:read",
 )
 ALL = "all"
 KEY_SCOPES: dict[str, tuple[str, ...]] = {**{s: (s,) for s in SCOPES}, ALL: SCOPES}
@@ -95,6 +98,10 @@ API_KEYS: dict[str, str] = {
     "conversations:write": "aion_g0mry3kf_ay2zgqmkjv734cu106tn1vyqjwqr8fh1",
     "files:read": "aion_5b41duwd_mkz2ae2jw41h592im589gvsnsjh2ms2m",
     "files:write": "aion_f0544bt1_lug04rvdizoapo6q3a60uutpdjtqxlms",
+    # Data bridge scopes (#201): create these keys in chat-ui before a live run.
+    "connections:read": "",
+    "connections:call": "",
+    "extensions:read": "",  # paste a key created with only this scope
     ALL: "aion_bb5qhpr5_fi5voo4m47bj7q9a28vdkdobb3ugxw9m",
 }
 # Opzionale: una chiave dello stesso utente gia' revocata da chat-ui.
@@ -117,6 +124,7 @@ EXPECTED_SCOPE: dict[tuple[str, str], str] = {
     ("POST", "/v1/chat/stream"): "chat",
     ("GET", "/v1/chat/stream/reconnect/{conversation_id}"): "chat",
     ("GET", "/v1/llm-providers"): "chat",
+    ("GET", "/v1/extensions/settings"): "extensions:read",
     ("GET", "/v1/models"): "chat",
     ("GET", "/v1/models/{model_id}"): "chat",
     # conversations:read
@@ -163,6 +171,16 @@ EXPECTED_SCOPE: dict[tuple[str, str], str] = {
     ("GET", "/v1/conversations/{conversation_id}/files"): "files:read",
     ("POST", "/sessions/{session_id}/upload"): "files:write",
     ("POST", "/v1/conversations/{conversation_id}/files"): "files:write",
+    # tools:web
+    ("GET", "/v1/tools/web-search/availability"): "tools:web",
+    ("POST", "/v1/tools/web-fetch"): "tools:web",
+    ("POST", "/v1/tools/web-search"): "tools:web",
+    # connections (data bridge, #201)
+    ("GET", "/v1/connections"): "connections:read",
+    ("GET", "/v1/connections/{slug}/tools"): "connections:read",
+    ("GET", "/v1/connections/{slug}/resources"): "connections:read",
+    ("GET", "/v1/connections/{slug}/resources/read"): "connections:read",
+    ("POST", "/v1/connections/{slug}/tools/{tool}/call"): "connections:call",
 }
 
 # Endpoint che verificano il chat token dentro l'handler: la matrice (body
@@ -184,6 +202,9 @@ _SHORT = {
     "conversations:write": "c:w",
     "files:read": "f:r",
     "files:write": "f:w",
+    "connections:read": "x:r",
+    "connections:call": "x:c",
+    "extensions:read": "e:r",
     ALL: "all",
     "bearer": "all(bearer)",
     "anon": "anon",
@@ -551,6 +572,7 @@ _SCOPE_PROBES: dict[str, tuple[str, str]] = {
     "conversations:write": ("DELETE", "/v1/conversations/{id}"),
     "files:read": ("GET", "/sessions/{id}/files"),
     "files:write": ("POST", "/sessions/{id}/upload"),
+    "extensions:read": ("GET", "/v1/extensions/settings"),
 }
 
 

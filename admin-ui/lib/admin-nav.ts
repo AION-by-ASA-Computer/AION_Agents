@@ -9,6 +9,7 @@ import {
   LayoutDashboard,
   MessageCircle,
   Send,
+  Puzzle,
   Server,
   Settings,
   ShieldCheck,
@@ -40,6 +41,8 @@ export type AdminNavItem = {
    * absent = open to every panel user (dashboard, security).
    */
   areas?: AdminArea[];
+  /** Shown to super-admins only (the backing routes are not delegable). */
+  superadminOnly?: boolean;
 };
 
 export type AdminNavGroup = {
@@ -83,6 +86,8 @@ export const ADMIN_NAV: AdminNavGroup[] = [
     items: [
       { id: "users", href: "/users", icon: Users, labelKey: "admin_nav.users", areas: USERS_PAGE_AREAS },
       { id: "service-accounts", href: "/service-accounts", icon: Bot, labelKey: "admin_nav.service_accounts", areas: ["service_accounts"] },
+      // Extensions: unmapped admin routes are super-admin only, so the entry is too.
+      { id: "extensions", href: "/extensions", icon: Puzzle, labelKey: "admin_nav.extensions", superadminOnly: true },
       // Security scans and reports: open to every panel user.
       { id: "security", href: "/security", icon: ShieldCheck, labelKey: "admin_nav.security" },
     ],
@@ -118,8 +123,11 @@ export function itemLevel(item: AdminNavItem, level: (area: AdminArea) => "read"
  * Menu filtered for one user: items with at least one granted permission
  * (or none needed), empty groups dropped.
  */
-export function visibleNav(level: (area: AdminArea) => "read" | "write" | null): AdminNavGroup[] {
-  return ADMIN_NAV.map((g) => ({ ...g, items: g.items.filter((i) => itemLevel(i, level) !== null) })).filter(
+export function visibleNav(level: (area: AdminArea) => "read" | "write" | null, superadmin = false): AdminNavGroup[] {
+  return ADMIN_NAV.map((g) => ({
+    ...g,
+    items: g.items.filter((i) => (superadmin || !i.superadminOnly) && itemLevel(i, level) !== null),
+  })).filter(
     (g) => g.items.length > 0,
   );
 }

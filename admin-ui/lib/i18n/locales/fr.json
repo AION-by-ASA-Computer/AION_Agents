@@ -34,6 +34,7 @@
     "whatsapp": "WhatsApp",
     "telegram": "Telegram",
     "service_accounts": "Comptes de service",
+    "extensions": "Extensions",
     "no_access_title": "Vous n'avez pas accès à cette section",
     "no_access_body": "Demandez à un administrateur l'autorisation pour cette section du panneau.",
     "read_only": "Lecture seule : vous pouvez consulter cette section mais pas la modifier."
@@ -3114,7 +3115,11 @@
       "conversations_read": "Lire les conversations",
       "conversations_write": "Gérer les conversations",
       "files_read": "Lire les fichiers",
-      "files_write": "Téléverser des fichiers"
+      "files_write": "Téléverser des fichiers",
+      "tools_web": "Utiliser la recherche et la lecture web",
+      "connections_read": "Lire les connexions de données",
+      "connections_call": "Appeler les outils des connexions de données",
+      "extensions_read": "Lire les paramètres partagés"
     },
     "errors": {
       "user_exists": "{{identifier}} existe déjà. Choisissez un autre identifiant.",
@@ -3397,6 +3402,96 @@
         "name": "Observabilité",
         "admin": "Métriques, feedback, diagnostic et état du système."
       }
+    }
+  },
+  "admin_extensions": {
+    "title": "Extensions",
+    "subtitle": "External apps registered in AION Agents. Pair an app with a one-time code: it receives its own service-account key, shown once, with no manual copying.",
+    "register": "Register extension",
+    "loading": "Loading",
+    "enabled": "Enabled",
+    "account": "Service account",
+    "permissions": "Permissions",
+    "no_scopes": "Identity only (no scopes)",
+    "not_paired": "Not paired yet",
+    "visible_to": "Visible to",
+    "paired_at": "Paired",
+    "pending_code": "Pairing code open until {{when}} ({{used}}/{{max}} attempts used).",
+    "close": "Close",
+    "cancel": "Cancel",
+    "copy": "Copy",
+    "copied": "Copied",
+    "status": {
+      "pending": "Pending",
+      "active": "Active",
+      "disabled": "Disabled"
+    },
+    "visibility": {
+      "admins": "Admins only",
+      "all": "All users"
+    },
+    "empty": {
+      "title": "No extensions yet",
+      "body": "Register an app, then generate a pairing code and enter it in the app to connect it."
+    },
+    "actions": {
+      "pair": "Generate pairing code",
+      "rotate": "Rotate key",
+      "revoke": "Revoke key",
+      "edit": "Edit",
+      "delete": "Delete"
+    },
+    "form": {
+      "create": "Register extension",
+      "edit": "Edit extension",
+      "slug": "Identifier",
+      "slug_hint": "Lowercase letters, digits and dashes. Names the service account svc-ext-<identifier>; cannot be changed later.",
+      "name": "Name",
+      "url": "URL",
+      "icon": "Icon (name or emoji)",
+      "scopes_hint": "Permissions of the extension key. Leave all unchecked to grant identity only.",
+      "submit": "Register",
+      "save": "Save"
+    },
+    "confirm": {
+      "rotate": {
+        "title": "Rotate the key of {{name}}?",
+        "body": "A new key is issued and shown once; the current one stops working immediately.",
+        "cta": "Rotate"
+      },
+      "revoke": {
+        "title": "Revoke the key of {{name}}?",
+        "body": "The extension loses access at once and returns to Pending. Generate a new pairing code to reconnect it.",
+        "cta": "Revoke"
+      },
+      "delete": {
+        "title": "Delete {{name}}?",
+        "body": "The extension is removed from the registry and its service account and keys are deleted.",
+        "cta": "Delete"
+      }
+    },
+    "reveal": {
+      "code": {
+        "title": "Pairing code for {{name}}",
+        "body": "Enter this one-time code in the extension. It is shown only now, is valid for a short time and works once."
+      },
+      "key": {
+        "title": "New key for {{name}}",
+        "body": "Store it in the extension now. It is shown only once and cannot be recovered."
+      },
+      "expires": "Expires {{when}}.",
+      "done": "Done"
+    },
+    "toast": {
+      "created": "Extension registered",
+      "updated": "Extension updated",
+      "enabled": "Extension enabled",
+      "disabled": "Extension disabled",
+      "revoked": "Key revoked",
+      "deleted": "Extension deleted"
+    },
+    "errors": {
+      "load_failed": "Could not load extensions."
     }
   }
 }

@@ -10,6 +10,7 @@ MODULES=(
   src/test/test_session_env.py
   src/test/test_session_sandbox_escape.py
   src/test/test_mcp_catalog_install.py
+  src/test/test_data_bridge.py
   src/test/test_data_git_tracking.py
   src/test/test_api_contract_routes.py
   src/test/test_api_contract_responses.py
@@ -19,6 +20,8 @@ MODULES=(
   src/test/test_admin_stt.py
   src/test/test_whatsapp_voice.py
   src/test/test_voice_input.py
+  src/test/test_app_identity.py
+  src/test/test_extensions.py
 )
 
 echo "==> CI pytest modules: ${#MODULES[@]}"

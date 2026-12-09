@@ -208,47 +208,56 @@ def run_web_search(
     max_results: Optional[int] = None,
     language: Optional[str] = None,
 ) -> str:
-    """Esegue ricerca con fallback tra provider abilitati."""
+    """Esegue ricerca con fallback tra provider abilitati (agent tool, serialized)."""
+    return _serialize_tool_payload(
+        web_search_data(query, max_results=max_results, language=language),
+        tool="web_search",
+    )
+
+
+def web_search_data(
+    query: str,
+    *,
+    max_results: Optional[int] = None,
+    language: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Run a search with provider fallback and return the structured payload.
+
+    Shared by the agent tool (``run_web_search``, which serializes it as
+    TOON/JSON for the LLM) and by the integration API ``POST /v1/tools/web-search``,
+    so both use exactly the same admin-configured providers and fallback order.
+    The payload has ``results`` (title/url/snippet/provider) and, on failure,
+    an ``error`` code.
+    """
     if not query or not str(query).strip():
-        return _serialize_tool_payload(
-            {"error": "query vuota", "results": []}, tool="web_search"
-        )
+        return {"error": "query vuota", "results": []}
     search_q, site_domains, site_err = _normalize_web_search_query(query)
     if site_err == "site_operator_missing_terms":
-        return _serialize_tool_payload(
-            {
-                "error": "site_operator_missing_terms",
-                "message": (
-                    "Add search terms after site:domain "
-                    "(e.g. site:wikipedia.org 2026 World Cup group A results)."
-                ),
-                "query": query,
-                "results": [],
-            },
-            tool="web_search",
-        )
+        return {
+            "error": "site_operator_missing_terms",
+            "message": (
+                "Add search terms after site:domain "
+                "(e.g. site:wikipedia.org 2026 World Cup group A results)."
+            ),
+            "query": query,
+            "results": [],
+        }
     if site_err == "site_operator_domain_invalid":
-        return _serialize_tool_payload(
-            {
-                "error": "site_operator_domain_invalid",
-                "query": query,
-                "results": [],
-            },
-            tool="web_search",
-        )
+        return {
+            "error": "site_operator_domain_invalid",
+            "query": query,
+            "results": [],
+        }
 
     ctx = get_web_search_request_context()
     patterns, perr = effective_host_patterns(list(ctx.restrict_hosts))
     if perr:
-        return _serialize_tool_payload(
-            {
-                "error": "host_not_in_org_allowlist",
-                "detail": perr,
-                "query": query,
-                "results": [],
-            },
-            tool="web_search",
-        )
+        return {
+            "error": "host_not_in_org_allowlist",
+            "detail": perr,
+            "query": query,
+            "results": [],
+        }
     tavily_domains = tavily_safe_include_domains(patterns) if patterns else []
     if site_domains:
         tavily_domains = list(dict.fromkeys(site_domains + tavily_domains))[:300]
@@ -261,19 +270,16 @@ def run_web_search(
     order = _enabled_providers()
     enabled = [p for p in order if _provider_on(p)]
     if not enabled:
-        return _serialize_tool_payload(
-            {
-                "query": query,
-                "error": "web_search_disabled",
-                "message": (
-                    "Nessun provider web_search abilitato. Imposta "
-                    "AION_WEB_SEARCH_TAVILY_ENABLED=1 (e AION_TAVILY_API_KEY) "
-                    "oppure abilita Brave/SearXNG in .env."
-                ),
-                "results": [],
-            },
-            tool="web_search",
-        )
+        return {
+            "query": query,
+            "error": "web_search_disabled",
+            "message": (
+                "Nessun provider web_search abilitato. Imposta "
+                "AION_WEB_SEARCH_TAVILY_ENABLED=1 (e AION_TAVILY_API_KEY) "
+                "oppure abilita Brave/SearXNG in .env."
+            ),
+            "results": [],
+        }
 
     errors: List[str] = []
     with httpx.Client(follow_redirects=True) as client:
@@ -303,23 +309,21 @@ def run_web_search(
                 if patterns:
                     rows = filter_result_rows_by_hosts(rows, patterns)
                 if rows:
-                    return _serialize_tool_payload(
-                        {"query": query, "provider_used": prov, "results": rows},
-                        tool="web_search",
-                    )
+                    return {"query": query, "provider_used": prov, "results": rows}
                 errors.append(f"{prov}: zero risultati")
             except Exception as e:
-                logger.warning("web_search provider %s failed: %s", prov, e)
+                # Log only the exception type: Brave/SearXNG put the query in the
+                # GET URL, so ``str(e)`` would leak it into the logs.
+                logger.warning(
+                    "web_search provider %s failed: %s", prov, type(e).__name__
+                )
                 errors.append(f"{prov}: {e}")
-    return _serialize_tool_payload(
-        {
-            "query": query,
-            "error": "all providers failed or are disabled",
-            "details": errors,
-            "results": [],
-        },
-        tool="web_search",
-    )
+    return {
+        "query": query,
+        "error": "all providers failed or are disabled",
+        "details": errors,
+        "results": [],
+    }
 
 
 def _url_path_looks_pdf(url: str) -> bool:

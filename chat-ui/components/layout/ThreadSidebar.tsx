@@ -39,6 +39,7 @@ import {
   type SideThreadSummary,
 } from "@/lib/api/aion";
 import { ProjectsError, type Project } from "@/lib/api/projects";
+import { ExtensionNavLinks } from "./ExtensionNavLinks";
 import type { ShellSection } from "@/lib/shell/use-conversation-threads";
 import { useChatFolders } from "@/lib/shell/use-chat-folders";
 import {
@@ -583,6 +584,7 @@ export function ThreadSidebar({
             );
           })}
         </nav>
+        <ExtensionNavLinks token={token} collapsed />
 
         <div className="mt-auto flex flex-col items-center gap-2 border-t border-sidebar-border/45 pt-3">
           <SidebarProfileMenu
@@ -654,6 +656,7 @@ export function ThreadSidebar({
             );
           })}
         </nav>
+        <ExtensionNavLinks token={token} />
       </div>
 
       <div className="mt-3 shrink-0 px-3 pb-2">

@@ -748,6 +748,17 @@ class MCPStdioWorker:
                                 res = await session.list_tools()
                                 if not fut.cancelled():
                                     fut.set_result(res)
+                            elif kind == "list_resources":
+                                # Data bridge (#201): resource discovery. Not used by
+                                # the agent path, which only exposes tools.
+                                res = await session.list_resources()
+                                if not fut.cancelled():
+                                    fut.set_result(res)
+                            elif kind == "read_resource":
+                                # Data bridge (#201): read one resource by URI.
+                                res = await session.read_resource(payload["uri"])
+                                if not fut.cancelled():
+                                    fut.set_result(res)
                             elif kind == "call_tool":
                                 from .runtime.pg_query_guard import (
                                     postgres_query_timeout_sec,
@@ -842,6 +853,26 @@ class MCPStdioWorker:
         fut = loop.create_future()
         await self._queue.put(("list_tools", fut, None))
         return await fut
+
+    async def _queue_op(self, kind: str, payload: Any):
+        """Enqueue a generic operation on the worker's session and await it."""
+        await self.start()
+        if self._init_error is not None:
+            raise self._init_error
+        if self._task is None or self._task.done():
+            raise RuntimeError(f"MCP server '{self.server_name}' unavailable")
+        loop = asyncio.get_running_loop()
+        fut = loop.create_future()
+        await self._queue.put((kind, fut, payload))
+        return await fut
+
+    async def list_resources(self):
+        """List the MCP resources exposed by the server (data bridge, #201)."""
+        return await self._queue_op("list_resources", None)
+
+    async def read_resource(self, uri: str):
+        """Read one MCP resource by URI (data bridge, #201)."""
+        return await self._queue_op("read_resource", {"uri": uri})
 
     async def call_tool(
         self,
@@ -2183,6 +2214,12 @@ class MCPManager:
                     return await w.call_tool(
                         name, arguments or {}, chat_session_id=chat_session_id
                     )
+
+                async def list_resources(self_inner):
+                    return await w.list_resources()
+
+                async def read_resource(self_inner, uri):
+                    return await w.read_resource(str(uri))
 
             yield _SessionProxy()
             return
