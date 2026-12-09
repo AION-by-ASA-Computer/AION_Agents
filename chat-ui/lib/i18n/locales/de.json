@@ -1097,7 +1097,18 @@
         "read_only": "Schreibgeschützt · vom Hauptagenten verfasst"
       }
     },
-    "pending_first_turn": "Chat wird vorbereitet, Werkzeuge werden verbunden…"
+    "pending_first_turn": "Chat wird vorbereitet, Werkzeuge werden verbunden…",
+    "elicitation": {
+      "heading": "{{server}} bittet um deine Erlaubnis",
+      "wants": "Der Agent möchte verwenden:",
+      "batch_hint": "Deine Antwort gilt für alle gleichen Anfragen dieses Durchgangs; mit „Immer erlauben“ wirst du in diesem Chat nicht mehr gefragt.",
+      "granted": "Erlaubnis erteilt",
+      "denied": "Erlaubnis verweigert",
+      "unanswered": "Keine Antwort: Aktion nicht ausgeführt",
+      "error_expired": "Die Anfrage ist abgelaufen. Frag den Agenten erneut.",
+      "error_answered": "Du hast diese Anfrage bereits beantwortet.",
+      "error_generic": "Die Antwort konnte nicht gesendet werden. Versuch es erneut."
+    }
   },
   "login": {
     "btn": "Einloggen",

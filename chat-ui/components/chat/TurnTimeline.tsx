@@ -29,6 +29,7 @@ import { markdownCodeComponents } from "@/lib/markdown/markdownCodeComponents";
 import { SafeErrorBoundary } from "@/components/ui/ErrorBoundary";
 import { ChartBlock } from "@/components/chat/SessionCharts";
 import { SubagentCard } from "@/components/chat/SubagentCard";
+import { ElicitationCard } from "@/components/chat/ElicitationCard";
 import { isSubagentToolSegment } from "@/lib/sse/splitCompactTurn";
 import { resolveTurnOutcomeMessage } from "@/lib/sse/turnOutcomeMessage";
 
@@ -145,6 +146,11 @@ export function TurnTimeline({
           if (seg.kind === "chart") {
             return seg.chart ? <ChartSegmentBlock key={seg.id} chart={seg.chart} /> : null;
           }
+          if (seg.kind === "elicitation") {
+            return (
+              <ElicitationCard key={seg.id} seg={seg} conversationId={conversationId} token={token} />
+            );
+          }
           if (seg.kind === "tool" && isSubagentToolSegment(seg)) {
             // splitCompactTurn keeps delegations out of the activity trail.
             return (
@@ -208,6 +214,9 @@ export function TurnTimeline({
         }
         if (seg.kind === "chart") {
           return seg.chart ? <ChartSegmentBlock key={seg.id} chart={seg.chart} /> : null;
+        }
+        if (seg.kind === "elicitation") {
+          return <ElicitationCard key={seg.id} seg={seg} conversationId={conversationId} token={token} />;
         }
         if (seg.kind === "status") {
           const warn = seg.tone === "warning";

@@ -75,6 +75,9 @@ function RowMenu({ item, h, probing }: { item: McpItemRow; h: Handlers; probing:
   const menu = useRef<HTMLDivElement>(null);
   const { name, config } = item;
   const isBase = !!config.is_base;
+  // Preinstalled catalog connectors (Gmail) cannot be uninstalled: the backend
+  // reinstalls them at startup and DELETE answers 409 (src/mcp_preinstalled.py).
+  const preinstalled = item.connector?.preinstalled === true;
   const remote = config.type === "sse" || config.type === "remote-bridge";
   // Tools / probe / wizard / advisor POST on the backend ("mcp" permission);
   // uninstalling a server is super-admin only (Phase 6).
@@ -184,7 +187,7 @@ function RowMenu({ item, h, probing }: { item: McpItemRow; h: Handlers; probing:
               <ExternalLink className="h-4 w-4 text-muted-foreground" aria-hidden />
               {t("admin_hub.menu.chat")}
             </a>
-            {canUninstall && !isBase && (
+            {canUninstall && !isBase && !preinstalled && (
               <>
                 <div className="my-1 h-px bg-border" />
                 <button

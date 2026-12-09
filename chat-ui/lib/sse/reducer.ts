@@ -163,6 +163,60 @@ function upsertToolSegment(
 /** Sub-agent event types relayed on the parent stream (see sse_schema.py). */
 const SUBAGENT_EVENT_TYPES = new Set(["subagent_start", "subagent_step", "subagent_end"]);
 
+/**
+ * Add or update the approval card of an MCP form elicitation.
+ * `mcp_elicitation` appends a pending card (once per id); `mcp_elicitation_resolved`
+ * records how it ended, so the buttons disappear even if another tab answered.
+ */
+function applyElicitationEvent(
+  segments: TurnSegment[],
+  ev: Record<string, unknown>,
+): TurnSegment[] {
+  const id = String(ev.id || "");
+  if (!id) return segments;
+  const idx = segments.findIndex((s) => s.kind === "elicitation" && s.id === id);
+  if (String(ev.type) === "mcp_elicitation") {
+    // Keep an existing card, unless it was restored from history (no options)
+    // and the live stream replays it: then the fresh event makes it answerable.
+    const existing = idx >= 0 ? segments[idx] : null;
+    if (existing && (existing.kind !== "elicitation" || existing.options.length > 0)) return segments;
+    const rawOptions = Array.isArray(ev.options) ? ev.options : [];
+    const options = rawOptions
+      .map((o) => o as { value?: unknown; label?: unknown })
+      .filter((o) => typeof o.value === "string")
+      .map((o) => ({ value: String(o.value), label: String(o.label ?? o.value) }));
+    const fresh: TurnSegment = {
+      kind: "elicitation",
+      id,
+        server: String(ev.server || ""),
+        toolName: String(ev.tool_name || ""),
+        title: typeof ev.title === "string" ? ev.title : undefined,
+        message: typeof ev.message === "string" ? ev.message : undefined,
+      options,
+      status: "pending",
+      expiresAt: typeof ev.expires_at === "number" ? ev.expires_at : undefined,
+    };
+    if (idx >= 0) {
+      const copy = [...segments];
+      copy[idx] = fresh;
+      return copy;
+    }
+    return [...segments, fresh];
+  }
+  if (idx < 0) return segments;
+  const seg = segments[idx];
+  if (seg.kind !== "elicitation") return segments;
+  const status = String(ev.status || "");
+  const copy = [...segments];
+  copy[idx] = {
+    ...seg,
+    status: status === "answered" || status === "declined" ? status : "expired",
+    choice: typeof ev.choice === "string" ? ev.choice : null,
+    choiceLabel: typeof ev.choice_label === "string" ? ev.choice_label : null,
+  };
+  return copy;
+}
+
 /** Same cap as SUBAGENT_MAX_STEPS in src/runtime/timeline_builder.py. */
 const SUBAGENT_MAX_STEPS = 40;
 
@@ -367,6 +421,11 @@ export function reduceChunk(prev: TurnState, chunk: ChatChunk): TurnState {
 
     if (SUBAGENT_EVENT_TYPES.has(et)) {
       next.segments = applySubagentEvent(next.segments, ev);
+      return next;
+    }
+
+    if (et === "mcp_elicitation" || et === "mcp_elicitation_resolved") {
+      next.segments = applyElicitationEvent(next.segments, ev);
       return next;
     }
 

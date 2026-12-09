@@ -544,6 +544,34 @@ avoid AD account lockout.
 Dev servers: `docker compose -f docker-compose.dev.yml --profile smb up samba samba2` (host ports 1445/1446).
 See `docs/mcp/smb-files.md`.
 
+### Remote MCP approvals (direct HTTP + form elicitation)
+
+Catalog connectors with `transport: native_http` (`gmail`, `google_drive`, `google_calendar`)
+keep their `remote-bridge` registry entry but are called directly over HTTP by
+`src/mcp_native_http.py` instead of the `mcp-remote` Node bridge (`MCPStdioWorker._run_native_http`
+in `src/mcp_manager.py`). Every request declares MCP form elicitation (stateless protocol
+`2026-07-28`); when the server answers `input_required`, `src/runtime/elicitation_wait_registry.py`
+emits the `mcp_elicitation` tool event, chat-ui shows `ElicitationCard` and posts the choice to
+`POST /v1/conversations/{id}/elicitations/{eid}` (`src/api/v1/elicitation.py`), then the call is
+replayed with `requestState` + `inputResponses`. One card per tool and turn: parallel calls share
+it, the answer is reused for `AION_MCP_ELICITATION_REUSE_SEC` (120, "always" for the chat). The
+timeline keeps only the outcome notice (no message). Kill switch
+`AION_MCP_NATIVE_HTTP=0`; timeout `AION_MCP_ELICITATION_TIMEOUT_SEC` (300). See
+`docs/mcp/native-http-elicitation.md`.
+
+### Preinstalled connectors (Gmail, Microsoft 365)
+
+Catalog rows with `preinstalled: true` (today `gmail` and `ms365`) are installed at startup by
+`ensure_preinstalled_connectors()` (`src/mcp_preinstalled.py`, idempotent), cannot be uninstalled
+(`DELETE /admin/mcp/{name}` → 409 `preinstalled_connector`) and stay hidden from users until the
+admin saves the OAuth client. The Hub opens `PreinstalledConnectorDialog` (guide driven by the
+row's `setup_guide`, Client ID/secret, scopes, availability) instead of the generic dialog.
+Catalog scopes are fixed; admin-added scopes live in `oauth_config.extra_scopes` and are appended
+by `with_extra_scopes` (`src/mcp_connector_catalog.py`). For Microsoft the dialog also sets the
+account type, stored as `oauth_config.tenant` (`organizations`, `consumers` or a directory) and
+swapped for `/common` in the endpoints by `with_microsoft_tenant`; Entra screenshots in
+`admin-ui/public/sso-guide` and `ms365-guide`. See `docs/mcp/gmail-setup.md` and `docs/mcp/microsoft-365.md`.
+
 ### Tenant branding
 
 Admins set the company logo (light + optional dark), favicon and primary colour

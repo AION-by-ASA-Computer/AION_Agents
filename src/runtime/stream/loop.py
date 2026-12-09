@@ -37,7 +37,7 @@ if TYPE_CHECKING:
     from src.runtime.turn.turn_guards import TurnGuards
     from src.runtime.turn.turn_persistence import TurnPersistence
 
-from src.runtime.timeline_builder import SUBAGENT_EVENT_TYPES
+from src.runtime.timeline_builder import ELICITATION_EVENT_TYPES, SUBAGENT_EVENT_TYPES
 
 logger = logging.getLogger("aion.stream_loop")
 
@@ -584,6 +584,13 @@ class StreamLoop:
         # turn, so it bypasses the tool-event guard. It does count as progress,
         # since the parent is legitimately waiting on delegate_to_agent.
         if isinstance(_early, dict) and _early.get("type") in SUBAGENT_EVENT_TYPES:
+            self.last_progress_at = self.loop.time()
+            yield self._track_sse(chunk)
+            return
+
+        # MCP approval cards (src/runtime/elicitation_wait_registry.py) are
+        # display-only too: the tool call that raised them is already counted.
+        if isinstance(_early, dict) and _early.get("type") in ELICITATION_EVENT_TYPES:
             self.last_progress_at = self.loop.time()
             yield self._track_sse(chunk)
             return

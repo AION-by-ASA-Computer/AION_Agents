@@ -299,19 +299,32 @@ def _env_session_root(sid: str) -> Optional[str]:
 
 
 def _probe_project_slug(sid: str) -> Optional[str]:
-    """Project of an existing session folder found on disk (cold cache)."""
-    root = os.fspath(data_root())
-    if os.path.isdir(os.path.join(root, "sessions", sid)):
+    """Project of an existing session folder found on disk (cold cache).
+
+    Every probed path goes through ``contained_path_str`` (``os.path.commonpath``
+    check, the CodeQL ``py/path-injection`` sanitizer): ``sid`` comes from the
+    request, so a plain ``os.path.join`` would be flagged even though the id is
+    already validated by ``normalize_session_id``.
+    """
+    root = data_root()
+    try:
+        if os.path.isdir(contained_path_str(root, f"sessions/{sid}")):
+            return None
+        base = Path(contained_path_str(root, "projects"))
+    except ValueError:
         return None
-    base = os.path.join(root, "projects")
     try:
         names = sorted(os.listdir(base))
     except OSError:
         return None
     for name in names:
-        if _PROJECT_SLUG_RE.match(name) and os.path.isdir(
-            os.path.join(base, name, "sessions", sid)
-        ):
+        if not _PROJECT_SLUG_RE.match(name):
+            continue
+        try:
+            candidate = contained_path_str(base, f"{name}/sessions/{sid}")
+        except ValueError:
+            continue
+        if os.path.isdir(candidate):
             return name
     return None
 

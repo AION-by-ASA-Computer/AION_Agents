@@ -699,8 +699,17 @@ async def sync_mcp_server_config_from_registry(
                     )
                     if cleaned != current_schema:
                         row.credential_schema_json = json.dumps(cleaned)
-                # Auto-abilita i server remote-bridge esistenti ancora disabilitati
-                if not row.is_enabled_for_users:
+                # Auto-abilita i server remote-bridge esistenti ancora disabilitati,
+                # tranne i connettori preinstallati senza client OAuth dell'admin
+                # (il pulsante "Connetti" fallirebbe: src/mcp_preinstalled.py).
+                from .mcp_preinstalled import preinstalled_hidden_until_configured
+
+                if (
+                    not row.is_enabled_for_users
+                    and not preinstalled_hidden_until_configured(
+                        connector_row, row.oauth_config_json
+                    )
+                ):
                     row.is_enabled_for_users = True
             elif connector_requires_oauth(connector_row):
                 try:
@@ -770,7 +779,13 @@ async def sync_mcp_server_config_from_registry(
                 )
             # I server remote-bridge vengono abilitati per gli utenti automaticamente
             # perché l'admin li ha installati esplicitamente per la configurazione per-utente
-            auto_enabled = raw_cfg.get("type") == "remote-bridge"
+            from .mcp_preinstalled import preinstalled_hidden_until_configured
+
+            auto_enabled = raw_cfg.get("type") == "remote-bridge" and not (
+                preinstalled_hidden_until_configured(
+                    connector_row, json.dumps(oauth_cfg)
+                )
+            )
             row = McpServerConfig(
                 id=new_uuid7_str(),
                 server_slug=server_slug,

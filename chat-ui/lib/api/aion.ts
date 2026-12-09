@@ -453,6 +453,35 @@ export async function chatStop(sessionId: string, userId: string, token?: string
   });
 }
 
+/**
+ * Answer an MCP approval card (form elicitation, see ElicitationSegment).
+ * `choice` is one of the values the server offered; `decline` = "Don't allow".
+ * Throws with the backend error code (`expired`, `already_answered`, ...) so the
+ * card can tell the user why the click had no effect.
+ */
+export async function answerElicitation(
+  conversationId: string,
+  elicitationId: string,
+  answer: { action: "accept"; choice: string } | { action: "decline" },
+  userId: string,
+  token?: string | null,
+): Promise<void> {
+  const r = await fetch(
+    `${apiBase()}/v1/conversations/${encodeURIComponent(conversationId)}/elicitations/${encodeURIComponent(elicitationId)}`,
+    { method: "POST", headers: jsonHeaders(userId, token), body: JSON.stringify(answer) },
+  );
+  if (!r.ok) {
+    let code = `http_${r.status}`;
+    try {
+      const body = (await r.json()) as { detail?: unknown };
+      if (typeof body.detail === "string") code = body.detail;
+    } catch {
+      /* keep the HTTP code */
+    }
+    throw new Error(code);
+  }
+}
+
 export type ConversationSummary = {
   id: string;
   profile_slug: string;
