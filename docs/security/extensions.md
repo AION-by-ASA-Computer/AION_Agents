@@ -67,12 +67,10 @@ Only scopes that exist today are accepted: `chat`, `conversations:read`,
 `conversations:write`, `files:read`, `files:write`.
 
 :::info Admin areas
-Admin panel permissions (`admin:areas`) are now in `main`. The extension
-registry routes (`/admin/extensions*`) are **super-admin only** (they are not
-delegable through an area), and the admin-ui entry is hidden from delegated
-users. An extension key still cannot open `/admin/*`. If an extension later
-needs to administer a specific area, grant that area to its service account
-through the areas mechanism; this feature does not do it.
+The extension registry routes (`/admin/extensions*`) are **super-admin
+only** (they are not delegable through an area), and the admin-ui entry is
+hidden from delegated users. Service accounts never reach `/admin/*`, so an
+extension key cannot administer anything.
 :::
 
 ## Admin endpoints

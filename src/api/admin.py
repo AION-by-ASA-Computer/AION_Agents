@@ -4332,13 +4332,18 @@ class UserCreate(BaseModel):
     display_name: Optional[str] = None
     tenant_id: str = "default"
     roles: List[str] = []
-    # Policy API key personali (create dall'utente in chat-ui).
-    can_create_api_keys: bool = False
+    # Limiti delle API key personali (create dall'utente in chat-ui). Il
+    # permesso di crearle è la chat_feature ``api_keys`` (gruppi o regole
+    # personali), non più un flag sull'utente.
     max_api_keys: int = Field(5, ge=1, le=100)
     api_key_max_ttl_days: int = Field(90, ge=1, le=3650)
-    # Groups of the new user: required (at least one) for normal users, who
-    # get every permission from their groups; ignored for super-admins.
-    group_ids: List[str] = Field(default_factory=list, max_length=500)
+    # Groups of the new user. ``None`` (omitted) = the tenant's default group,
+    # if the admin set one; ``[]`` = no group at all. Ignored for super-admins.
+    group_ids: Optional[List[str]] = Field(None, max_length=500)
+    # Personal rules of the new user (same shape as ``PUT
+    # /admin/users/{id}/rules``); they win over the groups. Needs the
+    # ``groups`` permission. Ignored for super-admins.
+    rules: Optional[Dict[str, Optional[Dict[str, List[str]]]]] = None
 
 
 class UserUpdate(BaseModel):
@@ -4347,7 +4352,6 @@ class UserUpdate(BaseModel):
     email: Optional[str] = None
     roles: Optional[List[str]] = None
     must_change_password: Optional[bool] = None
-    can_create_api_keys: Optional[bool] = None
     max_api_keys: Optional[int] = Field(None, ge=1, le=100)
     api_key_max_ttl_days: Optional[int] = Field(None, ge=1, le=3650)
 
@@ -4416,6 +4420,10 @@ async def list_users(include_service: bool = False):
             )
         ).all():
             user_groups.setdefault(uid, []).append({"id": gid, "name": gname})
+        # Number of personal rules per user (badge of the Accounts tab).
+        from ..access import store as access_store
+
+        personal_counts = await access_store.personal_rule_counts(tenant)
 
         def auth_info(r) -> Dict[str, Any]:
             idents = identities.get(r.id, [])
@@ -4473,11 +4481,11 @@ async def list_users(include_service: bool = False):
                     "email": r.email,
                     "roles": get_roles(r),
                     "groups": user_groups.get(r.id, []),
+                    "personal_rule_count": personal_counts.get(r.id, 0),
                     "must_change_password": bool(
                         getattr(r, "must_change_password", False)
                     ),
                     "totp_enabled": r.totp_enabled_at is not None,
-                    "can_create_api_keys": bool(r.can_create_api_keys),
                     "max_api_keys": r.max_api_keys,
                     "api_key_max_ttl_days": r.api_key_max_ttl_days,
                     "api_keys_active": active_keys.get(r.id, 0),
@@ -4518,29 +4526,31 @@ async def create_user(
     if is_reserved_identifier(body.identifier):
         raise HTTPException(status_code=422, detail={"code": "identifier_reserved"})
     # Con SSO attivo gli account nascono solo al primo login SSO
-    # (vedi signup policy): niente nuovi utenti con password. Checked before
-    # the groups, so a refused request never creates the default group.
+    # (vedi signup policy): niente nuovi utenti con password.
     settings = await get_login_settings(body.tenant_id or "default")
     if settings.get("login_mode", "password") != "password":
         raise HTTPException(
             status_code=409,
             detail={"code": "sso_active_user_creation_disabled"},
         )
-    # Every normal user belongs to at least one group (permissions come only
-    # from groups); super-admins belong to none. Checked before creating the
-    # row so a bad request leaves nothing behind.
+    # Groups and personal rules of the new user. Groups are optional: omitted
+    # -> the tenant's default group (if any), [] -> none. Super-admins get
+    # neither (rules do not apply to them). Everything is checked before
+    # creating the row so a bad request leaves nothing behind.
     from ..access import store as access_store
+    from .admin_groups import RuleIn, _validate_rules, apply_user_rules
 
     is_superadmin = "admin" in (body.roles or [])
-    group_ids = [] if is_superadmin else list(dict.fromkeys(body.group_ids))
-    # Choosing groups needs the "groups" permission (Phase 6): without it the
-    # new user joins the system group "Nuovi utenti" (which grants nothing).
-    may_assign = await escalation.can_assign_groups(auth)
-    if not is_superadmin and not group_ids and not may_assign:
-        group_ids = [await access_store.ensure_default_group(body.tenant_id)]
-    elif not is_superadmin:
-        if not group_ids:
-            raise HTTPException(status_code=422, detail={"code": "group_required"})
+    group_ids: Optional[List[str]] = (
+        None if body.group_ids is None else list(dict.fromkeys(body.group_ids))
+    )
+    raw_rules = {
+        rt: (RuleIn(**r) if r is not None else None)
+        for rt, r in (body.rules or {}).items()
+    }
+    if is_superadmin:
+        group_ids, raw_rules = [], {}
+    if group_ids:
         known = {g.id for g in await access_store.list_groups(body.tenant_id)}
         unknown = [g for g in group_ids if g not in known]
         if unknown:
@@ -4548,7 +4558,13 @@ async def create_user(
                 status_code=422,
                 detail={"code": "group_not_found", "group_ids": unknown},
             )
+        # Choosing groups needs the "groups" permission (Phase 6).
         await escalation.ensure_can_assign_groups(auth, group_ids)
+    if raw_rules:
+        _validate_rules(raw_rules)
+        # Personal rules need the "groups" permission too (target checks run
+        # again on the new row in ``apply_user_rules``).
+        await escalation.ensure_can_set_user_rules(auth, "")
     if await smtp_configured(body.tenant_id) or (body.email or "").strip():
         email: Optional[str] = _valid_email_or_422(body.email)
     else:
@@ -4570,14 +4586,19 @@ async def create_user(
     async with get_async_session_maker()() as session:
         u = await session.get(User, uid)
         if u is not None:
-            u.can_create_api_keys = body.can_create_api_keys
             u.max_api_keys = body.max_api_keys
             u.api_key_max_ttl_days = body.api_key_max_ttl_days
             await session.commit()
-    if group_ids:
+    if group_ids is None and not is_superadmin:
+        joined = await access_store.add_to_default_group(uid, body.tenant_id)
+        group_ids = [joined] if joined else []
+    elif group_ids:
         await access_store.set_user_groups(
             uid, group_ids, tenant_id=body.tenant_id, actor=auth.identifier
         )
+    if raw_rules:
+        # Audited separately as ``user.rules.update``.
+        await apply_user_rules(auth, uid, raw_rules)
 
     delivered = await deliver_password_setup(
         body.tenant_id,
@@ -4763,12 +4784,9 @@ async def update_user(
         is_superadmin = "admin" in get_roles(u)
         if body.must_change_password is not None:
             u.must_change_password = bool(body.must_change_password)
-        if body.can_create_api_keys is not None:
-            # Disabilitare l'utente revoca subito tutte le sue chiavi attive;
-            # quota e durata massima ridotte valgono solo per le nuove chiavi.
-            if u.can_create_api_keys and not body.can_create_api_keys:
-                await api_keys_db.revoke_all_for_user(session, user_id)
-            u.can_create_api_keys = body.can_create_api_keys
+        # Quota e durata massima ridotte valgono solo per le nuove chiavi. Il
+        # permesso di usare le chiavi è la chat_feature ``api_keys``: tolto
+        # quello, le chiavi esistenti vengono rifiutate (src/api/auth/api_key.py).
         if body.max_api_keys is not None:
             u.max_api_keys = body.max_api_keys
         if body.api_key_max_ttl_days is not None:
@@ -4784,15 +4802,13 @@ async def update_user(
     from ..data.audit import record_admin_action
 
     invalidate_principal(user_id)
-    # Super-admins are never in a group: a promotion drops the memberships, a
-    # demotion puts the user in "Nuovi utenti" (no permissions) so the
-    # "every user has a group" rule holds until an admin picks the groups.
+    # Super-admins have no groups and no personal rules: a promotion drops
+    # both. A demotion gives nothing back: the user starts with no groups and
+    # no permissions, like any other user, until an admin assigns them.
     from ..access import store as access_store
 
     if is_superadmin and not was_superadmin:
-        await access_store.remove_from_all_groups(user_id)
-    elif was_superadmin and not is_superadmin:
-        await access_store.add_to_default_group(user_id, tenant_id)
+        await access_store.clear_user_access(user_id)
     if body.roles is not None:
         await record_admin_action(
             tenant_id=tenant_id,

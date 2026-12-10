@@ -3,10 +3,13 @@
 Rules (``PLAN_access_control.md`` principle 3):
 
 - Every resource (a profile, a skill, an MCP server, a native tool group, an
-  admin area) is usable when one of the user's groups **allows** it and none
-  **denies** it (``Principal``, ``src/access/store.py``). By default a user
-  can use nothing. Super-admins and identities without a ``users`` row
-  (anonymous / single-user mode) are unrestricted.
+  admin area, a chat feature) is decided on two levels (``Principal``,
+  ``src/access/store.py``): a **personal rule** of the user, when present,
+  always wins; otherwise the resource is usable when one of the user's
+  groups **allows** it and none **denies** it. By default a user can use
+  nothing. Super-admins and identities without a ``users`` row (anonymous /
+  single-user mode) are unrestricted; service accounts are unrestricted
+  except for the admin panel, which they never get.
 - ``skill`` / ``mcp_server`` / ``native_tool_group`` govern only what a user
   may compose or turn on **by themself** (private profiles, Integrations).
   They never strip anything from a profile the user may use: an admin-made
@@ -20,7 +23,8 @@ Rules (``PLAN_access_control.md`` principle 3):
   what it covers. ``resource_id`` ``"*"`` / ``None`` = any permission.
 - ``chat_feature``: chat-ui functions a user may use by themself
   (``CHAT_FEATURES``: private profiles, own scheduled jobs, WhatsApp and
-  Telegram linking, projects). Same allow / deny rules, nothing by default.
+  Telegram linking, projects, personal API keys). Same allow / deny rules,
+  nothing by default.
 
 Unknown resource types are denied, so a typo never opens access.
 
@@ -67,12 +71,18 @@ FEATURE_TELEGRAM = "telegram"
 # for both, paired with the ``projects`` admin permission. Rule evaluated by
 # ``src.projects.service.can_access``.
 FEATURE_PROJECTS = "projects"
+# Create personal API keys in chat-ui (``/v1/me/api-keys``) and keep using the
+# existing ones: a key is refused while its owner lacks this permission
+# (``src/api/auth/api_key.py``). Replaces ``users.can_create_api_keys``
+# (migration z4w5c6u054). No admin-panel counterpart.
+FEATURE_API_KEYS = "api_keys"
 CHAT_FEATURES = (
     FEATURE_PRIVATE_PROFILES,
     FEATURE_SCHEDULES,
     FEATURE_WHATSAPP,
     FEATURE_TELEGRAM,
     FEATURE_PROJECTS,
+    FEATURE_API_KEYS,
 )
 
 # "use" resources governed by group rules (besides profiles).
@@ -264,14 +274,15 @@ def chat_features(principal: Principal) -> List[str]:
 def admin_areas(principal: Principal) -> Dict[str, str]:
     """Effective ``{permission: "write"}`` of the admin panel.
 
-    Super-admins get every area. Everybody else gets the areas allowed by one
-    of their groups and denied by none; identities without a ``users`` row
-    get none. API keys and internal calls never reach this with roles or
+    Super-admins get every area. Everybody else gets the areas their personal
+    rules allow, plus those allowed by one of their groups and denied by none
+    (and not denied personally); service accounts and identities without a
+    ``users`` row get none. API keys and internal calls never reach this with roles or
     grants of their owner (see ``require_admin_role``).
     """
     if principal.is_superadmin:
         return {a: LEVEL_WRITE for a in AREAS}
-    if not principal.exists:
+    if not principal.exists or principal.is_service:
         return {}
     return combine(principal.allowed_ids(RESOURCE_ADMIN_SECTION))
 

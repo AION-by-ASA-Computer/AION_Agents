@@ -1,11 +1,12 @@
-"""Group-only allow / deny permissions (``src/access/store.py``).
+"""Group allow / deny permissions (``src/access/store.py``).
 
-Covers the permission model (by default nothing, allow from any group,
-deny always wins, super-admins unrestricted and never in a group), the
-membership invariants (every normal user has a group, the system group
-"Nuovi utenti" cannot be deleted), the default-profile fallback, principal
+Covers the permission model at group level (by default nothing, allow from
+any group, deny wins between groups, super-admins unrestricted and never in
+a group), membership rules (groups are optional, the default group is a
+plain group that can be deleted), the default-profile fallback, principal
 cache invalidation, the ``/admin/groups`` + ``/admin/users/{id}/...``
 endpoints, user creation / promotion / demotion and the Alembic data step.
+Personal rules have their own file, ``test_access_personal_rules.py``.
 """
 
 from __future__ import annotations
@@ -124,33 +125,48 @@ async def test_default_profile_falls_back_to_first_allowed(monkeypatch, tmp_path
 
 
 @pytest.mark.anyio
-async def test_membership_invariants(monkeypatch, tmp_path):
-    """Every normal user keeps a group; super-admins never join one; the
-    system group cannot be deleted or get another slug."""
+async def test_membership_rules(monkeypatch, tmp_path):
+    """Super-admins never join a group; groups are optional, so a user may
+    leave their last group and any group (the default one too) can be deleted."""
     await _setup(monkeypatch, tmp_path)
     g = await _group("sales", [ANNA])
     with pytest.raises(store.SuperadminNotAllowed):
         await store.set_members(g.id, [ANNA, ADMIN])
     with pytest.raises(store.SuperadminNotAllowed):
         await store.set_user_groups(ADMIN, [g.id])
-    with pytest.raises(store.GroupRequired):
-        await store.set_user_groups(ANNA, [])
-    with pytest.raises(store.GroupRequired) as exc:
-        await store.set_members(g.id, [])
-    assert exc.value.user_ids == [ANNA]
-    with pytest.raises(store.GroupRequired):
-        await store.delete_group(g.id)
 
-    default_id = await store.ensure_default_group()
-    await store.set_user_groups(ANNA, [g.id, default_id])
-    await store.set_members(g.id, [])  # Anna still has "Nuovi utenti"
-    await store.delete_group(g.id)
-    with pytest.raises(store.SystemGroupProtected):
-        await store.delete_group(default_id)
-    with pytest.raises(store.SystemGroupProtected):
-        await store.update_group(default_id, slug="other")
-    listed = {x.slug: x for x in await store.list_groups()}
-    assert listed[store.DEFAULT_GROUP_SLUG].is_system
+    await store.set_user_groups(ANNA, [])
+    assert await store.list_user_groups(ANNA) == []
+    await store.set_members(g.id, [ANNA, BRUNO])
+    await store.set_members(g.id, [])
+    assert await store.list_member_ids(g.id) == []
+
+    d = await store.create_group(slug="staff", name="Staff", is_default=True)
+    await store.set_members(d.id, [BRUNO])
+    assert await store.default_group_id() == d.id
+    assert sorted(await store.delete_group(d.id)) == [BRUNO]
+    assert await store.default_group_id() is None
+    assert await store.list_user_groups(BRUNO) == []
+
+
+@pytest.mark.anyio
+async def test_at_most_one_default_group(monkeypatch, tmp_path):
+    """Marking a group as default clears the flag on the previous one; new
+    accounts join it, and nothing happens when there is no default group."""
+    await _setup(monkeypatch, tmp_path)
+    assert await store.add_to_default_group(ANNA) is None
+    assert await store.list_user_groups(ANNA) == []
+
+    a = await store.create_group(slug="a", name="A", is_default=True)
+    b = await store.create_group(slug="b", name="B")
+    await store.update_group(b.id, is_default=True)
+    flags = {x.slug: x.is_default for x in await store.list_groups()}
+    assert flags == {"a": False, "b": True}
+    assert await store.add_to_default_group(ANNA) == b.id
+    assert [x.slug for x in await store.list_user_groups(ANNA)] == ["b"]
+    await store.update_group(b.id, is_default=False)
+    assert await store.default_group_id() is None
+    assert a.id != b.id
 
 
 @pytest.mark.anyio
@@ -209,9 +225,13 @@ async def test_admin_api_rules_validation_and_effective_access(monkeypatch, tmp_
     items = {x["id"]: x for x in eff["access"]["profile"]["items"]}
     assert items[P1] == {
         "id": P1,
+        "personal": None,
         "allowed_by": ["Sales"],
         "denied_by": ["Interns"],
+        "groups_state": "denied",
+        "source": "groups",
         "state": "denied",
+        "overrides": False,
     }
     assert items[P2]["state"] == "allowed"
     assert eff["access"]["profile"]["allowed"] == [P2]
@@ -224,34 +244,50 @@ async def test_admin_api_rules_validation_and_effective_access(monkeypatch, tmp_
             g["id"], api.MembersUpdate(user_ids=[ADMIN]), auth=auth
         )
     assert exc.value.detail["code"] == "superadmin_no_groups"
-    with pytest.raises(HTTPException) as exc:
-        await api.set_user_groups(ANNA, api.UserGroupsUpdate(group_ids=[]), auth=auth)
-    assert exc.value.detail["code"] == "group_required"
-    default = next(x for x in (await api.list_groups())["items"] if x["is_system"])
-    with pytest.raises(HTTPException) as exc:
-        await api.delete_group(default["id"], auth=auth)
-    assert exc.value.detail["code"] == "system_group"
+    # Groups are optional: leaving every group is allowed.
+    await api.set_user_groups(ANNA, api.UserGroupsUpdate(group_ids=[]), auth=auth)
+    assert (await api.get_user_groups(ANNA))["items"] == []
 
 
 @pytest.mark.anyio
 async def test_user_creation_promotion_and_demotion(monkeypatch, tmp_path):
-    """A new normal user needs a group; super-admins get none; a promotion
-    drops the groups and a demotion puts the user in "Nuovi utenti"."""
+    """Without ``group_ids`` a new user joins the default group (none if there
+    is no default group), ``[]`` means no group; super-admins get no group; a
+    promotion drops groups and personal rules, a demotion gives nothing back."""
     await _setup(monkeypatch, tmp_path)
     from src.api.admin import UserCreate, UserUpdate, create_user, update_user
 
+    nobody = await create_user(
+        UserCreate(identifier="luca", email="l@x.io"), request=None, auth=_admin()
+    )
+    assert await store.list_user_groups(nobody["id"]) == []
+
     g = await _group("sales")
-    with pytest.raises(HTTPException) as exc:
-        await create_user(
-            UserCreate(identifier="mario", email="m@x.io"), request=None, auth=_admin()
-        )
-    assert exc.value.detail == {"code": "group_required"}
+    d = await store.create_group(slug="staff", name="Staff", is_default=True)
+    plain = await create_user(
+        UserCreate(identifier="mario", email="m@x.io"), request=None, auth=_admin()
+    )
+    assert [x.id for x in await store.list_user_groups(plain["id"])] == [d.id]
+    none = await create_user(
+        UserCreate(identifier="nina", email="n@x.io", group_ids=[]),
+        request=None,
+        auth=_admin(),
+    )
+    assert await store.list_user_groups(none["id"]) == []
     res = await create_user(
-        UserCreate(identifier="mario", email="m@x.io", group_ids=[g.id]),
+        UserCreate(
+            identifier="olga",
+            email="o@x.io",
+            group_ids=[g.id],
+            rules={"profile": {"allow": [P1]}},
+        ),
         request=None,
         auth=_admin(),
     )
     assert [x.id for x in await store.list_user_groups(res["id"])] == [g.id]
+    assert await store.get_user_rules(res["id"]) == {
+        "profile": {"allow": [P1], "deny": []}
+    }
     root = await create_user(
         UserCreate(identifier="root2", email="r@x.io", roles=["admin"]),
         request=None,
@@ -261,10 +297,10 @@ async def test_user_creation_promotion_and_demotion(monkeypatch, tmp_path):
 
     await update_user(res["id"], UserUpdate(roles=["admin"]), auth=_admin())
     assert await store.list_user_groups(res["id"]) == []
+    assert await store.get_user_rules(res["id"]) == {}
     await update_user(res["id"], UserUpdate(roles=[]), auth=_admin())
-    assert [x.slug for x in await store.list_user_groups(res["id"])] == [
-        store.DEFAULT_GROUP_SLUG
-    ]
+    assert await store.list_user_groups(res["id"]) == []
+    assert (await load_principal(res["id"])).profile_grants == ()
 
 
 @pytest.mark.anyio
@@ -281,8 +317,8 @@ async def test_delete_user_access_cleans_memberships(monkeypatch, tmp_path):
 
 @pytest.mark.anyio
 async def test_migration_resets_rules_and_assigns_default_group(monkeypatch, tmp_path):
-    """m1j2p3h041 deletes the old rules, creates "Nuovi utenti", removes
-    super-admins from groups and gives every other user a group."""
+    """m1j2p3h041 (historical step) deletes the old rules, creates "Nuovi
+    utenti", removes super-admins from groups and gives every other user a group."""
     sm = await _setup(monkeypatch, tmp_path)
     from alembic.operations import Operations
     from alembic.runtime.migration import MigrationContext
@@ -327,9 +363,7 @@ async def test_migration_resets_rules_and_assigns_default_group(monkeypatch, tmp
             await session.execute(select(func.count(UserProfileAccess.id)))
         ).scalar() == 0
     assert [x.slug for x in await store.list_user_groups(ANNA)] == ["sales"]
-    assert [x.slug for x in await store.list_user_groups(BRUNO)] == [
-        store.DEFAULT_GROUP_SLUG
-    ]
+    assert [x.slug for x in await store.list_user_groups(BRUNO)] == ["new-users"]
     assert await store.list_user_groups(ADMIN) == []
     assert (await load_principal(BRUNO)).profile_grants == ()
 

@@ -1521,7 +1521,10 @@
       "link_invite": "Invitación pendiente",
       "link_reset": "Restablecimiento pendiente",
       "temp_password": "Contraseña temporal",
-      "admin_hint": "Acceso completo a todo, no pertenece a ningún grupo."
+      "admin_hint": "Acceso completo a todo, no pertenece a ningún grupo.",
+      "personal_rules_one": "1 personal",
+      "personal_rules_other": "{{count}} personales",
+      "personal_rules_hint": "Permisos personales: siempre valen, incluso contra los grupos."
     },
     "row": {
       "profiles": "Acceso a perfiles de {{name}}",
@@ -1557,15 +1560,11 @@
       "role_user_hint": "Usa el chat con los perfiles asignados.",
       "api_keys": {
         "title": "Claves API",
-        "description": "Los usuarios crean y revocan sus propias claves desde los ajustes del chat.",
-        "enable": "Puede crear claves API",
-        "enable_description": "Permite a este usuario generar claves personales para llamar a la API.",
+        "description": "Límites de las claves personales. Para crearlas se necesita el permiso «Claves API» (Autorizaciones → Chat).",
         "max_keys": "Máximo de claves activas",
         "max_days": "Duración máxima (días)",
         "range_hint": "De {{min}} a {{max}}",
         "range_error": "Introduce un número entero de {{min}} a {{max}}",
-        "revoke_warning": "Al guardar se revocarán de inmediato las claves API activas de este usuario ({{count}}).",
-        "revoke_warning_none": "Al guardar, el usuario ya no podrá crear claves API y cualquier clave existente se revocará de inmediato.",
         "badge": "Claves API {{active}}/{{max}}",
         "badge_title": "{{active}} claves API activas de {{max}} permitidas"
       },
@@ -1589,7 +1588,9 @@
       "temp_note": "El servidor de correo no está configurado: se generará una contraseña temporal, que se muestra una sola vez, para que se la comuniques al usuario. En el primer inicio de sesión deberá elegir una nueva.",
       "create_with_temp": "Crear y generar contraseña",
       "groups": "Grupos",
-      "groups_hint": "El usuario recibe los permisos de los grupos elegidos (al menos uno)."
+      "groups_hint": "Opcional. El usuario recibe los permisos de los grupos elegidos.",
+      "groups_hint_default": "El grupo predeterminado ya está seleccionado. Puedes quitarlo o añadir otros.",
+      "promote_clears": "Al convertirse en administrador, el usuario sale de todos los grupos y pierde sus permisos personales."
     },
     "delete": {
       "title": "¿Eliminar este usuario?",
@@ -1853,14 +1854,18 @@
     "groups_aria": "Grupos del usuario",
     "wizard": {
       "step_info": "Datos",
-      "step_permissions": "Permisos",
       "name": "Nombre",
       "next": "Siguiente",
       "back": "Atrás",
-      "group": "Grupo",
-      "group_placeholder": "Elige un grupo",
       "admin_no_group": "Los administradores no pertenecen a ningún grupo: tienen acceso a todo.",
-      "default_group_note": "El usuario entrará en el grupo «Nuovi utenti», que no concede nada: para asignar otros grupos se necesita el permiso Grupos."
+      "default_group_note": "El usuario se unirá al grupo predeterminado «{{name}}». Para elegir grupos o permisos personales se necesita el permiso Grupos.",
+      "step_groups": "Grupos",
+      "step_rules": "Permisos",
+      "step_access": "Acceso",
+      "no_default_note": "El usuario no se unirá a ningún grupo y no podrá hacer nada hasta que alguien con el permiso Grupos le asigne grupos o permisos.",
+      "rules_hint": "Opcional. Un permiso personal siempre vale, incluso contra los grupos. Deja «Heredar» para seguir a los grupos.",
+      "rules_count_one": "1 permiso personal",
+      "rules_count_other": "{{count}} permisos personales"
     }
   },
   "admin_security": {
@@ -3154,8 +3159,7 @@
       "edit": "Editar {{name}}",
       "delete": "Eliminar {{name}}",
       "enable": "Activar {{name}}",
-      "disable": "Desactivar {{name}}",
-      "groups": "Grupos de {{name}}"
+      "disable": "Desactivar {{name}}"
     },
     "empty": {
       "title": "Aún no hay cuentas de servicio",
@@ -3172,9 +3176,6 @@
       "optional": "Opcional",
       "display_name": "Nombre",
       "display_name_placeholder": "Informe nocturno",
-      "slug": "Identificador",
-      "slug_hint": "Minúsculas, dígitos, puntos, guiones y guiones bajos (2-61 caracteres). No se puede cambiar después.",
-      "slug_invalid": "Usa de 2 a 61 minúsculas, dígitos, \".\", \"-\" o \"_\", empezando por una letra o un dígito.",
       "description": "Descripción",
       "description_placeholder": "Qué usa esta cuenta y quién es responsable",
       "description_hint": "Ayuda a otros administradores a saber para qué sirve la cuenta.",
@@ -3191,9 +3192,7 @@
       "save": "Guardar",
       "create": "Crear",
       "saving": "Guardando…",
-      "groups": "Grupos",
-      "groups_hint": "Sin grupos la cuenta va a «Nuovi utenti», que no permite nada.",
-      "default_group_note": "La cuenta entrará en el grupo «Nuovi utenti», que no concede nada: para asignar otros grupos se necesita el permiso Grupos."
+      "access_note": "Las cuentas de servicio pueden usar todas las funciones del chat y nunca el panel de administración. No tienen grupos ni permisos."
     },
     "keys": {
       "title": "Claves API · {{name}}",
@@ -3250,7 +3249,6 @@
       "extensions_read": "Leer los ajustes compartidos"
     },
     "errors": {
-      "user_exists": "{{identifier}} ya existe. Elige otro identificador.",
       "invalid_scopes": "Uno o más permisos no están permitidos para esta cuenta.",
       "invalid_expiration": "La caducidad debe estar entre 1 y {{days}} días.",
       "api_key_quota_exceeded": "Esta cuenta ya tiene {{max}} claves activas."
@@ -3275,14 +3273,12 @@
       "keys_load_failed": "No se pudieron cargar las claves: {{error}}",
       "key_create_failed": "No se pudo crear la clave: {{error}}",
       "key_revoked": "Clave \"{{name}}\" revocada",
-      "key_revoke_failed": "No se pudo revocar la clave: {{error}}",
-      "groups_saved": "Grupos actualizados"
-    },
-    "groups_aria": "Grupos"
+      "key_revoke_failed": "No se pudo revocar la clave: {{error}}"
+    }
   },
   "admin_groups": {
     "title": "Grupos",
-    "subtitle": "Cada usuario hereda los permisos de sus grupos: para cada perfil, skill, MCP, herramienta o autorización un grupo permite, deniega o no dice nada. Denegar siempre gana.",
+    "subtitle": "Cada usuario recibe los permisos de sus grupos: para cada perfil, skill, MCP, herramienta o autorización un grupo concede, prohíbe o no dice nada. Entre grupos gana la prohibición; un permiso personal del usuario siempre se aplica.",
     "add": "Nuevo grupo",
     "loading": "Cargando grupos…",
     "error": "No se pudieron cargar los grupos.",
@@ -3320,7 +3316,10 @@
       "save": "Guardar",
       "saving": "Guardando…",
       "members_can_edit": "Los miembros pueden editar este grupo",
-      "members_can_edit_hint": "Si está desactivado, los miembros con el permiso Grupos ven el grupo pero no pueden cambiar sus permisos, miembros ni nombre."
+      "members_can_edit_hint": "Si está desactivado, los miembros con el permiso Grupos ven el grupo pero no pueden cambiar sus permisos, miembros ni nombre.",
+      "is_default": "Grupo predeterminado",
+      "is_default_hint": "Los usuarios nuevos y quienes acceden por primera vez con SSO se unen a este grupo. Solo puede haber un grupo predeterminado.",
+      "is_default_replaces": "Al guardar, «{{name}}» deja de ser el grupo predeterminado."
     },
     "members": {
       "title": "Miembros de {{name}}",
@@ -3376,17 +3375,22 @@
       "load_failed": "No se pudieron cargar los accesos del usuario.",
       "groups": "Grupos",
       "close": "Cerrar",
-      "save": "Guardar grupos",
+      "save": "Guardar",
       "saving": "Guardando…",
-      "superadmin": "Superadministrador: acceso completo, no pertenece a ningún grupo.",
-      "effective": "Acceso efectivo",
-      "unsaved": "(grupos aún no guardados)",
+      "superadmin": "Superadministrador: acceso completo. No pertenece a grupos ni tiene permisos personales.",
+      "unsaved": "Cambios sin guardar",
       "allowed_by": "Permitido por {{groups}}",
       "denied_by": "Denegado por {{groups}}",
-      "not_granted_one": "{{count}} no permitido",
-      "not_granted_other": "{{count}} no permitidos",
-      "nothing": "Nada permitido ni denegado por los grupos.",
-      "not_granted_cell": "No concedido"
+      "service_account": "Cuenta de servicio: puede usar todas las funciones del chat y nunca el panel de administración. No tiene grupos ni permisos personales.",
+      "no_groups": "Sin grupos: solo valen los permisos personales.",
+      "permissions": "Permisos personales",
+      "permissions_hint": "Un permiso personal siempre vale, incluso contra los grupos. Con «Heredar» deciden los grupos.",
+      "groups_unsaved": "(grupos modificados, aún sin guardar)",
+      "groups_none": "Ningún grupo lo permite",
+      "override": "Anula los grupos",
+      "override_hint": "El permiso personal invierte lo que deciden los grupos.",
+      "personal": "Personal",
+      "personal_hint": "Permiso personal: vale aunque cambien los grupos."
     },
     "delete": {
       "title": "¿Eliminar el grupo?",
@@ -3406,11 +3410,11 @@
       "members_saved": "Miembros actualizados.",
       "rules_saved": "Reglas actualizadas."
     },
-    "system_badge": "Sistema",
     "state": {
       "deny": "Denegado",
       "none": "Ninguno",
-      "allow": "Permitido"
+      "allow": "Permitido",
+      "inherit": "Heredar"
     },
     "editor": {
       "tabs_aria": "Tipos de recurso",
@@ -3428,7 +3432,10 @@
       "denied_count": "{{count}} denegados"
     },
     "picker": {
-      "no_groups": "No hay grupos."
+      "no_groups": "No hay grupos.",
+      "none": "Ningún grupo",
+      "search": "Buscar grupos",
+      "no_match": "No se encontró ningún grupo"
     },
     "user_groups": {
       "title": "Grupos de {{name}}",
@@ -3437,20 +3444,15 @@
       "saving": "Guardando…"
     },
     "errors": {
-      "group_pick": "Elige al menos un grupo.",
-      "group_required_one": "1 usuario se quedaría sin grupo: añádelo antes a otro grupo.",
-      "group_required_other": "{{count}} usuarios se quedarían sin grupo: añádelos antes a otro grupo.",
       "superadmin_no_groups": "Los superadministradores no pueden estar en un grupo.",
       "group_not_found": "Uno de los grupos elegidos ya no existe. Recarga la página.",
-      "system_group": "«Nuovi utenti» es un grupo del sistema: no se puede eliminar ni cambiar su identificador.",
-      "groups_permission_required": "Para asignar grupos se necesita el permiso Grupos."
+      "groups_permission_required": "Para asignar grupos y permisos personales se necesita el permiso Grupos.",
+      "service_account_no_rules": "Las cuentas de servicio no tienen grupos ni permisos personales.",
+      "self": "No puedes modificar tus propios permisos.",
+      "superadmin_target": "Los permisos de un superadministrador no se pueden modificar."
     },
     "conflicts": {
-      "title_one": "1 permiso en conflicto entre grupos",
-      "title_other": "{{count}} permisos en conflicto entre grupos",
       "subtitle": "Algunos usuarios están en varios grupos: uno concede el permiso y otro lo deniega. Denegado siempre prevalece, así que estos usuarios no pueden usarlo. Para resolverlo, quita la denegación del grupo que la aplica o mueve a los usuarios.",
-      "show": "Mostrar detalles",
-      "hide": "Ocultar detalles",
       "col_permission": "Permiso",
       "col_allowed": "Permitido por",
       "col_denied": "Denegado por (prevalece)",
@@ -3529,7 +3531,40 @@
       "observability": {
         "name": "Observabilidad",
         "admin": "Métricas, feedback, diagnóstico y estado del sistema."
+      },
+      "api_keys": {
+        "name": "Claves API",
+        "chat": "Crear claves API personales desde los ajustes del chat."
       }
+    },
+    "default_badge": "Predeterminado",
+    "default_hint": "Grupo predeterminado: las cuentas nuevas se unen automáticamente.",
+    "overrides": {
+      "subtitle": "Permisos personales que invierten lo que dicen los grupos del usuario. El permiso personal siempre se aplica. Para quitarlo, abre el usuario y elige «Heredar».",
+      "col_permission": "Permiso",
+      "col_user": "Usuario",
+      "open_user": "Abrir los accesos de {{name}}"
+    },
+    "review": {
+      "button": "Revisar permisos",
+      "button_hint": "Conflictos entre grupos y excepciones personales",
+      "all_clear": "Sin conflictos ni excepciones",
+      "conflicts_count": "{{count}} conflictos entre grupos",
+      "overrides_count": "{{count}} excepciones personales",
+      "title": "Revisar permisos",
+      "description": "Dónde los permisos de un usuario no siguen la regla simple de los grupos. No son necesariamente errores, pero conviene revisarlos.",
+      "close": "Cerrar",
+      "tab_conflicts": "Conflictos entre grupos",
+      "tab_overrides": "Excepciones personales",
+      "none_conflicts": "Sin conflictos: ningún usuario tiene un permiso concedido por un grupo y prohibido por otro.",
+      "none_overrides": "Sin excepciones: ningún permiso personal invierte los grupos.",
+      "search": "Buscar por permiso, usuario o grupo",
+      "shown": "{{shown}} de {{total}}",
+      "no_match": "Sin resultados para esta búsqueda.",
+      "col_exception": "Excepción",
+      "personal_allow": "Concedido personalmente",
+      "personal_deny": "Prohibido personalmente",
+      "instead_of": "en lugar de"
     }
   },
   "admin_extensions": {

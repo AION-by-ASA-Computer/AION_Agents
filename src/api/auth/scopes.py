@@ -7,10 +7,6 @@ class Scope:
     # Web search / fetch API for integrations (``/v1/tools/*``).
     TOOLS_WEB = "tools:web"
 
-    # Service accounts only: lets the key call the ``/admin/*`` routes of the
-    # delegable areas the account's groups grant (``service_key_allows`` in
-    # ``src/access/admin_areas.py``). Never assignable to personal keys.
-    ADMIN_AREAS = "admin:areas"
     # Data bridge (#201): discover/read MCP connections (tools, resources).
     CONNECTIONS_READ = "connections:read"
     # Data bridge (#201): execute a tool of an MCP connection. Kept separate
@@ -35,6 +31,7 @@ ALLOWED_USER_SCOPES: tuple[str, ...] = (
     Scope.EXTENSIONS_READ,
 )
 
-# Scope assegnabili a una chiave di un account di servizio: quelli utente piu'
-# ``admin:areas`` (opt-in esplicito: senza, la chiave non apre mai ``/admin/*``).
-ALLOWED_SERVICE_SCOPES: tuple[str, ...] = (*ALLOWED_USER_SCOPES, Scope.ADMIN_AREAS)
+# Scope assegnabili a una chiave di un account di servizio: gli stessi delle
+# chiavi personali. Un account di servizio può tutto in chat e niente nel
+# pannello admin, quindi nessuna chiave apre ``/admin/*``.
+ALLOWED_SERVICE_SCOPES: tuple[str, ...] = ALLOWED_USER_SCOPES

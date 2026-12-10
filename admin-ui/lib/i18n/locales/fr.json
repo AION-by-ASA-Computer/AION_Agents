@@ -1521,7 +1521,10 @@
       "link_invite": "Invitation en attente",
       "link_reset": "Réinitialisation en attente",
       "temp_password": "Mot de passe temporaire",
-      "admin_hint": "Accès complet à tout, n'appartient à aucun groupe."
+      "admin_hint": "Accès complet à tout, n'appartient à aucun groupe.",
+      "personal_rules_one": "1 personnelle",
+      "personal_rules_other": "{{count}} personnelles",
+      "personal_rules_hint": "Autorisations personnelles : elles s'appliquent toujours, même contre les groupes."
     },
     "row": {
       "profiles": "Accès aux profils de {{name}}",
@@ -1557,15 +1560,11 @@
       "role_user_hint": "Utilise le chat avec les profils attribués.",
       "api_keys": {
         "title": "Clés API",
-        "description": "Les utilisateurs créent et révoquent leurs propres clés depuis les paramètres du chat.",
-        "enable": "Peut créer des clés API",
-        "enable_description": "Permet à cet utilisateur de générer des clés personnelles pour appeler l'API.",
+        "description": "Limites des clés personnelles. Pour les créer, l'autorisation « Clés API » est nécessaire (Autorisations → Chat).",
         "max_keys": "Nombre maximal de clés actives",
         "max_days": "Durée de validité maximale (jours)",
         "range_hint": "De {{min}} à {{max}}",
         "range_error": "Saisissez un nombre entier de {{min}} à {{max}}",
-        "revoke_warning": "L'enregistrement révoquera immédiatement les clés API actives de cet utilisateur ({{count}}).",
-        "revoke_warning_none": "Après l'enregistrement, l'utilisateur ne pourra plus créer de clés API et toute clé existante sera révoquée immédiatement.",
         "badge": "Clés API {{active}}/{{max}}",
         "badge_title": "{{active}} clés API actives sur {{max}} autorisées"
       },
@@ -1589,7 +1588,9 @@
       "temp_note": "Le serveur e-mail n'est pas configuré : un mot de passe temporaire sera généré, affiché une seule fois, à transmettre à l'utilisateur. À la première connexion, il devra en choisir un nouveau.",
       "create_with_temp": "Créer et générer le mot de passe",
       "groups": "Groupes",
-      "groups_hint": "L'utilisateur reçoit les autorisations des groupes choisis (au moins un)."
+      "groups_hint": "Facultatif. L'utilisateur reçoit les autorisations des groupes choisis.",
+      "groups_hint_default": "Le groupe par défaut est déjà sélectionné. Vous pouvez le retirer ou en ajouter d'autres.",
+      "promote_clears": "En devenant administrateur, l'utilisateur quitte tous les groupes et perd ses autorisations personnelles."
     },
     "delete": {
       "title": "Supprimer cet utilisateur ?",
@@ -1853,14 +1854,18 @@
     "groups_aria": "Groupes de l'utilisateur",
     "wizard": {
       "step_info": "Informations",
-      "step_permissions": "Autorisations",
       "name": "Nom",
       "next": "Suivant",
       "back": "Retour",
-      "group": "Groupe",
-      "group_placeholder": "Choisissez un groupe",
       "admin_no_group": "Les administrateurs n'appartiennent à aucun groupe : ils ont accès à tout.",
-      "default_group_note": "L'utilisateur rejoindra le groupe « Nuovi utenti », qui n'accorde rien : affecter d'autres groupes nécessite l'autorisation Groupes."
+      "default_group_note": "L'utilisateur rejoindra le groupe par défaut « {{name}} ». Choisir des groupes ou des autorisations personnelles nécessite l'autorisation Groupes.",
+      "step_groups": "Groupes",
+      "step_rules": "Autorisations",
+      "step_access": "Accès",
+      "no_default_note": "L'utilisateur ne rejoindra aucun groupe et ne pourra rien faire tant que quelqu'un avec l'autorisation Groupes ne lui attribue pas de groupes ou d'autorisations.",
+      "rules_hint": "Facultatif. Une autorisation personnelle s'applique toujours, même contre les groupes. Laissez « Hériter » pour suivre les groupes.",
+      "rules_count_one": "1 autorisation personnelle",
+      "rules_count_other": "{{count}} autorisations personnelles"
     }
   },
   "admin_security": {
@@ -3154,8 +3159,7 @@
       "edit": "Modifier {{name}}",
       "delete": "Supprimer {{name}}",
       "enable": "Activer {{name}}",
-      "disable": "Désactiver {{name}}",
-      "groups": "Groupes de {{name}}"
+      "disable": "Désactiver {{name}}"
     },
     "empty": {
       "title": "Aucun compte de service",
@@ -3172,9 +3176,6 @@
       "optional": "Facultatif",
       "display_name": "Nom",
       "display_name_placeholder": "Rapport nocturne",
-      "slug": "Identifiant",
-      "slug_hint": "Minuscules, chiffres, points, tirets et underscores (2 à 61 caractères). Non modifiable ensuite.",
-      "slug_invalid": "Utilisez 2 à 61 minuscules, chiffres, « . », « - » ou « _ », en commençant par une lettre ou un chiffre.",
       "description": "Description",
       "description_placeholder": "Ce qui utilise ce compte et qui en est responsable",
       "description_hint": "Aide les autres administrateurs à comprendre à quoi sert le compte.",
@@ -3191,9 +3192,7 @@
       "save": "Enregistrer",
       "create": "Créer",
       "saving": "Enregistrement…",
-      "groups": "Groupes",
-      "groups_hint": "Sans groupe, le compte va dans « Nuovi utenti », qui n'autorise rien.",
-      "default_group_note": "Le compte rejoindra le groupe « Nuovi utenti », qui n'accorde rien : affecter d'autres groupes nécessite l'autorisation Groupes."
+      "access_note": "Les comptes de service peuvent utiliser toutes les fonctions du chat, jamais le panneau d'administration. Ils n'ont ni groupes ni autorisations."
     },
     "keys": {
       "title": "Clés API · {{name}}",
@@ -3250,7 +3249,6 @@
       "extensions_read": "Lire les paramètres partagés"
     },
     "errors": {
-      "user_exists": "{{identifier}} existe déjà. Choisissez un autre identifiant.",
       "invalid_scopes": "Une ou plusieurs autorisations ne sont pas permises pour ce compte.",
       "invalid_expiration": "L'expiration doit être comprise entre 1 et {{days}} jours.",
       "api_key_quota_exceeded": "Ce compte a déjà {{max}} clés actives."
@@ -3275,14 +3273,12 @@
       "keys_load_failed": "Impossible de charger les clés : {{error}}",
       "key_create_failed": "Impossible de créer la clé : {{error}}",
       "key_revoked": "Clé « {{name}} » révoquée",
-      "key_revoke_failed": "Impossible de révoquer la clé : {{error}}",
-      "groups_saved": "Groupes mis à jour"
-    },
-    "groups_aria": "Groupes"
+      "key_revoke_failed": "Impossible de révoquer la clé : {{error}}"
+    }
   },
   "admin_groups": {
     "title": "Groupes",
-    "subtitle": "Chaque utilisateur hérite des autorisations de ses groupes : pour chaque profil, skill, MCP, outil ou autorisation, un groupe autorise, interdit ou ne dit rien. L'interdiction l'emporte toujours.",
+    "subtitle": "Chaque utilisateur reçoit ses permissions de ses groupes : pour chaque profil, skill, MCP, outil ou autorisation un groupe autorise, interdit ou ne dit rien. Entre groupes l'interdiction l'emporte ; une permission personnelle s'applique toujours.",
     "add": "Nouveau groupe",
     "loading": "Chargement des groupes…",
     "error": "Impossible de charger les groupes.",
@@ -3320,7 +3316,10 @@
       "save": "Enregistrer",
       "saving": "Enregistrement…",
       "members_can_edit": "Les membres peuvent modifier ce groupe",
-      "members_can_edit_hint": "Désactivé, les membres ayant l'autorisation Groupes voient le groupe mais ne peuvent pas modifier ses autorisations, ses membres ni son nom."
+      "members_can_edit_hint": "Désactivé, les membres ayant l'autorisation Groupes voient le groupe mais ne peuvent pas modifier ses autorisations, ses membres ni son nom.",
+      "is_default": "Groupe par défaut",
+      "is_default_hint": "Les nouveaux utilisateurs et ceux qui se connectent pour la première fois via SSO rejoignent ce groupe. Il ne peut y avoir qu'un seul groupe par défaut.",
+      "is_default_replaces": "À l'enregistrement, « {{name}} » cesse d'être le groupe par défaut."
     },
     "members": {
       "title": "Membres de {{name}}",
@@ -3376,17 +3375,22 @@
       "load_failed": "Impossible de charger les accès de l'utilisateur.",
       "groups": "Groupes",
       "close": "Fermer",
-      "save": "Enregistrer les groupes",
+      "save": "Enregistrer",
       "saving": "Enregistrement…",
-      "superadmin": "Super-admin : accès complet, n'appartient à aucun groupe.",
-      "effective": "Accès effectif",
-      "unsaved": "(groupes pas encore enregistrés)",
+      "superadmin": "Super-admin : accès complet. N'appartient à aucun groupe et n'a pas d'autorisations personnelles.",
+      "unsaved": "Modifications non enregistrées",
       "allowed_by": "Autorisé par {{groups}}",
       "denied_by": "Interdit par {{groups}}",
-      "not_granted_one": "{{count}} non autorisé",
-      "not_granted_other": "{{count}} non autorisés",
-      "nothing": "Rien d'autorisé ni d'interdit par les groupes.",
-      "not_granted_cell": "Non accordé"
+      "service_account": "Compte de service : peut utiliser toutes les fonctions du chat, jamais le panneau d'administration. N'a ni groupes ni autorisations personnelles.",
+      "no_groups": "Aucun groupe : seules les autorisations personnelles s'appliquent.",
+      "permissions": "Autorisations personnelles",
+      "permissions_hint": "Une autorisation personnelle s'applique toujours, même contre les groupes. Avec « Hériter », les groupes décident.",
+      "groups_unsaved": "(groupes modifiés, pas encore enregistrés)",
+      "groups_none": "Aucun groupe ne l'autorise",
+      "override": "Remplace les groupes",
+      "override_hint": "L'autorisation personnelle inverse la décision des groupes.",
+      "personal": "Personnelle",
+      "personal_hint": "Autorisation personnelle : elle s'applique même si les groupes changent."
     },
     "delete": {
       "title": "Supprimer le groupe ?",
@@ -3406,11 +3410,11 @@
       "members_saved": "Membres mis à jour.",
       "rules_saved": "Règles mises à jour."
     },
-    "system_badge": "Système",
     "state": {
       "deny": "Interdit",
       "none": "Aucun",
-      "allow": "Autorisé"
+      "allow": "Autorisé",
+      "inherit": "Hériter"
     },
     "editor": {
       "tabs_aria": "Types de ressource",
@@ -3428,7 +3432,10 @@
       "denied_count": "{{count}} interdits"
     },
     "picker": {
-      "no_groups": "Aucun groupe."
+      "no_groups": "Aucun groupe.",
+      "none": "Aucun groupe",
+      "search": "Rechercher un groupe",
+      "no_match": "Aucun groupe trouvé"
     },
     "user_groups": {
       "title": "Groupes de {{name}}",
@@ -3437,20 +3444,15 @@
       "saving": "Enregistrement…"
     },
     "errors": {
-      "group_pick": "Choisissez au moins un groupe.",
-      "group_required_one": "1 utilisateur resterait sans groupe : ajoutez-le d'abord à un autre groupe.",
-      "group_required_other": "{{count}} utilisateurs resteraient sans groupe : ajoutez-les d'abord à un autre groupe.",
       "superadmin_no_groups": "Les super-admins ne peuvent pas être dans un groupe.",
       "group_not_found": "L'un des groupes choisis n'existe plus. Rechargez la page.",
-      "system_group": "« Nuovi utenti » est un groupe système : il ne peut être ni supprimé ni changer d'identifiant.",
-      "groups_permission_required": "L'affectation de groupes nécessite l'autorisation Groupes."
+      "groups_permission_required": "Attribuer des groupes et des autorisations personnelles nécessite l'autorisation Groupes.",
+      "service_account_no_rules": "Les comptes de service n'ont ni groupes ni autorisations personnelles.",
+      "self": "Vous ne pouvez pas modifier vos propres autorisations.",
+      "superadmin_target": "Les autorisations d'un super-admin ne peuvent pas être modifiées."
     },
     "conflicts": {
-      "title_one": "1 autorisation en conflit entre groupes",
-      "title_other": "{{count}} autorisations en conflit entre groupes",
       "subtitle": "Certains utilisateurs appartiennent à plusieurs groupes : l'un accorde l'autorisation, un autre l'interdit. Interdit l'emporte toujours, ces utilisateurs ne peuvent donc pas l'utiliser. Pour corriger, retirez l'interdiction du groupe qui la pose, ou déplacez les utilisateurs.",
-      "show": "Afficher les détails",
-      "hide": "Masquer les détails",
       "col_permission": "Autorisation",
       "col_allowed": "Autorisé par",
       "col_denied": "Interdit par (l'emporte)",
@@ -3529,7 +3531,40 @@
       "observability": {
         "name": "Observabilité",
         "admin": "Métriques, feedback, diagnostic et état du système."
+      },
+      "api_keys": {
+        "name": "Clés API",
+        "chat": "Créer des clés API personnelles depuis les paramètres du chat."
       }
+    },
+    "default_badge": "Par défaut",
+    "default_hint": "Groupe par défaut : les nouveaux comptes le rejoignent automatiquement.",
+    "overrides": {
+      "subtitle": "Permissions personnelles qui inversent ce que disent les groupes de l'utilisateur. La permission personnelle s'applique toujours. Pour la retirer, ouvrez l'utilisateur et choisissez «Hériter».",
+      "col_permission": "Autorisation",
+      "col_user": "Utilisateur",
+      "open_user": "Ouvrir les accès de {{name}}"
+    },
+    "review": {
+      "button": "Vérifier les permissions",
+      "button_hint": "Conflits entre groupes et exceptions personnelles",
+      "all_clear": "Aucun conflit ni exception",
+      "conflicts_count": "{{count}} conflits entre groupes",
+      "overrides_count": "{{count}} exceptions personnelles",
+      "title": "Vérifier les permissions",
+      "description": "Là où les permissions d'un utilisateur ne suivent pas la règle simple des groupes. Pas forcément des erreurs, mais à vérifier.",
+      "close": "Fermer",
+      "tab_conflicts": "Conflits entre groupes",
+      "tab_overrides": "Exceptions personnelles",
+      "none_conflicts": "Aucun conflit : aucun utilisateur n'a une permission autorisée par un groupe et interdite par un autre.",
+      "none_overrides": "Aucune exception : aucune permission personnelle n'inverse les groupes.",
+      "search": "Rechercher par permission, utilisateur ou groupe",
+      "shown": "{{shown}} sur {{total}}",
+      "no_match": "Aucun résultat pour cette recherche.",
+      "col_exception": "Exception",
+      "personal_allow": "Autorisé personnellement",
+      "personal_deny": "Interdit personnellement",
+      "instead_of": "au lieu de"
     }
   },
   "admin_extensions": {

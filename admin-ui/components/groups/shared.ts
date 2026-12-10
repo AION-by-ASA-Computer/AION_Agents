@@ -3,14 +3,16 @@
  * Groups, the "Access" dialog of the Users page and the group pickers of the
  * Users / Service accounts pages).
  *
- * Permission model (backend `src/api/admin_groups.py`, `src/access/`):
- * rules belong to groups only. For every single resource (profile, skill,
- * MCP server, native tool group, admin-panel permission, chat-ui feature) a
- * group either allows it, denies it or says nothing. A user may use a resource when at least one of
- * their groups allows it and none denies it (deny always wins); by default a
- * user can do nothing. Super-admins (role `admin`) are in no group and have
- * everything. Every other account belongs to at least one group; the system
- * group "Nuovi utenti" (`is_system`) cannot be deleted.
+ * Permission model (backend `src/api/admin_groups.py`, `src/access/`): rules
+ * exist on two levels. For every single resource (profile, skill, MCP server,
+ * native tool group, admin-panel permission, chat-ui feature) a group, and
+ * also a single user, either allows it, denies it or says nothing.
+ * - A **personal rule** of the user, when present, always decides.
+ * - Otherwise the user may use the resource when at least one of their groups
+ *   allows it and none denies it (deny wins between groups).
+ * By default a user can do nothing. Groups are optional; at most one group is
+ * the **default group** (`is_default`) that new accounts join. Super-admins
+ * (role `admin`) and service accounts have no groups and no personal rules.
  */
 
 /** i18n namespace of the Groups page and dialogs. */
@@ -25,8 +27,8 @@ export interface Group {
   name: string;
   description?: string | null;
   member_count: number;
-  /** The default group "Nuovi utenti": not deletable, slug fixed. */
-  is_system?: boolean;
+  /** New accounts join this group automatically (at most one per tenant). */
+  is_default?: boolean;
   /** Members holding the "groups" permission may edit this group (off by default). */
   members_can_edit?: boolean;
 }
@@ -38,6 +40,17 @@ export interface RuleConflict {
   allowed_by: string[];
   denied_by: string[];
   users: { id: string; identifier: string; display_name?: string | null }[];
+}
+
+/** A personal rule that reverses the outcome of the user's groups (`GET /admin/access/overrides`). */
+export interface PersonalOverride {
+  user: { id: string; identifier: string; display_name?: string | null };
+  resource_type: ResourceType;
+  resource_id: string;
+  personal: "allow" | "deny";
+  groups_state: "allowed" | "denied";
+  allowed_by: string[];
+  denied_by: string[];
 }
 
 /** Member row of `GET /admin/groups/{id}`. */
@@ -121,6 +134,7 @@ export const AUTHZ_SECTIONS: { id: string; rows: AuthzRow[] }[] = [
       { id: "groups", admin: "groups" },
       { id: "signin", admin: "signin" },
       { id: "service_accounts", admin: "service_accounts" },
+      { id: "api_keys", chat: "api_keys" },
     ],
   },
   {
@@ -210,12 +224,23 @@ export function rulesPayload(rules: GroupRules, edited: Iterable<ResourceType>, 
   return out;
 }
 
-/** One resource some group of the user allows or denies (`effective-access`). */
+/** Outcome of the user's groups alone for one resource. */
+export type GroupsState = "allowed" | "denied" | "none";
+
+/** One resource with a personal rule or a group rule of the user (`effective-access`). */
 export interface EffectiveItem {
   id: string;
+  /** Final outcome. */
   state: "allowed" | "denied";
+  /** `personal`: a personal rule decides; `groups`: the groups decide. */
+  source?: "personal" | "groups";
+  /** The user's own rule, `null` = inherit from the groups. */
+  personal?: "allow" | "deny" | null;
+  groups_state?: GroupsState;
   allowed_by: string[];
   denied_by: string[];
+  /** The personal rule reverses what the groups alone would decide. */
+  overrides?: boolean;
 }
 
 /** Effective access of one resource type. */
@@ -229,6 +254,8 @@ export interface EffectiveType {
 export interface EffectiveAccessResponse {
   user_id: string;
   superadmin: boolean;
+  /** Service accounts: everything in chat, nothing in the admin panel, no rules. */
+  service_account?: boolean;
   groups: Group[];
   access: Partial<Record<ResourceType, EffectiveType>>;
 }
@@ -278,29 +305,42 @@ export async function ensureOk(res: Response): Promise<void> {
   if (!res.ok) throw new GroupApiError(await readError(res));
 }
 
-/** Membership / group error codes the UI explains in plain words. */
-const KNOWN_CODES = ["group_required", "superadmin_no_groups", "group_not_found", "system_group", "groups_permission_required"] as const;
+/** Membership / rule error codes the UI explains in plain words. */
+const KNOWN_CODES = ["superadmin_no_groups", "service_account_no_rules", "group_not_found", "groups_permission_required"] as const;
 
 /**
- * Readable message for the group-related error codes of the backend:
- * `group_required` (some users would be left without a group; `user_ids`
- * gives how many), `superadmin_no_groups`, `group_not_found`, `system_group`,
- * `groups_permission_required` (assigning groups needs the "groups" permission).
+ * Readable message for the group / rule error codes of the backend:
+ * `superadmin_no_groups`, `service_account_no_rules` (rules never apply to
+ * these accounts), `group_not_found`, `groups_permission_required` (groups and
+ * personal rules need the "groups" permission), plus the anti-escalation
+ * `permission_denied` reasons `self` and `superadmin_target`.
  * Returns `null` for any other error, so callers fall back to their own text.
- *
- * @param names optional id -> display name, to list the users concerned
  */
-export function groupErrorMessage(t: T, err: unknown, names?: Map<string, string>): string | null {
+export function groupErrorMessage(t: T, err: unknown): string | null {
   const api = err instanceof GroupApiError ? err.api : null;
   const code = api?.code || (err instanceof Error ? err.message : "");
-  if (!(KNOWN_CODES as readonly string[]).includes(code)) return null;
-  if (code === "group_required") {
-    const ids = Array.isArray(api?.detail?.user_ids) ? (api!.detail!.user_ids as string[]) : [];
-    // No ids: the request itself had no group (user create / user groups).
-    if (ids.length === 0) return t(`${k}.errors.group_pick`);
-    const listed = names ? ids.map((id) => names.get(id)).filter(Boolean) : [];
-    const base = t(`${k}.errors.group_required_${ids.length === 1 ? "one" : "other"}`, { count: ids.length });
-    return listed.length ? `${base} ${listed.join(", ")}` : base;
+  if (code === "permission_denied") {
+    const reason = String(api?.detail?.reason || "");
+    if (reason === "groups_permission_required") return t(`${k}.errors.groups_permission_required`);
+    if (reason === "self" || reason === "superadmin_target") return t(`${k}.errors.${reason}`);
+    return null;
   }
+  if (!(KNOWN_CODES as readonly string[]).includes(code)) return null;
   return t(`${k}.errors.${code}`);
+}
+
+/**
+ * State of one resource as the user gets it: the personal rule if any, else
+ * the outcome of the groups. Mirrors `combine_rules` in
+ * `src/access/principal.py`, so the editor shows the effect of an unsaved
+ * personal rule straight away.
+ */
+export function effectiveState(personal: RuleState, groups: GroupsState): RuleState {
+  if (personal !== "none") return personal;
+  return groups === "allowed" ? "allow" : groups === "denied" ? "deny" : "none";
+}
+
+/** True when a personal rule reverses the outcome of the groups. */
+export function isOverride(personal: RuleState, groups: GroupsState): boolean {
+  return (personal === "allow" && groups === "denied") || (personal === "deny" && groups === "allowed");
 }

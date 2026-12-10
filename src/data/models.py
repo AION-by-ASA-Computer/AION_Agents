@@ -84,11 +84,11 @@ class User(Base):
     totp_locked_until: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
-    # API key personali (migration y7z8a9b027): l'admin abilita l'utente e
-    # fissa quante chiavi attive può avere e la loro durata massima.
-    can_create_api_keys: Mapped[bool] = mapped_column(
-        Boolean, default=False, server_default="0", nullable=False
-    )
+    # API key personali (migration y7z8a9b027): quante chiavi attive l'utente
+    # può avere e la loro durata massima. Il permesso di crearle è la
+    # ``chat_feature`` ``api_keys`` (src/access/policy.py, migration
+    # z4w5c6u054); la vecchia colonna ``can_create_api_keys`` resta nel DB ma
+    # non è più letta.
     max_api_keys: Mapped[int] = mapped_column(
         Integer, default=5, server_default="5", nullable=False
     )
@@ -1228,11 +1228,12 @@ class UserGroup(Base):
     """Admin-managed group of users (access control, Phase 1).
 
     A group carries the access rules (``AccessGrant`` rows with
-    ``subject_type="group"``, action ``allow`` / ``deny``) of its members:
-    users have no personal rules. Every non-super-admin user is in at least
-    one group; the system group ``new-users`` ("Nuovi utenti") receives
-    accounts created without one. Managed via ``/admin/groups``
-    (``src/api/admin_groups.py``); see ``docs/security/groups-and-permissions.md``.
+    ``subject_type="group"``, action ``allow`` / ``deny``) of its members;
+    users may also have personal rules, which win over their groups. Groups
+    are optional: a user may be in none. At most one group per tenant is the
+    **default group** (``is_default``), joined by every new account. Managed
+    via ``/admin/groups`` (``src/api/admin_groups.py``); see
+    ``docs/security/groups-and-permissions.md``.
     """
 
     __tablename__ = "user_groups"
@@ -1249,6 +1250,12 @@ class UserGroup(Base):
     # group (rules, members, name)? Off by default, so nobody can grant
     # themself permissions through their own group (``src/access/escalation.py``).
     members_can_edit: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="0", nullable=False
+    )
+    # Default group of the tenant: new accounts (admin-ui creation, SSO first
+    # login) join it automatically. At most one per tenant, enforced by
+    # ``src/access/store.py`` (migration z4w5c6u054).
+    is_default: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default="0", nullable=False
     )
     created_by: Mapped[Optional[str]] = mapped_column(String(256))
@@ -1300,11 +1307,13 @@ class UserGroupMember(Base):
 
 
 class AccessGrant(Base):
-    """One access rule entry: a group allows or denies one resource.
+    """One access rule entry: a group or a user allows or denies one resource.
 
-    ``subject_type`` is ``group`` (``subject_id`` = ``user_groups.id``); users
-    have no personal rules. ``action`` is ``allow`` or ``deny`` (deny always
-    wins across the user's groups). ``resource_type`` is one of the types in
+    ``subject_type`` is ``group`` (``subject_id`` = ``user_groups.id``) or
+    ``user`` (``subject_id`` = ``users.id``, a personal rule). ``action`` is
+    ``allow`` or ``deny``: across groups deny always wins; a personal rule
+    wins over every group rule on the same resource. Every query must filter
+    ``subject_type`` explicitly. ``resource_type`` is one of the types in
     ``src/access/store.py`` (``profile``, ``skill``, ``mcp_server``,
     ``native_tool_group``, ``admin_section``) and ``resource_id`` an exact
     slug / area name. No row = the group says nothing about that resource.

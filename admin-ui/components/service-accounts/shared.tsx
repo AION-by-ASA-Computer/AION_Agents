@@ -33,8 +33,6 @@ export interface ServiceAccount {
   last_used_at?: string | null;
   created_at?: string | null;
   created_by?: string | null;
-  /** Groups the account inherits its permissions from (at least one). */
-  groups?: { id: string; name: string }[];
 }
 
 /** Key policy returned next to the key list by `GET /admin/service-accounts/{id}/keys`. */
@@ -61,12 +59,6 @@ export interface ServiceKey {
 
 /** Key just created: the only response that ever carries the full secret. */
 export type CreatedKey = ServiceKey & { key: string };
-
-/** Identifier prefix the backend adds to every service account slug. */
-export const SVC_PREFIX = "svc-";
-
-/** Same rule the backend enforces on the slug (`svc-` is added server side). */
-export const SLUG_RE = /^[a-z0-9][a-z0-9._-]{1,60}$/;
 
 /** Account policy ranges and the defaults the backend applies on create. */
 export const MAX_KEYS = { min: 1, max: 100, default: 5 };

@@ -1521,7 +1521,10 @@
       "link_invite": "Einladung ausstehend",
       "link_reset": "Zurücksetzen ausstehend",
       "temp_password": "Temporäres Passwort",
-      "admin_hint": "Vollzugriff auf alles, gehört zu keiner Gruppe."
+      "admin_hint": "Vollzugriff auf alles, gehört zu keiner Gruppe.",
+      "personal_rules_one": "1 persönlich",
+      "personal_rules_other": "{{count}} persönlich",
+      "personal_rules_hint": "Persönliche Berechtigungen: gelten immer, auch gegen die Gruppen."
     },
     "row": {
       "profiles": "Profilzugriff für {{name}}",
@@ -1557,15 +1560,11 @@
       "role_user_hint": "Nutzt den Chat mit den zugewiesenen Profilen.",
       "api_keys": {
         "title": "API-Schlüssel",
-        "description": "Benutzer erstellen und widerrufen ihre eigenen Schlüssel in den Chat-Einstellungen.",
-        "enable": "Darf API-Schlüssel erstellen",
-        "enable_description": "Erlaubt diesem Benutzer, persönliche Schlüssel für API-Aufrufe zu erzeugen.",
+        "description": "Grenzen der persönlichen Schlüssel. Zum Erstellen ist die Berechtigung „API-Schlüssel“ nötig (Autorisierungen → Chat).",
         "max_keys": "Maximale Anzahl aktiver Schlüssel",
         "max_days": "Maximale Gültigkeit (Tage)",
         "range_hint": "Von {{min}} bis {{max}}",
         "range_error": "Gib eine ganze Zahl von {{min}} bis {{max}} ein",
-        "revoke_warning": "Beim Speichern werden die aktiven API-Schlüssel dieses Benutzers ({{count}}) sofort widerrufen.",
-        "revoke_warning_none": "Beim Speichern verliert der Benutzer das Recht, API-Schlüssel zu erstellen; vorhandene Schlüssel werden sofort widerrufen.",
         "badge": "API-Schlüssel {{active}}/{{max}}",
         "badge_title": "{{active}} von {{max}} erlaubten API-Schlüsseln aktiv"
       },
@@ -1589,7 +1588,9 @@
       "temp_note": "Der E-Mail-Server ist nicht konfiguriert: Es wird ein temporäres Passwort erzeugt und nur einmal angezeigt, das du der Person mitteilst. Bei der ersten Anmeldung muss sie ein neues wählen.",
       "create_with_temp": "Erstellen und Passwort erzeugen",
       "groups": "Gruppen",
-      "groups_hint": "Der Benutzer erhält die Berechtigungen der gewählten Gruppen (mindestens eine)."
+      "groups_hint": "Optional. Der Benutzer erhält die Berechtigungen der gewählten Gruppen.",
+      "groups_hint_default": "Die Standardgruppe ist bereits ausgewählt. Du kannst sie entfernen oder weitere hinzufügen.",
+      "promote_clears": "Als Administrator verlässt der Benutzer alle Gruppen und verliert seine persönlichen Berechtigungen."
     },
     "delete": {
       "title": "Diesen Benutzer löschen?",
@@ -1853,14 +1854,18 @@
     "groups_aria": "Gruppen des Benutzers",
     "wizard": {
       "step_info": "Daten",
-      "step_permissions": "Berechtigungen",
       "name": "Name",
       "next": "Weiter",
       "back": "Zurück",
-      "group": "Gruppe",
-      "group_placeholder": "Gruppe wählen",
       "admin_no_group": "Administratoren gehören zu keiner Gruppe: Sie haben Zugriff auf alles.",
-      "default_group_note": "Der Benutzer kommt in die Gruppe „Nuovi utenti“, die nichts erlaubt: Für andere Gruppen ist die Berechtigung Gruppen erforderlich."
+      "default_group_note": "Der Benutzer tritt der Standardgruppe „{{name}}“ bei. Für Gruppen oder persönliche Berechtigungen ist die Berechtigung Gruppen nötig.",
+      "step_groups": "Gruppen",
+      "step_rules": "Berechtigungen",
+      "step_access": "Zugriff",
+      "no_default_note": "Der Benutzer tritt keiner Gruppe bei und kann nichts tun, bis jemand mit der Berechtigung Gruppen ihm Gruppen oder Berechtigungen zuweist.",
+      "rules_hint": "Optional. Eine persönliche Berechtigung gilt immer, auch gegen die Gruppen. „Erben“ lassen, um den Gruppen zu folgen.",
+      "rules_count_one": "1 persönliche Berechtigung",
+      "rules_count_other": "{{count}} persönliche Berechtigungen"
     }
   },
   "admin_security": {
@@ -3154,8 +3159,7 @@
       "edit": "{{name}} bearbeiten",
       "delete": "{{name}} löschen",
       "enable": "{{name}} aktivieren",
-      "disable": "{{name}} deaktivieren",
-      "groups": "Gruppen von {{name}}"
+      "disable": "{{name}} deaktivieren"
     },
     "empty": {
       "title": "Noch keine Dienstkonten",
@@ -3172,9 +3176,6 @@
       "optional": "Optional",
       "display_name": "Name",
       "display_name_placeholder": "Nächtlicher Bericht",
-      "slug": "Kennung",
-      "slug_hint": "Kleinbuchstaben, Ziffern, Punkte, Binde- und Unterstriche (2-61 Zeichen). Kann später nicht geändert werden.",
-      "slug_invalid": "Verwende 2-61 Kleinbuchstaben, Ziffern, „.“, „-“ oder „_“, beginnend mit einem Buchstaben oder einer Ziffer.",
       "description": "Beschreibung",
       "description_placeholder": "Was dieses Konto verwendet und wer dafür verantwortlich ist",
       "description_hint": "Hilft anderen Admins zu verstehen, wofür das Konto da ist.",
@@ -3191,9 +3192,7 @@
       "save": "Speichern",
       "create": "Erstellen",
       "saving": "Wird gespeichert…",
-      "groups": "Gruppen",
-      "groups_hint": "Ohne Gruppen landet das Konto in „Nuovi utenti“, das nichts erlaubt.",
-      "default_group_note": "Das Konto kommt in die Gruppe „Nuovi utenti“, die nichts erlaubt: Für andere Gruppen ist die Berechtigung Gruppen erforderlich."
+      "access_note": "Dienstkonten können alle Chat-Funktionen nutzen und nie das Admin-Panel. Sie haben keine Gruppen und keine Berechtigungen."
     },
     "keys": {
       "title": "API-Schlüssel · {{name}}",
@@ -3250,7 +3249,6 @@
       "extensions_read": "Gemeinsame Einstellungen lesen"
     },
     "errors": {
-      "user_exists": "{{identifier}} existiert bereits. Wähle eine andere Kennung.",
       "invalid_scopes": "Eine oder mehrere Berechtigungen sind für dieses Konto nicht erlaubt.",
       "invalid_expiration": "Die Laufzeit muss zwischen 1 und {{days}} Tagen liegen.",
       "api_key_quota_exceeded": "Dieses Konto hat bereits {{max}} aktive Schlüssel."
@@ -3275,14 +3273,12 @@
       "keys_load_failed": "Schlüssel konnten nicht geladen werden: {{error}}",
       "key_create_failed": "Schlüssel konnte nicht erstellt werden: {{error}}",
       "key_revoked": "Schlüssel „{{name}}“ widerrufen",
-      "key_revoke_failed": "Schlüssel konnte nicht widerrufen werden: {{error}}",
-      "groups_saved": "Gruppen aktualisiert"
-    },
-    "groups_aria": "Gruppen"
+      "key_revoke_failed": "Schlüssel konnte nicht widerrufen werden: {{error}}"
+    }
   },
   "admin_groups": {
     "title": "Gruppen",
-    "subtitle": "Jeder Benutzer erbt die Berechtigungen seiner Gruppen: Für jedes Profil, jeden Skill, MCP, jedes Tool oder jede Autorisierung erlaubt eine Gruppe, verbietet oder sagt nichts. Verbieten hat immer Vorrang.",
+    "subtitle": "Jeder Benutzer erhält Berechtigungen über seine Gruppen: für jedes Profil, jeden Skill, MCP, jedes Tool oder jede Autorisierung erlaubt, verbietet oder ignoriert eine Gruppe es. Zwischen Gruppen gewinnt das Verbot; eine persönliche Berechtigung gilt immer.",
     "add": "Neue Gruppe",
     "loading": "Gruppen werden geladen…",
     "error": "Die Gruppen konnten nicht geladen werden.",
@@ -3320,7 +3316,10 @@
       "save": "Speichern",
       "saving": "Wird gespeichert…",
       "members_can_edit": "Mitglieder dürfen diese Gruppe bearbeiten",
-      "members_can_edit_hint": "Wenn aus, sehen Mitglieder mit der Berechtigung Gruppen die Gruppe, können aber Berechtigungen, Mitglieder und Namen nicht ändern."
+      "members_can_edit_hint": "Wenn aus, sehen Mitglieder mit der Berechtigung Gruppen die Gruppe, können aber Berechtigungen, Mitglieder und Namen nicht ändern.",
+      "is_default": "Standardgruppe",
+      "is_default_hint": "Neue Benutzer und Personen, die sich zum ersten Mal per SSO anmelden, treten dieser Gruppe bei. Es kann nur eine Standardgruppe geben.",
+      "is_default_replaces": "Beim Speichern ist „{{name}}“ nicht mehr die Standardgruppe."
     },
     "members": {
       "title": "Mitglieder von {{name}}",
@@ -3376,17 +3375,22 @@
       "load_failed": "Der Zugriff des Benutzers konnte nicht geladen werden.",
       "groups": "Gruppen",
       "close": "Schließen",
-      "save": "Gruppen speichern",
+      "save": "Speichern",
       "saving": "Wird gespeichert…",
-      "superadmin": "Super-Admin: Vollzugriff, gehört keiner Gruppe an.",
-      "effective": "Effektiver Zugriff",
-      "unsaved": "(Gruppen noch nicht gespeichert)",
+      "superadmin": "Super-Admin: voller Zugriff. Gehört keiner Gruppe an und hat keine persönlichen Berechtigungen.",
+      "unsaved": "Ungespeicherte Änderungen",
       "allowed_by": "Erlaubt durch {{groups}}",
       "denied_by": "Verboten durch {{groups}}",
-      "not_granted_one": "{{count}} nicht erlaubt",
-      "not_granted_other": "{{count}} nicht erlaubt",
-      "nothing": "Nichts von den Gruppen erlaubt oder verboten.",
-      "not_granted_cell": "Nicht erlaubt"
+      "service_account": "Dienstkonto: kann alle Chat-Funktionen nutzen, nie das Admin-Panel. Hat keine Gruppen und keine persönlichen Berechtigungen.",
+      "no_groups": "Keine Gruppe: nur die persönlichen Berechtigungen gelten.",
+      "permissions": "Persönliche Berechtigungen",
+      "permissions_hint": "Eine persönliche Berechtigung gilt immer, auch gegen die Gruppen. Mit „Erben“ entscheiden die Gruppen.",
+      "groups_unsaved": "(Gruppen geändert, noch nicht gespeichert)",
+      "groups_none": "Keine Gruppe erlaubt es",
+      "override": "Überschreibt Gruppen",
+      "override_hint": "Die persönliche Berechtigung kehrt die Entscheidung der Gruppen um.",
+      "personal": "Persönlich",
+      "personal_hint": "Persönliche Berechtigung: gilt auch, wenn sich die Gruppen ändern."
     },
     "delete": {
       "title": "Gruppe löschen?",
@@ -3406,11 +3410,11 @@
       "members_saved": "Mitglieder aktualisiert.",
       "rules_saved": "Regeln aktualisiert."
     },
-    "system_badge": "System",
     "state": {
       "deny": "Verboten",
       "none": "Keine",
-      "allow": "Erlaubt"
+      "allow": "Erlaubt",
+      "inherit": "Erben"
     },
     "editor": {
       "tabs_aria": "Ressourcentypen",
@@ -3428,7 +3432,10 @@
       "denied_count": "{{count}} verboten"
     },
     "picker": {
-      "no_groups": "Es gibt keine Gruppen."
+      "no_groups": "Es gibt keine Gruppen.",
+      "none": "Keine Gruppe",
+      "search": "Gruppen suchen",
+      "no_match": "Keine Gruppe gefunden"
     },
     "user_groups": {
       "title": "Gruppen von {{name}}",
@@ -3437,20 +3444,15 @@
       "saving": "Speichern…"
     },
     "errors": {
-      "group_pick": "Wähle mindestens eine Gruppe.",
-      "group_required_one": "1 Benutzer würde ohne Gruppe bleiben: Füge ihn zuerst einer anderen Gruppe hinzu.",
-      "group_required_other": "{{count}} Benutzer würden ohne Gruppe bleiben: Füge sie zuerst einer anderen Gruppe hinzu.",
       "superadmin_no_groups": "Super-Admins können nicht in einer Gruppe sein.",
       "group_not_found": "Eine der gewählten Gruppen existiert nicht mehr. Lade die Seite neu.",
-      "system_group": "„Nuovi utenti“ ist eine Systemgruppe: Sie kann nicht gelöscht und ihre Kennung nicht geändert werden.",
-      "groups_permission_required": "Für das Zuweisen von Gruppen ist die Berechtigung Gruppen erforderlich."
+      "groups_permission_required": "Für Gruppen und persönliche Berechtigungen ist die Berechtigung Gruppen nötig.",
+      "service_account_no_rules": "Dienstkonten haben keine Gruppen und keine persönlichen Berechtigungen.",
+      "self": "Du kannst deine eigenen Berechtigungen nicht ändern.",
+      "superadmin_target": "Die Berechtigungen eines Super-Admins können nicht geändert werden."
     },
     "conflicts": {
-      "title_one": "1 Berechtigung im Konflikt zwischen Gruppen",
-      "title_other": "{{count}} Berechtigungen im Konflikt zwischen Gruppen",
       "subtitle": "Einige Benutzer sind in mehreren Gruppen: Eine erlaubt die Berechtigung, eine andere verbietet sie. Verboten hat immer Vorrang, daher können diese Benutzer sie nicht nutzen. Zur Lösung das Verbot in der verbietenden Gruppe entfernen oder die Benutzer verschieben.",
-      "show": "Details anzeigen",
-      "hide": "Details ausblenden",
       "col_permission": "Berechtigung",
       "col_allowed": "Erlaubt von",
       "col_denied": "Verboten von (gilt)",
@@ -3529,7 +3531,40 @@
       "observability": {
         "name": "Beobachtbarkeit",
         "admin": "Metriken, Feedback, Diagnose und Systemstatus."
+      },
+      "api_keys": {
+        "name": "API-Schlüssel",
+        "chat": "Persönliche API-Schlüssel in den Chat-Einstellungen erstellen."
       }
+    },
+    "default_badge": "Standard",
+    "default_hint": "Standardgruppe: neue Konten treten ihr automatisch bei.",
+    "overrides": {
+      "subtitle": "Persönliche Berechtigungen, die die Gruppen des Benutzers umkehren. Die persönliche Berechtigung gilt immer. Zum Entfernen den Benutzer öffnen und «Erben» wählen.",
+      "col_permission": "Berechtigung",
+      "col_user": "Benutzer",
+      "open_user": "Zugriff von {{name}} öffnen"
+    },
+    "review": {
+      "button": "Berechtigungen prüfen",
+      "button_hint": "Konflikte zwischen Gruppen und persönliche Ausnahmen",
+      "all_clear": "Keine Konflikte oder Ausnahmen",
+      "conflicts_count": "{{count}} Konflikte zwischen Gruppen",
+      "overrides_count": "{{count}} persönliche Ausnahmen",
+      "title": "Berechtigungen prüfen",
+      "description": "Wo die Berechtigungen eines Benutzers nicht der einfachen Gruppenregel folgen. Nicht unbedingt Fehler, aber prüfenswert.",
+      "close": "Schließen",
+      "tab_conflicts": "Konflikte zwischen Gruppen",
+      "tab_overrides": "Persönliche Ausnahmen",
+      "none_conflicts": "Keine Konflikte: kein Benutzer hat eine Berechtigung, die eine Gruppe erlaubt und eine andere verbietet.",
+      "none_overrides": "Keine Ausnahmen: keine persönliche Berechtigung kehrt die Gruppen um.",
+      "search": "Nach Berechtigung, Benutzer oder Gruppe suchen",
+      "shown": "{{shown}} von {{total}}",
+      "no_match": "Keine Ergebnisse für diese Suche.",
+      "col_exception": "Ausnahme",
+      "personal_allow": "Persönlich erlaubt",
+      "personal_deny": "Persönlich verboten",
+      "instead_of": "statt"
     }
   },
   "admin_extensions": {

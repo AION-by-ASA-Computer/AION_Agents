@@ -1,5 +1,9 @@
 """API key per-utente: creazione da /v1/me/api-keys, validazione chiave+scope,
-identita' del proprietario, policy admin."""
+identita' del proprietario, policy admin.
+
+Creating keys needs the ``api_keys`` chat feature (granted here as a personal
+rule); revoking the permission stops the existing keys at once.
+"""
 
 from __future__ import annotations
 
@@ -36,11 +40,20 @@ async def _make_user(
     )
     async with get_async_session_maker()() as s:
         u = await s.get(User, uid)
-        u.can_create_api_keys = can_keys
         u.max_api_keys = max_keys
         u.api_key_max_ttl_days = ttl
         await s.commit()
+    if can_keys:
+        await _set_keys_permission(uid, "allow")
     return uid
+
+
+async def _set_keys_permission(uid: str, action: str | None):
+    """Personal rule on the ``api_keys`` chat feature (``None`` = inherit)."""
+    from src.access import store
+
+    rule = {action: ["api_keys"]} if action else None
+    await store.set_user_rules(uid, {"chat_feature": rule})
 
 
 async def _set_key_field(key_id: str, **fields):
@@ -82,15 +95,10 @@ async def _insert_legacy_key(full_key: str):
 
 
 async def _restrict_profiles(uid: str, slugs: list[str]):
-    from src.data.engine import get_async_session_maker
-    from src.data.models import UserProfileAccess
+    """Allow only ``slugs`` as profiles (personal rule)."""
+    from src.access import store
 
-    async with get_async_session_maker()() as s:
-        for slug in slugs:
-            s.add(
-                UserProfileAccess(tenant_id="default", user_id=uid, profile_slug=slug)
-            )
-        await s.commit()
+    await store.set_user_rules(uid, {"profile": {"allow": slugs}})
 
 
 @pytest.fixture()
@@ -244,31 +252,32 @@ def test_revoked_expired_and_legacy_keys_rejected(env):
     assert res.json()["detail"]["code"] == "api_key_invalid"
 
 
-def test_admin_disable_revokes_and_delete_removes(env):
+def test_permission_off_stops_keys_and_delete_removes(env):
+    """Denying the ``api_keys`` permission refuses the user's existing keys
+    (and new ones); deleting the user removes the keys."""
     c = env["client"]
     key = _create(env).json()
     admin = _bearer(env["admin_token"])
 
     users = c.get("/admin/users", headers=admin).json()
     row = next(u for u in (users.get("users") or users) if u["identifier"] == "alice")
-    assert row["can_create_api_keys"] is True
+    assert "can_create_api_keys" not in row
     assert row["api_keys_active"] == 1
+    assert row["personal_rule_count"] == 1
 
     res = c.put(
-        f"/admin/users/{env['alice']}",
+        f"/admin/users/{env['alice']}/rules",
         headers=admin,
-        json={"can_create_api_keys": False},
+        json={"rules": {"chat_feature": {"deny": ["api_keys"]}}},
     )
     assert res.status_code == 200, res.text
     res = c.get("/profiles", headers=_key(key["key"]))
     assert res.status_code == 401
-    assert env["call"](lambda: _get_key(key["id"])).revoked_at is not None
+    assert res.json()["detail"]["code"] == "api_key_owner_disabled"
+    assert _create(env).status_code == 403
 
-    c.put(
-        f"/admin/users/{env['alice']}",
-        headers=admin,
-        json={"can_create_api_keys": True},
-    )
+    env["call"](lambda: _set_keys_permission(env["alice"], "allow"))
+    assert c.get("/profiles", headers=_key(key["key"])).status_code == 200
     key2 = _create(env).json()
     assert c.delete(f"/admin/users/{env['alice']}", headers=admin).status_code == 200
     assert env["call"](lambda: _get_key(key2["id"])) is None

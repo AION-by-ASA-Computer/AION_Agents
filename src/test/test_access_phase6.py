@@ -219,27 +219,39 @@ async def test_skills_scope_includes_drafts_and_created(monkeypatch, tmp_path):
 
 @pytest.mark.anyio
 async def test_group_assignment_needs_groups_permission(monkeypatch, tmp_path):
-    """With ``accounts`` only, a new user joins "Nuovi utenti" and choosing
-    groups is refused (``groups_permission_required``); with ``groups`` too
-    the chosen group is used."""
+    """With ``accounts`` only, a new user joins the default group and choosing
+    groups (or personal rules) is refused (``groups_permission_required``);
+    with ``groups`` too the chosen group is used."""
     await _setup(monkeypatch, tmp_path)
     monkeypatch.setenv("AION_ADMIN_PASSWORD_AUTH", "1")
     from src.access.principal import clear_principal_cache
     from src.api.admin import UserCreate, create_user
 
     target = await _group("sales", [BRUNO])
+    default = await store.create_group(
+        slug="staff-default", name="Default", is_default=True
+    )
     staff = await _group("staff", [ANNA], allow=["accounts"], rt="admin_section")
     anna = _ctx(ANNA, "anna")
 
     res = await create_user(
         UserCreate(identifier="mario", email="m@x.io"), request=None, auth=anna
     )
-    assert [g.slug for g in await store.list_user_groups(res["id"])] == [
-        store.DEFAULT_GROUP_SLUG
-    ]
+    assert [g.id for g in await store.list_user_groups(res["id"])] == [default.id]
     with pytest.raises(HTTPException) as exc:
         await create_user(
             UserCreate(identifier="luigi", email="l@x.io", group_ids=[target.id]),
+            request=None,
+            auth=anna,
+        )
+    assert exc.value.detail["reason"] == "groups_permission_required"
+    with pytest.raises(HTTPException) as exc:
+        await create_user(
+            UserCreate(
+                identifier="luigi",
+                email="l@x.io",
+                rules={"chat_feature": {"allow": ["api_keys"]}},
+            ),
             request=None,
             auth=anna,
         )
