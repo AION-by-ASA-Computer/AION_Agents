@@ -13,6 +13,7 @@ import {
   Bot,
   Check,
   Clock,
+  Key,
   KeyRound,
   LayoutDashboard,
   LogIn,
@@ -67,6 +68,7 @@ export const ROW_ICON: Record<string, LucideIcon> = {
   groups: UsersRound,
   signin: LogIn,
   service_accounts: KeyRound,
+  api_keys: Key,
   settings: Settings,
   observability: BarChart3,
 };

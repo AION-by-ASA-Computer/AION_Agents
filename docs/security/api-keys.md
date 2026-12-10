@@ -8,7 +8,7 @@ description: Per-user API keys created from chat-ui settings, admin policy, vali
 
 An API key lets a script, an automation (n8n, SDK, cron outside AION) or another service call AION **on behalf of one user**. Each key belongs to exactly one user and acts **as that user**: same conversations, same allowed profiles, never more. On top of that the key is limited by its own **scopes**: it can reach only the endpoints that explicitly accept one of them (deny by default).
 
-Keys are created by each user from **chat-ui → Settings → API keys**. The administrator never creates personal keys; from **admin-ui → Users** they decide, per user, whether the feature is enabled, how many active keys are allowed and the maximum lifetime.
+Keys are created by each user from **chat-ui → Settings → API keys**. The administrator never creates personal keys; whether a user may create keys is the **Chiavi API** (*API keys*) chat permission, given through a group or a personal permission ([Groups and permissions](./groups-and-permissions.md)); from **admin-ui → Users** the administrator sets, per user, how many active keys are allowed and the maximum lifetime.
 
 The one exception is [service accounts](./service-accounts.md): non-human accounts whose keys only administrators create, from **admin-ui → Service accounts**. Those keys follow the same format, validation and scopes described here.
 
@@ -20,7 +20,7 @@ sequenceDiagram
     participant U as User (chat-ui)
     participant API as FastAPI
     participant C as Client (script / n8n)
-    A->>API: PUT /admin/users/{id} {can_create_api_keys, max_api_keys, api_key_max_ttl_days}
+    A->>API: PUT /admin/users/{id}/rules {chat_feature: {allow: [api_keys]}} + PUT /admin/users/{id} {max_api_keys, api_key_max_ttl_days}
     U->>API: POST /v1/me/api-keys {name, scopes, expires_in_days}
     API-->>U: 201 {..., key: "aion_<prefix>_<secret>"} (shown once)
     C->>API: X-Api-Key: aion_... (or Authorization: Bearer aion_...)
@@ -53,7 +53,7 @@ Every request carrying a key goes through `authenticate_api_key()` (`src/api/aut
 | Hash exists | `401 api_key_invalid` |
 | `revoked_at` is null | `401 api_key_revoked` |
 | `expires_at` set and in the future | `401 api_key_expired` |
-| Owner exists, `can_create_api_keys` is true and the owner is not disabled (`disabled_at`) | `401 api_key_owner_disabled` |
+| Owner exists, still holds the `api_keys` chat permission and is not disabled (`disabled_at`) | `401 api_key_owner_disabled` |
 | Endpoint accepts API keys | `403 api_key_not_allowed` |
 | Key has one of the endpoint's scopes | `403 missing_scope` |
 | Profile allowed for the owner | `403 profile_not_allowed` |
@@ -76,11 +76,11 @@ Unknown or legacy scopes stored on a key are ignored. `last_used_at` is updated 
 
 Every other endpoint **rejects** API keys with `403 api_key_not_allowed`, including user memory, MCP integrations and credentials, cron jobs, runtime settings, `/v1/me/api-keys` (a key cannot create keys) and the whole `/admin/*` router.
 
-The only way for a key to reach `/admin/*` is the `admin:areas` scope, which exists **only for [service-account](./service-accounts.md#managing-agents-with-a-key) keys** (never for personal keys, which cannot be created with it). Even then it opens just the delegable areas (`profiles`, `skills`, read-only `mcp`) that the account's groups grant; every other admin route still answers `403`. There is no `admin` scope.
+No key reaches `/admin/*`: there is no admin scope. The former `admin:areas` scope of service-account keys was retired (migration `z4w5c6u054`).
 
 ## Identity and profiles
 
-A key resolves to `ChatAuthIdentity(via="api_key", user_row_id=<owner id>, identifier=<owner identifier>, roles=[])`. `effective_user_id` returns the owner's identifier, so conversations created through a key appear in the owner's chat-ui sidebar. The key never carries the `admin` role, even if the owner is an admin. Service-account keys with `admin:areas` get the group grants of their account, never super-admin rights.
+A key resolves to `ChatAuthIdentity(via="api_key", user_row_id=<owner id>, identifier=<owner identifier>, roles=[])`. `effective_user_id` returns the owner's identifier, so conversations created through a key appear in the owner's chat-ui sidebar. The key never carries the `admin` role, even if the owner is an admin.
 
 If the owner is restricted to some profiles (`user_profile_access`), the same restriction applies to the key. A request for the default profile `aion_std` falls back to the first allowed profile; any other disallowed profile gets `403 profile_not_allowed`.
 
@@ -96,11 +96,10 @@ Requires a chat token (`Authorization: Bearer <chat token>`); API keys get `403`
 
 ## Admin policy
 
-`GET /admin/users` returns, per user, `can_create_api_keys`, `max_api_keys`, `api_key_max_ttl_days` and `api_keys_active`. `POST /admin/users` and `PUT /admin/users/{id}` accept:
+`GET /admin/users` returns, per user, `max_api_keys`, `api_key_max_ttl_days` and `api_keys_active`. `POST /admin/users` and `PUT /admin/users/{id}` accept:
 
 | Field | Default | Range |
 |---|---|---|
-| `can_create_api_keys` | `false` | |
 | `max_api_keys` | `5` | 1–100 |
 | `api_key_max_ttl_days` | `90` | 1–3650 |
 
@@ -137,3 +136,5 @@ Exit code `1` means a `LEAK` (a key accepted where it should not be), a `BROKEN`
 - `AION_API_KEY_BOOTSTRAP` is gone; remove it from `.env`. It is still stripped from sandbox environments.
 - `GET/POST/DELETE /admin/api-keys` and the admin-ui "API keys" page are removed.
 - Scopes `admin` and `chat:scoped` no longer exist.
+
+Migration `z4w5c6u054` turned the former `users.can_create_api_keys` flag into a personal permission `chat_feature:api_keys` for every user who had it (the column stays in the database but is no longer read). Removing the permission does not revoke the keys: they are refused while the permission is missing and work again if it comes back.

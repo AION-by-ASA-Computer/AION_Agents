@@ -1521,7 +1521,10 @@
       "link_invite": "Invite pending",
       "link_reset": "Reset pending",
       "temp_password": "Temporary password",
-      "admin_hint": "Full access to everything, belongs to no group."
+      "admin_hint": "Full access to everything, belongs to no group.",
+      "personal_rules_one": "1 personal",
+      "personal_rules_other": "{{count}} personal",
+      "personal_rules_hint": "Personal permissions: they always apply, even against the groups."
     },
     "row": {
       "profiles": "Profile access for {{name}}",
@@ -1557,15 +1560,11 @@
       "role_user_hint": "Uses the chat with the assigned profiles.",
       "api_keys": {
         "title": "API keys",
-        "description": "Users create and revoke their own keys from the chat settings.",
-        "enable": "Can create API keys",
-        "enable_description": "Lets this user generate personal keys to call the API.",
+        "description": "Limits of the personal keys. Creating them needs the “API keys” permission (Authorizations → Chat).",
         "max_keys": "Maximum active keys",
         "max_days": "Maximum lifetime (days)",
         "range_hint": "From {{min}} to {{max}}",
         "range_error": "Enter a whole number from {{min}} to {{max}}",
-        "revoke_warning": "Saving will immediately revoke this user's active API keys ({{count}}).",
-        "revoke_warning_none": "Saving will stop this user from creating API keys and immediately revoke any existing key.",
         "badge": "API key {{active}}/{{max}}",
         "badge_title": "{{active}} active API keys out of {{max}} allowed"
       },
@@ -1589,7 +1588,9 @@
       "temp_note": "The email server isn't configured: a temporary password will be generated, shown only once, for you to give the user. At first sign-in they must choose a new one.",
       "create_with_temp": "Create and generate password",
       "groups": "Groups",
-      "groups_hint": "The user gets the permissions of the chosen groups (at least one)."
+      "groups_hint": "Optional. The user gets the permissions of the chosen groups.",
+      "groups_hint_default": "The default group is already selected. You can remove it or add others.",
+      "promote_clears": "Becoming an administrator removes the user from every group and clears their personal permissions."
     },
     "delete": {
       "title": "Delete this user?",
@@ -1853,14 +1854,18 @@
     "groups_aria": "User's groups",
     "wizard": {
       "step_info": "Details",
-      "step_permissions": "Permissions",
       "name": "Name",
       "next": "Next",
       "back": "Back",
-      "group": "Group",
-      "group_placeholder": "Choose a group",
       "admin_no_group": "Administrators belong to no group: they have access to everything.",
-      "default_group_note": "The user will join the \"Nuovi utenti\" group, which grants nothing: assigning other groups requires the Groups permission."
+      "default_group_note": "The user will join the default group “{{name}}”. Choosing groups or personal permissions needs the Groups permission.",
+      "step_groups": "Groups",
+      "step_rules": "Permissions",
+      "step_access": "Access",
+      "no_default_note": "The user will join no group and can do nothing until someone with the Groups permission assigns groups or permissions.",
+      "rules_hint": "Optional. A personal permission always applies, even against the groups. Leave “Inherit” to follow the groups.",
+      "rules_count_one": "1 personal permission",
+      "rules_count_other": "{{count}} personal permissions"
     }
   },
   "admin_security": {
@@ -3154,8 +3159,7 @@
       "edit": "Edit {{name}}",
       "delete": "Delete {{name}}",
       "enable": "Enable {{name}}",
-      "disable": "Disable {{name}}",
-      "groups": "Groups of {{name}}"
+      "disable": "Disable {{name}}"
     },
     "empty": {
       "title": "No service accounts yet",
@@ -3172,9 +3176,6 @@
       "optional": "Optional",
       "display_name": "Name",
       "display_name_placeholder": "Nightly report",
-      "slug": "Identifier",
-      "slug_hint": "Lowercase letters, digits, dots, dashes and underscores (2-61 characters). It can't be changed later.",
-      "slug_invalid": "Use 2-61 lowercase letters, digits, \".\", \"-\" or \"_\", starting with a letter or digit.",
       "description": "Description",
       "description_placeholder": "What uses this account and who owns it",
       "description_hint": "Helps other admins know what the account is for.",
@@ -3191,9 +3192,7 @@
       "save": "Save",
       "create": "Create",
       "saving": "Saving…",
-      "groups": "Groups",
-      "groups_hint": "Without groups the account goes to \"Nuovi utenti\", which allows nothing.",
-      "default_group_note": "The account will join the \"Nuovi utenti\" group, which grants nothing: assigning other groups requires the Groups permission."
+      "access_note": "Service accounts can use every chat feature and never the admin panel. They have no groups and no permissions."
     },
     "keys": {
       "title": "API keys · {{name}}",
@@ -3250,7 +3249,6 @@
       "extensions_read": "Read shared settings"
     },
     "errors": {
-      "user_exists": "{{identifier}} already exists. Choose another identifier.",
       "invalid_scopes": "One or more scopes aren't allowed for this account.",
       "invalid_expiration": "The expiry must be between 1 and {{days}} days.",
       "api_key_quota_exceeded": "This account already has {{max}} active keys."
@@ -3275,14 +3273,12 @@
       "keys_load_failed": "Couldn't load the keys: {{error}}",
       "key_create_failed": "Couldn't create the key: {{error}}",
       "key_revoked": "Key \"{{name}}\" revoked",
-      "key_revoke_failed": "Couldn't revoke the key: {{error}}",
-      "groups_saved": "Groups updated"
-    },
-    "groups_aria": "Groups"
+      "key_revoke_failed": "Couldn't revoke the key: {{error}}"
+    }
   },
   "admin_groups": {
     "title": "Groups",
-    "subtitle": "Every user inherits permissions from their groups: for each profile, skill, MCP, tool or authorization a group allows, denies or says nothing. Deny always wins.",
+    "subtitle": "Every user gets permissions from their groups: for each profile, skill, MCP, tool or authorization a group allows, denies or says nothing. Between groups deny wins; a user's personal permission always applies.",
     "add": "New group",
     "loading": "Loading groups…",
     "error": "Could not load the groups.",
@@ -3320,7 +3316,10 @@
       "save": "Save",
       "saving": "Saving…",
       "members_can_edit": "Members can edit this group",
-      "members_can_edit_hint": "When off, members holding the Groups permission can see the group but cannot change its permissions, members or name."
+      "members_can_edit_hint": "When off, members holding the Groups permission can see the group but cannot change its permissions, members or name.",
+      "is_default": "Default group",
+      "is_default_hint": "New users and people signing in with SSO for the first time join this group. Only one group can be the default.",
+      "is_default_replaces": "Saving makes “{{name}}” no longer the default group."
     },
     "members": {
       "title": "Members of {{name}}",
@@ -3376,17 +3375,22 @@
       "load_failed": "Could not load the user's access.",
       "groups": "Groups",
       "close": "Close",
-      "save": "Save groups",
+      "save": "Save",
       "saving": "Saving…",
-      "superadmin": "Super-admin: full access, belongs to no group.",
-      "effective": "Effective access",
-      "unsaved": "(groups not saved yet)",
+      "superadmin": "Super-admin: full access. Belongs to no group and has no personal permissions.",
+      "unsaved": "Unsaved changes",
       "allowed_by": "Allowed by {{groups}}",
       "denied_by": "Denied by {{groups}}",
-      "not_granted_one": "{{count}} not allowed",
-      "not_granted_other": "{{count}} not allowed",
-      "nothing": "Nothing allowed or denied by the groups.",
-      "not_granted_cell": "Not granted"
+      "service_account": "Service account: can use every chat feature and never the admin panel. Has no groups and no personal permissions.",
+      "no_groups": "No group: only the personal permissions apply.",
+      "permissions": "Personal permissions",
+      "permissions_hint": "A personal permission always applies, even against the groups. With “Inherit” the groups decide.",
+      "groups_unsaved": "(groups changed, not saved yet)",
+      "groups_none": "No group allows it",
+      "override": "Overrides groups",
+      "override_hint": "The personal permission reverses what the groups decide.",
+      "personal": "Personal",
+      "personal_hint": "Personal permission: it applies even if the groups change."
     },
     "delete": {
       "title": "Delete the group?",
@@ -3406,11 +3410,11 @@
       "members_saved": "Members updated.",
       "rules_saved": "Rules updated."
     },
-    "system_badge": "System",
     "state": {
       "deny": "Denied",
       "none": "None",
-      "allow": "Allowed"
+      "allow": "Allowed",
+      "inherit": "Inherit"
     },
     "editor": {
       "tabs_aria": "Resource types",
@@ -3428,7 +3432,10 @@
       "denied_count": "{{count}} denied"
     },
     "picker": {
-      "no_groups": "There are no groups."
+      "no_groups": "There are no groups.",
+      "none": "No group",
+      "search": "Search groups",
+      "no_match": "No group found"
     },
     "user_groups": {
       "title": "Groups of {{name}}",
@@ -3437,20 +3444,15 @@
       "saving": "Saving…"
     },
     "errors": {
-      "group_pick": "Choose at least one group.",
-      "group_required_one": "1 user would be left without a group: add them to another group first.",
-      "group_required_other": "{{count}} users would be left without a group: add them to another group first.",
       "superadmin_no_groups": "Super-admins cannot be in a group.",
       "group_not_found": "One of the chosen groups no longer exists. Reload the page.",
-      "system_group": "\"Nuovi utenti\" is a system group: it cannot be deleted and its slug cannot change.",
-      "groups_permission_required": "Assigning groups requires the Groups permission."
+      "groups_permission_required": "Assigning groups and personal permissions needs the Groups permission.",
+      "service_account_no_rules": "Service accounts have no groups and no personal permissions.",
+      "self": "You cannot change your own permissions.",
+      "superadmin_target": "A super-admin's permissions cannot be changed."
     },
     "conflicts": {
-      "title_one": "1 permission in conflict between groups",
-      "title_other": "{{count}} permissions in conflict between groups",
       "subtitle": "Some users belong to several groups: one allows the permission and another denies it. Denied always wins, so these users cannot use it. To fix it, remove the deny from the group that sets it, or move the users.",
-      "show": "Show details",
-      "hide": "Hide details",
       "col_permission": "Permission",
       "col_allowed": "Allowed by",
       "col_denied": "Denied by (wins)",
@@ -3529,7 +3531,40 @@
       "observability": {
         "name": "Observability",
         "admin": "Metrics, feedback, diagnostics and system status."
+      },
+      "api_keys": {
+        "name": "API keys",
+        "chat": "Create personal API keys from the chat settings."
       }
+    },
+    "default_badge": "Default",
+    "default_hint": "Default group: new accounts join it automatically.",
+    "overrides": {
+      "subtitle": "Personal permissions that reverse what the user's groups say. The personal permission always applies. To remove it, open the user and choose «Inherit».",
+      "col_permission": "Permission",
+      "col_user": "User",
+      "open_user": "Open {{name}}'s access"
+    },
+    "review": {
+      "button": "Review permissions",
+      "button_hint": "Conflicts between groups and personal exceptions",
+      "all_clear": "No conflicts or exceptions",
+      "conflicts_count": "{{count}} conflicts between groups",
+      "overrides_count": "{{count}} personal exceptions",
+      "title": "Review permissions",
+      "description": "Where a user's permissions do not follow the plain group rule. Not necessarily mistakes, but worth checking.",
+      "close": "Close",
+      "tab_conflicts": "Conflicts between groups",
+      "tab_overrides": "Personal exceptions",
+      "none_conflicts": "No conflicts: no user has a permission allowed by one group and denied by another.",
+      "none_overrides": "No exceptions: no personal permission reverses the groups.",
+      "search": "Search by permission, user or group",
+      "shown": "{{shown}} of {{total}}",
+      "no_match": "No results for this search.",
+      "col_exception": "Exception",
+      "personal_allow": "Allowed personally",
+      "personal_deny": "Denied personally",
+      "instead_of": "instead of"
     }
   },
   "admin_extensions": {

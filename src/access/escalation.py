@@ -1,11 +1,12 @@
 """Anti-escalation rules of the admin panel (access control, Phases 5-6).
 
 Holders of the ``accounts`` permission manage accounts; holders of
-``groups`` manage groups, their rules and who is in them, and may therefore
-give **any** permission to anyone, with these exceptions for non-super-admins
-(``PLAN_access_control.md`` §5.2, §6.3):
+``groups`` manage groups, their rules, who is in them and the **personal
+rules** of each user, and may therefore give **any** permission to anyone,
+with these exceptions for non-super-admins (``PLAN_access_control.md`` §5.2,
+§6.3, ``STUDIO_permessi_utente.md``):
 
-- ``self``               never on their own account, rules or groups;
+- ``self``               never on their own account, personal rules or groups;
 - ``own_group``          never on a group they belong to (otherwise they could
                          grant themselves permissions through the group) unless
                          that group has ``members_can_edit`` on, and they cannot
@@ -15,9 +16,10 @@ give **any** permission to anyone, with these exceptions for non-super-admins
                          containing a super-admin;
 - ``admin_role_reserved`` only super-admins give or remove the ``admin`` role
                          (users are created as normal users);
-- ``groups_permission_required`` choosing the groups of an account (also at
-                         creation) needs the ``groups`` permission; without
-                         it new accounts join "Nuovi utenti".
+- ``groups_permission_required`` choosing the groups or the personal rules
+                         of an account (also at creation) needs the
+                         ``groups`` permission; without it new accounts join
+                         the default group, if the admin set one.
 
 Super-admins (and the ``AION_ADMIN_PASSWORD_AUTH=0`` dev escape hatch) are
 never limited. Endpoints call these guards *after* the route permission
@@ -158,9 +160,9 @@ async def ensure_can_set_members(
 
 
 async def can_assign_groups(auth) -> bool:
-    """True if the caller may put accounts into groups: super-admins and
-    holders of the ``groups`` admin permission (Phase 6). Accounts and
-    service accounts created by a caller without it join "Nuovi utenti"."""
+    """True if the caller may put accounts into groups and set personal rules:
+    super-admins and holders of the ``groups`` admin permission (Phase 6).
+    Accounts created by a caller without it join the default group, if any."""
     from src.access.admin_areas import AREA_GROUPS, LEVEL_WRITE, level_allows
     from src.api.auth_login import admin_caller_areas
 
@@ -199,3 +201,17 @@ async def ensure_can_set_user_groups(
     current = {g.id for g in await store.list_user_groups(user_id, tenant)}
     for gid in current.symmetric_difference(set(group_ids)):
         await ensure_can_manage_group(auth, gid)
+
+
+async def ensure_can_set_user_rules(auth, user_id: str) -> None:
+    """Setting the personal rules of an account (also at creation): needs the
+    ``groups`` permission (``groups_permission_required``) and a manageable
+    target: never oneself (``self``), never a super-admin
+    (``superadmin_target``). Personal rules win over every group rule, so this
+    is the same power as editing a group the target belongs to."""
+    if _is_unrestricted(auth):
+        return
+    if not await can_assign_groups(auth):
+        raise _deny(REASON_GROUPS_PERMISSION)
+    if user_id:
+        await ensure_can_manage_user(auth, user_id)

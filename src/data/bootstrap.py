@@ -121,6 +121,8 @@ async def _patch_sqlite_columns(engine: AsyncEngine, conn) -> None:
         )
 
     # API key per-utente (y7z8a9b027): stesso motivo del blocco users.roles qui sopra.
+    # ``can_create_api_keys`` non è più nel modello ORM ma la migrazione
+    # z4w5c6u054 la legge per creare le regole personali ``api_keys``.
     if await _sqlite_table_exists(conn, "users"):
         for col, ddl in (
             ("can_create_api_keys", "can_create_api_keys BOOLEAN NOT NULL DEFAULT 0"),
@@ -340,6 +342,13 @@ async def _patch_sqlite_columns(engine: AsyncEngine, conn) -> None:
             "user_groups",
             "members_can_edit",
             "members_can_edit BOOLEAN NOT NULL DEFAULT 0",
+        )
+        # Default group flag (z4w5c6u054).
+        await _sqlite_add_column_if_missing(
+            conn,
+            "user_groups",
+            "is_default",
+            "is_default BOOLEAN NOT NULL DEFAULT 0",
         )
     # Project chat folders (r6o7u8m046): same reason as the blocks above.
     await _sqlite_patch_chat_folders_scope(conn)

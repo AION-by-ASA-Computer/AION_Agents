@@ -7,16 +7,16 @@
  * identifier `svc-<slug>`) used by integrations and scripts. They have no
  * password, SSO or 2FA: they authenticate only with API keys created here,
  * which always expire. From this page an admin lists, creates, edits,
- * disables and deletes accounts, manages their keys (`KeysDialog`) and the
- * groups they inherit their permissions from (`UserGroupsDialog`; an account
- * created without groups lands in the system group "Nuovi utenti").
+ * disables and deletes accounts and manages their keys (`KeysDialog`).
+ * Service accounts have no groups and no permission rules: they reach every
+ * chat-ui feature and never the admin panel.
  *
- * Backend: `/admin/service-accounts*`, `/admin/groups` and `PUT /admin/users/{id}/groups`.
+ * Backend: `/admin/service-accounts*`.
  * Layout and patterns mirror `app/users/page.tsx`.
  */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Bot, Brain, KeyRound, Loader2, Pencil, Plus, Trash2, UsersRound } from "lucide-react";
+import { Bot, Brain, KeyRound, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import { apiBase } from "@/lib/api";
 import { apiFetch } from "@/lib/api/headers";
 import { cn } from "@/lib/cn";
@@ -28,8 +28,6 @@ import { SearchField } from "@/components/ui/SearchField";
 import { Switch } from "@/components/settings/ui";
 import { ColumnFilter, type ColumnFilterLabels } from "@/components/ui/ColumnFilter";
 import { DeleteDialog } from "@/components/ui/ConfirmDialogs";
-import { UserGroupsDialog } from "@/components/groups/UserGroupsDialog";
-import type { Group } from "@/components/groups/shared";
 import { AccountFormDialog, type AccountFormValues } from "@/components/service-accounts/AccountFormDialog";
 import { KeysDialog } from "@/components/service-accounts/KeysDialog";
 import { StatusBadge, formatDate, k, nameOf, readError, type ServiceAccount } from "@/components/service-accounts/shared";
@@ -96,27 +94,21 @@ function EmptyState({ t, onCreate }: { t: (key: string, vars?: Record<string, st
 /** Route component for `/service-accounts`. */
 export default function ServiceAccountsPage() {
   const t = useT();
-  // The "service_accounts" permission opens the page with every control; changing an
-  // account's groups additionally needs "groups" (Phase 6 anti-escalation).
+  // The "service_accounts" permission opens the page with every control.
   const canWrite = useCanWrite("service_accounts");
-  const canAssignGroups = useCanWrite("groups");
 
   const [accounts, setAccounts] = useState<ServiceAccount[]>([]);
   const [listState, setListState] = useState<ListState>("loading");
-  // Every group of the tenant, for the create form and the groups dialog.
-  const [allGroups, setAllGroups] = useState<Group[]>([]);
   const [query, setQuery] = useState("");
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [toast, setToast] = useState<ToastState>(null);
 
   const [formAccount, setFormAccount] = useState<ServiceAccount | "new" | null>(null);
-  const [slugError, setSlugError] = useState<string | undefined>();
   const [saving, setSaving] = useState(false);
   // Id of the account whose enable/disable switch is being saved.
   const [toggling, setToggling] = useState<string | null>(null);
   const [keysAccount, setKeysAccount] = useState<ServiceAccount | null>(null);
   const [deleteAccount, setDeleteAccount] = useState<ServiceAccount | null>(null);
-  const [groupsAccount, setGroupsAccount] = useState<ServiceAccount | null>(null);
 
   const fail = useCallback(
     (key: string, err: unknown) => setToast({ message: t(`${k}.toast.${key}`, { error: err instanceof Error ? err.message : String(err) }), variant: "error" }),
@@ -139,11 +131,6 @@ export default function ServiceAccountsPage() {
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch on mount
     void loadAccounts();
-    // Groups only feed the pickers: a failure just leaves the list empty.
-    apiFetch(`${apiBase()}/admin/groups`)
-      .then((res) => (res.ok ? res.json() : Promise.reject(res)))
-      .then((data) => setAllGroups(data.items || []))
-      .catch(() => {});
   }, [loadAccounts]);
 
   const plural = (n: number) => t(`${k}.count_${new Intl.PluralRules(getLocale()).select(n) === "one" ? "one" : "other"}`, { count: n });
@@ -175,14 +162,13 @@ export default function ServiceAccountsPage() {
   const statusOptions = (["active", "disabled"] as const).map((v) => ({ value: v, label: t(`${k}.status.${v}`) }));
   const ltmOptions = (["on", "off"] as const).map((v) => ({ value: v, label: t(`${k}.ltm.${v}`) }));
 
-  /** Creates (POST) or updates (PATCH) the account from the form. A taken slug stays in the form as a field error. */
+  /** Creates (POST) or updates (PATCH) the account from the form; the backend generates the identifier on create. */
   const saveAccount = async (v: AccountFormValues) => {
     const editing = formAccount !== null && formAccount !== "new";
     setSaving(true);
-    setSlugError(undefined);
     try {
       const common = {
-        display_name: v.display_name || null,
+        display_name: v.display_name,
         description: v.description || null,
         ltm_enabled: v.ltm_enabled,
         max_api_keys: v.max_api_keys,
@@ -191,17 +177,9 @@ export default function ServiceAccountsPage() {
       const res = await apiFetch(editing ? `${apiBase()}/admin/service-accounts/${(formAccount as ServiceAccount).id}` : `${apiBase()}/admin/service-accounts`, {
         method: editing ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
-        // Groups are optional on create (none -> "Nuovi utenti"); later changes go through the groups dialog.
-        body: JSON.stringify(editing ? common : { slug: v.slug, ...common, ...(v.group_ids.length ? { group_ids: v.group_ids } : {}) }),
+        body: JSON.stringify(common),
       });
-      if (!res.ok) {
-        const err = await readError(res);
-        if (!editing && (res.status === 409 || err.code === "user_exists")) {
-          setSlugError(t(`${k}.errors.user_exists`, { identifier: `svc-${v.slug}` }));
-          return;
-        }
-        throw new Error(err.message);
-      }
+      if (!res.ok) throw new Error((await readError(res)).message);
       setFormAccount(null);
       setToast({ message: t(`${k}.toast.${editing ? "updated" : "created"}`), variant: "success" });
       void loadAccounts();
@@ -251,7 +229,6 @@ export default function ServiceAccountsPage() {
   };
 
   const openCreate = () => {
-    setSlugError(undefined);
     setFormAccount("new");
   };
 
@@ -340,20 +317,8 @@ export default function ServiceAccountsPage() {
                           <div className="min-w-0">
                             <div className={cn("truncate text-sm font-medium", a.disabled && "text-muted-foreground")}>{name}</div>
                             <div className="truncate text-xs text-muted-foreground">
-                              {a.display_name && <span className="font-mono">{a.identifier}</span>}
-                              {a.display_name && a.description && " · "}
                               {a.description}
                             </div>
-                            {/* Groups the account inherits its permissions from. */}
-                            {!!a.groups?.length && (
-                              <div className="mt-1 flex flex-wrap gap-1" aria-label={t(`${k}.groups_aria`)}>
-                                {a.groups.map((g) => (
-                                  <span key={g.id} className="rounded-full border border-border px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
-                                    {g.name}
-                                  </span>
-                                ))}
-                              </div>
-                            )}
                           </div>
                         </div>
 
@@ -361,16 +326,9 @@ export default function ServiceAccountsPage() {
                           <IconAction label={t(`${k}.row.keys`, { name })} onClick={() => setKeysAccount(a)}>
                             <KeyRound className="h-4 w-4" aria-hidden />
                           </IconAction>
-                          {/* Edit-only actions; the status badge still shows enabled/disabled
-                              and the group chips stay visible under the name. */}
+                          {/* Edit-only actions; the status badge still shows enabled/disabled. */}
                           {canWrite && (
                             <>
-                              {/* Changing groups needs the "groups" permission too (Phase 6). */}
-                              {canAssignGroups && (
-                                <IconAction label={t(`${k}.row.groups`, { name })} onClick={() => setGroupsAccount(a)}>
-                                  <UsersRound className="h-4 w-4" aria-hidden />
-                                </IconAction>
-                              )}
                               <IconAction label={t(`${k}.row.edit`, { name })} onClick={() => setFormAccount(a)}>
                                 <Pencil className="h-4 w-4" aria-hidden />
                               </IconAction>
@@ -426,10 +384,7 @@ export default function ServiceAccountsPage() {
       {formAccount && (
         <AccountFormDialog
           account={formAccount === "new" ? null : (accounts.find((a) => a.id === formAccount.id) ?? formAccount)}
-          groups={allGroups}
-          canAssignGroups={canAssignGroups}
           busy={saving}
-          slugError={slugError}
           t={t}
           onSubmit={saveAccount}
           onClose={() => !saving && setFormAccount(null)}
@@ -446,25 +401,8 @@ export default function ServiceAccountsPage() {
         />
       )}
 
-      {groupsAccount && (
-        <UserGroupsDialog
-          userId={groupsAccount.id}
-          name={nameOf(groupsAccount)}
-          groups={allGroups}
-          initial={(groupsAccount.groups ?? []).map((g) => g.id)}
-          t={t}
-          onSaved={() => {
-            setGroupsAccount(null);
-            setToast({ message: t(`${k}.toast.groups_saved`), variant: "success" });
-            void loadAccounts();
-          }}
-          onError={(message) => setToast({ message, variant: "error" })}
-          onClose={() => setGroupsAccount(null)}
-        />
-      )}
-
       {deleteAccount && (
-        <DeleteDialog name={deleteAccount.identifier} busy={saving} ns={`${k}.delete`} t={t} onConfirm={removeAccount} onClose={() => !saving && setDeleteAccount(null)} />
+        <DeleteDialog name={nameOf(deleteAccount)} busy={saving} ns={`${k}.delete`} t={t} onConfirm={removeAccount} onClose={() => !saving && setDeleteAccount(null)} />
       )}
 
       <PageToast toast={toast} onDismiss={() => setToast(null)} />

@@ -54,16 +54,36 @@ def serialize_key(row: ApiKey, now: datetime) -> dict:
     }
 
 
+async def api_keys_enabled(user: User) -> bool:
+    """True if ``user`` may create and use API keys.
+
+    The permission is the ``chat_feature`` ``api_keys`` (groups or personal
+    rules, ``src/access/policy.py``); super-admins and service accounts are
+    unrestricted in chat, so always true for them. Disabled service accounts
+    are refused separately (``disabled_at``). Replaces the former
+    ``users.can_create_api_keys`` flag (migration z4w5c6u054).
+    """
+    from src.access.policy import FEATURE_API_KEYS, can_use_feature
+    from src.access.principal import load_principal
+
+    principal = await load_principal(user.id, user.tenant_id)
+    return can_use_feature(principal, FEATURE_API_KEYS)
+
+
 def key_policy(
-    user: User, active: int, allowed_scopes: Iterable[str] = ALLOWED_USER_SCOPES
+    user: User,
+    active: int,
+    allowed_scopes: Iterable[str] = ALLOWED_USER_SCOPES,
+    *,
+    enabled: bool,
 ) -> dict:
     """Key policy of the owner as shown to clients (limits + allowed scopes).
 
-    ``allowed_scopes`` defaults to the personal-key scopes; service accounts
-    pass ``ALLOWED_SERVICE_SCOPES`` (adds ``admin:areas``).
+    ``allowed_scopes`` defaults to the personal-key scopes (service accounts
+    have the same set); ``enabled`` comes from ``api_keys_enabled``.
     """
     return {
-        "enabled": bool(user.can_create_api_keys),
+        "enabled": bool(enabled),
         "max_keys": int(user.max_api_keys),
         "active_count": active,
         "max_ttl_days": int(user.api_key_max_ttl_days),
@@ -77,7 +97,7 @@ def validated_scopes(
     """Deduplicate and check scopes; 422 ``invalid_scopes`` on unknown ones.
 
     ``allowed`` is the scope set of the key owner type: personal keys never
-    accept ``admin:areas``, service-account keys do.
+    and service-account keys accept the same set.
     """
     permitted = set(allowed)
     out = sorted(set(scopes))
@@ -94,13 +114,16 @@ def validated_scopes(
     return out
 
 
-def check_new_key_allowed(user: User, *, expires_in_days: int, active: int) -> None:
+def check_new_key_allowed(
+    user: User, *, enabled: bool, expires_in_days: int, active: int
+) -> None:
     """Enforce the owner's policy before creating a key.
 
-    Raises 403 ``api_keys_disabled``, 422 ``invalid_expiration`` (lifetime over
+    ``enabled`` comes from ``api_keys_enabled``. Raises 403
+    ``api_keys_disabled``, 422 ``invalid_expiration`` (lifetime over
     ``api_key_max_ttl_days``) or 409 ``api_key_quota_exceeded``.
     """
-    if not user.can_create_api_keys:
+    if not enabled:
         raise HTTPException(
             403,
             detail={

@@ -82,12 +82,10 @@ def _reject(code: str, message: str) -> HTTPException:
 
 
 def _effective_scopes(raw: str | None, owner) -> List[str]:
-    """Scopes a key really carries: the user scopes, plus ``admin:areas`` only
-    when the owner is a service account (defense in depth: creation already
-    refuses it for personal keys, so a hand-edited row cannot grant it)."""
+    """Scopes a key really carries: only the assignable user scopes. Anything
+    else (e.g. a retired scope left on a hand-edited row) is dropped,
+    so no key ever reaches ``/admin/*``. ``owner`` is kept for callers."""
     allowed = set(ALLOWED_USER_SCOPES)
-    if getattr(owner, "account_type", "human") == "service":
-        allowed.add(Scope.ADMIN_AREAS)
     return [s for s in scopes_from_json(raw) if s in allowed]
 
 
@@ -127,10 +125,14 @@ async def authenticate_api_key(token: str) -> ApiKeyPrincipal:
         owner = await session.get(User, row.user_id) if row.user_id else None
         # ``disabled_at`` is the reversible switch of service accounts: keys are
         # kept but refused until an admin re-enables the account.
+        # The owner must still hold the ``api_keys`` chat permission (groups or
+        # personal rules): revoking it stops the existing keys too.
+        from src.api.auth.api_key_view import api_keys_enabled
+
         if (
             owner is None
-            or not owner.can_create_api_keys
             or getattr(owner, "disabled_at", None) is not None
+            or not await api_keys_enabled(owner)
         ):
             raise _reject("api_key_owner_disabled", "API key owner is not enabled")
 

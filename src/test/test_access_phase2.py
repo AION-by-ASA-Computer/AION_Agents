@@ -169,6 +169,7 @@ async def test_admin_access_catalog_lists_every_editable_type(monkeypatch, tmp_p
         "whatsapp",
         "telegram",
         "projects",
+        "api_keys",
     }
 
 

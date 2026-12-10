@@ -157,7 +157,24 @@ const STATE_TONE: Record<RuleState, { text: string; thumb: string; border: strin
  *
  * @param className width override (defaults to the full width of the parent)
  */
-export function StateControl({ value, onChange, label, disabled, className, t }: { value: RuleState; onChange: (s: RuleState) => void; label: string; disabled?: boolean; className?: string; t: T }) {
+export function StateControl({
+  value,
+  onChange,
+  label,
+  disabled,
+  inherit = false,
+  className,
+  t,
+}: {
+  value: RuleState;
+  onChange: (s: RuleState) => void;
+  label: string;
+  disabled?: boolean;
+  /** Personal rules: the middle segment reads "Eredita" (inherit from the groups) instead of "Nessuno". */
+  inherit?: boolean;
+  className?: string;
+  t: T;
+}) {
   const index = STATES.indexOf(value);
   const tone = STATE_TONE[value];
 
@@ -206,7 +223,7 @@ export function StateControl({ value, onChange, label, disabled, className, t }:
               on ? cn("font-semibold", STATE_TONE[s].text) : "font-medium text-muted-foreground enabled:hover:text-foreground",
             )}
           >
-            {t(`${k}.state.${s}`)}
+            {t(`${k}.state.${inherit && s === "none" ? "inherit" : s}`)}
           </button>
         );
       })}
@@ -259,6 +276,8 @@ export function countStates(rules: GroupRules, rt: ResourceType, catalog: Catalo
 /**
  * @param onSet sets the state of some ids of one type (one row or a bulk action)
  * @param readOnly shows the rules without letting the admin change them
+ * @param inherit personal rules of one user (new-user wizard): "Nessuno" reads
+ *   "Eredita", since an item without a personal rule follows the groups
  */
 export function RulesTabs({
   rules,
@@ -266,12 +285,14 @@ export function RulesTabs({
   catalog,
   t,
   readOnly = false,
+  inherit = false,
 }: {
   rules: GroupRules;
   onSet: (rt: ResourceType, ids: string[], state: RuleState) => void;
   catalog: Catalog;
   t: T;
   readOnly?: boolean;
+  inherit?: boolean;
 }) {
   const [activeId, setActiveId] = useState<string>(TABS[0].id);
   const [query, setQuery] = useState("");
@@ -382,6 +403,7 @@ export function RulesTabs({
                       onChange={(s) => onSet(rt, [cell.id], s)}
                       label={`${rowName} · ${t(`${k}.authz.${rt === "admin_section" ? "col_admin" : "col_chat"}`)}`}
                       disabled={readOnly}
+                      inherit={inherit}
                       t={t}
                     />
                   )}
@@ -410,7 +432,7 @@ export function RulesTabs({
                   ) : (
                     <ul className="divide-y divide-border/50 overflow-hidden rounded-2xl border border-border/70 bg-card">
                       {rows.map((o) => (
-                        <RuleRow key={o.id} option={o} icon={Icon} state={rules[rt][o.id] ?? "none"} onChange={(s) => onSet(rt, [o.id], s)} readOnly={readOnly} t={t} />
+                        <RuleRow key={o.id} option={o} icon={Icon} state={rules[rt][o.id] ?? "none"} onChange={(s) => onSet(rt, [o.id], s)} readOnly={readOnly} inherit={inherit} t={t} />
                       ))}
                     </ul>
                   )}
@@ -425,7 +447,7 @@ export function RulesTabs({
 }
 
 /** One catalogue object: state-tinted icon tile, name and description, 3-state control. */
-function RuleRow({ option, icon, state, onChange, readOnly, t }: { option: ResourceOption; icon: LucideIcon; state: RuleState; onChange: (s: RuleState) => void; readOnly: boolean; t: T }) {
+function RuleRow({ option, icon, state, onChange, readOnly, inherit, t }: { option: ResourceOption; icon: LucideIcon; state: RuleState; onChange: (s: RuleState) => void; readOnly: boolean; inherit: boolean; t: T }) {
   return (
     <li
       className={cn(
@@ -442,7 +464,7 @@ function RuleRow({ option, icon, state, onChange, readOnly, t }: { option: Resou
           {option.description && <span className="mt-0.5 line-clamp-2 block text-xs leading-snug text-muted-foreground">{option.description}</span>}
         </span>
       </span>
-      <StateControl value={state} onChange={onChange} label={option.name} disabled={readOnly} className="sm:w-[16.5rem]" t={t} />
+      <StateControl value={state} onChange={onChange} label={option.name} disabled={readOnly} inherit={inherit} className="sm:w-[16.5rem]" t={t} />
     </li>
   );
 }

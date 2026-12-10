@@ -396,18 +396,26 @@ or `AION_2FA_FORCE_DISABLE=1`. See `docs/security/two-factor-auth.md`.
 ### Access control (groups and rules)
 
 Single decision point in `src/access/` (`principal.py` caller + cached rules,
-`policy.py` decisions, `store.py` writes); never query `access_grants` directly.
-Permissions come **only from groups** (`user_groups` + members): for each item
-(profile, skill, MCP server, native tool group, admin permission, chat feature) a group **allows**
-or **denies** it (`access_grants.action` `allow`/`deny`, exact ids); a user can
-use an item when one group allows it and none denies it (deny always wins);
-by default nothing. Every non-super-admin user is in at least one group; the
-system group `new-users` ("Nuovi utenti", not deletable, grants nothing)
-receives SSO-created users, service accounts and demoted admins; super-admins
-(`admin` role) are in no group and unrestricted. API in
-`src/api/admin_groups.py` (`/admin/groups*`, `/admin/users/{id}/groups|effective-access`,
-`/admin/access/catalog`); `POST /admin/users` requires `group_ids` when the
-caller holds `groups` (else the user joins `new-users`). Roles are
+`policy.py` decisions, `store.py` writes); never query `access_grants` directly
+(every query filters `subject_type`). Rules exist on **two levels** in
+`access_grants`: groups (`subject_type="group"`, `user_groups` + members) and
+single users (`subject_type="user"`, personal rules). For each item (profile,
+skill, MCP server, native tool group, admin permission, chat feature) a rule
+**allows** or **denies** it (`action` `allow`/`deny`, exact ids). A personal
+rule always decides (both directions); otherwise a user can use an item when
+one group allows it and none denies it (deny wins between groups); by default
+nothing (`combine_rules`, personal allows first for the default-profile
+fallback). Groups are optional; at most one group per tenant is the default
+group (`user_groups.is_default`) that new accounts and SSO-created users join
+(none if unset). Super-admins (`admin` role) and service accounts have no
+groups and no personal rules: super-admins are unrestricted, service accounts
+get every chat item and no admin area. Promotion clears groups and rules,
+demotion leaves the user with nothing. API in `src/api/admin_groups.py`
+(`/admin/groups*`, `/admin/users/{id}/groups|rules|effective-access`,
+`/admin/access/catalog|conflicts|overrides`); `POST /admin/users` takes
+optional `group_ids` (omitted = default group) and `rules`, both needing
+`groups`; personal rules are never set on oneself or a super-admin
+(`ensure_can_set_user_rules`, audit `user.rules.update`). Roles are
 read from the DB per request (cache `AION_ACCESS_CACHE_TTL_SEC`). Skill/MCP/tool
 rules never strip an assigned profile: they gate only what users add
 themselves (private profiles, `/v1/integrations` via `configurable_mcp_servers`).
@@ -421,17 +429,19 @@ admin" / "Chat"): `admin_section` ids `profiles`/`skills`/`mcp`/`projects`/`sche
 `settings`/`observability` (each full access; none = no admin panel;
 dashboard and security open to every panel user; the old Memoria page is now
 Progetti, `/admin/memory|ltm|stm` debug routes are super-admin only) and `chat_feature`
-ids `private_profiles`/`schedules`/`whatsapp`/`telegram`/`projects` (gate in
+ids `private_profiles`/`schedules`/`whatsapp`/`telegram`/`projects`/`api_keys` (gate in
 `src/api/chat_features.py`, `403 feature_not_allowed`; `/auth/me` sends
 `chat_features`). `profiles`/`skills`/`mcp` only manage the items allowed in
 the matching tab or created by the user (`src/access/manage.py`, table
 `managed_resources`); installing/removing MCP servers is super-admin only;
 assigning groups needs `groups`. Every `/admin/*` route must be in the table of
 `src/access/admin_areas.py` (checked by `require_admin_role`, test
-`test_admin_rbac.py`); anti-escalation in `src/access/escalation.py`. API keys
-are a per-user setting (`users.can_create_api_keys`). Migration `m1j2p3h041`
-reset the old rules. See `docs/security/groups-and-permissions.md` and
-`docs/clients/private-profiles.md`.
+`test_admin_rbac.py`); anti-escalation in `src/access/escalation.py`. Creating
+API keys is the `api_keys` chat feature (limits stay per user). Migration
+`m1j2p3h041` reset the old rules; `z4w5c6u054` (also the merge of two Alembic
+heads) added `is_default`, moved `users.can_create_api_keys` to personal rules
+and took service accounts out of groups and `admin:areas`. See
+`docs/security/groups-and-permissions.md` and `docs/clients/private-profiles.md`.
 
 ### Projects (shared workspaces)
 
@@ -498,10 +508,11 @@ profile. chat-ui sends `llm_provider_name: "__default__"` for an explicit
 ### Service accounts
 
 Non-human accounts for integrations: `users` rows with `account_type='service'`,
-identifier `svc-<slug>` (prefix reserved), managed only by admins via
+identifier `svc-<slug>` (prefix reserved; generated from the name unless the API pins `slug`), managed only by admins via
 `/admin/service-accounts` (`src/api/admin_service_accounts.py`, data helpers in
 `src/data/service_accounts.py`). They authenticate only with admin-created API keys
-(user scopes, mandatory expiry ≤ 365 days); password/SSO/chat tokens are refused,
+(user scopes, mandatory expiry ≤ 365 days; no key ever reaches `/admin/*`); they have
+no groups or personal rules and use every chat item; password/SSO/chat tokens are refused,
 `disabled_at` rejects keys (`api_key_owner_disabled`), LTM is off unless
 `metadata.service.ltm_enabled`. `GET /admin/users` hides them unless
 `?include_service=1`. See `docs/security/service-accounts.md`.

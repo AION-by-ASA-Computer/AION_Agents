@@ -1,30 +1,33 @@
-"""Persistence for user groups, memberships and access rules.
+"""Persistence for user groups, memberships, group rules and personal rules.
 
 All writes to ``user_groups``, ``user_group_members`` and ``access_grants`` go
 through this module so that every change also invalidates the cached
 principals of the affected users (``src.access.principal``). Callers (the
-``/admin/groups`` and ``/admin/users/{id}/groups`` endpoints) add auditing.
+``/admin/groups`` and ``/admin/users/{id}/...`` endpoints, user creation, SSO
+provisioning) add auditing.
 
 Permission model (``docs/security/groups-and-permissions.md``):
 
-- Rules belong to **groups only**: users have no personal rules and inherit
-  everything from their groups.
+- Rules exist on **two levels**, both stored in ``access_grants``:
+  group rules (``subject_type="group"``) and personal rules of one user
+  (``subject_type="user"``). Every query filters ``subject_type`` explicitly.
 - For each resource (one profile, one skill, one MCP server, one native tool
-  group, one admin area) a group either **allows** it, **denies** it or says
-  nothing. Stored as ``access_grants`` rows with ``subject_type="group"`` and
-  ``action`` ``allow`` / ``deny``; no row = says nothing.
-- For a user, a resource is usable when at least one of their groups allows
-  it and **none** denies it (deny always wins). With no allow anywhere the
-  answer is no: by default a user can do nothing.
-- Every non-super-admin user belongs to at least one group. Users created
-  without an explicit group (SSO first login, service accounts, demoted
-  admins) join the system group "Nuovi utenti" (``DEFAULT_GROUP_SLUG``),
-  which grants nothing until an admin changes it and cannot be deleted.
-- Super-admins (``admin`` role) are never in a group: rules do not apply to
-  them, they can do everything.
+  group, one admin area, one chat feature) a subject **allows** it,
+  **denies** it or says nothing (no row).
+- For a user: a personal rule, when present, decides; otherwise a resource
+  is usable when at least one of their groups allows it and **none** denies
+  it (deny wins between groups). With no allow anywhere the answer is no: by
+  default a user can do nothing.
+- Groups are optional: a user may belong to none. At most one group per
+  tenant is the **default group** (``is_default``): new accounts (admin-ui
+  creation, SSO first login) join it. There may be none.
+- Super-admins (``admin`` role) and service accounts are never in a group
+  and have no personal rules: super-admins can do everything, service
+  accounts everything in chat and nothing in the admin panel.
 
-In the API a group's rules are ``{resource_type: {"allow": [ids], "deny":
-[ids]}}``; types without rows are absent.
+In the API rules are ``{resource_type: {"allow": [ids], "deny": [ids]}}``;
+types without rows are absent. Personal rules use the same shape, with the
+extra guarantee that an id is never both allowed and denied.
 """
 
 from __future__ import annotations
@@ -34,23 +37,28 @@ import re
 from dataclasses import dataclass
 from typing import Dict, Iterable, List, Optional, Sequence
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 
-from src.access.principal import SUPERADMIN_ROLE, invalidate_principal
+from src.access.principal import (
+    ACCOUNT_TYPE_SERVICE,
+    SUBJECT_GROUP,
+    SUBJECT_USER,
+    SUPERADMIN_ROLE,
+    invalidate_principal,
+)
 from src.data.engine import get_async_session_maker
 from src.data.ids import new_uuid7_str
 from src.data.models import AccessGrant, User, UserGroup, UserGroupMember
 
 logger = logging.getLogger("aion.access.store")
 
-SUBJECT_GROUP = "group"
 ACTION_ALLOW = "allow"
 ACTION_DENY = "deny"
 ACTIONS = (ACTION_ALLOW, ACTION_DENY)
 
-# Resource types a group can have rules for. ``admin_section`` ids are the
-# admin panel permissions (``src/access/admin_areas.py``: ``profiles``,
-# ``accounts``…), ``chat_feature`` ids the chat-ui functions
+# Resource types a group or a user can have rules for. ``admin_section`` ids
+# are the admin panel permissions (``src/access/admin_areas.py``:
+# ``profiles``, ``accounts``…), ``chat_feature`` ids the chat-ui functions
 # (``src/access/policy.py`` ``CHAT_FEATURES``); both are shown side by side in
 # the "Autorizzazioni" tab of the admin-ui.
 EDITABLE_RESOURCE_TYPES = (
@@ -61,12 +69,6 @@ EDITABLE_RESOURCE_TYPES = (
     "admin_section",
     "chat_feature",
 )
-
-# System group for users created without an explicit group. It exists in every
-# tenant (created on demand), cannot be deleted or renamed to another slug and
-# starts with no rules, so its members can do nothing until an admin decides.
-DEFAULT_GROUP_SLUG = "new-users"
-DEFAULT_GROUP_NAME = "Nuovi utenti"
 
 _SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 
@@ -83,23 +85,17 @@ class InvalidSlug(ValueError):
     """Group slug outside ``[a-z0-9][a-z0-9_-]{0,63}``."""
 
 
-class SystemGroupProtected(Exception):
-    """The default group cannot be deleted or get another slug."""
-
-
-class GroupRequired(Exception):
-    """The change would leave these users without any group.
-
-    ``user_ids`` lists them so the API can tell the admin who is affected.
-    """
+class SuperadminNotAllowed(Exception):
+    """Super-admins have no groups and no personal rules (rules do not apply)."""
 
     def __init__(self, user_ids: Sequence[str]):
         super().__init__(", ".join(user_ids))
         self.user_ids = list(user_ids)
 
 
-class SuperadminNotAllowed(Exception):
-    """Super-admins are never members of a group (rules do not apply to them)."""
+class ServiceAccountNotAllowed(Exception):
+    """Service accounts have no groups and no personal rules: they may do
+    everything in chat and nothing in the admin panel (product rule)."""
 
     def __init__(self, user_ids: Sequence[str]):
         super().__init__(", ".join(user_ids))
@@ -117,11 +113,8 @@ class GroupInfo:
     member_count: int
     # Members with the "groups" admin permission may edit this group (anti-escalation).
     members_can_edit: bool = False
-
-    @property
-    def is_system(self) -> bool:
-        """True for the default group "Nuovi utenti"."""
-        return self.slug == DEFAULT_GROUP_SLUG
+    # New accounts join this group automatically (at most one per tenant).
+    is_default: bool = False
 
 
 def normalize_rule(
@@ -130,8 +123,9 @@ def normalize_rule(
     """Canonical rule of one type: ``{"allow": [...], "deny": [...]}``.
 
     Blank and duplicate ids are dropped; an id both allowed and denied is kept
-    as denied only (deny wins anyway). ``None`` or two empty lists -> ``None``
-    (the group says nothing about this type).
+    as denied only (deny wins anyway for groups, and a personal rule has one
+    state per id). ``None`` or two empty lists -> ``None`` (nothing said about
+    this type).
     """
     if raw is None:
         return None
@@ -150,16 +144,13 @@ def normalize_rule(
     return {ACTION_ALLOW: allow, ACTION_DENY: deny}
 
 
-# --- rules -------------------------------------------------------------------
+# --- rules (shared by both levels) -------------------------------------------
 
 
-async def get_rules(
-    group_id: str, *, tenant_id: str = "default"
+async def _read_rules(
+    subject_type: str, subject_id: str, tenant_id: str
 ) -> Dict[str, Dict[str, List[str]]]:
-    """Rules of one group: ``{resource_type: {"allow": [...], "deny": [...]}}``.
-
-    Types the group says nothing about are absent.
-    """
+    """Rules of one subject: ``{resource_type: {"allow": [...], "deny": [...]}}``."""
     async with get_async_session_maker()() as session:
         rows = (
             (
@@ -167,8 +158,8 @@ async def get_rules(
                     select(AccessGrant)
                     .where(
                         AccessGrant.tenant_id == tenant_id,
-                        AccessGrant.subject_type == SUBJECT_GROUP,
-                        AccessGrant.subject_id == group_id,
+                        AccessGrant.subject_type == subject_type,
+                        AccessGrant.subject_id == subject_id,
                         AccessGrant.action.in_(ACTIONS),
                     )
                     .order_by(AccessGrant.id)
@@ -185,6 +176,55 @@ async def get_rules(
     return rules
 
 
+async def _write_rules(
+    subject_type: str,
+    subject_id: str,
+    rules: Dict[str, Optional[Dict[str, Iterable[str]]]],
+    *,
+    tenant_id: str,
+    actor: Optional[str],
+) -> None:
+    """Replace the subject's rules for the resource types present in ``rules``.
+
+    ``None`` (or two empty lists) clears the type; types not in ``rules`` are
+    left untouched. ``normalize_rule`` guarantees one state per id.
+    """
+    async with get_async_session_maker()() as session:
+        for resource_type, raw in rules.items():
+            await session.execute(
+                delete(AccessGrant).where(
+                    AccessGrant.tenant_id == tenant_id,
+                    AccessGrant.subject_type == subject_type,
+                    AccessGrant.subject_id == subject_id,
+                    AccessGrant.resource_type == resource_type,
+                )
+            )
+            rule = normalize_rule(raw)
+            if rule is None:
+                continue
+            for action in ACTIONS:
+                for rid in rule[action]:
+                    session.add(
+                        AccessGrant(
+                            tenant_id=tenant_id,
+                            subject_type=subject_type,
+                            subject_id=subject_id,
+                            resource_type=resource_type,
+                            resource_id=rid,
+                            action=action,
+                            created_by=actor,
+                        )
+                    )
+        await session.commit()
+
+
+async def get_rules(
+    group_id: str, *, tenant_id: str = "default"
+) -> Dict[str, Dict[str, List[str]]]:
+    """Rules of one group (types the group says nothing about are absent)."""
+    return await _read_rules(SUBJECT_GROUP, group_id, tenant_id)
+
+
 async def set_rules(
     group_id: str,
     rules: Dict[str, Optional[Dict[str, Iterable[str]]]],
@@ -197,46 +237,95 @@ async def set_rules(
     ``None`` (or two empty lists) clears the type. Types not in ``rules`` are
     left untouched. Invalidates the cached principals of the members.
     """
-    async with get_async_session_maker()() as session:
-        for resource_type, raw in rules.items():
-            await session.execute(
-                delete(AccessGrant).where(
-                    AccessGrant.tenant_id == tenant_id,
-                    AccessGrant.subject_type == SUBJECT_GROUP,
-                    AccessGrant.subject_id == group_id,
-                    AccessGrant.resource_type == resource_type,
-                )
-            )
-            rule = normalize_rule(raw)
-            if rule is None:
-                continue
-            for action in ACTIONS:
-                for rid in rule[action]:
-                    session.add(
-                        AccessGrant(
-                            tenant_id=tenant_id,
-                            subject_type=SUBJECT_GROUP,
-                            subject_id=group_id,
-                            resource_type=resource_type,
-                            resource_id=rid,
-                            action=action,
-                            created_by=actor,
-                        )
-                    )
-        await session.commit()
+    await _write_rules(SUBJECT_GROUP, group_id, rules, tenant_id=tenant_id, actor=actor)
     for uid in await list_member_ids(group_id):
         invalidate_principal(uid)
+
+
+async def get_user_rules(
+    user_id: str, *, tenant_id: str = "default"
+) -> Dict[str, Dict[str, List[str]]]:
+    """Personal rules of one user (``users.id``); types without rules are absent."""
+    return await _read_rules(SUBJECT_USER, user_id, tenant_id)
+
+
+async def _ensure_rules_apply(session, user_ids: Iterable[str]) -> None:
+    """Refuse super-admins and service accounts: rules never apply to them, so
+    a group membership or a personal rule would only mislead the admin."""
+    admins = await _superadmins_in(session, user_ids)
+    if admins:
+        raise SuperadminNotAllowed(admins)
+    services = await _service_accounts_in(session, user_ids)
+    if services:
+        raise ServiceAccountNotAllowed(services)
+
+
+async def set_user_rules(
+    user_id: str,
+    rules: Dict[str, Optional[Dict[str, Iterable[str]]]],
+    *,
+    tenant_id: str = "default",
+    actor: Optional[str] = None,
+) -> None:
+    """Replace the user's personal rules for the resource types in ``rules``.
+
+    Same shape and semantics as ``set_rules``. Raises ``SuperadminNotAllowed``
+    / ``ServiceAccountNotAllowed``. Invalidates only this user's principal.
+    """
+    async with get_async_session_maker()() as session:
+        await _ensure_rules_apply(session, [user_id])
+    await _write_rules(SUBJECT_USER, user_id, rules, tenant_id=tenant_id, actor=actor)
+    invalidate_principal(user_id)
+
+
+async def clear_user_rules(user_id: str) -> None:
+    """Delete every personal rule of a user (promotion to super-admin, deletion)."""
+    async with get_async_session_maker()() as session:
+        await session.execute(
+            delete(AccessGrant).where(
+                AccessGrant.subject_type == SUBJECT_USER,
+                AccessGrant.subject_id == user_id,
+            )
+        )
+        await session.commit()
+    invalidate_principal(user_id)
+
+
+async def personal_rule_counts(tenant_id: str = "default") -> Dict[str, int]:
+    """``{users.id: number of personal rules}`` for the users that have some
+    (Account list of the admin-ui)."""
+    async with get_async_session_maker()() as session:
+        rows = (
+            await session.execute(
+                select(AccessGrant.subject_id, func.count())
+                .where(
+                    AccessGrant.tenant_id == tenant_id,
+                    AccessGrant.subject_type == SUBJECT_USER,
+                    AccessGrant.action.in_(ACTIONS),
+                )
+                .group_by(AccessGrant.subject_id)
+            )
+        ).all()
+    return {uid: int(n) for uid, n in rows}
 
 
 # --- groups ------------------------------------------------------------------
 
 
-async def list_groups(tenant_id: str = "default") -> List[GroupInfo]:
-    """All groups of the tenant with member counts, sorted by name.
+def _info(g: UserGroup, member_count: int) -> GroupInfo:
+    return GroupInfo(
+        g.id,
+        g.slug,
+        g.name,
+        g.description,
+        member_count,
+        bool(getattr(g, "members_can_edit", False)),
+        bool(getattr(g, "is_default", False)),
+    )
 
-    The default group is created here if missing, so it is always listed.
-    """
-    await ensure_default_group(tenant_id)
+
+async def list_groups(tenant_id: str = "default") -> List[GroupInfo]:
+    """All groups of the tenant with member counts, sorted by name."""
     async with get_async_session_maker()() as session:
         counts = dict(
             (
@@ -256,17 +345,7 @@ async def list_groups(tenant_id: str = "default") -> List[GroupInfo]:
             .scalars()
             .all()
         )
-    out = [
-        GroupInfo(
-            g.id,
-            g.slug,
-            g.name,
-            g.description,
-            int(counts.get(g.id, 0)),
-            bool(getattr(g, "members_can_edit", False)),
-        )
-        for g in groups
-    ]
+    out = [_info(g, int(counts.get(g.id, 0))) for g in groups]
     return sorted(out, key=lambda g: g.name.lower())
 
 
@@ -300,42 +379,39 @@ async def _slug_in_use(
     return row is not None
 
 
-async def default_group_id_in(session, tenant_id: str) -> str:
-    """Id of the default group inside an open session (created if missing).
-
-    Used where a user is created in a caller's transaction (SSO first login)
-    so the membership is committed together with the user row.
-    """
+async def default_group_id_in(session, tenant_id: str) -> Optional[str]:
+    """Id of the tenant's default group inside an open session, ``None`` if the
+    admin chose none. Used where a user is created in a caller's transaction
+    (SSO first login) so the membership is committed with the user row."""
     row = (
         await session.execute(
-            select(UserGroup.id).where(
-                UserGroup.tenant_id == tenant_id,
-                UserGroup.slug == DEFAULT_GROUP_SLUG,
-            )
+            select(UserGroup.id)
+            .where(UserGroup.tenant_id == tenant_id, UserGroup.is_default.is_(True))
+            .order_by(UserGroup.created_at)
+            .limit(1)
         )
     ).first()
-    if row:
-        return row[0]
-    g = UserGroup(
-        id=new_uuid7_str(),
-        tenant_id=tenant_id,
-        slug=DEFAULT_GROUP_SLUG,
-        name=DEFAULT_GROUP_NAME,
-        description="Gruppo di sistema per i nuovi account: non concede nulla "
-        "finché un amministratore non lo modifica.",
-        created_by="system",
-    )
-    session.add(g)
-    await session.flush()
-    return g.id
+    return row[0] if row else None
 
 
-async def ensure_default_group(tenant_id: str = "default") -> str:
-    """Id of the default group "Nuovi utenti" of the tenant (created if missing)."""
+async def default_group_id(tenant_id: str = "default") -> Optional[str]:
+    """Id of the tenant's default group, ``None`` when there is none."""
     async with get_async_session_maker()() as session:
-        gid = await default_group_id_in(session, tenant_id)
-        await session.commit()
-    return gid
+        return await default_group_id_in(session, tenant_id)
+
+
+async def _make_only_default(session, tenant_id: str, group_id: str) -> None:
+    """Clear the default flag of every other group of the tenant: at most one
+    default group exists at a time (setting it on a group moves it)."""
+    await session.execute(
+        update(UserGroup)
+        .where(
+            UserGroup.tenant_id == tenant_id,
+            UserGroup.id != group_id,
+            UserGroup.is_default.is_(True),
+        )
+        .values(is_default=False)
+    )
 
 
 def slug_from_name(name: str) -> str:
@@ -368,13 +444,15 @@ async def create_group(
     slug: Optional[str] = None,
     description: Optional[str] = None,
     members_can_edit: bool = False,
+    is_default: bool = False,
     tenant_id: str = "default",
     actor: Optional[str] = None,
 ) -> GroupInfo:
     """Create an empty group (no members, no rules).
 
     ``members_can_edit`` lets members holding the "groups" admin permission edit the
-    group (off by default, see ``src/access/escalation.py``).
+    group (off by default, see ``src/access/escalation.py``). ``is_default``
+    makes it the group of new accounts, removing the flag from any other group.
 
     Without ``slug`` (what the admin-ui does) one is derived from the name and
     made unique in the tenant. An explicit slug is validated (``InvalidSlug``)
@@ -394,11 +472,15 @@ async def create_group(
             name=(name or "").strip() or s,
             description=(description or "").strip() or None,
             members_can_edit=bool(members_can_edit),
+            is_default=bool(is_default),
             created_by=actor,
         )
         session.add(g)
+        await session.flush()
+        if is_default:
+            await _make_only_default(session, tenant_id, g.id)
         await session.commit()
-        return GroupInfo(g.id, g.slug, g.name, g.description, 0, g.members_can_edit)
+        return _info(g, 0)
 
 
 async def update_group(
@@ -408,22 +490,18 @@ async def update_group(
     name: Optional[str] = None,
     description: Optional[str] = None,
     members_can_edit: Optional[bool] = None,
+    is_default: Optional[bool] = None,
     tenant_id: str = "default",
 ) -> GroupInfo:
-    """Rename / re-describe a group or change its ``members_can_edit`` flag.
-    Membership and rules are unchanged.
-
-    The default group keeps its slug (``SystemGroupProtected``): it is how the
-    system finds it.
-    """
+    """Rename / re-describe a group, change its ``members_can_edit`` flag or
+    make it (or stop it being) the default group. Membership and rules are
+    unchanged; the default flag only affects accounts created afterwards."""
     async with get_async_session_maker()() as session:
         g = await session.get(UserGroup, group_id)
         if g is None or g.tenant_id != tenant_id:
             raise GroupNotFound(group_id)
         if slug is not None:
             s = _check_slug(slug)
-            if g.slug == DEFAULT_GROUP_SLUG and s != DEFAULT_GROUP_SLUG:
-                raise SystemGroupProtected(group_id)
             if await _slug_in_use(session, tenant_id, s, exclude_id=group_id):
                 raise GroupSlugTaken(s)
             g.slug = s
@@ -433,6 +511,10 @@ async def update_group(
             g.description = description.strip() or None
         if members_can_edit is not None:
             g.members_can_edit = bool(members_can_edit)
+        if is_default is not None:
+            g.is_default = bool(is_default)
+            if is_default:
+                await _make_only_default(session, tenant_id, group_id)
         await session.commit()
     # Group slugs are part of the principal (``groups``).
     for uid in await list_member_ids(group_id):
@@ -440,42 +522,18 @@ async def update_group(
     return await get_group(group_id, tenant_id)
 
 
-async def _only_group_members(
-    session, group_id: str, user_ids: Iterable[str]
-) -> List[str]:
-    """Those of ``user_ids`` (members of ``group_id``) with no other group."""
-    ids = list(user_ids)
-    if not ids:
-        return []
-    others = set(
-        (
-            await session.execute(
-                select(UserGroupMember.user_id).where(
-                    UserGroupMember.user_id.in_(ids),
-                    UserGroupMember.group_id != group_id,
-                )
-            )
-        ).scalars()
-    )
-    return [u for u in ids if u not in others]
-
-
-async def delete_group(group_id: str, tenant_id: str = "default") -> None:
+async def delete_group(group_id: str, tenant_id: str = "default") -> List[str]:
     """Delete a group with its memberships and rules.
 
-    Refused for the default group (``SystemGroupProtected``) and when some
-    members would be left without any group (``GroupRequired``).
+    Members keep their other groups and their personal rules; a member left
+    without groups is allowed (groups are optional). Deleting the default
+    group leaves the tenant without one. Returns the former member ids.
     """
     member_ids = await list_member_ids(group_id)
     async with get_async_session_maker()() as session:
         g = await session.get(UserGroup, group_id)
         if g is None or g.tenant_id != tenant_id:
             raise GroupNotFound(group_id)
-        if g.slug == DEFAULT_GROUP_SLUG:
-            raise SystemGroupProtected(group_id)
-        orphans = await _only_group_members(session, group_id, member_ids)
-        if orphans:
-            raise GroupRequired(orphans)
         await session.execute(
             delete(AccessGrant).where(
                 AccessGrant.subject_type == SUBJECT_GROUP,
@@ -489,6 +547,7 @@ async def delete_group(group_id: str, tenant_id: str = "default") -> None:
         await session.commit()
     for uid in member_ids:
         invalidate_principal(uid)
+    return member_ids
 
 
 # --- memberships -------------------------------------------------------------
@@ -519,6 +578,22 @@ async def _superadmins_in(session, user_ids: Iterable[str]) -> List[str]:
     return [u.id for u in rows if SUPERADMIN_ROLE in get_roles(u)]
 
 
+async def _service_accounts_in(session, user_ids: Iterable[str]) -> List[str]:
+    """Those of ``user_ids`` that are service accounts."""
+    ids = [u for u in user_ids if u]
+    if not ids:
+        return []
+    return list(
+        (
+            await session.execute(
+                select(User.id).where(
+                    User.id.in_(ids), User.account_type == ACCOUNT_TYPE_SERVICE
+                )
+            )
+        ).scalars()
+    )
+
+
 async def set_members(
     group_id: str,
     user_ids: Sequence[str],
@@ -528,9 +603,9 @@ async def set_members(
 ) -> Dict[str, List[str]]:
     """Replace the members of a group. Returns ``{"added": [...], "removed": [...]}``.
 
-    Raises ``ValueError`` for unknown user ids, ``SuperadminNotAllowed`` when a
-    super-admin is added and ``GroupRequired`` when a removed member would be
-    left without any group.
+    Raises ``ValueError`` for unknown user ids, ``SuperadminNotAllowed`` /
+    ``ServiceAccountNotAllowed`` when such an account is added. Removed
+    members may be left without groups.
     """
     wanted = list(dict.fromkeys(u.strip() for u in user_ids if u and u.strip()))
     async with get_async_session_maker()() as session:
@@ -561,12 +636,7 @@ async def set_members(
         )
         added = [u for u in wanted if u not in current]
         removed = sorted(current - set(wanted))
-        admins = await _superadmins_in(session, added)
-        if admins:
-            raise SuperadminNotAllowed(admins)
-        orphans = await _only_group_members(session, group_id, removed)
-        if orphans:
-            raise GroupRequired(orphans)
+        await _ensure_rules_apply(session, added)
         if removed:
             await session.execute(
                 delete(UserGroupMember).where(
@@ -613,11 +683,10 @@ async def set_user_groups(
     actor: Optional[str] = None,
 ) -> Dict[str, List[str]]:
     """Replace the groups of one user (the user-page counterpart of
-    ``set_members``).
+    ``set_members``). An empty list removes every group (allowed).
 
-    Raises ``GroupNotFound`` for unknown ids, ``GroupRequired`` for an empty
-    list (every user needs a group) and ``SuperadminNotAllowed`` for a
-    super-admin.
+    Raises ``GroupNotFound`` for unknown ids, ``SuperadminNotAllowed`` /
+    ``ServiceAccountNotAllowed`` when groups are given to such an account.
     """
     wanted = list(dict.fromkeys(g.strip() for g in group_ids if g and g.strip()))
     known = {g.id for g in await list_groups(tenant_id)}
@@ -625,10 +694,8 @@ async def set_user_groups(
         if gid not in known:
             raise GroupNotFound(gid)
     async with get_async_session_maker()() as session:
-        if await _superadmins_in(session, [user_id]):
-            raise SuperadminNotAllowed([user_id])
-        if not wanted:
-            raise GroupRequired([user_id])
+        if wanted:
+            await _ensure_rules_apply(session, [user_id])
         current = set(
             (
                 await session.execute(
@@ -659,19 +726,52 @@ async def set_user_groups(
     return {"added": added, "removed": removed}
 
 
-async def rule_conflicts(tenant_id: str = "default") -> List[Dict[str, object]]:
-    """Items allowed by one group and denied by another group of the same user.
+async def _user_rows(session, user_ids: Iterable[str]) -> Dict[str, User]:
+    ids = list(user_ids)
+    if not ids:
+        return {}
+    return {
+        u.id: u
+        for u in (await session.execute(select(User).where(User.id.in_(ids))))
+        .scalars()
+        .all()
+    }
 
-    Deny always wins, so these users simply cannot use the item, but the
-    admin probably did not mean it. One entry per ``(resource_type,
-    resource_id)`` that affects at least one user: the allowing / denying
-    groups those users belong to (names) and the affected users (``id``,
-    ``identifier``, ``display_name``). Listing the users prepares for personal
-    rules, where the conflict will be per user.
-    """
+
+def _user_out(u: User) -> Dict[str, object]:
+    return {"id": u.id, "identifier": u.identifier, "display_name": u.display_name}
+
+
+async def _personal_by_user(tenant_id: str) -> Dict[str, Dict[tuple, str]]:
+    """``{users.id: {(resource_type, resource_id): "allow"|"deny"}}``."""
+    async with get_async_session_maker()() as session:
+        rows = (
+            await session.execute(
+                select(
+                    AccessGrant.subject_id,
+                    AccessGrant.resource_type,
+                    AccessGrant.resource_id,
+                    AccessGrant.action,
+                ).where(
+                    AccessGrant.tenant_id == tenant_id,
+                    AccessGrant.subject_type == SUBJECT_USER,
+                    AccessGrant.action.in_(ACTIONS),
+                )
+            )
+        ).all()
+    out: Dict[str, Dict[tuple, str]] = {}
+    for uid, rt, rid, action in rows:
+        mine = out.setdefault(uid, {})
+        # A stray duplicate resolves to deny (same rule as the Principal).
+        if mine.get((rt, rid)) != ACTION_DENY:
+            mine[(rt, rid)] = action
+    return out
+
+
+async def _group_index(tenant_id: str):
+    """Groups, their rules as ``(type, id) -> group ids`` and memberships."""
     groups = {g.id: g for g in await list_groups(tenant_id)}
     rules = {gid: await get_rules(gid, tenant_id=tenant_id) for gid in groups}
-    # (resource_type, id) -> group ids that allow / deny it.
     allow: Dict[tuple, set] = {}
     deny: Dict[tuple, set] = {}
     for gid, by_type in rules.items():
@@ -680,9 +780,6 @@ async def rule_conflicts(tenant_id: str = "default") -> List[Dict[str, object]]:
                 allow.setdefault((rt, rid), set()).add(gid)
             for rid in rule.get(ACTION_DENY, []):
                 deny.setdefault((rt, rid), set()).add(gid)
-    contested = [key for key in allow if key in deny]
-    if not contested:
-        return []
     async with get_async_session_maker()() as session:
         rows = (
             await session.execute(
@@ -691,26 +788,40 @@ async def rule_conflicts(tenant_id: str = "default") -> List[Dict[str, object]]:
                 )
             )
         ).all()
-        users_of: Dict[str, set] = {}
-        for uid, gid in rows:
-            users_of.setdefault(uid, set()).add(gid)
-        user_rows = {
-            u.id: u
-            for u in (
-                await session.execute(
-                    select(User).where(User.id.in_(list(users_of) or [""]))
-                )
-            )
-            .scalars()
-            .all()
-        }
+    users_of: Dict[str, set] = {}
+    for uid, gid in rows:
+        users_of.setdefault(uid, set()).add(gid)
+    return groups, allow, deny, users_of
+
+
+async def rule_conflicts(tenant_id: str = "default") -> List[Dict[str, object]]:
+    """Items allowed by one group and denied by another group of the same user.
+
+    Deny wins between groups, so these users cannot use the item, but the
+    admin probably did not mean it. One entry per ``(resource_type,
+    resource_id)`` that affects at least one user: the allowing / denying
+    groups those users belong to (names) and the affected users (``id``,
+    ``identifier``, ``display_name``). Users with a personal rule on the item
+    are not affected (their rule decides) and are left out; they appear in
+    ``personal_overrides`` instead.
+    """
+    groups, allow, deny, users_of = await _group_index(tenant_id)
+    contested = [key for key in allow if key in deny]
+    if not contested:
+        return []
+    personal = await _personal_by_user(tenant_id)
+    async with get_async_session_maker()() as session:
+        user_rows = await _user_rows(session, users_of)
     out: List[Dict[str, object]] = []
     for rt, rid in sorted(contested):
         allowing, denying = allow[(rt, rid)], deny[(rt, rid)]
         affected = sorted(
             uid
             for uid, gids in users_of.items()
-            if gids & allowing and gids & denying and uid in user_rows
+            if gids & allowing
+            and gids & denying
+            and uid in user_rows
+            and (rt, rid) not in personal.get(uid, {})
         )
         if not affected:
             continue
@@ -721,24 +832,79 @@ async def rule_conflicts(tenant_id: str = "default") -> List[Dict[str, object]]:
                 "resource_id": rid,
                 "allowed_by": sorted(groups[g].name for g in allowing & involved),
                 "denied_by": sorted(groups[g].name for g in denying & involved),
-                "users": [
-                    {
-                        "id": u,
-                        "identifier": user_rows[u].identifier,
-                        "display_name": user_rows[u].display_name,
-                    }
-                    for u in affected
-                ],
+                "users": [_user_out(user_rows[u]) for u in affected],
             }
         )
     return out
 
 
-async def add_to_default_group(user_id: str, tenant_id: str = "default") -> None:
-    """Put a user without groups in "Nuovi utenti" (no-op if already in a group).
+def group_state(
+    key: tuple, gids: set, allow: Dict[tuple, set], deny: Dict[tuple, set]
+) -> str:
+    """Outcome of the groups alone for one item: ``allowed``, ``denied`` or
+    ``none`` (no group of the user says anything)."""
+    if gids & deny.get(key, set()):
+        return "denied"
+    if gids & allow.get(key, set()):
+        return "allowed"
+    return "none"
 
-    Called when an account is created without an explicit group (service
-    accounts, demoted super-admins) so the "every user has a group" rule holds.
+
+async def personal_overrides(tenant_id: str = "default") -> List[Dict[str, object]]:
+    """Personal rules that reverse the outcome of the user's groups.
+
+    A personal ``allow`` on an item the groups deny, or a personal ``deny``
+    on an item the groups allow. One entry per (user, item): ``user``,
+    ``resource_type``, ``resource_id``, ``personal`` (``allow``/``deny``),
+    ``groups_state`` and the group names behind it (``allowed_by`` /
+    ``denied_by``). Shown as "Eccezioni personali" on the Groups tab.
+    """
+    personal = await _personal_by_user(tenant_id)
+    if not personal:
+        return []
+    groups, allow, deny, users_of = await _group_index(tenant_id)
+    async with get_async_session_maker()() as session:
+        user_rows = await _user_rows(session, personal)
+    out: List[Dict[str, object]] = []
+    for uid in sorted(
+        personal, key=lambda u: (user_rows[u].identifier or "") if u in user_rows else u
+    ):
+        if uid not in user_rows:
+            continue
+        gids = users_of.get(uid, set())
+        for (rt, rid), action in sorted(personal[uid].items()):
+            state = group_state((rt, rid), gids, allow, deny)
+            reverses = (action == ACTION_ALLOW and state == "denied") or (
+                action == ACTION_DENY and state == "allowed"
+            )
+            if not reverses:
+                continue
+            out.append(
+                {
+                    "user": _user_out(user_rows[uid]),
+                    "resource_type": rt,
+                    "resource_id": rid,
+                    "personal": action,
+                    "groups_state": state,
+                    "allowed_by": sorted(
+                        groups[g].name for g in gids & allow.get((rt, rid), set())
+                    ),
+                    "denied_by": sorted(
+                        groups[g].name for g in gids & deny.get((rt, rid), set())
+                    ),
+                }
+            )
+    return out
+
+
+async def add_to_default_group(
+    user_id: str, tenant_id: str = "default"
+) -> Optional[str]:
+    """Put a new account in the tenant's default group, if the admin set one.
+
+    No-op (returns ``None``) when there is no default group or the user is
+    already in some group. Called when a person is created without an
+    explicit group list. Returns the group id joined.
     """
     async with get_async_session_maker()() as session:
         has_group = (
@@ -749,8 +915,10 @@ async def add_to_default_group(user_id: str, tenant_id: str = "default") -> None
             )
         ).first()
         if has_group:
-            return
+            return None
         gid = await default_group_id_in(session, tenant_id)
+        if gid is None:
+            return None
         session.add(
             UserGroupMember(
                 group_id=gid, user_id=user_id, tenant_id=tenant_id, added_by="system"
@@ -758,10 +926,11 @@ async def add_to_default_group(user_id: str, tenant_id: str = "default") -> None
         )
         await session.commit()
     invalidate_principal(user_id)
+    return gid
 
 
 async def remove_from_all_groups(user_id: str) -> None:
-    """Drop every membership of a user (promotion to super-admin)."""
+    """Drop every membership of a user."""
     async with get_async_session_maker()() as session:
         await session.execute(
             delete(UserGroupMember).where(UserGroupMember.user_id == user_id)
@@ -770,7 +939,18 @@ async def remove_from_all_groups(user_id: str) -> None:
     invalidate_principal(user_id)
 
 
-async def delete_user_access(user_id: str) -> None:
-    """Remove a deleted user's memberships (explicit cleanup: FK cascades are
-    not enforced on patched SQLite databases)."""
+async def clear_user_access(user_id: str) -> None:
+    """Drop every membership and personal rule of a user.
+
+    Called on promotion to super-admin (rules no longer apply; a later
+    demotion starts from nothing, like a new user without groups) and on
+    service-account creation.
+    """
     await remove_from_all_groups(user_id)
+    await clear_user_rules(user_id)
+
+
+async def delete_user_access(user_id: str) -> None:
+    """Remove a deleted user's memberships and personal rules (explicit
+    cleanup: FK cascades are not enforced on patched SQLite databases)."""
+    await clear_user_access(user_id)

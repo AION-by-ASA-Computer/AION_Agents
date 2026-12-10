@@ -1,18 +1,18 @@
 "use client";
 
 /**
- * Member picker of a user group: searchable checklist of every account
- * (people and service accounts). Selected members are listed first.
- * Super-admins are never in a group (they have full access), so they are not
- * offered. Every other account must keep at least one group: the backend
- * refuses (409 `group_required`) a removal that would leave someone without.
+ * Member picker of a user group: searchable checklist of every person.
+ * Selected members are listed first. Super-admins (full access) and service
+ * accounts (every chat feature, no admin panel) are never in a group, so they
+ * are not offered (the backend refuses them anyway). Groups are optional: a
+ * user removed from their last group keeps only their personal rules.
  *
  * Collects the full member list; the Groups page persists it with
  * `PUT /admin/groups/{id}/members` (replace semantics).
  */
 
 import { useMemo, useState } from "react";
-import { Bot, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Dialog } from "@/components/profiles/Dialog";
 import { SearchField } from "@/components/ui/SearchField";
@@ -58,8 +58,8 @@ export function GroupMembersDialog({
   const ordered = useMemo(() => {
     const label = (a: AccountOption) => (a.display_name || a.identifier).toLowerCase();
     const isInitial = new Set(initial);
-    // Super-admins cannot be members (409 `superadmin_no_groups`).
-    return accounts.filter((a) => !a.roles?.includes("admin")).sort((a, b) => Number(isInitial.has(b.id)) - Number(isInitial.has(a.id)) || label(a).localeCompare(label(b)));
+    // Super-admins and service accounts cannot be members (`superadmin_no_groups` / `service_account_no_rules`).
+    return accounts.filter((a) => !a.roles?.includes("admin") && a.account_type !== "service").sort((a, b) => Number(isInitial.has(b.id)) - Number(isInitial.has(a.id)) || label(a).localeCompare(label(b)));
   }, [accounts, initial]);
 
   const q = query.trim().toLowerCase();
@@ -80,7 +80,6 @@ export function GroupMembersDialog({
                   <input type="checkbox" checked={on} disabled={readOnly} onChange={() => toggle(a.id)} className="focus-ring h-4 w-4 shrink-0 accent-foreground" />
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-1.5 truncate text-sm font-medium">
-                      {a.account_type === "service" && <Bot className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-label={t(`${k}.members.service`)} />}
                       {a.display_name || a.identifier}
                     </span>
                     <span className="block truncate font-mono text-xs text-muted-foreground">{a.email || a.identifier}</span>

@@ -1173,6 +1173,10 @@ export function ChatWorkspace({
   // Stati e logica per i nuovi menù popover "+", "Profilo", "Thinking" e "Agent Mode"
   const [isPlusOpen, setIsPlusOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
+  // The profile menu opens above the composer, except when the composer sits
+  // near the top of the viewport (project home, empty chat) and the menu would
+  // be cut off: then it opens below. Decided at open time from the trigger.
+  const [profileMenuBelow, setProfileMenuBelow] = useState(false);
   const [profileSearchQuery, setProfileSearchQuery] = useState("");
   const [isAgentModeOpen, setIsAgentModeOpen] = useState(false);
 
@@ -4446,6 +4450,14 @@ export function ChatWorkspace({
         <button
           type="button"
           onClick={() => {
+            const rect = profileMenuRef.current?.getBoundingClientRect();
+            if (rect) {
+              // ~28rem is the menu's full height (header, search, list, footer).
+              const needed = 28 * 16;
+              const above = rect.top;
+              const below = window.innerHeight - rect.bottom;
+              setProfileMenuBelow(above < needed && below > above);
+            }
             setIsProfileOpen((prev) => !prev);
             setIsPlusOpen(false);
             closePlusSubMenus();
@@ -4467,7 +4479,12 @@ export function ChatWorkspace({
         </button>
 
         {isProfileOpen && (
-          <div className="absolute bottom-full left-0 z-50 mb-2 w-[min(100vw-2rem,32rem)] rounded-2xl border border-border bg-popover p-2.5 text-popover-foreground shadow-2xl ring-1 ring-border/50 animate-in fade-in-0 zoom-in-95 slide-in-from-bottom-2 duration-200">
+          <div
+            className={cn(
+              "absolute left-0 z-50 w-[min(100vw-2rem,32rem)] rounded-2xl border border-border bg-popover p-2.5 text-popover-foreground shadow-2xl ring-1 ring-border/50 animate-in fade-in-0 zoom-in-95 duration-200",
+              profileMenuBelow ? "top-full mt-2 slide-in-from-top-2" : "bottom-full mb-2 slide-in-from-bottom-2",
+            )}
+          >
             <div className="flex items-center justify-between border-b border-border/40 pb-2 px-1">
               <div className="text-[0.714em] font-bold uppercase tracking-wider text-muted-foreground">
                 {t("chat.profile.select")}
@@ -5632,8 +5649,11 @@ export function ChatWorkspace({
 
   if (launcher) {
     // Only the composer: the project page around it is the host.
+    // `relative z-30`: the composer's blurred shell is its own stacking
+    // context, so its menus (profile picker opening downward) would otherwise
+    // paint under the chat list that follows it on the project page.
     return (
-      <div className="w-full">
+      <div className="relative z-30 w-full">
         {renderComposer()}
         {launchingText ? (
           // Row opens smoothly (no jump of the chat list below), the bubble

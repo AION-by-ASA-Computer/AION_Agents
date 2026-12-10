@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from src.api.auth.api_key_view import (
+    api_keys_enabled,
     check_new_key_allowed,
     key_policy,
     serialize_key,
@@ -61,8 +62,9 @@ async def list_my_api_keys(auth: ChatAuthIdentity = Depends(_me)):
         user = await _load_user(session, auth.user_row_id)
         rows = await api_keys_db.list_user_keys(session, user.id)
         active = await api_keys_db.count_active(session, user.id)
+        enabled = await api_keys_enabled(user)
     return {
-        "policy": key_policy(user, active),
+        "policy": key_policy(user, active, enabled=enabled),
         "keys": [serialize_key(r, now) for r in rows],
     }
 
@@ -75,7 +77,12 @@ async def create_my_api_key(
     async with get_async_session_maker()() as session:
         user = await _load_user(session, auth.user_row_id)
         active = await api_keys_db.count_active(session, user.id)
-        check_new_key_allowed(user, expires_in_days=body.expires_in_days, active=active)
+        check_new_key_allowed(
+            user,
+            enabled=await api_keys_enabled(user),
+            expires_in_days=body.expires_in_days,
+            active=active,
+        )
         row, full_key = await api_keys_db.create_user_key(
             session,
             user,

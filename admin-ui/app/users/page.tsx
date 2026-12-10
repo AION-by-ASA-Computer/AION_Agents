@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { KeyRound, Loader2, Mail, MailWarning, Pencil, Plus, RectangleEllipsis, ShieldCheck, Trash2, TriangleAlert, UserCog, UserRound, UsersRound } from "lucide-react";
+import { KeyRound, Loader2, Mail, MailWarning, Pencil, Plus, RectangleEllipsis, ShieldCheck, Star, Trash2, TriangleAlert, UserCog, UserRound, UsersRound } from "lucide-react";
 import { apiBase } from "@/lib/api";
 import { apiFetch } from "@/lib/api/headers";
 import { cn } from "@/lib/cn";
@@ -13,8 +13,6 @@ import { Dialog } from "@/components/profiles/Dialog";
 import { dangerBtn, ghostBtn, inputCls, outlineBtn, solidBtn } from "@/components/ui/classes";
 import { SearchField } from "@/components/ui/SearchField";
 import { Tag } from "@/components/ui/Tag";
-import { Select } from "@/components/ui/Select";
-import { Switch } from "@/components/settings/ui";
 import { ColumnFilter, type ColumnFilterLabels } from "@/components/ui/ColumnFilter";
 import { DeleteDialog } from "@/components/ui/ConfirmDialogs";
 import { SsoMigrationPanel } from "@/components/sso/SsoMigrationPanel";
@@ -27,7 +25,8 @@ import { GroupsPanel } from "@/components/groups/GroupsPanel";
 import { useAdminAccess, useCanWrite, useIsSuperadmin } from "@/lib/auth/admin-access";
 import { fetchAuthStatus } from "@/lib/auth/status";
 import { GroupPicker } from "@/components/groups/GroupPicker";
-import { EMPTY_CATALOG, fetchCatalog, groupErrorMessage, type Catalog, type Group } from "@/components/groups/shared";
+import { RulesTabs } from "@/components/groups/RulesTabs";
+import { EMPTY_CATALOG, fetchCatalog, groupErrorMessage, RESOURCE_TYPES, rulesPayload, type Catalog, type Group, type GroupRules, type ResourceType, type RuleState, type StoredRule } from "@/components/groups/shared";
 
 const k = "admin_users";
 /** Columns: user, groups, email, sign-in, [migration], [security], actions (key: migration/security shown). */
@@ -63,7 +62,8 @@ interface UserRow {
   roles?: string[];
   /** Groups the user belongs to (access control), in membership order. */
   groups?: { id: string; name: string }[];
-  can_create_api_keys?: boolean;
+  /** Personal rules of the user (they win over the groups). */
+  personal_rule_count?: number;
   max_api_keys?: number;
   api_key_max_ttl_days?: number;
   api_keys_active?: number;
@@ -92,9 +92,13 @@ type FormValues = {
   displayName: string;
   email: string;
   admin: boolean;
-  /** Groups of a new user (required unless super-admin); ignored on edit. */
-  groupIds: string[];
-  can_create_api_keys: boolean;
+  /**
+   * Groups of a new user; ignored on edit. `null` = let the backend use the
+   * default group (caller without the "groups" permission), `[]` = no group.
+   */
+  groupIds: string[] | null;
+  /** Personal rules of a new user (`{type: {allow, deny}}`), only the edited types. */
+  rules?: Record<string, StoredRule | null>;
   max_api_keys: number;
   api_key_max_ttl_days: number;
 };
@@ -162,7 +166,8 @@ function UserStatusTags({ user: u, t }: { user: UserRow; t: T }) {
         {t(`${k}.badge.link_${u.setup_link_purpose === "reset" ? "reset" : "invite"}`)}
       </Tag>,
     );
-  if (u.can_create_api_keys) {
+  // Whether keys may be created is a permission ("API key" in Autorizzazioni); the row shows the keys in use.
+  if ((u.api_keys_active ?? 0) > 0) {
     const vars = { active: u.api_keys_active ?? 0, max: u.max_api_keys ?? API_KEYS_LIMIT.default };
     tags.push(
       <Tag key="keys" icon={KeyRound} title={t(`${k}.form.api_keys.badge_title`, vars)} className="tabular-nums">
@@ -176,19 +181,21 @@ function UserStatusTags({ user: u, t }: { user: UserRow; t: T }) {
 /**
  * "Groups" column of a user row: super-admins get a role tag (they are in no
  * group), everyone else their groups, the first `MAX_GROUP_TAGS` as chips and
- * the rest folded into "+N" with the full list in its tooltip.
+ * the rest folded into "+N" with the full list in its tooltip, then a
+ * "N personali" tag when the user has personal rules (they win over the groups).
  */
 function UserGroupTags({ user: u, admin, t }: { user: UserRow; admin: boolean; t: T }) {
   const groups = u.groups ?? [];
   const shown = groups.slice(0, MAX_GROUP_TAGS);
   const rest = groups.slice(MAX_GROUP_TAGS);
+  const personal = u.personal_rule_count ?? 0;
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-1" aria-label={t(`${k}.groups_aria`)}>
       {admin ? (
         <Tag tone="role" icon={ShieldCheck} title={t(`${k}.badge.admin_hint`)}>
           {t(`${k}.badge.admin`)}
         </Tag>
-      ) : groups.length === 0 ? (
+      ) : groups.length === 0 && personal === 0 ? (
         <span className="hidden text-sm text-muted-foreground md:inline">—</span>
       ) : (
         <>
@@ -200,6 +207,11 @@ function UserGroupTags({ user: u, admin, t }: { user: UserRow; admin: boolean; t
           {rest.length > 0 && (
             <Tag tone="neutral" title={rest.map((g) => g.name).join(", ")} className="tabular-nums">
               +{rest.length}
+            </Tag>
+          )}
+          {personal > 0 && (
+            <Tag tone="role" icon={UserRound} title={t(`${k}.badge.personal_rules_hint`)} className="tabular-nums">
+              {t(`${k}.badge.personal_rules_${personal === 1 ? "one" : "other"}`, { count: personal })}
             </Tag>
           )}
         </>
@@ -265,7 +277,7 @@ function NumberField({
   value: string;
   onChange: (v: string) => void;
   range: { min: number; max: number };
-  disabled: boolean;
+  disabled?: boolean;
   t: T;
 }) {
   const invalid = !disabled && parseInRange(value, range) === null;
@@ -295,51 +307,25 @@ function NumberField({
   );
 }
 
-/** Whether the user may create their own API keys in chat-ui, how many and for how long. */
-function ApiKeyPolicy({
-  enabled,
-  onEnabled,
-  maxKeys,
-  onMaxKeys,
-  maxDays,
-  onMaxDays,
-  revoking,
-  activeKeys,
-  t,
-}: {
-  enabled: boolean;
-  onEnabled: (v: boolean) => void;
-  maxKeys: string;
-  onMaxKeys: (v: string) => void;
-  maxDays: string;
-  onMaxDays: (v: string) => void;
-  revoking: boolean;
-  activeKeys: number;
-  t: T;
-}) {
+/**
+ * Limits of the API keys the user may create in chat-ui: how many and for how
+ * long. Whether they may create any is a permission ("API key" in the
+ * Autorizzazioni tab of groups and personal rules), not a setting here.
+ */
+function ApiKeyPolicy({ maxKeys, onMaxKeys, maxDays, onMaxDays, t }: { maxKeys: string; onMaxKeys: (v: string) => void; maxDays: string; onMaxDays: (v: string) => void; t: T }) {
   return (
     <fieldset className="flex flex-col gap-4">
       <legend className="sr-only">{t(`${k}.form.api_keys.title`)}</legend>
       <div>
-        <p className="text-sm font-medium">{t(`${k}.form.api_keys.title`)}</p>
+        <p className="flex items-center gap-1.5 text-sm font-medium">
+          <KeyRound className="h-3.5 w-3.5 text-muted-foreground" aria-hidden />
+          {t(`${k}.form.api_keys.title`)}
+        </p>
         <p className="mt-0.5 text-xs text-muted-foreground">{t(`${k}.form.api_keys.description`)}</p>
       </div>
-      <div className="flex items-center gap-4">
-        <div className="min-w-0 flex-1">
-          <p className="text-sm">{t(`${k}.form.api_keys.enable`)}</p>
-          <p className="mt-0.5 text-xs text-muted-foreground">{t(`${k}.form.api_keys.enable_description`)}</p>
-        </div>
-        <Switch checked={enabled} onChange={onEnabled} label={t(`${k}.form.api_keys.enable`)} />
-      </div>
-      {revoking && (
-        <p role="alert" className="flex items-start gap-2 rounded-xl bg-warning/10 px-3 py-2 text-xs text-warning">
-          <TriangleAlert className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
-          {activeKeys > 0 ? t(`${k}.form.api_keys.revoke_warning`, { count: activeKeys }) : t(`${k}.form.api_keys.revoke_warning_none`)}
-        </p>
-      )}
       <div className="grid gap-4 sm:grid-cols-2">
-        <NumberField id="user-form-api-keys-max" label={t(`${k}.form.api_keys.max_keys`)} value={maxKeys} onChange={onMaxKeys} range={API_KEYS_LIMIT} disabled={!enabled} t={t} />
-        <NumberField id="user-form-api-keys-days" label={t(`${k}.form.api_keys.max_days`)} value={maxDays} onChange={onMaxDays} range={API_KEY_DAYS} disabled={!enabled} t={t} />
+        <NumberField id="user-form-api-keys-max" label={t(`${k}.form.api_keys.max_keys`)} value={maxKeys} onChange={onMaxKeys} range={API_KEYS_LIMIT} t={t} />
+        <NumberField id="user-form-api-keys-days" label={t(`${k}.form.api_keys.max_days`)} value={maxDays} onChange={onMaxDays} range={API_KEY_DAYS} t={t} />
       </div>
     </fieldset>
   );
@@ -418,7 +404,6 @@ function PasswordAccess({ user, busy, smtpMissing, t, onSendLink }: { user: User
 
 function UserFormDialog({
   user,
-  groups,
   busy,
   linkBusy,
   smtpMissing,
@@ -429,8 +414,6 @@ function UserFormDialog({
   onClose,
 }: {
   user: UserRow | null;
-  /** Every group of the tenant: a new non-super-admin user needs at least one. */
-  groups: Group[];
   busy: boolean;
   linkBusy: boolean;
   smtpMissing: boolean;
@@ -449,16 +432,9 @@ function UserFormDialog({
   // Until the admin types a username, keep suggesting one from the name.
   const [identifierTouched, setIdentifierTouched] = useState(editing);
   const [admin, setAdmin] = useState(!!user && isAdmin(user));
-  // Groups of a new user (they carry all permissions). Existing users change
-  // groups from the "Access" dialog instead.
-  // Default: the system group ("Nuovi utenti") until the admin changes the selection.
-  const [pickedGroupIds, setGroupIds] = useState<string[] | null>(null);
-  const systemGroupId = groups.find((g) => g.is_system)?.id;
-  const groupIds = pickedGroupIds ?? (systemGroupId ? [systemGroupId] : []);
-  const needsGroups = !editing && !admin;
+  // Groups and personal permissions are edited from the "Access" dialog.
   const initialMaxKeys = user?.max_api_keys ?? API_KEYS_LIMIT.default;
   const initialMaxDays = user?.api_key_max_ttl_days ?? API_KEY_DAYS.default;
-  const [apiKeysEnabled, setApiKeysEnabled] = useState(!!user?.can_create_api_keys);
   const [maxKeys, setMaxKeys] = useState(String(initialMaxKeys));
   const [maxDays, setMaxDays] = useState(String(initialMaxDays));
 
@@ -467,10 +443,8 @@ function UserFormDialog({
   const emailOk = editing || smtpMissing ? !email.trim() || looksLikeEmail(email) : looksLikeEmail(email);
   const maxKeysValue = parseInRange(maxKeys, API_KEYS_LIMIT);
   const maxDaysValue = parseInRange(maxDays, API_KEY_DAYS);
-  // The limits only matter while the switch is on; when off, unparseable edits fall back to the stored values.
-  const apiKeysOk = !apiKeysEnabled || (maxKeysValue !== null && maxDaysValue !== null);
-  const revokingKeys = editing && !!user.can_create_api_keys && !apiKeysEnabled;
-  const canSubmit = !busy && !!ident.trim() && emailOk && apiKeysOk && (!needsGroups || groupIds.length > 0);
+  const apiKeysOk = maxKeysValue !== null && maxDaysValue !== null;
+  const canSubmit = !busy && !!ident.trim() && emailOk && apiKeysOk;
 
   return (
     <Dialog title={t(`${k}.form.${editing ? "title_edit" : "title_new"}`)} closeLabel={t(`${k}.form.cancel`)} onClose={onClose} className="max-w-xl">
@@ -484,8 +458,7 @@ function UserFormDialog({
             displayName: displayName.trim(),
             email: email.trim(),
             admin,
-            groupIds: needsGroups ? groupIds : [],
-            can_create_api_keys: apiKeysEnabled,
+            groupIds: null,
             max_api_keys: maxKeysValue ?? initialMaxKeys,
             api_key_max_ttl_days: maxDaysValue ?? initialMaxDays,
           };
@@ -569,29 +542,10 @@ function UserFormDialog({
           </div>
         )}
 
-        {/* Super-admins are in no group; every other new account needs one. */}
-        {needsGroups && (
-          <div className="mt-6 flex flex-col gap-2 border-t border-border/60 pt-5">
-            <span id="user-form-groups" className="text-sm font-medium">
-              {t(`${k}.form.groups`)}
-            </span>
-            <GroupPicker groups={groups} value={groupIds} onChange={setGroupIds} labelledBy="user-form-groups" t={t} />
-            <span className="text-xs text-muted-foreground">{t(`${k}.form.groups_hint`)}</span>
-          </div>
-        )}
+        {admin && editing && !isAdmin(user) && <p className="mt-3 rounded-xl bg-warning/10 px-3 py-2 text-xs text-warning">{t(`${k}.form.promote_clears`)}</p>}
 
         <div className="mt-6 border-t border-border/60 pt-5">
-          <ApiKeyPolicy
-            enabled={apiKeysEnabled}
-            onEnabled={setApiKeysEnabled}
-            maxKeys={maxKeys}
-            onMaxKeys={setMaxKeys}
-            maxDays={maxDays}
-            onMaxDays={setMaxDays}
-            revoking={revokingKeys}
-            activeKeys={user?.api_keys_active ?? 0}
-            t={t}
-          />
+          <ApiKeyPolicy maxKeys={maxKeys} onMaxKeys={setMaxKeys} maxDays={maxDays} onMaxDays={setMaxDays} t={t} />
         </div>
 
         <div className="mt-7 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
@@ -608,20 +562,26 @@ function UserFormDialog({
   );
 }
 
+/** An empty personal-rules state (every object "Eredita"). */
+const emptyRules = (): GroupRules => Object.fromEntries(RESOURCE_TYPES.map((rt) => [rt, {}])) as unknown as GroupRules;
+
 /**
- * Two-step "Nuovo utente" dialog (creation only; editing uses `UserFormDialog`).
+ * "Nuovo utente" wizard (creation only; editing uses `UserFormDialog`).
  *
- * Step 1 "Dati": name, email, username and, for super-admins only, the role
- * (Utente / Amministratore). Step 2 "Permessi": the group the user belongs to
- * (single choice from a drop-down: every permission comes from groups) and
- * the personal API key policy. Super-admins belong to no group, so step 2
- * only shows the API keys for them. Choosing the group needs the "groups"
- * permission (Phase 6): without it the picker is replaced by a note and the
- * backend puts the user in the system group "Nuovi utenti". Kept short on purpose: admins are not
- * always technical people. Submits the same `FormValues` as the edit form.
+ * 1 "Dati": name, email, username and, for super-admins only, the role.
+ * 2 "Gruppi": optional groups as chips, the default group (star) preselected,
+ *   plus the API key limits.
+ * 3 "Permessi": optional personal permissions (Vietato / Eredita / Concesso per
+ *   object, `RulesTabs` in "inherit" mode); they win over the groups.
+ * Super-admins have no groups and no rules, and choosing groups or personal
+ * permissions needs the "groups" permission: in those cases the wizard has two
+ * steps and the second holds a note and the API key limits (without the
+ * permission the backend puts the user in the default group, if any).
+ * Submits the same `FormValues` as the edit form, plus `rules`.
  */
 function NewUserDialog({
   groups,
+  catalog,
   busy,
   smtpMissing,
   canSetAdmin,
@@ -630,31 +590,34 @@ function NewUserDialog({
   onSubmit,
   onClose,
 }: {
-  /** Every group of the tenant (the system group "Nuovi utenti" included). */
+  /** Every group of the tenant. */
   groups: Group[];
+  /** Objects of the permission editor (`GET /admin/access/catalog`). */
+  catalog: Catalog;
   busy: boolean;
   smtpMissing: boolean;
   /** Only super-admins create super-admins. */
   canSetAdmin: boolean;
-  /** Super-admin or "groups" permission: may pick the group (else "Nuovi utenti"). */
+  /** Super-admin or "groups" permission: may pick groups and personal permissions. */
   canAssignGroups: boolean;
   t: T;
   onSubmit: (v: FormValues) => Promise<boolean>;
   onClose: () => void;
 }) {
-  const [step, setStep] = useState<1 | 2>(1);
+  const [step, setStep] = useState(0);
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [identifier, setIdentifier] = useState("");
   // Until the admin types a username, keep suggesting one from the name.
   const [identifierTouched, setIdentifierTouched] = useState(false);
   const [admin, setAdmin] = useState(false);
-  // Group of the new user: the system group ("Nuovi utenti") until the admin
-  // picks another one, so a forgotten choice still lands in the default group.
-  // Derived (not initial state) because `groups` may arrive after the dialog opens.
-  const [pickedGroupId, setGroupId] = useState<string | null>(null);
-  const groupId = pickedGroupId ?? groups.find((g) => g.is_system)?.id ?? "";
-  const [apiKeysEnabled, setApiKeysEnabled] = useState(false);
+  // Groups: the default group until the admin changes the selection. Derived
+  // (not initial state) because `groups` may arrive after the dialog opens.
+  const [pickedGroupIds, setGroupIds] = useState<string[] | null>(null);
+  const defaultGroup = groups.find((g) => g.is_default);
+  const groupIds = pickedGroupIds ?? (defaultGroup ? [defaultGroup.id] : []);
+  const [rules, setRules] = useState<GroupRules>(emptyRules);
+  const [edited, setEdited] = useState<Set<ResourceType>>(new Set());
   const [maxKeys, setMaxKeys] = useState(String(API_KEYS_LIMIT.default));
   const [maxDays, setMaxDays] = useState(String(API_KEY_DAYS.default));
 
@@ -664,20 +627,44 @@ function NewUserDialog({
   const stepOneOk = !!ident.trim() && emailOk;
   const maxKeysValue = parseInRange(maxKeys, API_KEYS_LIMIT);
   const maxDaysValue = parseInRange(maxDays, API_KEY_DAYS);
-  const apiKeysOk = !apiKeysEnabled || (maxKeysValue !== null && maxDaysValue !== null);
-  const canSubmit = !busy && stepOneOk && apiKeysOk && (admin || !canAssignGroups || !!groupId);
+  const apiKeysOk = maxKeysValue !== null && maxDaysValue !== null;
+  const canSubmit = !busy && stepOneOk && apiKeysOk;
 
-  const steps = [t(`${k}.wizard.step_info`), t(`${k}.wizard.step_permissions`)];
+  // Groups and personal permissions only for normal users, by a caller allowed to set them.
+  const full = !admin && canAssignGroups;
+  const steps = full ? ["info", "groups", "rules"] : ["info", "access"];
+  const current = steps[Math.min(step, steps.length - 1)];
+  const last = step >= steps.length - 1;
+  const personalCount = RESOURCE_TYPES.reduce((n, rt) => n + Object.keys(rules[rt]).length, 0);
+
+  /** Applies one row change or a bulk action of the permission editor. */
+  const setStates = (rt: ResourceType, ids: string[], state: RuleState) => {
+    setRules((r) => {
+      const next = { ...r[rt] };
+      for (const id of ids) {
+        if (state === "none") delete next[id];
+        else next[id] = state;
+      }
+      return { ...r, [rt]: next };
+    });
+    setEdited((s) => new Set(s).add(rt));
+  };
+
+  const groupsNote = (
+    <p className="rounded-xl bg-secondary/60 px-3 py-2 text-sm text-muted-foreground">
+      {admin ? t(`${k}.wizard.admin_no_group`) : defaultGroup ? t(`${k}.wizard.default_group_note`, { name: defaultGroup.name }) : t(`${k}.wizard.no_default_note`)}
+    </p>
+  );
 
   return (
-    <Dialog title={t(`${k}.form.title_new`)} closeLabel={t(`${k}.form.cancel`)} onClose={onClose} className="max-w-lg">
+    <Dialog title={t(`${k}.form.title_new`)} closeLabel={t(`${k}.form.cancel`)} onClose={onClose} className={current === "rules" ? "max-w-4xl" : "max-w-lg"} fill={current === "rules"}>
       <form
-        className="flex flex-col"
+        className="flex min-h-0 flex-1 flex-col"
         onSubmit={async (e) => {
           e.preventDefault();
-          // Enter on step 1 moves on instead of creating the user.
-          if (step === 1) {
-            if (stepOneOk) setStep(2);
+          // Enter on an intermediate step moves on instead of creating the user.
+          if (!last) {
+            if (stepOneOk && (current !== "groups" || apiKeysOk)) setStep(step + 1);
             return;
           }
           if (!canSubmit) return;
@@ -686,38 +673,37 @@ function NewUserDialog({
             displayName: displayName.trim(),
             email: email.trim(),
             admin,
-            // Empty without the "groups" permission: the backend uses "Nuovi utenti".
-            groupIds: admin || !canAssignGroups ? [] : [groupId],
-            can_create_api_keys: apiKeysEnabled,
+            // null: the backend picks the default group (no "groups" permission).
+            groupIds: admin ? [] : full ? groupIds : null,
+            rules: full && edited.size ? rulesPayload(rules, edited, catalog) : undefined,
             max_api_keys: maxKeysValue ?? API_KEYS_LIMIT.default,
             api_key_max_ttl_days: maxDaysValue ?? API_KEY_DAYS.default,
           });
         }}
       >
-        {/* Step indicator: "1 Dati — 2 Permessi". */}
-        <ol className="mb-6 flex items-center gap-2 text-xs font-medium">
-          {steps.map((label, i) => {
-            const n = i + 1;
-            const on = step === n;
+        {/* Step indicator: "1 Dati — 2 Gruppi — 3 Permessi". */}
+        <ol className="mb-6 flex shrink-0 flex-wrap items-center gap-2 text-xs font-medium">
+          {steps.map((id, i) => {
+            const on = step === i;
             return (
-              <li key={label} className="flex items-center gap-2">
+              <li key={id} className="flex items-center gap-2">
                 {i > 0 && <span aria-hidden className="h-px w-6 bg-border" />}
                 <span
                   className={cn(
                     "inline-flex h-5 w-5 items-center justify-center rounded-full text-[11px]",
-                    on ? "bg-foreground text-background" : step > n ? "bg-secondary text-foreground" : "bg-secondary text-muted-foreground",
+                    on ? "bg-foreground text-background" : step > i ? "bg-secondary text-foreground" : "bg-secondary text-muted-foreground",
                   )}
                   aria-current={on ? "step" : undefined}
                 >
-                  {n}
+                  {i + 1}
                 </span>
-                <span className={on ? "text-foreground" : "text-muted-foreground"}>{label}</span>
+                <span className={on ? "text-foreground" : "text-muted-foreground"}>{t(`${k}.wizard.step_${id}`)}</span>
               </li>
             );
           })}
         </ol>
 
-        {step === 1 ? (
+        {current === "info" && (
           <div className="flex flex-col gap-4">
             <Field label={t(`${k}.wizard.name`)} htmlFor="new-user-name" optional t={t}>
               <input
@@ -761,45 +747,57 @@ function NewUserDialog({
             </Field>
             {canSetAdmin && <RolePicker admin={admin} onChange={setAdmin} t={t} />}
           </div>
-        ) : (
+        )}
+
+        {current === "groups" && (
           <div className="flex flex-col gap-6">
-            {admin ? (
-              <p className="rounded-xl bg-secondary/60 px-3 py-2 text-sm text-muted-foreground">{t(`${k}.wizard.admin_no_group`)}</p>
-            ) : !canAssignGroups ? (
-              <p className="rounded-xl bg-secondary/60 px-3 py-2 text-sm text-muted-foreground">{t(`${k}.wizard.default_group_note`)}</p>
-            ) : (
-              <Field label={t(`${k}.wizard.group`)} htmlFor="new-user-group" t={t}>
-                <Select id="new-user-group" value={groupId} onChange={setGroupId} placeholder={t(`${k}.wizard.group_placeholder`)} options={groups.map((g) => ({ value: g.id, label: g.name }))} />
-              </Field>
-            )}
+            <div className="flex flex-col gap-2">
+              <span id="new-user-groups" className="text-sm font-medium">
+                {t(`${k}.form.groups`)} <span className="font-normal text-muted-foreground">{t(`${k}.form.optional`)}</span>
+              </span>
+              <GroupPicker groups={groups} value={groupIds} onChange={setGroupIds} labelledBy="new-user-groups" t={t} />
+              <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                {defaultGroup && <Star className="h-3 w-3 fill-warning text-warning" aria-hidden />}
+                {t(`${k}.form.${defaultGroup ? "groups_hint_default" : "groups_hint"}`)}
+              </span>
+            </div>
             <div className="border-t border-border/60 pt-5">
-              <ApiKeyPolicy
-                enabled={apiKeysEnabled}
-                onEnabled={setApiKeysEnabled}
-                maxKeys={maxKeys}
-                onMaxKeys={setMaxKeys}
-                maxDays={maxDays}
-                onMaxDays={setMaxDays}
-                revoking={false}
-                activeKeys={0}
-                t={t}
-              />
+              <ApiKeyPolicy maxKeys={maxKeys} onMaxKeys={setMaxKeys} maxDays={maxDays} onMaxDays={setMaxDays} t={t} />
             </div>
           </div>
         )}
 
-        <div className="mt-7 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          {step === 1 ? (
+        {current === "rules" && (
+          <div className="flex min-h-0 flex-1 flex-col gap-3">
+            <p className="max-w-[80ch] shrink-0 text-xs text-muted-foreground">{t(`${k}.wizard.rules_hint`)}</p>
+            <RulesTabs rules={rules} onSet={setStates} catalog={catalog} inherit t={t} />
+          </div>
+        )}
+
+        {current === "access" && (
+          <div className="flex flex-col gap-6">
+            {groupsNote}
+            <div className="border-t border-border/60 pt-5">
+              <ApiKeyPolicy maxKeys={maxKeys} onMaxKeys={setMaxKeys} maxDays={maxDays} onMaxDays={setMaxDays} t={t} />
+            </div>
+          </div>
+        )}
+
+        <div className="mt-7 flex shrink-0 flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-end">
+          {current === "rules" && personalCount > 0 && (
+            <span className="text-xs tabular-nums text-muted-foreground sm:mr-auto">{t(`${k}.wizard.rules_count_${personalCount === 1 ? "one" : "other"}`, { count: personalCount })}</span>
+          )}
+          {step === 0 ? (
             <button type="button" className={cn(ghostBtn, "justify-center")} onClick={onClose}>
               {t(`${k}.form.cancel`)}
             </button>
           ) : (
-            <button type="button" className={cn(ghostBtn, "justify-center")} onClick={() => setStep(1)} disabled={busy}>
+            <button type="button" className={cn(ghostBtn, "justify-center")} onClick={() => setStep(step - 1)} disabled={busy}>
               {t(`${k}.wizard.back`)}
             </button>
           )}
-          {step === 1 ? (
-            <button type="submit" className={cn(solidBtn, "justify-center")} disabled={!stepOneOk}>
+          {!last ? (
+            <button type="submit" className={cn(solidBtn, "justify-center")} disabled={!stepOneOk || (current === "groups" && !apiKeysOk)}>
               {t(`${k}.wizard.next`)}
             </button>
           ) : (
@@ -885,9 +883,11 @@ export default function UsersPage() {
   const [resetUser, setResetUser] = useState<UserRow | null>(null);
   // User whose groups / effective access are shown ("Access" dialog).
   const [accessUser, setAccessUser] = useState<UserRow | null>(null);
+  // Bumped after personal rules are saved, so the Groups tab reloads its exceptions.
+  const [rulesVersion, setRulesVersion] = useState(0);
   const [allGroups, setAllGroups] = useState<Group[]>([]);
 
-  // Group errors (group_required, group_not_found, superadmin_no_groups) get a plain explanation.
+  // Group and rule errors (group_not_found, superadmin_no_groups, service_account_no_rules) get a plain explanation.
   const fail = useCallback(
     (key: string, err: unknown) => setToast({ message: groupErrorMessage(t, err) ?? t(`${k}.toast.${key}`, { error: err instanceof Error ? err.message : String(err) }), variant: "error" }),
     [t],
@@ -1010,14 +1010,14 @@ export default function UsersPage() {
         display_name: v.displayName,
         email: v.email,
         roles,
-        can_create_api_keys: v.can_create_api_keys,
         max_api_keys: v.max_api_keys,
         api_key_max_ttl_days: v.api_key_max_ttl_days,
       };
       if (!editing) {
         payload.identifier = v.identifier;
-        // Required by the backend unless the new user is a super-admin.
-        if (!v.admin) payload.group_ids = v.groupIds;
+        // Omitted: the backend uses the default group. Super-admins get neither groups nor rules.
+        if (!v.admin && v.groupIds !== null) payload.group_ids = v.groupIds;
+        if (!v.admin && v.rules) payload.rules = v.rules;
       }
       const res = await apiFetch(editing ? `${apiBase()}/admin/users/${(formUser as UserRow).id}` : `${apiBase()}/admin/users`, {
         method: editing ? "PUT" : "POST",
@@ -1397,6 +1397,11 @@ export default function UsersPage() {
         {tab === "groups" && (
           <GroupsPanel
             onToast={setToast}
+            reloadKey={rulesVersion}
+            onOpenUser={(id) => {
+              const u = users.find((x) => x.id === id);
+              if (u) setAccessUser(u);
+            }}
             onChanged={() => {
               loadGroups();
               void loadUsers();
@@ -1437,6 +1442,7 @@ export default function UsersPage() {
       {formUser === "new" && canCreate && (
         <NewUserDialog
           groups={allGroups}
+          catalog={catalog}
           busy={saving}
           smtpMissing={smtpMissing}
           canSetAdmin={isSuper}
@@ -1450,7 +1456,6 @@ export default function UsersPage() {
       {formUser && formUser !== "new" && (
         <UserFormDialog
           user={users.find((u) => u.id === formUser.id) ?? formUser}
-          groups={allGroups}
           busy={saving}
           linkBusy={linkBusy === formUser.id}
           smtpMissing={smtpMissing}
@@ -1473,6 +1478,8 @@ export default function UsersPage() {
           onSaved={() => {
             setToast({ message: t(`${k}.toast.access_saved`), variant: "success" });
             void loadUsers();
+            // The Groups tab lists personal exceptions: let it reload them.
+            setRulesVersion((n) => n + 1);
           }}
           onError={(message) => fail("save_failed", new Error(message))}
           onClose={() => setAccessUser(null)}

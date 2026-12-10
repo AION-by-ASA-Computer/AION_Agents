@@ -6,15 +6,20 @@ Endpoints (``groups`` permission of the admin panel, see ``src/access/admin_area
   delete; ``/admin/groups/{id}/members``: replace members;
   ``/admin/groups/{id}/rules``: read / replace the group's rules.
 - ``/admin/users/{id}/groups``: read / replace a user's groups;
+  ``/admin/users/{id}/rules``: read / replace a user's personal rules;
   ``/admin/users/{id}/effective-access``: what the user can use and *why*.
-- ``/admin/access/catalog``: ids that can go in a rule, per resource type.
+- ``/admin/access/catalog``: ids that can go in a rule, per resource type;
+  ``/admin/access/conflicts``: group-vs-group contradictions;
+  ``/admin/access/overrides``: personal rules that reverse the groups.
 
-Permission model (``src/access/store.py``): rules belong to groups only; for
-each resource a group allows it, denies it or says nothing; a user can use a
+Permission model (``src/access/store.py``): rules exist for groups and for
+single users; for each resource a subject allows it, denies it or says
+nothing. A personal rule, when present, decides; otherwise a user can use a
 resource when one of their groups allows it and none denies it. Rules are
 ``{resource_type: {"allow": [ids], "deny": [ids]} | null}`` (``null`` clears
-the type). Every non-super-admin user belongs to at least one group;
-super-admins belong to none.
+the type). Groups are optional; at most one is the default group of new
+accounts. Super-admins and service accounts have neither groups nor
+personal rules.
 
 Writes are refused by ``src.access.escalation`` when a non-super-admin
 targets themself, a super-admin or a group containing either.
@@ -66,6 +71,8 @@ class GroupCreate(BaseModel):
     description: Optional[str] = Field(None, max_length=2000)
     # Members with the "groups" permission may edit this group (anti-escalation).
     members_can_edit: bool = False
+    # Default group of new accounts (moves the flag from any other group).
+    is_default: bool = False
 
 
 class GroupUpdate(BaseModel):
@@ -73,6 +80,7 @@ class GroupUpdate(BaseModel):
     name: Optional[str] = Field(None, min_length=1, max_length=128)
     description: Optional[str] = Field(None, max_length=2000)
     members_can_edit: Optional[bool] = None
+    is_default: Optional[bool] = None
 
 
 class MembersUpdate(BaseModel):
@@ -106,8 +114,8 @@ def _group_out(g: store.GroupInfo) -> Dict[str, Any]:
         "name": g.name,
         "description": g.description,
         "member_count": g.member_count,
-        # The default group "Nuovi utenti": cannot be deleted.
-        "is_system": g.is_system,
+        # New accounts join this group automatically (at most one per tenant).
+        "is_default": g.is_default,
         "members_can_edit": g.members_can_edit,
     }
 
@@ -150,14 +158,14 @@ def _validate_rules(
 
 
 def _membership_error(exc: Exception) -> HTTPException:
-    """HTTP error for the membership invariants of ``src.access.store``."""
+    """HTTP error for the accounts rules never apply to (``src.access.store``)."""
     if isinstance(exc, store.SuperadminNotAllowed):
         return HTTPException(
             409, detail={"code": "superadmin_no_groups", "user_ids": exc.user_ids}
         )
-    if isinstance(exc, store.GroupRequired):
+    if isinstance(exc, store.ServiceAccountNotAllowed):
         return HTTPException(
-            409, detail={"code": "group_required", "user_ids": exc.user_ids}
+            409, detail={"code": "service_account_no_rules", "user_ids": exc.user_ids}
         )
     raise exc
 
@@ -238,6 +246,7 @@ async def create_group(
             name=body.name,
             description=body.description,
             members_can_edit=body.members_can_edit,
+            is_default=body.is_default,
             tenant_id=_tenant_id(),
             actor=auth.identifier,
         )
@@ -245,7 +254,13 @@ async def create_group(
         raise HTTPException(422, detail={"code": "invalid_group_slug"}) from None
     except store.GroupSlugTaken:
         raise HTTPException(409, detail={"code": "group_slug_taken"}) from None
-    await _audit(auth, "group.create", "group", g.id, {"slug": g.slug, "name": g.name})
+    await _audit(
+        auth,
+        "group.create",
+        "group",
+        g.id,
+        {"slug": g.slug, "name": g.name, "is_default": g.is_default},
+    )
     return _group_out(g)
 
 
@@ -283,7 +298,8 @@ async def update_group(
     body: GroupUpdate,
     auth: ChatAuthIdentity = Depends(require_admin_role),
 ) -> Dict[str, Any]:
-    """Rename / re-describe a group (the default group keeps its slug)."""
+    """Rename / re-describe a group, change its flags. ``is_default: true``
+    moves the default flag here from any other group."""
     await escalation.ensure_can_manage_group(auth, group_id)
     try:
         g = await store.update_group(
@@ -292,6 +308,7 @@ async def update_group(
             name=body.name,
             description=body.description,
             members_can_edit=body.members_can_edit,
+            is_default=body.is_default,
             tenant_id=_tenant_id(),
         )
     except store.GroupNotFound:
@@ -300,8 +317,6 @@ async def update_group(
         raise HTTPException(422, detail={"code": "invalid_group_slug"}) from None
     except store.GroupSlugTaken:
         raise HTTPException(409, detail={"code": "group_slug_taken"}) from None
-    except store.SystemGroupProtected:
-        raise HTTPException(409, detail={"code": "system_group"}) from None
     await _audit(
         auth, "group.update", "group", g.id, body.model_dump(exclude_none=True)
     )
@@ -314,18 +329,22 @@ async def delete_group(
 ) -> Dict[str, Any]:
     """Delete a group: its members lose the group's rules immediately.
 
-    Refused (409) for the default group (``system_group``) and when some
-    members have no other group (``group_required`` with their ids).
+    Members keep their personal rules and other groups and may be left with
+    no group (allowed). Deleting the default group leaves none.
     """
     await escalation.ensure_can_manage_group(auth, group_id)
     g = await _group_or_404(group_id)
     try:
-        await store.delete_group(group_id, _tenant_id())
-    except store.SystemGroupProtected:
-        raise HTTPException(409, detail={"code": "system_group"}) from None
-    except store.GroupRequired as e:
-        raise _membership_error(e) from None
-    await _audit(auth, "group.delete", "group", group_id, {"slug": g.slug})
+        members = await store.delete_group(group_id, _tenant_id())
+    except store.GroupNotFound:
+        raise HTTPException(404, detail={"code": "group_not_found"}) from None
+    await _audit(
+        auth,
+        "group.delete",
+        "group",
+        group_id,
+        {"slug": g.slug, "was_default": g.is_default, "members": members},
+    )
     return {"status": "success"}
 
 
@@ -337,8 +356,8 @@ async def set_group_members(
 ) -> Dict[str, Any]:
     """Replace the members of a group (``users.id`` list).
 
-    409 ``superadmin_no_groups`` when a super-admin is added, 409
-    ``group_required`` when a removed member would have no group left.
+    409 ``superadmin_no_groups`` / ``service_account_no_rules`` when such an
+    account is added. Removed members may be left without groups.
     """
     await escalation.ensure_can_set_members(auth, group_id, body.user_ids)
     try:
@@ -347,7 +366,7 @@ async def set_group_members(
         )
     except store.GroupNotFound:
         raise HTTPException(404, detail={"code": "group_not_found"}) from None
-    except (store.SuperadminNotAllowed, store.GroupRequired) as e:
+    except (store.SuperadminNotAllowed, store.ServiceAccountNotAllowed) as e:
         raise _membership_error(e) from None
     except ValueError as e:
         raise HTTPException(
@@ -401,7 +420,8 @@ async def set_user_groups(
     body: UserGroupsUpdate,
     auth: ChatAuthIdentity = Depends(require_admin_role),
 ) -> Dict[str, Any]:
-    """Replace the groups of a user (at least one; never for super-admins)."""
+    """Replace the groups of a user (may be empty; never for super-admins or
+    service accounts)."""
     await escalation.ensure_can_set_user_groups(auth, user_id, body.group_ids)
     await _get_user_or_404(user_id)
     try:
@@ -412,30 +432,189 @@ async def set_user_groups(
         raise HTTPException(
             422, detail={"code": "group_not_found", "group_id": str(e)}
         ) from None
-    except (store.SuperadminNotAllowed, store.GroupRequired) as e:
+    except (store.SuperadminNotAllowed, store.ServiceAccountNotAllowed) as e:
         raise _membership_error(e) from None
     await _audit(auth, "user.groups.update", "user", user_id, diff)
     return {"status": "success", **diff}
 
 
-@router.get("/users/{user_id}/effective-access")
-async def get_effective_access(user_id: str) -> Dict[str, Any]:
-    """What the user may use, per resource type, and which groups decide it.
+@router.get("/users/{user_id}/rules")
+async def get_user_rules(user_id: str) -> Dict[str, Any]:
+    """Personal rules of a user (types without rules are absent)."""
+    await _get_user_or_404(user_id)
+    return {"rules": await store.get_user_rules(user_id, tenant_id=_tenant_id())}
 
-    For each editable type: ``allowed`` (usable ids, ``null`` = everything
-    for super-admins) and ``items``: every id some group allows or denies,
-    with ``state`` (``allowed`` / ``denied``) and the groups behind it
-    (``allowed_by`` / ``denied_by``, group names). Ids no group mentions are
-    not usable and are not listed.
+
+async def _overrides_of(
+    user_id: str, rules: Dict[str, Dict[str, List[str]]]
+) -> List[Dict[str, Any]]:
+    """Items where the personal ``rules`` reverse the outcome of the user's
+    groups, with the group names behind it (audit payload)."""
+    tenant = _tenant_id()
+    groups = await store.list_user_groups(user_id, tenant)
+    group_rules = {g.id: await store.get_rules(g.id, tenant_id=tenant) for g in groups}
+    names = {g.id: g.name for g in groups}
+    out: List[Dict[str, Any]] = []
+    for rt, rule in rules.items():
+        for action in store.ACTIONS:
+            for rid in rule.get(action, []):
+                allowed_by = [
+                    names[gid]
+                    for gid, gr in group_rules.items()
+                    if rid in (gr.get(rt) or {}).get(store.ACTION_ALLOW, [])
+                ]
+                denied_by = [
+                    names[gid]
+                    for gid, gr in group_rules.items()
+                    if rid in (gr.get(rt) or {}).get(store.ACTION_DENY, [])
+                ]
+                state = "denied" if denied_by else ("allowed" if allowed_by else "none")
+                if (action == store.ACTION_ALLOW and state == "denied") or (
+                    action == store.ACTION_DENY and state == "allowed"
+                ):
+                    out.append(
+                        {
+                            "resource_type": rt,
+                            "resource_id": rid,
+                            "personal": action,
+                            "groups_state": state,
+                            "allowed_by": allowed_by,
+                            "denied_by": denied_by,
+                        }
+                    )
+    return out
+
+
+def _rule_diff(
+    before: Dict[str, Dict[str, List[str]]],
+    after: Dict[str, Dict[str, List[str]]],
+    types: List[str],
+) -> List[Dict[str, Any]]:
+    """Per-item ``{resource_type, resource_id, before, after}`` changes of the
+    given types (``None`` = no personal rule, i.e. inherit from groups)."""
+
+    def state_map(rules: Dict[str, Dict[str, List[str]]], rt: str) -> Dict[str, str]:
+        rule = rules.get(rt) or {}
+        return {
+            **{i: store.ACTION_ALLOW for i in rule.get(store.ACTION_ALLOW, [])},
+            **{i: store.ACTION_DENY for i in rule.get(store.ACTION_DENY, [])},
+        }
+
+    diff: List[Dict[str, Any]] = []
+    for rt in types:
+        old, new = state_map(before, rt), state_map(after, rt)
+        for rid in sorted(set(old) | set(new)):
+            if old.get(rid) != new.get(rid):
+                diff.append(
+                    {
+                        "resource_type": rt,
+                        "resource_id": rid,
+                        "before": old.get(rid),
+                        "after": new.get(rid),
+                    }
+                )
+    return diff
+
+
+async def apply_user_rules(
+    auth: ChatAuthIdentity,
+    user_id: str,
+    raw_rules: Dict[str, Optional[RuleIn]],
+) -> Dict[str, Dict[str, List[str]]]:
+    """Validate, guard, write and audit personal rules (shared by
+    ``PUT /admin/users/{id}/rules`` and user creation in ``src/api/admin.py``).
+
+    Audit event ``user.rules.update``: ``changes`` (per-item before / after)
+    and ``overrides`` (items where the new rules reverse the groups, with the
+    group names), so the log shows who opened an exception to a group denial.
+    Returns the user's rules after the write.
+    """
+    await escalation.ensure_can_set_user_rules(auth, user_id)
+    rules = _validate_rules(raw_rules)
+    tenant = _tenant_id()
+    before = await store.get_user_rules(user_id, tenant_id=tenant)
+    try:
+        await store.set_user_rules(
+            user_id, rules, tenant_id=tenant, actor=auth.identifier
+        )
+    except (store.SuperadminNotAllowed, store.ServiceAccountNotAllowed) as e:
+        raise _membership_error(e) from None
+    after = await store.get_user_rules(user_id, tenant_id=tenant)
+    changes = _rule_diff(before, after, list(rules))
+    if changes:
+        await _audit(
+            auth,
+            "user.rules.update",
+            "user",
+            user_id,
+            {"changes": changes, "overrides": await _overrides_of(user_id, after)},
+        )
+    return after
+
+
+@router.put("/users/{user_id}/rules")
+async def set_user_rules(
+    user_id: str,
+    body: RulesUpdate,
+    auth: ChatAuthIdentity = Depends(require_admin_role),
+) -> Dict[str, Any]:
+    """Replace the user's personal rules for the resource types in the body.
+
+    Personal rules win over every group rule. ``groups`` permission; never on
+    oneself or a super-admin (403), 409 for super-admins / service accounts.
     """
     await _get_user_or_404(user_id)
+    rules = await apply_user_rules(auth, user_id, body.rules)
+    return {"status": "success", "rules": rules}
+
+
+@router.get("/access/overrides")
+async def get_personal_overrides() -> Dict[str, Any]:
+    """Personal rules that reverse the outcome of the user's groups.
+
+    ``{"items": [{user, resource_type, resource_id, personal, groups_state,
+    allowed_by, denied_by}]}`` (``src.access.store.personal_overrides``):
+    the "Eccezioni personali" list of the Groups tab.
+    """
+    return {"items": await store.personal_overrides(_tenant_id())}
+
+
+@router.get("/users/{user_id}/effective-access")
+async def get_effective_access(user_id: str) -> Dict[str, Any]:
+    """What the user may use, per resource type, and which rule decides it.
+
+    Computed on the fly (nothing is stored): the rules are the input, this is
+    the output. For each editable type: ``allowed`` (usable ids, ``null`` =
+    everything) and ``items``: every id with a personal rule or a group rule,
+    with
+
+    - ``state``: final outcome, ``allowed`` / ``denied``;
+    - ``source``: ``personal`` (a personal rule decides) or ``groups``;
+    - ``personal``: ``allow`` / ``deny`` / ``null`` (inherit from groups);
+    - ``groups_state``: outcome of the groups alone (``allowed`` /
+      ``denied`` / ``none``) and the group names (``allowed_by`` /
+      ``denied_by``);
+    - ``overrides``: true when the personal rule reverses the groups.
+
+    Ids nobody mentions are not usable and are not listed. ``superadmin`` and
+    ``service_account`` tell the admin-ui that rules do not apply.
+    """
+    user = await _get_user_or_404(user_id)
     tenant = _tenant_id()
     principal = await load_principal(user_id, tenant)
     groups = await store.list_user_groups(user_id, tenant)
     group_rules = {g.id: await store.get_rules(g.id, tenant_id=tenant) for g in groups}
+    personal_rules = await store.get_user_rules(user_id, tenant_id=tenant)
     out: Dict[str, Any] = {}
     for rt in store.EDITABLE_RESOURCE_TYPES:
         items: Dict[str, Dict[str, Any]] = {}
+
+        def entry(rid: str) -> Dict[str, Any]:
+            return items.setdefault(
+                rid,
+                {"id": rid, "personal": None, "allowed_by": [], "denied_by": []},
+            )
+
         for g in groups:
             rule = group_rules[g.id].get(rt) or {}
             for action, key in (
@@ -443,12 +622,31 @@ async def get_effective_access(user_id: str) -> Dict[str, Any]:
                 (store.ACTION_DENY, "denied_by"),
             ):
                 for rid in rule.get(action, []):
-                    entry = items.setdefault(
-                        rid, {"id": rid, "allowed_by": [], "denied_by": []}
-                    )
-                    entry[key].append(g.name)
-        for entry in items.values():
-            entry["state"] = "denied" if entry["denied_by"] else "allowed"
+                    entry(rid)[key].append(g.name)
+        mine = personal_rules.get(rt) or {}
+        for action in store.ACTIONS:
+            for rid in mine.get(action, []):
+                entry(rid)["personal"] = action
+        for e in items.values():
+            e["groups_state"] = (
+                "denied"
+                if e["denied_by"]
+                else ("allowed" if e["allowed_by"] else "none")
+            )
+            if e["personal"]:
+                e["source"] = "personal"
+                e["state"] = (
+                    "allowed" if e["personal"] == store.ACTION_ALLOW else "denied"
+                )
+            else:
+                e["source"] = "groups"
+                e["state"] = "allowed" if e["groups_state"] == "allowed" else "denied"
+            # The personal rule reverses what the groups alone would decide.
+            e["overrides"] = (
+                bool(e["personal"])
+                and e["groups_state"] != "none"
+                and e["state"] != e["groups_state"]
+            )
         allowed = principal.allowed_ids(rt)
         out[rt] = {
             "allowed": list(allowed) if allowed is not None else None,
@@ -457,6 +655,7 @@ async def get_effective_access(user_id: str) -> Dict[str, Any]:
     return {
         "user_id": user_id,
         "superadmin": principal.is_superadmin,
+        "service_account": (user.account_type or "human") == "service",
         "groups": [_group_out(g) for g in groups],
         "access": out,
     }

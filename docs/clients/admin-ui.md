@@ -123,18 +123,27 @@ anyone in the organization, only listed emails/domains (one per line,
 affected. See [SSO migration](../security/sso-migration.md#3-new-accounts-in-sso-mode).
 
 **API key policy:** admins do not create API keys; each user creates their own
-from chat-ui → Settings → API keys. On the user form the admin sets:
+from chat-ui → Settings → API keys. Whether a user may do so is the **Chiavi
+API** chat permission (group or personal permission, see
+[Groups and permissions](../security/groups-and-permissions.md)). On the user
+form the admin sets only the limits:
 
 | Field | Default | Range |
 |-------|---------|-------|
-| `can_create_api_keys` | `false` | Enables the feature for the user |
 | `max_api_keys` | `5` | 1–100 active keys |
 | `api_key_max_ttl_days` | `90` | 1–3650 days (maximum lifetime of a new key) |
 
-The users list shows an "API key active/max" badge (`api_keys_active` from
-`GET /admin/users`). Disabling `can_create_api_keys` immediately revokes all the
-user's active keys; lowering the limits only affects new keys. See
+The users list shows an "API key active/max" badge while the user has keys
+(`api_keys_active` from `GET /admin/users`). Removing the permission stops the
+user's keys at once; lowering the limits only affects new keys. See
 [API keys](../security/api-keys.md).
+
+**Groups and personal permissions:** **Nuovo utente** has the steps *Dati*,
+*Gruppi* (optional, the default group preselected) and *Permessi* (optional
+personal permissions, Vietato / Eredita / Concesso). The **Accessi** dialog of
+a user edits both later; the Account list shows how many personal
+permissions each user has. See
+[Groups and permissions](../security/groups-and-permissions.md#personal-permissions).
 
 ### 3. Profile Management
 
@@ -316,7 +325,7 @@ router = APIRouter(
 
 1. Resolves identity by calling `require_chat_auth` (Bearer / internal BFF secret). API keys and the internal secret never carry roles or admin permissions and are rejected on every `/admin/*` endpoint (`403`); see [API keys](../security/api-keys.md).
 2. Looks up the request (method + path) in the route table of `src/access/admin_areas.py`: one or more admin **permissions** (`profiles`, `accounts`, … — an allowed permission covers reads and writes), every panel user (dashboard, memory, security) or super-admin only.
-3. Reads the caller's permissions from the database (allowed by one of their groups and denied by none; super-admins: all of them) and responds with `401` if the token is missing, `403 permission_denied` if the permission is missing.
+3. Reads the caller's permissions from the database (a personal permission if any, otherwise allowed by one of their groups and denied by none; super-admins: all of them) and responds with `401` if the token is missing, `403 permission_denied` if the permission is missing.
 
 The profile, skill and MCP endpoints also check the single item
 (`src/access/manage.py`): a delegated user manages only the items their

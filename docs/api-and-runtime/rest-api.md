@@ -496,7 +496,7 @@ Personal keys are managed by the user with a chat token (`Authorization: Bearer 
 | `POST /v1/me/api-keys` | Body `{name, scopes, expires_in_days}` (expiration mandatory, ≤ the user's max). `201` with the key object plus `key` (shown only once). Errors: `403 api_keys_disabled`, `409 api_key_quota_exceeded`, `422 invalid_scopes`, `422 invalid_expiration` |
 | `DELETE /v1/me/api-keys/{id}` | Soft revoke (`revoked_at`); `404` if the key is not the caller's |
 
-The per-user policy (`can_create_api_keys`, `max_api_keys`, `api_key_max_ttl_days`) is set by the admin via `POST /admin/users` / `PUT /admin/users/{id}`. There are no `/admin/api-keys` endpoints.
+Whether a user may create keys is the `api_keys` chat permission (groups or personal permissions, `PUT /admin/users/{id}/rules`); the limits (`max_api_keys`, `api_key_max_ttl_days`) are set via `POST /admin/users` / `PUT /admin/users/{id}`. There are no `/admin/api-keys` endpoints.
 
 `POST /admin/users` creates password accounts only: with an SSO login mode active it returns `409 {"code": "sso_active_user_creation_disabled"}`. Who can get an account at first SSO sign-in is set with `GET`/`PUT /admin/auth/signup-policy` (see [SSO migration](../security/sso-migration.md#3-new-accounts-in-sso-mode)).
 

@@ -3,14 +3,18 @@
 /**
  * "Groups" tab of the Users page (Access → Users → Groups).
  *
- * A group bundles users (people and service accounts) and carries the
+ * A group bundles users (people only) and carries the
  * access rules of its members: for each profile, skill, MCP server, native
  * tool group, admin-panel permission and chat-ui feature it allows, denies or
- * says nothing. Users have no personal rules; deny wins, and by default
- * nobody can do anything.
- * Every non-super-admin account belongs to at least one group; the system
- * group "Nuovi utenti" (`is_system`) cannot be deleted. Group slugs are
- * internal (derived by the backend from the name) and never shown here.
+ * says nothing; deny wins between groups, and by default nobody can do
+ * anything. A user's personal rules (edited from the "Access" dialog) win
+ * over the groups. Conflicts between groups and personal exceptions (rules
+ * that reverse a group decision) are reachable from the "Verifica permessi"
+ * button of the table toolbar (`AccessReview`), so they are never silent but
+ * do not crowd the page when there are many.
+ * Groups are optional. At most one group is the default group (star, warm
+ * tint): new accounts join it. Group slugs are internal (derived by the
+ * backend from the name) and never shown here.
  *
  * From this tab an admin lists, creates, renames and deletes groups, edits
  * members (`GroupMembersDialog`) and rules (`GroupRulesDialog`).
@@ -26,8 +30,8 @@ import {
   Pencil,
   Plus,
   ShieldCheck,
+  Star,
   Trash2,
-  Settings2,
   UsersRound,
 } from "lucide-react";
 import { apiBase } from "@/lib/api";
@@ -48,7 +52,7 @@ import {
   type AccountOption,
 } from "@/components/groups/GroupMembersDialog";
 import { GroupRulesDialog } from "@/components/groups/GroupRulesDialog";
-import { ConflictsBanner } from "@/components/groups/ConflictsBanner";
+import { AccessReviewButton, AccessReviewDialog } from "@/components/groups/AccessReview";
 import { Tag } from "@/components/ui/Tag";
 import {
   useAdminAccess,
@@ -59,6 +63,7 @@ import {
   EMPTY_CATALOG,
   fetchCatalog,
   k,
+  type PersonalOverride,
   type RuleConflict,
   ensureOk,
   groupErrorMessage,
@@ -102,7 +107,7 @@ function IconAction({
   );
 }
 
-/** Empty state: explains what groups are for (normally never shown: the system group always exists). */
+/** Empty state: explains what groups are for (no group exists yet). */
 function EmptyState({
   t,
   onCreate,
@@ -145,13 +150,19 @@ function EmptyState({
  * @param onChanged called after any change to groups or memberships, so the
  *                  parent can reload what depends on them (user group chips,
  *                  the group list of the "Access" dialog)
+ * @param onOpenUser opens the "Access" dialog of a user (personal exceptions list)
+ * @param reloadKey  changes when the parent saved personal rules: reload the exceptions
  */
 export function GroupsPanel({
   onToast,
   onChanged,
+  onOpenUser,
+  reloadKey,
 }: {
   onToast: (toast: ToastState) => void;
   onChanged?: () => void;
+  onOpenUser?: (userId: string) => void;
+  reloadKey?: number;
 }) {
   const t = useT();
   // Phase 6: the "groups" permission manages groups; without it (revoked
@@ -170,6 +181,10 @@ export function GroupsPanel({
   const [groups, setGroups] = useState<Group[]>([]);
   // Items one group allows and another group of the same users denies.
   const [conflicts, setConflicts] = useState<RuleConflict[]>([]);
+  // Personal rules that reverse what the user's groups decide.
+  const [overrides, setOverrides] = useState<PersonalOverride[]>([]);
+  // "Verifica permessi" dialog (conflicts + personal exceptions), closed by default.
+  const [reviewOpen, setReviewOpen] = useState(false);
   const [listState, setListState] = useState<ListState>("loading");
   const [catalog, setCatalog] = useState<Catalog>(EMPTY_CATALOG);
   const [query, setQuery] = useState("");
@@ -184,17 +199,12 @@ export function GroupsPanel({
   const [rulesOf, setRulesOf] = useState<GroupDetail | null>(null);
   const [deleteGroup, setDeleteGroup] = useState<Group | null>(null);
 
-  /**
-   * Error toast; group errors (`group_required`, `superadmin_no_groups`,
-   * `system_group`…) get a plain explanation instead of the raw code.
-   *
-   * @param names id -> display name, to list the users a `group_required` concerns
-   */
+  /** Error toast; known group errors get a plain explanation instead of the raw code. */
   const fail = useCallback(
-    (key: string, err: unknown, names?: Map<string, string>) =>
+    (key: string, err: unknown) =>
       onToast({
         message:
-          groupErrorMessage(t, err, names) ??
+          groupErrorMessage(t, err) ??
           t(`${k}.toast.${key}`, {
             error: err instanceof Error ? err.message : String(err),
           }),
@@ -211,8 +221,12 @@ export function GroupsPanel({
       setGroups(data.items || []);
       setListState("ready");
       // Conflicts are informative: a failure just hides the banner.
-      const c = await apiFetch(`${apiBase()}/admin/access/conflicts`);
+      const [c, o] = await Promise.all([
+        apiFetch(`${apiBase()}/admin/access/conflicts`),
+        apiFetch(`${apiBase()}/admin/access/overrides`),
+      ]);
       setConflicts(c.ok ? ((await c.json()).items ?? []) : []);
+      setOverrides(o.ok ? ((await o.json()).items ?? []) : []);
     } catch (err) {
       setListState("error");
       fail("load_failed", err);
@@ -225,6 +239,12 @@ export function GroupsPanel({
     // The catalogue only feeds the rules dialog: on failure its lists are empty.
     void fetchCatalog(apiFetch, apiBase()).then(setCatalog);
   }, [loadGroups]);
+
+  // Personal rules saved from the "Access" dialog change the exceptions list.
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- refetch on parent signal
+    if (reloadKey) void loadGroups();
+  }, [reloadKey, loadGroups]);
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -264,17 +284,13 @@ export function GroupsPanel({
             name: v.name,
             description: v.description,
             members_can_edit: v.membersCanEdit,
+            // The backend clears the flag on the previous default group.
+            is_default: v.isDefault,
           }),
         },
       );
       if (res.status === 409) {
-        const err = await readError(res);
-        // Without a slug in the body only the system-group guard can answer 409.
-        setFormError(
-          err.code === "system_group"
-            ? t(`${k}.errors.system_group`)
-            : err.message,
-        );
+        setFormError((await readError(res)).message);
         return;
       }
       await ensureOk(res);
@@ -296,7 +312,7 @@ export function GroupsPanel({
     try {
       const [detail, usersRes] = await Promise.all([
         fetchDetail(g),
-        apiFetch(`${apiBase()}/admin/users?include_service=1`),
+        apiFetch(`${apiBase()}/admin/users`),
       ]);
       if (!usersRes.ok) throw new Error((await readError(usersRes)).message);
       const data = await usersRes.json();
@@ -324,11 +340,7 @@ export function GroupsPanel({
       void loadGroups();
       onChanged?.();
     } catch (err) {
-      // Name the accounts that would be left without a group.
-      const names = new Map(
-        membersOf.accounts.map((a) => [a.id, a.display_name || a.identifier]),
-      );
-      fail("save_failed", err, names);
+      fail("save_failed", err);
     } finally {
       setSaving(false);
     }
@@ -440,11 +452,6 @@ export function GroupsPanel({
         </div>
       )}
 
-      {/* Some users get an item allowed by one group and denied by another (deny wins): explain and list them. */}
-      {listState === "ready" && conflicts.length > 0 && (
-        <ConflictsBanner conflicts={conflicts} catalog={catalog} t={t} />
-      )}
-
       {listState === "ready" && groups.length === 0 && (
         <EmptyState t={t} onCreate={canWrite ? openCreate : undefined} />
       )}
@@ -467,6 +474,12 @@ export function GroupsPanel({
                   })
                 : plural(groups.length)}
             </span>
+            <AccessReviewButton
+              conflicts={conflicts.length}
+              overrides={overrides.length}
+              t={t}
+              onClick={() => setReviewOpen(true)}
+            />
           </div>
 
           <div className="rounded-3xl border border-border/70 bg-card">
@@ -506,19 +519,28 @@ export function GroupsPanel({
                     key={g.id}
                     className="border-b border-border/40 last:border-b-0"
                   >
+                    {/* The default group gets a warm tint and a star: new accounts land here. */}
                     <div
                       className={cn(
-                        "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-5 py-3 transition-colors hover:bg-secondary/40",
+                        "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-5 py-3 transition-colors",
+                        g.is_default
+                          ? "bg-warning/[0.06] hover:bg-warning/[0.1]"
+                          : "hover:bg-secondary/40",
                         GRID,
                       )}
                     >
                       <div className="flex min-w-0 items-center gap-3">
                         <span
                           aria-hidden
-                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-secondary text-muted-foreground ring-1 ring-inset ring-border/70"
+                          className={cn(
+                            "flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ring-1 ring-inset",
+                            g.is_default
+                              ? "bg-warning/12 text-warning ring-warning/30"
+                              : "bg-secondary text-muted-foreground ring-border/70",
+                          )}
                         >
-                          {g.is_system ? (
-                            <Settings2 className="h-4 w-4" />
+                          {g.is_default ? (
+                            <Star className="h-4 w-4 fill-current" />
                           ) : (
                             <UsersRound className="h-4 w-4" />
                           )}
@@ -528,10 +550,14 @@ export function GroupsPanel({
                             <span className="truncate text-sm font-medium">
                               {g.name}
                             </span>
-                            {/* Tags: what kind of group it is (system), then whether the caller can change it. */}
-                            {g.is_system && (
-                              <Tag icon={Settings2}>
-                                {t(`${k}.system_badge`)}
+                            {/* Tags: default group first, then whether the caller can change it. */}
+                            {g.is_default && (
+                              <Tag
+                                tone="warning"
+                                icon={Star}
+                                title={t(`${k}.default_hint`)}
+                              >
+                                {t(`${k}.default_badge`)}
                               </Tag>
                             )}
                             {canWrite && lockedForMe(g) && (
@@ -575,16 +601,13 @@ export function GroupsPanel({
                             >
                               <Pencil className="h-4 w-4" aria-hidden />
                             </IconAction>
-                            {/* The system group "Nuovi utenti" cannot be deleted. */}
-                            {!g.is_system && (
-                              <IconAction
-                                label={t(`${k}.row.delete`, { name: g.name })}
-                                onClick={() => setDeleteGroup(g)}
-                                danger
-                              >
-                                <Trash2 className="h-4 w-4" aria-hidden />
-                              </IconAction>
-                            )}
+                            <IconAction
+                              label={t(`${k}.row.delete`, { name: g.name })}
+                              onClick={() => setDeleteGroup(g)}
+                              danger
+                            >
+                              <Trash2 className="h-4 w-4" aria-hidden />
+                            </IconAction>
                           </>
                         )}
                       </div>
@@ -616,6 +639,13 @@ export function GroupsPanel({
       {formGroup && (
         <GroupFormDialog
           group={formGroup === "new" ? null : formGroup}
+          currentDefault={
+            groups.find(
+              (g) =>
+                g.is_default &&
+                (formGroup === "new" || g.id !== formGroup.id),
+            )?.name
+          }
           busy={saving}
           formError={formError}
           t={t}
@@ -658,6 +688,18 @@ export function GroupsPanel({
           t={t}
           onConfirm={() => void removeGroup()}
           onClose={() => !saving && setDeleteGroup(null)}
+        />
+      )}
+      {reviewOpen && (
+        <AccessReviewDialog
+          conflicts={conflicts}
+          overrides={overrides}
+          catalog={catalog}
+          // Open on the kind that needs a look: conflicts first, they block users.
+          initialTab={conflicts.length > 0 || overrides.length === 0 ? "conflicts" : "overrides"}
+          t={t}
+          onClose={() => setReviewOpen(false)}
+          onOpenUser={onOpenUser}
         />
       )}
     </section>
