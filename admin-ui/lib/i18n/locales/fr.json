@@ -308,7 +308,8 @@
       "revert": "Rétablir",
       "export": "Exporter en YAML",
       "delete": "Supprimer le profil",
-      "discard_draft": "Abandonner le brouillon"
+      "discard_draft": "Abandonner le brouillon",
+      "tab_llm": "Modèles LLM"
     },
     "ai": {
       "toggle": "Affiner avec l’IA",
@@ -402,6 +403,33 @@
       "body": "Vos modifications de ce profil n’ont pas été enregistrées et seront perdues.",
       "stay": "Continuer à modifier",
       "discard": "Abandonner les modifications"
+    },
+    "llm": {
+      "summary": "Les nouveaux chats de ce profil démarrent avec",
+      "summary_default_model": "{{name}} (par défaut)",
+      "summary_reasoning": "Raisonnement : {{level}}",
+      "provider_label": "Modèle de base",
+      "provider_hint": "Le modèle qui répond dans les chats de ce profil. L'utilisateur peut le changer dans chaque chat.",
+      "provider_default": "Par défaut du système",
+      "provider_default_desc": "Le modèle par défaut configuré dans les paramètres",
+      "provider_default_desc_named": "Suit le modèle par défaut des paramètres, actuellement {{name}}",
+      "provider_unavailable_desc": "Modèle désactivé ou supprimé : les chats utilisent le modèle par défaut",
+      "badge_system_default": "Par défaut",
+      "badge_unavailable": "Indisponible",
+      "no_providers": "Aucun modèle actif dans les paramètres : la configuration du serveur est utilisée.",
+      "reasoning_label": "Niveau de raisonnement",
+      "reasoning_hint": "Combien le modèle réfléchit avant de répondre. Plus de raisonnement donne des réponses plus précises mais plus lentes.",
+      "reasoning_default": "Par défaut",
+      "reasoning_default_desc": "Raisonnement moyen, le comportement standard",
+      "reasoning_off": "Désactivé",
+      "reasoning_off_desc": "Répond tout de suite, sans raisonner",
+      "reasoning_min": "Minimum",
+      "reasoning_min_desc": "Raisonne peu, réponses rapides",
+      "reasoning_medium": "Moyen",
+      "reasoning_medium_desc": "Équilibre entre vitesse et qualité",
+      "reasoning_max": "Maximum",
+      "reasoning_max_desc": "Raisonne en profondeur, pour les tâches complexes",
+      "channels_note": "Sur WhatsApp et Telegram, le niveau défini sur la page du canal l'emporte s'il existe."
     }
   },
   "admin_skills": {

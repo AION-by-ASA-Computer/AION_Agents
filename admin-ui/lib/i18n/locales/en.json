@@ -308,7 +308,8 @@
       "revert": "Revert",
       "export": "Export YAML",
       "delete": "Delete profile",
-      "discard_draft": "Discard draft"
+      "discard_draft": "Discard draft",
+      "tab_llm": "LLM models"
     },
     "ai": {
       "toggle": "Refine with AI",
@@ -402,6 +403,33 @@
       "body": "Your edits to this profile haven't been saved and will be lost.",
       "stay": "Keep editing",
       "discard": "Discard changes"
+    },
+    "llm": {
+      "summary": "New chats with this profile start with",
+      "summary_default_model": "{{name}} (default)",
+      "summary_reasoning": "Reasoning: {{level}}",
+      "provider_label": "Base model",
+      "provider_hint": "The model that answers in this profile's chats. Users can change it in each chat.",
+      "provider_default": "System default",
+      "provider_default_desc": "The default model configured in settings",
+      "provider_default_desc_named": "Follows the default model in settings, currently {{name}}",
+      "provider_unavailable_desc": "Model disabled or removed: chats use the default",
+      "badge_system_default": "Default",
+      "badge_unavailable": "Unavailable",
+      "no_providers": "No model enabled in settings: the server configuration is used.",
+      "reasoning_label": "Reasoning level",
+      "reasoning_hint": "How much the model thinks before answering. More reasoning gives more accurate but slower answers.",
+      "reasoning_default": "Default",
+      "reasoning_default_desc": "Medium reasoning, the standard behaviour",
+      "reasoning_off": "Off",
+      "reasoning_off_desc": "Answers right away, no reasoning",
+      "reasoning_min": "Minimum",
+      "reasoning_min_desc": "Light reasoning, fast answers",
+      "reasoning_medium": "Medium",
+      "reasoning_medium_desc": "Balance between speed and quality",
+      "reasoning_max": "Maximum",
+      "reasoning_max_desc": "Deep reasoning, for complex tasks",
+      "channels_note": "On WhatsApp and Telegram, the level set on the channel page wins when present."
     }
   },
   "admin_skills": {

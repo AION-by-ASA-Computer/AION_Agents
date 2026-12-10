@@ -1414,6 +1414,11 @@ class UserProfile(Base):
     native_tool_groups_json: Mapped[str] = mapped_column(
         Text, nullable=False, default="[]"
     )
+    # LLM defaults of the profile ("Modelli LLM", migration y3v4b5t053):
+    # ``llm_providers.slug`` and reasoning level off|min|medium|max.
+    # NULL = system default (default provider, thinking medium).
+    llm_provider: Mapped[Optional[str]] = mapped_column(String(128))
+    reasoning_level: Mapped[Optional[str]] = mapped_column(String(8))
     # Only "private" in v1; "group" / "tenant" reserved for sharing later.
     visibility: Mapped[str] = mapped_column(
         String(16), nullable=False, default="private", server_default="private"

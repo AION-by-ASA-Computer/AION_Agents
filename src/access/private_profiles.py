@@ -152,6 +152,13 @@ class ProfileInput:
     skills: List[str] = field(default_factory=list)
     mcp_servers: List[str] = field(default_factory=list)
     native_tool_groups: List[str] = field(default_factory=list)
+    # LLM defaults ("Modelli LLM"): provider slug and reasoning level
+    # (off|min|medium|max); None = system default. See src/runtime/profile_llm.py.
+    llm_provider: Optional[str] = None
+    reasoning_level: Optional[str] = None
+    # Which LLM fields the client actually sent: ``update`` only touches those,
+    # so a client unaware of them never wipes a stored default.
+    llm_fields: frozenset = frozenset({"llm_provider", "reasoning_level"})
 
 
 def _load_list(raw: Optional[str]) -> List[str]:
@@ -188,6 +195,8 @@ def _to_agent_profile(row: UserProfile):
         slug=row.slug,
         critical_skills=None,
         native_tool_groups=_load_list(row.native_tool_groups_json),
+        llm_provider=getattr(row, "llm_provider", None),
+        reasoning_level=getattr(row, "reasoning_level", None),
     )
 
 
@@ -212,6 +221,8 @@ def profile_to_dict(row: UserProfile, principal: Principal) -> Dict[str, Any]:
         "skills": _load_list(row.skills_json),
         "mcp_servers": _load_list(row.mcp_servers_json),
         "native_tool_groups": _load_list(row.native_tool_groups_json),
+        "llm_provider": getattr(row, "llm_provider", None),
+        "reasoning_level": getattr(row, "reasoning_level", None),
         "unavailable": _unavailable(principal, row),
         "private": True,
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
@@ -305,9 +316,41 @@ def _validate(principal: Principal, data: ProfileInput) -> ProfileInput:
         raise InvalidContent(
             "items not allowed", code="items_not_allowed", items=not_allowed
         )
-    return ProfileInput(
-        name=name, description=description, instructions=instructions, **clean
+    # LLM defaults: an unknown reasoning level is a client error; the provider
+    # slug is checked against the DB later (``_check_llm_provider``, async).
+    from src.runtime.profile_llm import (
+        normalize_provider_slug,
+        normalize_reasoning_level,
     )
+
+    raw_level = (data.reasoning_level or "").strip()
+    reasoning_level = normalize_reasoning_level(raw_level)
+    if raw_level and reasoning_level is None:
+        raise InvalidContent("invalid reasoning level", field="reasoning_level")
+    return ProfileInput(
+        name=name,
+        description=description,
+        instructions=instructions,
+        **clean,
+        llm_provider=normalize_provider_slug(data.llm_provider),
+        reasoning_level=reasoning_level,
+        llm_fields=data.llm_fields,
+    )
+
+
+async def _check_llm_provider(data: ProfileInput) -> None:
+    """Refuse a provider slug that does not exist in ``llm_providers``.
+
+    Any existing provider is allowed (no per-group rules on providers, same as
+    the chat-ui model picker). A disabled one is accepted: the runtime falls
+    back to the system default while it stays disabled.
+    """
+    if "llm_provider" not in data.llm_fields or not data.llm_provider:
+        return
+    from src.runtime.llm_provider_lookup import provider_slug_exists
+
+    if not await provider_slug_exists(data.llm_provider):
+        raise InvalidContent("unknown LLM provider", field="llm_provider")
 
 
 # --- CRUD ------------------------------------------------------------------------
@@ -417,6 +460,7 @@ async def create(principal: Principal, data: ProfileInput) -> UserProfile:
     if not can_create(principal):
         raise CreateNotAllowed()
     clean = _validate(principal, data)
+    await _check_llm_provider(clean)
     tenant = _tenant(principal.tenant_id)
     async with get_async_session_maker()() as session:
         count = len(
@@ -444,6 +488,8 @@ async def create(principal: Principal, data: ProfileInput) -> UserProfile:
             skills_json=json.dumps(clean.skills),
             mcp_servers_json=json.dumps(clean.mcp_servers),
             native_tool_groups_json=json.dumps(clean.native_tool_groups),
+            llm_provider=clean.llm_provider,
+            reasoning_level=clean.reasoning_level,
         )
         session.add(row)
         await session.commit()
@@ -462,6 +508,7 @@ async def update(principal: Principal, slug: str, data: ProfileInput) -> UserPro
     if not can_create(principal):
         raise CreateNotAllowed()
     clean = _validate(principal, data)
+    await _check_llm_provider(clean)
     async with get_async_session_maker()() as session:
         row = await session.get(UserProfile, current.id)
         row.name = clean.name
@@ -470,6 +517,11 @@ async def update(principal: Principal, slug: str, data: ProfileInput) -> UserPro
         row.skills_json = json.dumps(clean.skills)
         row.mcp_servers_json = json.dumps(clean.mcp_servers)
         row.native_tool_groups_json = json.dumps(clean.native_tool_groups)
+        # Only the LLM fields the client sent (see ProfileInput.llm_fields).
+        if "llm_provider" in clean.llm_fields:
+            row.llm_provider = clean.llm_provider
+        if "reasoning_level" in clean.llm_fields:
+            row.reasoning_level = clean.reasoning_level
         await session.commit()
         await session.refresh(row)
     profile_manager.put_private_profile(_to_agent_profile(row), row.owner_user_id)
@@ -537,5 +589,8 @@ def duplicate_input(principal: Principal, source: Any, name: str) -> ProfileInpu
         instructions=(getattr(source, "instructions", "") or "")[
             : max_instructions_chars()
         ],
+        # The copy starts with the same LLM defaults as the source profile.
+        llm_provider=getattr(source, "llm_provider", None),
+        reasoning_level=getattr(source, "reasoning_level", None),
         **data,
     )

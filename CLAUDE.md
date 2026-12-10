@@ -482,6 +482,19 @@ profile_slug|scope_mode`, `sql_query_project_members`,
 `/admin/query-memory/projects*`, `/v1/project-memory/*`. Telegram has no
 projects.
 
+### Per-profile LLM defaults
+
+A profile may set its base model and reasoning level ("Modelli LLM" tab in the
+admin-ui and chat-ui profile editors): YAML `llm: {provider, reasoning}` for
+global profiles, columns `user_profiles.llm_provider|reasoning_level`
+(migration `y3v4b5t053`) for private ones. chat-ui applies them on profile
+selection / new chat (values stored on an existing chat win); the backend uses
+them as fallback when a turn names none (`src/runtime/profile_llm.py`, provider
+in `get_agent`, reasoning in `/v1/chat/*`, `AgentPipeline.run_stream`,
+channels). WhatsApp/Telegram channel `default_thinking_level` wins over the
+profile. chat-ui sends `llm_provider_name: "__default__"` for an explicit
+"default model" pick. See `docs/configuration/profiles.md`.
+
 ### Service accounts
 
 Non-human accounts for integrations: `users` rows with `account_type='service'`,

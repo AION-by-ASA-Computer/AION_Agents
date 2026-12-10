@@ -1268,6 +1268,14 @@ async def get_agent(
             raise ProfileNotFoundError(profile.slug, denied.allowed) from None
         profile = effective_private_profile(profile, owner_principal)
 
+    # LLM provider of the turn: the request wins; without one the profile's
+    # default ("Modelli LLM") applies, else the system default (None). The
+    # chat-ui sentinel ``__default__`` forces the system default. Resolved
+    # before ``cache_key`` so the agent cache follows the effective provider.
+    from .runtime.profile_llm import resolve_provider_for_profile
+
+    llm_provider_name = resolve_provider_for_profile(llm_provider_name, profile)
+
     skill_registry.reload_if_stale()
 
     # Decision D9 (PLAN_projects.md): in a classic chat ``memory_forget`` works

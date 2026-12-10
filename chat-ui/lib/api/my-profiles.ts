@@ -26,16 +26,48 @@ export type MyProfile = {
   skills: string[];
   mcp_servers: string[];
   native_tool_groups: string[];
+  /**
+   * "Modelli LLM": provider slug and reasoning level the profile's chats start
+   * with; `null` = system default (default model, thinking medium).
+   */
+  llm_provider?: string | null;
+  reasoning_level?: ProfileReasoningLevel | null;
   /** Stored items the user may no longer use (revoked by an admin): ignored at runtime, dropped on the next save. */
   unavailable: Record<ProfilePart, string[]>;
   updated_at?: string | null;
 };
 
-/** Editable fields sent on create / update. */
+/** Editable fields sent on create / update. The LLM fields are optional:
+ * when omitted the backend keeps the stored values (partial update). */
 export type MyProfileInput = Pick<
   MyProfile,
-  "name" | "description" | "instructions" | ProfilePart
+  "name" | "description" | "instructions" | ProfilePart | "llm_provider" | "reasoning_level"
 >;
+
+/** Reasoning levels a profile may set (`off` = thinking disabled). */
+export type ProfileReasoningLevel = "off" | "min" | "medium" | "max";
+export const PROFILE_REASONING_LEVELS: ProfileReasoningLevel[] = ["off", "min", "medium", "max"];
+
+/** Enabled LLM provider (`GET /v1/llm-providers`), for the "Modelli LLM" picker. */
+export type LlmProviderOption = {
+  slug: string;
+  display_name: string;
+  model_name: string;
+  is_default: boolean;
+};
+
+/** Enabled LLM providers the user may pick (same list as the composer's model menu). */
+export async function fetchLlmProviderOptions(
+  userId: string,
+  token?: string | null,
+): Promise<LlmProviderOption[]> {
+  const data = await check<unknown>(
+    await fetch(`${apiBase()}/v1/llm-providers`, {
+      headers: baseUserHeaders(userId, token),
+    }),
+  );
+  return Array.isArray(data) ? (data as LlmProviderOption[]) : [];
+}
 
 export type MyProfilesList = {
   items: MyProfile[];

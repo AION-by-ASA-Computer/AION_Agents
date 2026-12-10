@@ -114,6 +114,11 @@ import {
   getRuntimeValuesForTurn,
   patchRuntimeValues,
 } from "@/lib/runtime/runtime-settings-store";
+import {
+  providerForRequest,
+  providerFromMetadata,
+  resolveComposerLlmDefaults,
+} from "@/lib/chat/profile-llm-defaults";
 import { cn } from "@/lib/cn";
 import { DeepResearchPanel } from "@/components/research/DeepResearchPanel";
 import { PlanExecutionChatBanner } from "@/components/plan/PlanExecutionChatBanner";
@@ -507,6 +512,9 @@ export function ChatWorkspace({
   const [selectedProvider, setSelectedProvider] = useState<string | null>(null);
   const [showProviderDropdown, setShowProviderDropdown] = useState(false);
   const [providersLoading, setProvidersLoading] = useState(false);
+  // True once GET /v1/llm-providers answered (or failed): the profile's LLM
+  // defaults are applied only then, so a profile provider can be validated.
+  const [providersLoaded, setProvidersLoaded] = useState(false);
 
   useEffect(() => {
     return () => {
@@ -531,16 +539,16 @@ export function ChatWorkspace({
       if (res.ok) {
         const data = await res.json();
         const enabled = Array.isArray(data) ? data.filter((p: any) => p.enabled) : [];
+        // The preselected provider is set by the profile LLM defaults effect
+        // (profile provider, else the `is_default` one), not here: doing it
+        // here would overwrite a provider restored from the conversation.
         setLlmProviders(enabled);
-        const defaultProvider = enabled.find((p: any) => p.is_default);
-        if (defaultProvider && !selectedProvider) {
-          setSelectedProvider(defaultProvider.slug);
-        }
       }
     } catch (err) {
       console.error("Failed to fetch LLM providers", err);
     } finally {
       setProvidersLoading(false);
+      setProvidersLoaded(true);
     }
   };
 
@@ -1006,7 +1014,7 @@ export function ChatWorkspace({
         userId,
         token,
         agentMode,
-        { signal: ac.signal, llmProviderName: selectedProvider || undefined }
+        { signal: ac.signal, llmProviderName: providerForRequest(selectedProvider) }
       );
       if (ac.signal.aborted) return;
 
@@ -1076,13 +1084,62 @@ export function ChatWorkspace({
     }
   }, [conversationId, messages.length, userId, token]);
 
+  /**
+   * Applies a profile's "Modelli LLM" defaults to the composer (model, thinking
+   * toggle, effort); `keep` skips the settings the conversation already stores.
+   * Returns the values set so callers can persist them.
+   */
+  const applyProfileLlmDefaults = useCallback(
+    (row: ProfileRow | undefined, keep?: { provider?: boolean; thinking?: boolean; effort?: boolean }) => {
+      const d = resolveComposerLlmDefaults(row, llmProviders);
+      const patch: { thinking_enabled?: boolean; reasoning_effort?: "min" | "medium" | "max" } = {};
+      if (!keep?.provider) setSelectedProvider(d.provider);
+      if (!keep?.thinking) {
+        setThinkingEnabled(d.thinkingEnabled);
+        patch.thinking_enabled = d.thinkingEnabled;
+      }
+      if (!keep?.effort && d.effort) {
+        setReasoningEffort(d.effort);
+        patch.reasoning_effort = d.effort;
+      }
+      if (patch.thinking_enabled !== undefined || patch.reasoning_effort !== undefined) {
+        patchRuntimeValues(patch);
+      }
+      return { ...patch, provider: d.provider };
+    },
+    [llmProviders],
+  );
+
+  // Last (conversation, profile) pair whose LLM defaults were applied, so the
+  // defaults effect runs once per pair and never undoes a manual choice.
+  const llmDefaultsAppliedRef = useRef<string | null>(null);
+  // Which composer settings the opened conversation already stores in its
+  // metadata (they win over the profile defaults); filled by the open effect.
+  const convLlmStoredRef = useRef<{ cid: string; provider: boolean; thinking: boolean; effort: boolean } | null>(null);
+
   const handleProfileChange = useCallback((newProfile: string) => {
     setProfile(newProfile);
+    // An explicit profile pick always resets model + reasoning to that
+    // profile's defaults (the user can still change them afterwards).
+    const row = profiles.find((p) => p.slug === newProfile || p.name === newProfile);
+    // The defaults effect will see the new profile too: it only fills settings
+    // the chat does not store, so it re-applies the same values (idempotent).
+    const applied = applyProfileLlmDefaults(row);
     if (messages.length > 0) {
       updateConversationProfile(conversationId, newProfile, userId, token)
         .catch((err) => console.error("Error saving profile preference to DB:", err));
+      updateConversationMetadata(
+        conversationId,
+        {
+          ...(applied.thinking_enabled !== undefined ? { thinking_enabled: applied.thinking_enabled } : {}),
+          ...(applied.reasoning_effort ? { reasoning_effort: applied.reasoning_effort } : {}),
+          llm_provider_name: providerForRequest(applied.provider),
+        },
+        userId,
+        token,
+      ).catch((err) => console.error("Error saving profile LLM defaults to DB:", err));
     }
-  }, [conversationId, messages.length, userId, token]);
+  }, [conversationId, messages.length, userId, token, profiles, applyProfileLlmDefaults]);
 
   const handleSetFavoriteProfile = useCallback(async (slug: string) => {
     setFavoriteProfileSlug(slug);
@@ -2323,7 +2380,9 @@ export function ChatWorkspace({
             web_search_restrict_hosts: webRestrictHosts.length ? webRestrictHosts : undefined,
             tools_view: toolsView,
             compact_mode: toolsView === "compact",
-            llm_provider_name: selectedProvider || undefined,
+            // Explicit "Predefinito" is sent as a sentinel, otherwise the
+            // backend would fall back to the profile's provider.
+            llm_provider_name: providerForRequest(selectedProvider),
             metadata: opts?.metadata,
             runtime: getRuntimeValuesForTurn(thinkingEnabled, reasoningEffort),
             aion_privacy_filter_review_content: piiReviewEnabled,
@@ -3075,6 +3134,11 @@ export function ChatWorkspace({
 
     // The profile below is provisional until the details fetch settles.
     setProfileResolvedFor(null);
+    // Until the details arrive, nothing is known to be stored for this chat.
+    convLlmStoredRef.current = { cid: conversationId, provider: false, thinking: false, effort: false };
+    // This effect resets thinking/effort to the local fallbacks below, so the
+    // profile LLM defaults must be applied again once the profile is final.
+    llmDefaultsAppliedRef.current = null;
 
     // Reset immediato al profilo predefinito utente (o fallback) per le nuove chat
     const defaultProfile = resolveDefaultProfileSlug(profiles, favoriteProfileSlugRef.current) || favoriteProfileSlugRef.current || "generic_assistant";
@@ -3155,6 +3219,16 @@ export function ChatWorkspace({
             if (thinkingPatch.thinking_enabled !== undefined || thinkingPatch.reasoning_effort !== undefined) {
               patchRuntimeValues(thinkingPatch);
             }
+            // Model used by this chat (sentinel = "Predefinito").
+            const storedProvider = providerFromMetadata(meta.llm_provider_name);
+            if (storedProvider !== undefined) setSelectedProvider(storedProvider);
+            // Settings stored on the chat win over the profile defaults.
+            convLlmStoredRef.current = {
+              cid,
+              provider: storedProvider !== undefined,
+              thinking: typeof meta.thinking_enabled === "boolean",
+              effort: thinkingPatch.reasoning_effort !== undefined,
+            };
             if (
               meta.agent_mode === "normal" ||
               meta.agent_mode === "plan" ||
@@ -3178,6 +3252,20 @@ export function ChatWorkspace({
         }
       });
   }, [conversationId, userId, token, profiles]);
+
+  // Profile "Modelli LLM" defaults: once the conversation's profile is final
+  // and the provider list is known, preselect model + reasoning from the
+  // profile. Settings the conversation already stores keep priority, so
+  // reopening a chat shows what it used; a brand-new chat takes everything
+  // from the profile (system default: default model, thinking medium).
+  useEffect(() => {
+    if (!conversationId || profileResolvedFor !== conversationId || !providersLoaded) return;
+    const key = `${conversationId}|${activeProfileSlug}`;
+    if (llmDefaultsAppliedRef.current === key) return;
+    llmDefaultsAppliedRef.current = key;
+    const stored = convLlmStoredRef.current?.cid === conversationId ? convLlmStoredRef.current : null;
+    applyProfileLlmDefaults(activeProfileRow, stored ?? undefined);
+  }, [conversationId, profileResolvedFor, providersLoaded, activeProfileSlug, activeProfileRow, applyProfileLlmDefaults]);
 
   useEffect(() => {
     if (!conversationId) return;
@@ -3868,7 +3956,7 @@ export function ChatWorkspace({
       profile: activeProfileSlug,
       reasoningEffort,
       thinkingEnabled,
-      llmProviderName: selectedProvider || undefined,
+      llmProviderName: providerForRequest(selectedProvider),
       toolsView,
       runtime: getRuntimeValuesForTurn(thinkingEnabled, reasoningEffort),
     },

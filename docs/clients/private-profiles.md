@@ -32,6 +32,9 @@ MCP servers and native tools users may pick (see
    - **Strumenti** (*Tools*): integrations (MCP servers) and native tools.
      Integrations that need credentials are set up on the **Integrazioni**
      page.
+   - **Modelli LLM** (*LLM models*): the model and reasoning level the
+     profile's chats start with. **Predefinito** (*Default*) uses the system
+     model and medium reasoning. You can still change both in each chat.
    In the editor, **Migliora con AI** (*Improve with AI*) asks the wizard to
    change the profile ("add a section on formal tone", "also use web
    search"): it updates the form, then you review and save.
@@ -82,12 +85,17 @@ access comes back before you save, the profile uses them again.
   key is computed.
 - `GET /profiles` returns the allowed global profiles followed by the caller's
   private ones (`"private": true`).
+- LLM defaults: columns `llm_provider` (`llm_providers.slug`) and
+  `reasoning_level` (`off|min|medium|max`), revision `y3v4b5t053`. On `PUT`,
+  omitted fields keep the stored value and `null` clears it; an unknown
+  provider or level returns `422`. `GET /profiles` exposes both fields for
+  every profile. See [LLM defaults per profile](../configuration/profiles.md#llm-defaults-per-profile).
 
 | Method and path | Purpose |
 |---|---|
 | `GET /v1/me/profiles` | Own profiles, `can_create`, limits |
 | `GET /v1/me/profiles/building-blocks` | Skills, MCP servers and native tools the caller may add |
-| `POST /v1/me/profiles` | Create (`name`, `description`, `instructions`, `skills`, `mcp_servers`, `native_tool_groups`) |
+| `POST /v1/me/profiles` | Create (`name`, `description`, `instructions`, `skills`, `mcp_servers`, `native_tool_groups`, optional `llm_provider`, `reasoning_level`) |
 | `GET` / `PUT` / `DELETE /v1/me/profiles/{slug}` | Read / replace / delete (delete returns `paused_jobs`) |
 | `POST /v1/me/profiles/{slug}/duplicate` | Copy any profile the caller may use (`{"name": ...}`) |
 | `POST /v1/me/profiles/wizard-generate` | AI draft of a new profile (`{"prompt": ...}`) |

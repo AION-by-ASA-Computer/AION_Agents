@@ -28,7 +28,7 @@ from src.api.ownership import (
 from src.api.profile_access import enforce_auth_profile_access
 from src.chart_queue import chart_queue
 from src.main import get_agent, set_event_loop
-from src.runtime.reasoning_effort import resolve_turn_reasoning
+from src.runtime.profile_llm import resolve_reasoning_for_profile
 from src.projects.workspace import project_for_turn
 from src.session_workspace import normalize_session_id
 from src.runtime.runtime_settings import (
@@ -131,7 +131,10 @@ async def _run_pipeline_in_background(
         effort_in, thinking_in = _thinking_from_runtime(
             body.reasoning_effort, body.thinking_enabled, raw_runtime
         )
-        resolved_effort = resolve_turn_reasoning(effort_in, thinking_in)
+        # Request > profile default ("Modelli LLM") > system default.
+        resolved_effort = resolve_reasoning_for_profile(
+            effort_in, thinking_in, profile_name
+        )
         clamped = await _clamped_runtime(raw_runtime, uid, profile_name)
 
         async for chunk in pipeline.run_stream(
@@ -942,7 +945,6 @@ async def chat_sync(
     effort_in, thinking_in = _thinking_from_runtime(
         body.reasoning_effort, body.thinking_enabled, raw_runtime
     )
-    resolved_effort = resolve_turn_reasoning(effort_in, thinking_in)
 
     timeout = float(body.timeout_seconds or 300.0)
     # Un turno precedente scaduto (o /chat/stop) lascia il flag di cancel per
@@ -964,6 +966,11 @@ async def chat_sync(
             profile_name=profile_name,
             user_id=uid,
             agent_mode=resolved_agent_mode,
+        )
+        # Request > profile default ("Modelli LLM") > system default; resolved
+        # here because the effective profile is known only after get_agent.
+        resolved_effort = resolve_reasoning_for_profile(
+            effort_in, thinking_in, profile_name
         )
         clamped = await _clamped_runtime(raw_runtime, uid, profile_name)
         result = await asyncio.wait_for(

@@ -2,9 +2,11 @@
   {
     "critical_skills": [],
     "description": "Profilo per i test del contratto",
+    "llm_provider": null,
     "mcp_servers": [],
     "name": "Contract Profile",
     "native_tool_groups": [],
+    "reasoning_level": null,
     "skills": [],
     "slug": "contract_profile",
     "subagents": []
