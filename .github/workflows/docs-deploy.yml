@@ -1,0 +1,23 @@
+name: Docs Deploy
+# Rebuilds the public documentation portal (docs.aion-asa.com) when the docs
+# change on main. This file only decides WHEN to run; the rebuild logic is the
+# reusable workflow in the AION_Docs repo, shared by all product repos.
+# Needs the org secret DOCS_DEPLOY_HOOK to be visible to this repository.
+
+on:
+  push:
+    branches: [main, docs-deploy-workflow]
+    # docs/ = Markdown sources, website/ = Docusaurus site that renders them
+    paths:
+      - "docs/**"
+      - "website/**"
+  # Manual run from the Actions tab (e.g. to republish without a docs change)
+  workflow_dispatch:
+
+# The job only calls an external URL: it needs no access to this repository
+permissions: {}
+
+jobs:
+  trigger:
+    uses: AION-by-ASA-Computer/AION_Docs/.github/workflows/trigger-docs.yml@main
+    secrets: inherit
