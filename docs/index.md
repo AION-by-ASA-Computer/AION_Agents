@@ -45,4 +45,4 @@ The tabs at the top of the page split the documentation by audience:
 - **Administration** — installation, configuration, users and security, connectors (MCP), messaging channels.
 - **Internals** — architecture, memory, agent pipeline, benchmarks and design notes, for people who develop AION.
 
-Use the search box (top right) to jump to any page. Can't find something? See the [FAQ](./getting-started/faq.md).
+Use the search box to jump to any page. Can't find something? See the [FAQ](./getting-started/faq.md).
