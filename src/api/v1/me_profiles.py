@@ -313,4 +313,3 @@ async def wizard_refine(
         principal, "native_tool_group", current["native_tool_groups"]
     )
     return _draft(raw, native)
-

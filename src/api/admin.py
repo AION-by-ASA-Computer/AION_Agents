@@ -928,9 +928,7 @@ async def save_profile(
         if unknown:
             raise HTTPException(
                 status_code=400,
-                detail={
-                    "errors": [f"unknown sub-agent(s): {', '.join(unknown)}"]
-                },
+                detail={"errors": [f"unknown sub-agent(s): {', '.join(unknown)}"]},
             )
         if subs:
             data["subagents"] = subs

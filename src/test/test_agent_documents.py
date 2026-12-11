@@ -35,7 +35,9 @@ AGENT = "sre"
 def _headers(row_id: str, ident: str, roles=()) -> dict:
     from src.api.auth_login import issue_chat_token
 
-    token = issue_chat_token(user_row_id=row_id, user_identifier=ident, roles=list(roles))
+    token = issue_chat_token(
+        user_row_id=row_id, user_identifier=ident, roles=list(roles)
+    )
     return {"Authorization": f"Bearer {token}"}
 
 
@@ -83,7 +85,9 @@ def _app() -> FastAPI:
 
 
 def _client() -> httpx.AsyncClient:
-    return httpx.AsyncClient(transport=httpx.ASGITransport(app=_app()), base_url="http://t")
+    return httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=_app()), base_url="http://t"
+    )
 
 
 async def _upload(c, headers, name: str, data: bytes, slug: str = AGENT):
@@ -131,25 +135,43 @@ async def test_admin_upload_extract_download_delete(monkeypatch, tmp_path):
         r = await _upload(c, boss, "Procedura ferie.txt", b"Ferie: 25 giorni\nfine")
         assert r.status_code == 201, r.text
         doc = r.json()
-        assert doc["status"] == "processing" and doc["path"] == "agent/docs/Procedura_ferie.txt"
+        assert (
+            doc["status"] == "processing"
+            and doc["path"] == "agent/docs/Procedura_ferie.txt"
+        )
         await agent_documents.wait_idle()
 
-        listed = (await c.get(f"/admin/profiles/{AGENT}/documents", headers=boss)).json()
+        listed = (
+            await c.get(f"/admin/profiles/{AGENT}/documents", headers=boss)
+        ).json()
         assert listed["usage"]["documents"] == 1
         assert "txt" in listed["limits"]["allowed_types"]
         (d,) = listed["documents"]
         assert d["status"] == "ready" and d["page_count"] == 1, d
         original = profiles / AGENT / "docs" / "Procedura_ferie.txt"
-        page = profiles / AGENT / "derived" / "docs" / "procedura_ferie" / "pages" / "p0001.txt"
+        page = (
+            profiles
+            / AGENT
+            / "derived"
+            / "docs"
+            / "procedura_ferie"
+            / "pages"
+            / "p0001.txt"
+        )
         assert original.is_file()
         assert "25 giorni" in page.read_text(encoding="utf-8")
 
-        r = await c.get(f"/admin/profiles/{AGENT}/documents/{d['id']}/download", headers=boss)
+        r = await c.get(
+            f"/admin/profiles/{AGENT}/documents/{d['id']}/download", headers=boss
+        )
         assert r.status_code == 200 and r.content.startswith(b"Ferie")
 
         # Same content twice: refused; unknown type: refused.
         r = await _upload(c, boss, "copia.txt", b"Ferie: 25 giorni\nfine")
-        assert r.status_code == 409 and r.json()["detail"]["code"] == "agent_document_duplicate"
+        assert (
+            r.status_code == 409
+            and r.json()["detail"]["code"] == "agent_document_duplicate"
+        )
         r = await _upload(c, boss, "tool.exe", b"MZ")
         assert r.status_code == 415
 
@@ -167,7 +189,9 @@ async def test_admin_routes_need_admin_and_existing_agent(monkeypatch, tmp_path)
     async with _client() as c:
         r = await _upload(c, _headers(ANNA, "anna"), "a.txt", b"x")
         assert r.status_code == 403
-        r = await _upload(c, _headers(ADMIN, "boss", ["admin"]), "a.txt", b"x", slug="nope")
+        r = await _upload(
+            c, _headers(ADMIN, "boss", ["admin"]), "a.txt", b"x", slug="nope"
+        )
         assert r.status_code == 404
 
 
@@ -197,7 +221,9 @@ async def test_users_read_documents_of_allowed_agents_only(monkeypatch, tmp_path
             f"/v1/agents/{AGENT}/documents/{doc_id}/download",
         ):
             assert (await c.get(path, headers=bruno)).status_code == 404
-        assert (await c.get("/v1/agents/nope/documents", headers=anna)).status_code == 404
+        assert (
+            await c.get("/v1/agents/nope/documents", headers=anna)
+        ).status_code == 404
 
 
 @pytest.mark.anyio
@@ -239,14 +265,21 @@ async def test_agent_prefix_is_read_only_and_hides_the_yaml(monkeypatch, tmp_pat
     (root / "docs" / "kb.txt").write_text("hello", encoding="utf-8")
     bind_session_agent(sid, root)
 
-    assert resolve_for_read(sid, "agent/docs/kb.txt").read_text(encoding="utf-8") == "hello"
+    assert (
+        resolve_for_read(sid, "agent/docs/kb.txt").read_text(encoding="utf-8")
+        == "hello"
+    )
     with pytest.raises(ValueError):
         resolve_for_read(sid, f"agent/{AGENT}.yaml")
     with pytest.raises(ValueError):
         safe_resolve(sid, "agent/docs/new.txt")
-    folders = {f.name for _, f, prefix in expand_read_root(sid, "agent") if prefix == "agent/"}
+    folders = {
+        f.name for _, f, prefix in expand_read_root(sid, "agent") if prefix == "agent/"
+    }
     assert folders == {"docs", "derived"}
-    assert [e["relative_path"] for e in list_dir(sid, "agent/docs")] == ["agent/docs/kb.txt"]
+    assert [e["relative_path"] for e in list_dir(sid, "agent/docs")] == [
+        "agent/docs/kb.txt"
+    ]
     assert session_process_env(sid)["AION_AGENT_ROOT"] == str(Path(root).resolve())
 
     # Without a binding ``agent/`` is an ordinary (writable) session folder.
@@ -271,7 +304,10 @@ def test_container_mounts_only_docs_and_derived(tmp_path):
     mounts = [argv[i + 1] for i, a in enumerate(argv) if a == "-v"]
     agent_mounts = [m for m in mounts if ":/agent" in m]
     assert len(agent_mounts) == 2
-    assert all(m.split(":/agent/")[1].startswith(("docs:ro", "derived:ro")) for m in agent_mounts)
+    assert all(
+        m.split(":/agent/")[1].startswith(("docs:ro", "derived:ro"))
+        for m in agent_mounts
+    )
     assert "AION_AGENT_ROOT=/agent" in argv
 
 

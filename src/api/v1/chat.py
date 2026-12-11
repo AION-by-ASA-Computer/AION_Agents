@@ -282,7 +282,12 @@ class ChatStreamBody(BaseModel):
     profile: str = Field(
         default="aion_std",
         validation_alias=AliasChoices(
-            "profile", "profile_slug", "profile_name", "agent", "agent_slug", "agent_name"
+            "profile",
+            "profile_slug",
+            "profile_name",
+            "agent",
+            "agent_slug",
+            "agent_name",
         ),
     )
     user_id: Optional[str] = None
@@ -351,7 +356,12 @@ class ChatSyncBody(BaseModel):
     profile: str = Field(
         default="aion_std",
         validation_alias=AliasChoices(
-            "profile", "profile_slug", "profile_name", "agent", "agent_slug", "agent_name"
+            "profile",
+            "profile_slug",
+            "profile_name",
+            "agent",
+            "agent_slug",
+            "agent_name",
         ),
     )
     user_id: Optional[str] = None
@@ -400,7 +410,12 @@ class ChatPrepareBody(BaseModel):
     profile: str = Field(
         default="aion_std",
         validation_alias=AliasChoices(
-            "profile", "profile_slug", "profile_name", "agent", "agent_slug", "agent_name"
+            "profile",
+            "profile_slug",
+            "profile_name",
+            "agent",
+            "agent_slug",
+            "agent_name",
         ),
     )
     user_id: Optional[str] = None

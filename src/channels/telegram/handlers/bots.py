@@ -174,8 +174,7 @@ async def on_new_mode(
         return
     await state.set_state(NewBot.profile)
     await query.message.edit_text(
-        f"Modalità: <b>{MODE_LABELS[mode]}</b>\n\n"
-        "Scegli l'agente per questo bot:",
+        f"Modalità: <b>{MODE_LABELS[mode]}</b>\n\nScegli l'agente per questo bot:",
         reply_markup=markup,
     )
 

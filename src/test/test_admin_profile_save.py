@@ -53,7 +53,9 @@ def _update(**extra) -> ProfileUpdate:
 
 def _saved(pm: ap.ProfileManager) -> dict:
     # Saves go to the agent folder layout: <dir>/<slug>/<slug>.yaml.
-    return yaml.safe_load((pm.write_path / "sre" / "sre.yaml").read_text(encoding="utf-8"))
+    return yaml.safe_load(
+        (pm.write_path / "sre" / "sre.yaml").read_text(encoding="utf-8")
+    )
 
 
 def test_save_keeps_unmanaged_keys(pm: ap.ProfileManager) -> None:
