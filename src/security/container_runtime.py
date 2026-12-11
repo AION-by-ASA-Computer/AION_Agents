@@ -191,6 +191,7 @@ class ContainerRuntime:
             extra_env=audit_env,
             project_host_path=host_project,
             project_slug=session_project_slug(session_id) if host_project else None,
+            agent_host_path=_agent_host_path(session_id),
         )
         command = argv[0]
         args = argv[1:]
@@ -233,3 +234,25 @@ def get_container_runtime() -> ContainerRuntime:
     if _RUNTIME is None:
         _RUNTIME = ContainerRuntime()
     return _RUNTIME
+
+
+def _agent_host_path(session_id: str) -> Optional[Path]:
+    """Host path of the agent folder whose ``docs/`` / ``derived/`` the
+    sandbox container mounts read-only (``None``: no agent documents).
+
+    The folder lives under ``config/`` (``/app/config`` in the backend
+    container), not under ``data/``: ``resolve_host_repo_path`` maps it to
+    the host checkout next to ``AION_SANDBOX_HOST_DATA_DIR``. Both folders
+    must exist now: a bind mount never picks up a folder created later
+    (``src.agent_documents.ensure_agent_dirs`` runs in ``get_agent``).
+    """
+    from ..session_workspace import AGENT_READABLE, session_agent_root
+    from .container_paths import resolve_host_repo_path
+
+    try:
+        root = session_agent_root(session_id)
+    except ValueError:
+        return None
+    if root is None or not all((root / sub).is_dir() for sub in AGENT_READABLE):
+        return None
+    return resolve_host_repo_path(root)

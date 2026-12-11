@@ -152,7 +152,7 @@ curl -N "$AION_URL/v1/chat/stream" \
 
 ## Useful request fields
 
-The body accepts the same options as [`/v1/chat`](./first-api-call.md#choose-a-profile-and-options) (`profile`, `thinking_enabled`, `reasoning_effort`, `web_search_enabled`…), plus:
+The body accepts the same options as [`/v1/chat`](./first-api-call.md#choose-an-agent-and-options) (`agent`, `thinking_enabled`, `reasoning_effort`, `web_search_enabled`…), plus:
 
 | Field | Meaning |
 |---|---|

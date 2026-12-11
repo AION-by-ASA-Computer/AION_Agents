@@ -306,6 +306,16 @@ def build_session_env(
             project_root = None
         if project_root is not None:
             env["AION_PROJECT_ROOT"] = str(project_root)
+        # Agent knowledge documents (config/profiles/<slug>/docs|derived):
+        # read-only too, same rule as the project context.
+        try:
+            from src.session_workspace import session_agent_root
+
+            agent_root = session_agent_root(session_id)
+        except ValueError:
+            agent_root = None
+        if agent_root is not None:
+            env["AION_AGENT_ROOT"] = str(agent_root)
 
     if extra:
         for key, val in extra.items():

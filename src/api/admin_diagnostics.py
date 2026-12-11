@@ -360,7 +360,7 @@ async def cancel_diagnostics() -> Dict[str, Any]:
 async def run_diagnostics_tests(
     test_id: Optional[str] = Query(None, description="Run only a specific test ID"),
     profile: Optional[str] = Query(
-        None, description="Profile slug or name to run the tests against"
+        None, description="Agent slug or name to run the tests against"
     ),
 ):
     """
@@ -375,7 +375,7 @@ async def run_diagnostics_tests(
     if profile and not SAFE_ID_RE.fullmatch(profile):
         raise HTTPException(
             status_code=400,
-            detail="Invalid profile parameter (alphanumeric, dash, underscore only)",
+            detail="Invalid agent parameter (alphanumeric, dash, underscore only)",
         )
 
     import asyncio

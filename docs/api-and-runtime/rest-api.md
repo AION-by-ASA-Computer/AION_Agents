@@ -21,7 +21,7 @@ Required for managing conversations (`/v1/conversations/*`) and their related fi
   X-API-Key: aion_..._...
   ```
   *(or via `Authorization: Bearer aion_..._...`)*
-- Each key belongs to a user, who creates it from chat-ui → Settings → API keys (see [User API keys](#user-api-keys) and [API keys](../security/api-keys.md)). The key acts **as its owner**: same conversations, same allowed profiles, never the `admin` role.
+- Each key belongs to a user, who creates it from chat-ui → Settings → API keys (see [User API keys](#user-api-keys) and [API keys](../security/api-keys.md)). The key acts **as its owner**: same conversations, same allowed agents, never the `admin` role.
 - Keys have scopes: `chat`, `conversations:read`, `conversations:write`, `files:read`, `files:write`, `tools:web`, `connections:read`, `connections:call`, `extensions:read`. Access is **deny by default**: an endpoint that does not explicitly accept API keys answers `403 api_key_not_allowed`; a key without the endpoint's scope gets `403 missing_scope`. The endpoint-to-scope map is in [API keys → Scopes](../security/api-keys.md#scopes).
 - Keys are validated even when `AION_CHAT_PASSWORD_AUTH=0`.
 
@@ -47,11 +47,13 @@ Every endpoint that reads or writes a conversation, session, step or file checks
 
 ---
 
-## Management of `profile` and `project` Parameters
+## Management of `profile` (agent) and `project` Parameters
 
 The customization of the agent's behavior and the isolation of data are based on two fundamental concepts:
 
-### Profile (`profile`)
+### Agent (`profile` / `agent`)
+
+In the product the user picks an **agent** (profile + skills + MCP servers, see [Key concepts](../getting-started/key-concepts.md)); the API identifies it by the profile slug. Every body field below also accepts the `agent` name (`agent`, `agent_slug`, `agent_name`) as an alias: both spellings are equivalent and the `profile*` names stay supported.
 Identifies the agent's configuration (LLM model, system prompt, set of enabled MCP tools).
 - **Conversation Creation** (`POST /v1/conversations`): Sent in the JSON body as `"profile"` or `"profile_slug"`. Permanently associates the session with that profile.
 - **Chat and Streaming** (`POST /v1/chat/stream`, `POST /v1/chat/prepare`): Sent in the JSON body as `"profile"`, `"profile_slug"` or `"profile_name"`. If omitted, the default value is `aion_std`.
@@ -556,6 +558,7 @@ AION SRE) can rely on them across releases. The list lives in
 | `GET` | `/sessions/{session_id}/charts` | `chat` | JSON |
 | `GET` | `/v1/conversations/{conversation_id}/steps` | `conversations:read` | JSON |
 | `GET` | `/profiles` | `chat` | JSON |
+| `GET` | `/agents` | `chat` | JSON |
 
 `GET /sessions/{session_id}/charts` is part of the contract and is **not**
 covered by the `Sunset` sent on the other `/sessions/*` routes.

@@ -499,7 +499,7 @@ def test_observability_connection(req: ProbeObservabilityRequest):
 
 @router.get("/overview", response_model=MetricsOverviewResponse)
 def get_metrics_overview(
-    profile: Optional[str] = Query(None, description="Filter by agent profile slug"),
+    profile: Optional[str] = Query(None, description="Filter by agent slug"),
     user_id: Optional[str] = Query(None, description="Filter by user ID / tenant_id"),
     user: Optional[str] = Query(None, description="Alias for user_id filter"),
     time_range: str = Query(

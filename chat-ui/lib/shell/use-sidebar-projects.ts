@@ -21,13 +21,16 @@
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
 
 import type { ChatFolder, ConversationSummary } from "@/lib/api/aion";
+import { randomUUID } from "@/lib/uuid";
 import {
+  createProjectConversation,
   createProjectFolder,
   deleteProjectFolder,
   listProjectConversations,
   listProjectFolders,
   listProjects,
   moveProjectConversation,
+  PROJECTS_CHANGED_EVENT,
   renameProjectFolder,
   ProjectsError,
   type Project,
@@ -148,9 +151,30 @@ export function useSidebarProjects({
   const [content, setContent] = useState<Record<string, SidebarProjectContent>>({});
   /** Bumped after each mutation to reload the expanded projects. */
   const [version, setVersion] = useState(0);
+  /** Bumped when the project list itself must be reloaded (see below). */
+  const [listVersion, setListVersion] = useState(0);
   const source = useId();
 
-  // Project list, refreshed with the main list (activity order changes).
+  // Reload the list when a project changes in this tab (rename, create,
+  // delete, members: `PROJECTS_CHANGED_EVENT` from lib/api/projects) and when
+  // the tab comes back to the foreground (changes made by other members or in
+  // another tab while it was hidden).
+  useEffect(() => {
+    if (!enabled) return;
+    const bump = () => setListVersion((v) => v + 1);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") bump();
+    };
+    window.addEventListener(PROJECTS_CHANGED_EVENT, bump);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener(PROJECTS_CHANGED_EVENT, bump);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [enabled]);
+
+  // Project list, refreshed with the main list (activity order changes) and
+  // on the project changes above.
   useEffect(() => {
     if (!enabled || !userId) return;
     let cancelled = false;
@@ -162,7 +186,7 @@ export function useSidebarProjects({
     return () => {
       cancelled = true;
     };
-  }, [enabled, userId, token, items]);
+  }, [enabled, userId, token, items, listVersion]);
 
   // Content of expanded projects (chats + folders), refreshed like the list.
   // Each project is loaded on its own: one failure (a project deleted or left
@@ -311,9 +335,28 @@ export function useSidebarProjects({
     [userId, token, reload],
   );
 
+  /**
+   * "+" of a project row: creates an empty chat of the project right away
+   * (`POST /v1/projects/<slug>/conversations` with a browser-chosen id, the
+   * project's default agent) and returns its id; the caller opens it like
+   * "Nuova conversazione" opens a classic chat. The chat stays out of the
+   * sidebar list until its first message (untitled chats are skipped), so an
+   * abandoned "+" leaves no visible row. Creating it now also lets the agent
+   * warm up while the user types.
+   */
+  const newChat = useCallback(
+    async (slug: string): Promise<string> => {
+      const id = randomUUID();
+      await createProjectConversation(userId, slug, token, null, id);
+      return id;
+    },
+    [userId, token],
+  );
+
   return {
     /** Every project of the caller, most recently used first. */
     projects: sorted,
+    newChat,
     expanded,
     expandedFolders,
     content,

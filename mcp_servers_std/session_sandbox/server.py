@@ -24,11 +24,13 @@ def _sid() -> str:
 
 @mcp.tool()
 def sandbox_list_files(subdir: str = "uploads", recursive: bool = False) -> str:
-    """List files under uploads/, derived/, workspace/ (or project/ in project chats).
+    """List files under uploads/, derived/, workspace/ (or project/ in project
+    chats, agent/ when the agent has knowledge documents).
 
     Use subdir="uploads" to find uploaded PDFs, or subdir="project" /
     "project/derived/docs/<slug>/pages" (with recursive=True on "project") for
-    shared read-only project files. For nested folders, pass the full relative
+    shared read-only project files; "agent" / "agent/derived/docs/<slug>/pages"
+    likewise for the agent's read-only knowledge documents. For nested folders, pass the full relative
     path (e.g. subdir="workspace/screenshots") or set recursive=True on a top-level root.
     """
     import json
@@ -84,7 +86,8 @@ def sandbox_read_text_file(relative_path: str, max_bytes: int = 0) -> str:
     """
     Read a text file under the session or read-only project context (UTF-8),
     e.g. ``workspace/notes.txt``, ``derived/docs/<slug>/pages/p0001.txt``, or
-    ``project/derived/docs/<slug>/pages/p0001.txt`` (also ``project/SOUL.md``).
+    ``project/derived/docs/<slug>/pages/p0001.txt`` (also ``project/SOUL.md``),
+    or ``agent/derived/docs/<slug>/pages/p0001.txt`` (agent knowledge documents).
 
     Omit ``max_bytes`` or pass ``0`` for the server default
     (``AION_SANDBOX_READ_TEXT_MAX_BYTES``, default 2MB). Small values from the
@@ -367,13 +370,15 @@ def sandbox_grep_content(
         if max_bytes is not None:
             max_file_bytes = max_bytes
         root_rel = (relative_root or "workspace").strip().replace("\\", "/").strip("/")
-        if root_rel not in SESSION_CONTENT_ROOTS and not root_rel.startswith("project/"):
+        if root_rel not in SESSION_CONTENT_ROOTS and not root_rel.startswith(
+            ("project/", "agent/")
+        ):
             allowed = ", ".join(sorted(SESSION_CONTENT_ROOTS))
             return json.dumps(
                 {
                     "ok": False,
                     "error": "invalid_root",
-                    "message": f"relative_root must be one of: {allowed} (or under project/)",
+                    "message": f"relative_root must be one of: {allowed} (or under project/ or agent/)",
                 },
                 ensure_ascii=False,
             )
@@ -467,13 +472,15 @@ def sandbox_fnmatch_glob(
 
     try:
         root_rel = (relative_root or "workspace").strip().replace("\\", "/").strip("/")
-        if root_rel not in SESSION_CONTENT_ROOTS and not root_rel.startswith("project/"):
+        if root_rel not in SESSION_CONTENT_ROOTS and not root_rel.startswith(
+            ("project/", "agent/")
+        ):
             allowed = ", ".join(sorted(SESSION_CONTENT_ROOTS))
             return json.dumps(
                 {
                     "ok": False,
                     "error": "invalid_root",
-                    "message": f"relative_root must be one of: {allowed} (or under project/)",
+                    "message": f"relative_root must be one of: {allowed} (or under project/ or agent/)",
                 },
                 ensure_ascii=False,
             )

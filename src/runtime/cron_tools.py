@@ -126,7 +126,7 @@ async def _create_scheduled_job(
         return f"Error: max scheduled jobs per user ({_max_jobs_per_user()}) reached."
     profile = await _allowed_profile(user_id, profile_slug or "generic_assistant")
     if profile is None:
-        return f"Error: profile `{profile_slug}` is not allowed for this user."
+        return f"Error: agent `{profile_slug}` is not allowed for this user."
     job = await cron_db.create_job(
         user_id=user_id,
         name=name,
@@ -221,7 +221,7 @@ async def _update_scheduled_job(
     if profile_slug is not None:
         allowed = await _allowed_profile(user_id, profile_slug)
         if allowed is None:
-            return f"Error: profile `{profile_slug}` is not allowed for this user."
+            return f"Error: agent `{profile_slug}` is not allowed for this user."
         patch["profile_slug"] = allowed
     if session_mode is not None:
         patch["session_mode"] = session_mode

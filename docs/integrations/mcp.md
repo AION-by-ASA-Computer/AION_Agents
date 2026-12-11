@@ -214,10 +214,10 @@ runtime_env_aliases:
 
 ---
 
-## 5. Assigning tools to agent profiles
+## 5. Assigning tools to agents
 
-Registered MCP servers can be attached selectively to the different **agent profiles**
-(`config/profiles/*.yaml`):
+Registered MCP servers can be attached selectively to the different **agents**, in their
+profile files (`config/profiles/*.yaml`) or from admin-ui → **Agents**:
 
 ```yaml
 name: DevOps Assistant
@@ -237,7 +237,7 @@ mcp_servers:
   - grafana
 ```
 
-When the user picks the profile in chat-ui, the agent loads only the tools attached to it. This
+When the user picks the agent in chat-ui, the agent loads only the tools attached to it. This
 keeps the model's context window smaller and prevents calls to tools that are not relevant.
 
 ---
@@ -257,7 +257,7 @@ python -m src.diagnose_mcp
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
-| `Tool not found` or tool not listed | Server not enabled in the active profile | Check the `mcp_servers` list in `config/profiles/<profile>.yaml` |
+| `Tool not found` or tool not listed | Server not enabled in the active agent | Check the `mcp_servers` list in `config/profiles/<profile>.yaml` |
 | `spawn ENOENT` or `command not found` error | `uv`, `uvx`, `node` or `npx` not on the PATH | Make sure Node.js and `uv` are installed on the system / in the container |
 | Missing credentials error | Environment variable not set, or user credential missing | Check the variables in `.env`, or ask the user to enter the key in chat-ui |
 | Process start timeout | Slow package download or build on first start | The first start of packages via `npx` or `uvx` can take a few seconds to download |

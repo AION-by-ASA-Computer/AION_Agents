@@ -58,7 +58,8 @@ async def test_rename_updates_file_and_profiles(monkeypatch, tmp_path):
     assert res["name"] == "new_name" and res["profiles"] == ["p1"]
     assert not (skills / "old_name.md").exists() and (skills / "new_name.md").exists()
     assert reg.skill_exists("new_name") and not reg.skill_exists("old_name")
-    p1 = yaml.safe_load((profiles / "p1.yaml").read_text())
+    # The rename rewrites the profile into its agent folder (<slug>/<slug>.yaml).
+    p1 = yaml.safe_load((profiles / "p1" / "p1.yaml").read_text())
     assert p1["skills"] == ["new_name", "other"] and p1["critical_skills"] == [
         "new_name"
     ]

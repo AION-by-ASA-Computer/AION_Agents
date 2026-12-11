@@ -48,7 +48,7 @@ sequenceDiagram
 - **Parallel streaming**: the thread has its own engine (`useSideThreadChat`), so it can
   stream while the parent streams. Closing the panel does not stop the run, and
   reopening reconnects with `getChatStreamReconnect`.
-- **Thread turns** always use `agent_mode: "normal"` (no plan / deep research). Profile,
+- **Thread turns** always use `agent_mode: "normal"` (no plan / deep research). Agent,
   model, reasoning effort, thinking and runtime tunings come from the parent.
 
 ## Where threads appear

@@ -115,6 +115,7 @@ EXPECTED_SCOPE: dict[tuple[str, str], str] = {
     ("POST", "/chat"): "chat",
     ("POST", "/chat/stop"): "chat",
     ("GET", "/profiles"): "chat",
+    ("GET", "/agents"): "chat",
     ("GET", "/sessions/{session_id}/charts"): "chat",
     ("POST", "/v1/chat"): "chat",
     ("POST", "/v1/chat/completions"): "chat",

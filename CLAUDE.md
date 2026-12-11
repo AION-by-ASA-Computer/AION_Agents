@@ -492,6 +492,24 @@ profile_slug|scope_mode`, `sql_query_project_members`,
 `/admin/query-memory/projects*`, `/v1/project-memory/*`. Telegram has no
 projects.
 
+### Agent folders and knowledge documents
+
+Users see profiles as **agents** (UI, docs, `/agents` + `agent` aliases in the
+API); code, DB, env vars and `/admin/profiles*` keep "profile". Each global
+profile lives in its own folder `config/profiles/<slug>/` (`<slug>.yaml`,
+`SOUL.md`, `docs/`, `derived/docs/<doc>/pages/`); flat `<slug>.yaml` files are
+migrated by `src/runtime/profile_layout.py` (ProfileManager, `sync_config.py`).
+Admins attach knowledge documents to a global agent (admin-ui → Agenti →
+Documenti, `/admin/profiles/{slug}/documents*` in
+`src/api/admin_agent_documents.py`); logic in `src/agent_documents.py` (table
+`agent_documents`, migration `b6d7c8a055`), reusing the project extraction
+pipeline and `project_settings` limits. Every chat of the agent reads them under
+the read-only prefix `agent/` (`session_workspace.bind_session_agent` in
+`get_agent`, `AION_AGENT_ROOT`, container mounts `/agent/docs|derived:ro`,
+Landlock read paths); the list joins the system prompt and the agent cache key.
+Users allowed to use the agent list / download them (`/v1/agents/{slug}/documents*`,
+chat-ui `AgentFilesSection`). See `docs/configuration/profiles.md`.
+
 ### Per-profile LLM defaults
 
 A profile may set its base model and reasoning level ("Modelli LLM" tab in the

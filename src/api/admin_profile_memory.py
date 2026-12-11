@@ -35,7 +35,7 @@ def _optional_memory_auth(
 def _require_profile(slug: str):
     p = profile_manager.get_profile(slug)
     if not p:
-        raise HTTPException(status_code=404, detail="Profilo non trovato")
+        raise HTTPException(status_code=404, detail="Agente non trovato")
     return p
 
 

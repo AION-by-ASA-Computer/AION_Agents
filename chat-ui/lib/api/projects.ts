@@ -95,7 +95,12 @@ export class ProjectsError extends Error {
   }
 }
 
-async function check<T>(res: Response): Promise<T> {
+/**
+ * JSON body of a successful response, else a `ProjectsError` with the backend
+ * `detail.code`. Exported for the agent documents client (`agent-documents.ts`),
+ * whose errors have the same shape.
+ */
+export async function check<T>(res: Response): Promise<T> {
   if (res.ok) return (await res.json()) as T;
   let code = `http_${res.status}`;
   let message = `HTTP ${res.status}`;
@@ -121,6 +126,27 @@ async function check<T>(res: Response): Promise<T> {
   throw new ProjectsError(message, code, res.status, limit, details);
 }
 
+/**
+ * Window event sent after every change to the project list or to a project's
+ * own data (create, rename / description, delete, members joined / left).
+ * The sidebar "Progetti" section (`useSidebarProjects`) reloads its list on
+ * it, so a rename shows there at once instead of after a page reload.
+ */
+export const PROJECTS_CHANGED_EVENT = "aion-projects-changed";
+
+/** Dispatches `PROJECTS_CHANGED_EVENT` (no-op on the server). */
+export function notifyProjectsChanged(): void {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new Event(PROJECTS_CHANGED_EVENT));
+}
+
+/** Resolves `promise`, then announces the change (only on success). */
+async function announced<T>(promise: Promise<T>): Promise<T> {
+  const out = await promise;
+  notifyProjectsChanged();
+  return out;
+}
+
 const base = () => `${apiBase()}/v1/projects`;
 const one = (slug: string) => `${base()}/${encodeURIComponent(slug)}`;
 
@@ -133,8 +159,10 @@ export async function createProject(
   body: { name: string; description?: string | null },
   token?: string | null,
 ): Promise<Project> {
-  return check(
-    await fetch(base(), { method: "POST", headers: jsonHeaders(userId, token), body: JSON.stringify(body) }),
+  return announced(
+    check<Project>(
+      await fetch(base(), { method: "POST", headers: jsonHeaders(userId, token), body: JSON.stringify(body) }),
+    ),
   );
 }
 
@@ -148,13 +176,15 @@ export async function updateProject(
   body: { name?: string; description?: string | null },
   token?: string | null,
 ): Promise<Project> {
-  return check(
-    await fetch(one(slug), { method: "PATCH", headers: jsonHeaders(userId, token), body: JSON.stringify(body) }),
+  return announced(
+    check<Project>(
+      await fetch(one(slug), { method: "PATCH", headers: jsonHeaders(userId, token), body: JSON.stringify(body) }),
+    ),
   );
 }
 
 export async function deleteProject(userId: string, slug: string, token?: string | null): Promise<void> {
-  await check(await fetch(one(slug), { method: "DELETE", headers: baseUserHeaders(userId, token) }));
+  await announced(check(await fetch(one(slug), { method: "DELETE", headers: baseUserHeaders(userId, token) })));
 }
 
 export async function getSoul(
@@ -198,12 +228,14 @@ export async function addMember(
   memberUserId: string,
   token?: string | null,
 ): Promise<void> {
-  await check(
-    await fetch(`${one(slug)}/members`, {
-      method: "POST",
-      headers: jsonHeaders(userId, token),
-      body: JSON.stringify({ user_id: memberUserId }),
-    }),
+  await announced(
+    check(
+      await fetch(`${one(slug)}/members`, {
+        method: "POST",
+        headers: jsonHeaders(userId, token),
+        body: JSON.stringify({ user_id: memberUserId }),
+      }),
+    ),
   );
 }
 
@@ -214,11 +246,13 @@ export async function removeMember(
   memberUserId: string,
   token?: string | null,
 ): Promise<void> {
-  await check(
-    await fetch(`${one(slug)}/members/${encodeURIComponent(memberUserId)}`, {
-      method: "DELETE",
-      headers: baseUserHeaders(userId, token),
-    }),
+  await announced(
+    check(
+      await fetch(`${one(slug)}/members/${encodeURIComponent(memberUserId)}`, {
+        method: "DELETE",
+        headers: baseUserHeaders(userId, token),
+      }),
+    ),
   );
 }
 

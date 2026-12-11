@@ -6,7 +6,7 @@ description: What an agent profile is, when to create one and how to write its Y
 
 # Agent Profiles (YAML)
 
-An **agent profile** defines a specialised assistant: its name, its instructions (persona and rules), the skills it knows and the tools it may use. In Chat UI, users pick a profile before chatting (for example a generic assistant, a data analyst or a security auditor). Profiles are YAML files in `config/profiles/` and can also be managed from the [Admin UI](../clients/admin-ui.md). This page is for **administrators** who design profiles; it covers when to create a new one, the file structure and best practices.
+An **agent profile** defines a specialised assistant: its name, its instructions (persona and rules), the skills it knows and the tools it may use. In Chat UI, users pick a profile before chatting (for example a generic assistant, a data analyst or a security auditor). Profiles are YAML files in `config/profiles/<slug>/` (one folder per agent) and can also be managed from the [Admin UI](../clients/admin-ui.md). This page is for **administrators** who design profiles; it covers when to create a new one, the file structure and best practices.
 
 ## Philosophy: Why separate profiles?
 
@@ -41,6 +41,23 @@ graph TD
 ---
 
 ## Canonical files in `config/profiles/`
+
+Each agent has its own folder:
+
+```text
+config/profiles/<slug>/
+├── <slug>.yaml          # the profile
+├── SOUL.md              # optional, see SOUL / MEMORY / USER
+├── docs/                # knowledge documents uploaded by an admin (originals)
+└── derived/docs/<doc>/  # their extracted text: pages/pNNNN.txt + manifest.json
+```
+
+Older installs had flat files (`config/profiles/<slug>.yaml`). They are moved
+into the folder automatically at startup and by `scripts/sync_config.py`
+(which still reads the flat templates of `config_std/profiles/`). When both a
+flat file and a folder copy exist with different content, the folder copy
+wins and the flat file is left in place with a warning, for the admin to
+remove. Logic in `src/runtime/profile_layout.py`.
 
 The loader only reads `*.yaml` with slug `[a-z0-9_]+`. Files duplicated by Finder (`generic_assistant copy.yaml`), backups (`*_OLD.yaml`) or names with spaces are **ignored** with a WARNING log. Do not create them in the profiles folder: use git or Admin export for versions. `upgrade-aion.sh` automatically removes the patterns `* copy*` and `*_OLD*` after the sync from `config_std/`.
 
@@ -200,6 +217,55 @@ Logic in `src/runtime/profile_llm.py` (provider in `get_agent`, reasoning in
 `chat-ui/lib/chat/profile-llm-defaults.ts`. Private profiles store the values
 in `user_profiles.llm_provider` / `user_profiles.reasoning_level` (Alembic
 revision `y3v4b5t053`).
+
+---
+
+## Agent knowledge documents
+
+An admin can attach company documents to a **global** agent (admin-ui →
+**Agents** → **Documenti**): procedures, how data is laid out, how a
+department works. Every chat that uses the agent can read them, whoever the
+user, as long as the user may use the agent (the usual
+[group rules](../security/groups-and-permissions.md)). Personal agents have no
+documents.
+
+- **Upload**: the original goes to `config/profiles/<slug>/docs/`; its text is
+  extracted in the background into `derived/docs/<doc>/pages/`, with the same
+  pipeline, child process and limits as [project documents](../clients/projects.md)
+  (`project_settings`: types, size, count, space, pages). One extraction runs
+  at a time, shared with projects.
+- **In the chat**: the system prompt lists the documents (name, path, state);
+  the agent reads them with the sandbox read tools under the read-only prefix
+  `agent/` (`agent/docs/...`, `agent/derived/docs/<doc>/pages/pNNNN.txt`).
+  Only `docs/` and `derived/` are exposed: the YAML and `SOUL.md` never are,
+  and nothing under `agent/` is writable. A new, deleted or newly extracted
+  document applies from the next turn.
+- **Users**: chat-ui lists the documents in the **File** tab of the right
+  panel (**Agent files**) and lets users download the originals. Upload,
+  retry and delete are admin only.
+- **Deleting the agent** deletes its documents and extracted text.
+
+| API | Who | Purpose |
+|---|---|---|
+| `GET/POST /admin/profiles/{slug}/documents` | admin area `profiles` | List (with usage and limits) / upload |
+| `GET /admin/profiles/{slug}/documents/{id}/download` | admin area `profiles` | Original file |
+| `POST /admin/profiles/{slug}/documents/{id}/retry` | admin area `profiles` | Extract again |
+| `DELETE /admin/profiles/{slug}/documents/{id}` | admin area `profiles` | Delete |
+| `GET /v1/agents/{slug}/documents` | users allowed to use the agent | Read-only list (404 otherwise) |
+| `GET /v1/agents/{slug}/documents/{id}/download` | users allowed to use the agent | Original file |
+
+Uploading and deleting need write access to the agent (`src/access/manage.py`).
+Code: `src/agent_documents.py`, `src/api/admin_agent_documents.py`,
+`src/api/v1/agent_documents.py`, table `agent_documents` (Alembic revision
+`b6d7c8a055`).
+
+**Docker / sandbox.** `config/` is bind-mounted (`./config:/app/config`), so
+documents persist on the host and survive upgrades. Sandbox containers mount
+only `docs/` and `derived/` of the agent, read-only, at `/agent/docs` and
+`/agent/derived` (`AION_AGENT_ROOT=/agent`). The host path is derived from
+`AION_SANDBOX_HOST_DATA_DIR` (its parent is the checkout, so `<checkout>/config`).
+If you move profiles with `AION_PROFILES_WRITE_DIR` to a folder that is not
+bind-mounted from the host, Podman cannot mount the documents.
 
 ---
 

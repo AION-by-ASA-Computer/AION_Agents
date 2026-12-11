@@ -205,14 +205,14 @@ class AionAdapter:
         # Strict channel allowlist: checked before the per-user access.
         if name.lower() not in _policy().allowed_profile_set:
             raise ChannelPolicyError(
-                f"Il profilo «{name}» non è disponibile su Telegram (policy "
+                f"L'agente «{name}» non è disponibile su Telegram (policy "
                 "dell'amministratore)."
             )
         try:
             return await enforce_profile_access(user.row_id, name)
         except HTTPException as e:
             raise ChatAccessError(
-                f"Il profilo «{name}» non è consentito al tuo utente. Scegline un altro con /profile."
+                f"L'agente «{name}» non è consentito al tuo utente. Scegline un altro con /agent."
             ) from e
 
     def profile_name(self, slug: str) -> str:

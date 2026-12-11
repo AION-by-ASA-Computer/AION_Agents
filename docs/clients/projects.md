@@ -38,7 +38,7 @@ invited. Service accounts cannot join a project.
 ## Using projects in chat-ui
 
 1. Click **Progetti** in the sidebar, next to **Integrazioni**,
-   **Automazioni** and **I miei profili**.
+   **Automazioni** and **I miei agenti** (*My agents*).
 2. Click **Nuovo progetto**, enter a name and an optional description. The
    address of the project (its *slug*) is derived from the name and never
    changes.
@@ -65,9 +65,9 @@ invited. Service accounts cannot join a project.
    runs inside the project: see [Project automations](#project-automations).
 8. Write in the box at the top of the project page and press Enter
    (Shift+Enter for a new line). It is the same composer as in a chat: you
-   can pick the profile, attach files, change mode or dictate. A new project
+   can pick the agent, attach files, change mode or dictate. A new project
    chat opens with your text and files as its first message; from there it is
-   a normal chat. While the chat is being prepared (profile, tools), your
+   a normal chat. While the chat is being prepared (agent, tools), your
    message is already shown with a short status line.
 
 The project list splits **I tuoi progetti** (you own them) from **Condivisi
@@ -89,7 +89,10 @@ In the sidebar, the **Progetti** section shows your 3 most recently used
 projects (the arrow opens the full list). Expand a project to see your chats
 in it and your folders of that project; see
 [Chat folders](./chat-folders.md#folders-inside-a-project). Project chats are
-not listed in the **Chat** section.
+not listed in the **Chat** section. The **+** next to a project opens a new
+chat in that project right away, like **Nuova conversazione** does for a
+classic chat: the project name stays in the chat header and above the
+composer.
 
 ## Project documents
 
@@ -176,7 +179,7 @@ memory of the member who is writing. When it saves something, it files facts
 about the project's work in the project memory and facts about the person
 (preferences, role, habits) in that person's personal memory; when in doubt,
 personal. Each note records its **author** (the member whose turn or request
-wrote it) and the agent **profile** that wrote it; notes written before this
+wrote it) and the **agent** that wrote it; notes written before this
 change have neither.
 
 | Action on project notes | Owner | Member |
@@ -197,10 +200,10 @@ user and per database, in every chat (see
 ### Memory in chat-ui
 
 - **Memory side panel** of a project chat: the **Progetto** tab (selected by
-  default) lists the shared notes with author, profile and date; members can
+  default) lists the shared notes with author, agent and date; members can
   correct them, only the owner adds or deletes them. **Tu** shows the
   member's personal notes and **Query SQL** their personal saved queries for
-  the active profile. Every view starts with the project's monogram and
+  the active agent. Every view starts with the project's monogram and
   name (a link to the project page) and says whether the open area is shared
   with the members or only yours.
 - **Project page**: the **Memoria** tab of the right panel lists all the
@@ -222,7 +225,7 @@ kinds, kept apart:
 | Project | **Automazioni** tab of the project panel | The project's instructions, documents and memory, plus your SQL queries; runs are your chats of the project |
 
 Both kinds are **private**: only the person who created an automation sees and
-manages it, and it runs as that person (profile, credentials, permissions).
+manages it, and it runs as that person (agent, credentials, permissions).
 The sidebar page lists only personal automations; the project tab lists only
 your automations of that project.
 
@@ -322,8 +325,8 @@ permission blocks the next turn of their project chats.
 
 ### What the agent receives
 
-In a project chat the system prompt gets, right after the profile's own
-instructions:
+In a project chat the system prompt gets, right after the agent's own
+instructions (its profile):
 
 - the project name, and a note that the project context is readable (never
   writable) with the sandbox read tools under `project/` (`project/SOUL.md`,
@@ -339,7 +342,7 @@ instructions:
   to cite.
 
 The agent reads documents with the tools of the `session_sandbox` MCP server.
-A profile without it sees the list but cannot open the documents (accepted
+An agent without it sees the list but cannot open the documents (accepted
 limit, decision D5).
 
 The hash of this section is part of the agent cache key, so an edit of the
@@ -388,7 +391,7 @@ owner-only action attempted by a member answers `403 project_owner_only`
 | `PATCH /v1/projects/{slug}/memory/notes/{id}` | member | Correct a note: a new note supersedes the old one (`404 note_not_found`) |
 | `DELETE /v1/projects/{slug}/memory/notes/{id}` | owner | Forget a note (`hard=true` removes it) |
 | `GET /v1/projects/{slug}/conversations` | member | The caller's own chats of the project; `source` is `scheduled_job` (with `cron_job_name`) for automation runs, null otherwise |
-| `POST /v1/projects/{slug}/conversations` | member | Open a chat in the project (optional starting `profile`; default profile otherwise) |
+| `POST /v1/projects/{slug}/conversations` | member | Open a chat in the project (optional starting agent in `agent`, or `profile`; default agent otherwise) |
 | `GET` / `POST /v1/projects/{slug}/folders`, `PATCH` / `DELETE …/folders/{id}`, `PUT …/conversations/{id}/folder` | member | The caller's own folders of the project, see [Chat folders](./chat-folders.md#api) |
 
 Project automations use the scheduled-jobs API (`/v1/cron-jobs`, needs the
@@ -428,7 +431,7 @@ like a classic new chat. The project chat is created with that id
 (`POST …/conversations` with `id`; repeating it for the caller's own chat is
 a no-op, another chat's id answers `409 conversation_exists`) **before the
 first upload**, so attached files land in the project session folder, or at
-send. On send the text, the uploaded files and the chosen profile are kept in
+send. On send the text, the uploaded files and the chosen agent are kept in
 memory (`chat-ui/lib/chat/pending-first-message.ts`) and `/c/<id>` sends them
 as the first turn once the chat has loaded. Chats with no message (a launch
 abandoned after attaching a file) are not listed on the project page or in

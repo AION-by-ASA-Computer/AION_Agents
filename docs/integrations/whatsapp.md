@@ -9,7 +9,7 @@ description: Connect the company WhatsApp number to AION (Meta Cloud API), link 
 The WhatsApp channel lets employees chat with AION from their own WhatsApp by
 writing to the **company WhatsApp number**. Use it when people need AION on the
 go, without opening the chat-ui. Replies come from the same pipeline as the
-chat-ui: same profiles, same memory (STM/LTM), same MCP tools, and the
+chat-ui: same agents, same memory (STM/LTM), same MCP tools, and the
 conversations also show up in the chat-ui with a WhatsApp icon.
 
 This page is for three audiences:
@@ -81,7 +81,7 @@ connection, and only then **enable** the channel.
 ### A2. In AION (admin-ui → Platform → WhatsApp)
 
 7. Paste the WABA ID, Phone Number ID, token and app secret. Optionally choose
-   the default agent profile (default `aion_std`) and the thinking level (see
+   the default agent (default `aion_std`) and the thinking level (see
    below). Then save.
    - **Thinking level**: `Off`, `Minimal`, `Medium` or `Maximum`, like the
      Thinking menu in the chat-ui. "System default" (no value) follows
@@ -89,7 +89,7 @@ connection, and only then **enable** the channel.
      make replies slower and can exceed the turn timeout
      (`AION_WHATSAPP_TURN_TIMEOUT_S`). The reasoning itself is never sent to
      WhatsApp, only the final answer.
-   - Like the profile, the thinking level applies to the whole channel and
+   - Like the agent, the thinking level applies to the whole channel and
      does not require re-verifying the Meta connection.
    - The token and app secret are encrypted in the database
      (`AION_CREDENTIAL_ENCRYPTION_KEY`), like SSO secrets; the page only shows
@@ -229,8 +229,8 @@ sequenceDiagram
    - The phone number is just extra data: with WhatsApp usernames it may be
      missing.
 4. **Turn.** Exactly the same as in the chat-ui:
-   - the channel's default profile if the user has access to it, otherwise
-     the first allowed profile;
+   - the channel's default agent if the user has access to it, otherwise
+     the first allowed agent;
    - the thinking level configured for the channel (admin-ui), mapped onto the
      model with the same rules as the chat-ui;
    - the user's active conversation, or a new one with
@@ -467,6 +467,6 @@ The Graph API is mocked with `httpx.MockTransport`; webhook fixtures are in
 - native vision on photos with harness v2 (today: OCR tools);
 - chat-ui charts (`charts`) as images;
 - templates and proactive messages (e.g. cron notifications);
-- choosing the profile and thinking level from WhatsApp (per user);
+- choosing the agent and thinking level from WhatsApp (per user);
 - Embedded Signup;
 - per-user rate limits.

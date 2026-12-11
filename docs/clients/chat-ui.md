@@ -6,7 +6,7 @@ description: The web app where users chat with AION, plus how to configure and r
 
 # Chat UI (`chat-ui/`)
 
-Chat UI is the web application where people talk to AION: they pick an agent profile, ask questions, upload files and get answers, documents and charts back. It is the main client for end users. Administrators manage users, profiles and integrations in a separate app, the [Admin UI](./admin-ui.md).
+Chat UI is the web application where people talk to AION: they pick an agent, ask questions, upload files and get answers, documents and charts back. It is the main client for end users. Administrators manage users, agents and integrations in a separate app, the [Admin UI](./admin-ui.md).
 
 Technically it is a **Next.js 16 + React 19 + Tailwind 4** application, separate from `admin-ui`, served on dev port **8003** (`npm run dev` in `chat-ui/`).
 
@@ -18,7 +18,7 @@ Technically it is a **Next.js 16 + React 19 + Tailwind 4** application, separate
 
 ## What you can do with Chat UI
 
-- **Chat with an agent**: choose a profile and a reasoning effort, then follow the answer as it streams, including the agent's reasoning and the tools it calls.
+- **Chat with an agent**: choose an agent and a reasoning effort, then follow the answer as it streams, including the agent's reasoning and the tools it calls.
 - **Work with files**: upload documents (legacy Word `.doc` files are converted automatically), and preview or download the files the agent creates in the side dock.
 - **See charts inline**: charts produced by the agent appear directly in the conversation and are restored when you reload.
 - **Work in a project**: open the **Progetti** section to share instructions and memory with colleagues in a [project workspace](./projects.md); chats opened there carry the project badge.
@@ -74,7 +74,7 @@ Backend (`.env`): `AION_CORS_ORIGINS` can list `http://localhost:8003`; default 
 - Charts arrive inline: `chart` tool event on the `/chat` SSE stream, and `{kind: "chart"}` timeline segments in `GET /chat-ui/conversations/{id}/messages` (see [Session Charts](../api-and-runtime/session-charts.md))
 - `GET /sessions/{id}/events/stream` — session Redis events (plan approval)
 - `POST /chat/stop` — stream interruption
-- `GET /profiles`
+- `GET /profiles` (the agent list; `GET /agents` is the same endpoint)
 - `POST /auth/login`, `GET /auth/me` — password login (requires `AION_CHAT_PASSWORD_AUTH=1`)
 - `GET|POST /chat-ui/conversations` — list/create conversations on the unified DB (`folder_id` filter; `exclude_projects=true` keeps project chats out of the sidebar)
 - `/v1/projects*` — project workspaces: list, page, instructions, members, chats of a project ([Projects](./projects.md))
@@ -96,7 +96,7 @@ Backend (`.env`): `AION_CORS_ORIGINS` can list `http://localhost:8003`; default 
 - **Presets** tab: save / apply / rename / delete user-scoped snapshots stored in `users.metadata.runtime_settings`.
 - Composer Thinking / effort stays a shortcut into the same store. Each `POST /v1/chat/stream` sends `runtime` so the turn is deterministic.
 
-Hard ceilings (cannot be raised from the UI): 200 agent steps, 200 tool calls per turn. A profile YAML `max_agent_steps` can still cap lower.
+Hard ceilings (cannot be raised from the UI): 200 agent steps, 200 tool calls per turn. An agent's profile YAML `max_agent_steps` can still cap lower.
 
 ## User settings (`/settings`)
 
@@ -124,7 +124,7 @@ Path: `/integrations`. Panel for personal credentials on servers with `credentia
 | Legacy `.doc` → `.docx` on upload (API host; fields `converted_docx_path`, `conversion_status`) | Yes — see [Office and legacy Word](../configuration/office-and-legacy-word.md) |
 | Inline charts (live during streaming, restored on reload) | Yes (Recharts `ChartBlock`, see [Session Charts](../api-and-runtime/session-charts.md)) |
 | New session files (uploads/workspace/derived) | Yes |
-| Profile + reasoning effort | Yes |
+| Agent + reasoning effort | Yes |
 | Sidebar tunings + presets | Yes (`SidebarTuningsPanel`, `GET/PUT /v1/runtime-settings`) |
 | User settings page `/settings` | Yes (profile, appearance, security, instructions) |
 | Plan approval listener → `internal_trigger` | Yes (SSE session events) |

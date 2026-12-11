@@ -111,7 +111,11 @@ services:
       interval: 15s
       timeout: 10s
       retries: 8
-      start_period: 90s
+      # Boot runs ~6 config/registry sync scripts plus uvicorn, each importing the
+      # backend (~20s apiece on Docker Desktop): a cold start takes ~3.5 min, past
+      # the old 90s + 8x15s window. The first passing check still marks the
+      # container healthy at once, so fast starts are not delayed.
+      start_period: 300s
     ulimits:
       nofile:
         soft: 65536

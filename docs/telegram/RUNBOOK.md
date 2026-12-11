@@ -8,7 +8,7 @@ description: Set up, use, operate and test the AION Telegram channel - manager b
 
 The Telegram channel lets employees chat with AION from Telegram through
 **personal assistants**: Telegram bots that each user creates for themselves,
-each with its own agent profile. Use it when people want AION on
+each with its own agent. Use it when people want AION on
 their phone or desktop Telegram app instead of the chat-ui. Telegram
 conversations are regular AION sessions, so they also appear in the chat-ui
 sidebar and can be continued there. This page is for administrators who set
@@ -75,7 +75,7 @@ Typical first setup:
 3. In admin-ui → Telegram → **Connection**: tick **Enable Telegram
    integration**, paste the token, optionally set a proxy, and click
    **Test token**.
-4. On **Policies**, select the profiles allowed on Telegram:
+4. On **Policies**, select the agents allowed on Telegram:
    with an empty list nothing is allowed.
 5. Save. The gateway starts right away, without a restart.
 
@@ -104,8 +104,8 @@ this page.
 | `polling_timeout` | `50` | long-polling seconds for `getUpdates` (`polling` mode only) |
 | `shutdown_grace_sec` | `10` | how long to wait for running handlers at shutdown (fixed, cannot be changed from admin-ui) |
 | `pairing_code_ttl_min` | `15` | validity (minutes) of account-linking links |
-| `manager_chat` | `0` | `0`: the manager bot only manages accounts and assistants; users chat with their personal assistants. `1`: re-enables chat on the manager (`/new`, `/profile`, `/stop`); use only in emergencies or for demos |
-| `default_profile` | `generic_assistant` | profile offered first (⭐) in the `/newbot` wizard; with `manager_chat=1` it is also the initial profile of the manager chat |
+| `manager_chat` | `0` | `0`: the manager bot only manages accounts and assistants; users chat with their personal assistants. `1`: re-enables chat on the manager (`/new`, `/agent`, `/stop`); use only in emergencies or for demos |
+| `default_profile` | `generic_assistant` | agent (profile slug) offered first (⭐) in the `/newbot` wizard; with `manager_chat=1` it is also the initial agent of the manager chat |
 | `max_concurrent_jobs` | `1` | agent turns running in parallel; the others wait in a queue |
 | `stream_edit_interval_ms` | `1000` | how often the streamed reply is updated |
 | `turn_timeout_sec` | `900` | maximum duration of a turn started from Telegram |
@@ -117,7 +117,7 @@ this page.
 | `max_running_bots` | `200` | personal bots listening at the same time (safety net; above the limit a bot is not started and the log says so) |
 | `reconcile_interval_min` | `30` | periodic check of the assistants (see [Assistant lifecycle](#lifecycle)); `0` turns it off |
 | `max_bots_per_user` | `3` | personal bots per AION user created with `/newbot` (deleted ones do not count) |
-| `allowed_profiles` | — | channel policy (strict allowlist): profiles (comma-separated slugs) usable from Telegram; empty = none |
+| `allowed_profiles` | — | channel policy (strict allowlist): agents (comma-separated profile slugs) usable from Telegram; empty = none |
 | `AION_CREDENTIAL_ENCRYPTION_KEY` | — | the key AION already uses for credentials; it also encrypts the personal bots' tokens. Without it, development uses an insecure key; in production `/newbot` is disabled. In admin-ui → Settings it appears masked (`***`). This one is an environment variable, not a field of the Telegram page |
 
 Dependencies: `aiogram[proxy]` in `requirements.txt`
@@ -187,7 +187,7 @@ Rules:
   never mandatory and never suggested automatically: it only starts when the
   user asks.
 - **Personal assistants** (Phases 4/5): the only place where users chat with
-  the agent, each with its own profile, accessible only to its
+  the agent, each with its own agent configuration, accessible only to its
   owner (or to every linked user, for shared assistants).
 - **chat-ui → Settings → Telegram**: link status and the list of assistants,
   each with an "Open" link. Telegram chats are in the sidebar, like other
@@ -203,7 +203,7 @@ requires **Bot Management Mode** on the manager (at startup the log reports
 `can_manage_bots=True`).
 
 - **`/newbot`.** A guided procedure: name → mode (personal or shared, see
-  [Personal and shared assistants](#personal-and-shared)) → profile (only the
+  [Personal and shared assistants](#personal-and-shared)) → agent (only the
   ones the user may use) → summary. On confirmation, the
   **🤖 Create the bot** button appears: Telegram asks you to confirm the name
   and username (it must end with `bot`). Alternatively there is a link
@@ -219,7 +219,7 @@ requires **Bot Management Mode** on the manager (at startup the log reports
   the procedure (direct link) beyond the quota is registered but stays
   suspended.
 - **`/mybots`.** List with status (being configured, active, suspended,
-  error) and, for each bot: change profile, suspend/reactivate,
+  error) and, for each bot: change agent, suspend/reactivate,
   "Retry configuration" if it is in error, delete.
 - **Deletion.** Marks the bot as deleted, stops listening to it and revokes
   its token (`replaceManagedBotToken`; the new token is discarded). The
@@ -242,7 +242,7 @@ later from `/mybots` → assistant):
 | AION identity of the turn | the creator's | **the writer's** (their permissions, memory, conversations) |
 | Telegram access (`setManagedBotAccessSettings`) | restricted to the owner | open: AION does the check |
 | Groups | no (leaves by itself) | **disabled for now**; with the flag on, only the creator can add it |
-| Profile | the bot's | the bot's |
+| Agent | the bot's | the bot's |
 
 - Someone who writes to a shared assistant without having linked Telegram is
   invited to do so.
@@ -299,10 +299,10 @@ the flag on.
 ## Chatting with the agent (Phase 3) {#chatting-with-the-agent}
 
 A linked user writes to the bot and the AION agent answers **on behalf of
-their AION user**: same personal memory, same permissions on profiles, same
+their AION user**: same personal memory, same permissions on agents, same
 pipeline as the chat-ui (projects are not available on Telegram). This applies
 to personal assistants and, only with `manager_chat=1`, to the manager bot
-(`/profile` is a manager command).
+(`/agent` is a manager command; the legacy `/profile` still works as an alias).
 
 - **Conversations = AION sessions.** Each Telegram chat points to an AION
   conversation (`tg_sessions`: bot, chat, thread, user → conversation), which
@@ -328,8 +328,8 @@ to personal assistants and, only with `manager_chat=1`, to the manager bot
     PDF, charts...) come back to the chat: jpeg/png up to 10 MB as photos,
     everything else as documents (bot limit: 50 MB). At most
     `max_outbound_files` per turn; the rest stay in the session.
-- **Profile.** Initial profile `default_profile`; `/profile` only shows what
-  the user may use. Changes apply from the next message, in the same
+- **Agent.** Initial agent `default_profile`; `/agent` (alias `/profile`)
+  only shows the agents the user may use. Bot texts call it "Agente". Changes apply from the next message, in the same
   conversation.
 - **Streaming.** In private chats the bot uses `sendMessageDraft` (animated
   preview, then the final message). If Telegram refuses it, the bot switches
@@ -373,12 +373,12 @@ to personal assistants and, only with `manager_chat=1`, to the manager bot
   (`max_concurrent_jobs` applies to all bots together). The conversation and
   session are created at the first message; idle MCP servers are shut down by
   the core after `AION_MCP_POOL_IDLE_SEC` and recreated at the next message.
-- **Configuration.** The agent answers with the bot's profile,
+- **Configuration.** The bot answers with its configured agent,
   re-read on every message: a change from `/mybots` applies from the next
   message. Conversations belong to the owning AION user, with
   `metadata.telegram_bot = <username>`, and appear in the chat-ui sidebar.
 - **Bot commands.** `/start`, `/help`, `/new`, `/stop`, `/status` (mode and
-  profile).
+  agent).
 - **Access.** Only the owner, with the Telegram account linked to the same
   AION user that created the bot (shared assistants: see
   [Personal and shared assistants](#personal-and-shared)). Telegram itself
@@ -434,7 +434,7 @@ to personal assistants and, only with `manager_chat=1`, to the manager bot
 
 - **Assistants.** All bots of the installation (never the tokens): name,
   username, status, mode, listening or not, owner (AION user and Telegram
-  account), profile, last use. Actions: **Suspend / Reactivate**
+  account), agent, last use. Actions: **Suspend / Reactivate**
   (the owner gets a notice on the manager), **Delete** (revokes the token;
   confirm by typing the username) and **Reassign**. Without an active gateway,
   deletion disables the bot in AION but cannot revoke the token: the page
@@ -451,12 +451,12 @@ to personal assistants and, only with `manager_chat=1`, to the manager bot
   reassignments, quotas.
 - **Channel policy** (admin-ui → Telegram → **Policies** → Personal
   assistants): `allowed_profiles`, chosen from a checkbox list. It is a
-  strict allowlist: only the selected profiles appear in `/newbot`, `/mybots`,
-  `/profile`; with an empty list nothing is allowed, and profiles created
-  later must be enabled explicitly. If an assistant already uses a profile
+  strict allowlist: only the selected agents appear in `/newbot`, `/mybots`,
+  `/agent`; with an empty list nothing is allowed, and agents created
+  later must be enabled explicitly. If an assistant already uses an agent
   that is not allowed, every message is refused with "not available on Telegram
-  (administrator policy)". The panel warns if no profile is allowed or if the
-  suggested profile (`default_profile`) is not among the allowed ones.
+  (administrator policy)". The panel warns if no agent is allowed or if the
+  suggested agent (`default_profile`) is not among the allowed ones.
 - **Telegram chats are regular AION sessions.** They appear in the chat-ui
   sidebar (with the Telegram icon) and can be continued from there, like
   WhatsApp ones; see [Chatting with the agent](#chatting-with-the-agent).
@@ -594,7 +594,7 @@ admin-ui → Telegram (manager token included), and the bots go into error
 | `conflitto 409` in the logs | two AION instances on the same token | Keep only one |
 | The bot in a group does not answer mentions | Telegram privacy mode | Use `/ask@bot_name` or make the bot a group administrator (only relevant when groups are enabled) |
 | The assistant leaves a group right after being added | groups are disabled (default), the assistant is personal, or it was added by someone other than the creator | With groups disabled this is expected; otherwise make it shared (`/mybots`) and have the creator add it |
-| "not available on Telegram (policy…)" | profile not allowed by the channel policy | admin-ui → Telegram → Policies → tick the profile in the allowed list |
+| "not available on Telegram (policy…)" | agent not allowed by the channel policy | admin-ui → Telegram → Policies → tick the agent in the allowed list |
 | Assistant "suspended: owner changed" | bot transferred to another account in @BotFather | admin-ui → Telegram → **Reassign** (the new account must have linked AION) |
 | `messaggi rich non disponibili` | the bot does not support rich messages | No action: HTML is used; set `rich_messages=0` to force it |
 | The docs site build fails on this file | `<word>` outside a code block (MDX) | Put it in backticks |
@@ -618,7 +618,7 @@ behaviour that later phases changed (marked below).
 4. Quotas: set `0` for a user and try `/newbot` with that account: it is
    refused; clear the quota and try again.
 5. Log: the operations you just did appear.
-6. admin-ui → Telegram → Policies: untick a profile in the allowed profiles
+6. admin-ui → Telegram → Policies: untick an agent in the allowed agents
    and save: it disappears from `/newbot`, and an assistant that uses it
    answers "not available on Telegram".
 7. Open a Telegram chat in the chat-ui and write a message: the agent answers
@@ -649,7 +649,7 @@ behaviour that later phases changed (marked below).
 
 ### Shared assistants
 
-1. `/newbot` → name → **👥 Shared** → profile → create. The "ready" message
+1. `/newbot` → name → **👥 Shared** → agent → create. The "ready" message
    states the mode.
 2. A colleague with Telegram linked to **their** AION user writes to the
    assistant privately: it answers with the colleague's permissions; in the
@@ -692,28 +692,28 @@ behaviour that later phases changed (marked below).
 ### Manager without chat
 
 1. Rebuild backend and chat-ui (`manager_chat` absent or `0`).
-2. On the manager, the command menu no longer has `/new`, `/profile`,
+2. On the manager, the command menu no longer has `/new`, `/agent`,
    `/stop`; `/help` shows "Personal assistants" and "Account".
 3. Write "hi" to the manager: no agent answer, but "💬 assistant name"
    buttons that open your assistants (or the `/newbot` suggestion if you have
    none).
 4. `/mybots`: next to each active assistant there is "💬 Open".
-5. `/newbot` → the default profile appears first with ⭐.
+5. `/newbot` → the default agent appears first with ⭐.
 6. chat-ui → Settings → Telegram: "Your assistants" box with status,
-   profile and "Open"; Telegram chats show the assistant (`@...`) or
+   agent and "Open"; Telegram chats show the assistant (`@...`) or
    "management bot".
 
 ### Phase 5 — personal bot chat
 
 1. Rebuild the backend; in the log: `1 bot personali in ascolto` and
    `bot @aonasabot in ascolto`.
-2. Open `@aonasabot`: `/start` answers with name, mode and profile.
-3. Write a question: the agent answers with the bot's profile (tools visible
+2. Open `@aonasabot`: `/start` answers with name, mode and agent.
+3. Write a question: the bot's agent answers (tools visible
    as on the manager).
-4. `/status` shows the configuration (mode and profile); `/project` is not a
+4. `/status` shows the configuration (mode and agent); `/project` is not a
    command (projects are not available on Telegram).
-5. From the manager, `/mybots` → change profile → the next question on the bot
-   uses the new profile.
+5. From the manager, `/mybots` → change agent → the next question on the bot
+   uses the new agent.
 6. `/mybots` → Suspend → the bot no longer answers; Reactivate → it answers
    again, without a restart.
 7. Question on the manager and on the personal bot almost at the same time:
@@ -726,14 +726,14 @@ behaviour that later phases changed (marked below).
 
 1. Rebuild the backend; in the log: `bot manager @... can_manage_bots=True`.
 2. On the manager, `/help`: `/newbot`, `/mybots`, `/cancel` appear.
-3. `/newbot` → type a name → choose the mode → choose a profile → **✅ Create
+3. `/newbot` → type a name → choose the mode → choose an agent → **✅ Create
    the bot**.
 4. Press **🤖 Create the bot** under the input field and confirm in Telegram.
-5. Within a few seconds "✅ @..._bot is ready" arrives with mode and profile;
+5. Within a few seconds "✅ @..._bot is ready" arrives with mode and agent;
    the keyboard disappears.
 6. Open the new bot: the menu has `/new`, `/stop`, `/status`,
    `/help` and the AION description.
-7. `/mybots` → the bot is 🟢 active; try Profile, Suspend/Reactivate.
+7. `/mybots` → the bot is 🟢 active; try Agent, Suspend/Reactivate.
 8. `/newbot` → type "hi" as the name → `/cancel`: no agent answer during the
    procedure.
 9. Delete the bot from `/mybots`: it disappears from the list; optionally
@@ -749,7 +749,7 @@ today requires `manager_chat=1`.
 
 1. [ ] In the backend logs: `gateway avviato`, no migration errors
        (`t1s2e3s030`).
-2. [ ] Tapping `/` in the bot, the menu shows new, profile, stop,
+2. [ ] Tapping `/` in the bot, the menu shows new, agent, stop,
        start, help, me, unlink, whoami.
 3. [ ] Write a long question (e.g. "explain in 10 points how a relational
        database works"): "Thinking…"/"typing…" appears, the text grows
@@ -767,8 +767,9 @@ today requires `manager_chat=1`.
        with "Reply interrupted".
 8. [ ] Two quick messages one after the other: the second gets "⏳ Queued"
        and is answered after the first.
-9. [ ] `/profile` → buttons with the allowed profiles (✓ on the current one)
-       → choose another → the next answer uses that profile.
+9. [ ] `/agent` (or the alias `/profile`) → buttons with the allowed agents
+       (✓ on the current one) → choose another → the next answer uses that
+       agent.
 10. [ ] `/new` → "New conversation"; the next question does not remember the
         context; the chat-ui sidebar now has two chats.
 11. [ ] Send a photo or a voice message. Originally (Phase 3) both got "For

@@ -64,7 +64,7 @@ Unknown or legacy scopes stored on a key are ignored. `last_used_at` is updated 
 
 | Scope | Endpoints |
 |---|---|
-| `chat` | `POST /chat`, `/chat/stop`, `/sessions/{id}/charts`, `GET /profiles`; `/v1/chat`, `/v1/chat/stream`, `/v1/chat/stream/reconnect/*`, `/v1/chat/prepare` (+ status), `/v1/chat/stop`; `/v1/models*`, `/v1/chat/completions`; `/v1/llm-providers`; `POST /a2a/invoke` |
+| `chat` | `POST /chat`, `/chat/stop`, `/sessions/{id}/charts`, `GET /profiles` (alias `GET /agents`); `/v1/chat`, `/v1/chat/stream`, `/v1/chat/stream/reconnect/*`, `/v1/chat/prepare` (+ status), `/v1/chat/stop`; `/v1/models*`, `/v1/chat/completions`; `/v1/llm-providers`; `POST /a2a/invoke` |
 | `conversations:read` | `GET /chat-ui/conversations*`, `/sessions/{id}/tool-ledger`, `/sessions/{id}/events/stream`; `GET /v1/conversations*`, steps |
 | `conversations:write` | `POST/PATCH/DELETE /chat-ui/conversations*`; `POST/PATCH/DELETE /v1/conversations*`, `POST` steps |
 | `files:read` | `/sessions/{id}/files`, `/sessions/{id}/download`; `GET /v1/conversations/{id}/files` |

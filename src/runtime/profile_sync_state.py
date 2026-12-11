@@ -105,7 +105,8 @@ def record_profile_after_admin_save(
     Drops the baseline instead of recording the new hash: with no baseline the
     file is preserved until it again matches the template byte for byte.
 
-    Only files directly inside ``<config>/profiles`` are considered; anything else
+    Only profile files of ``<config>/profiles`` are considered (agent folder
+    ``<slug>/<slug>.yaml`` or legacy flat ``<slug>.yaml``); anything else
     (e.g. saves to a separate ``AION_PROFILES_WRITE_DIR`` overlay, or a path that
     escapes the directory) is ignored without touching the filesystem.
     """
@@ -119,9 +120,17 @@ def record_profile_after_admin_save(
     candidate = os.path.realpath(yaml_path)
     if not candidate.startswith(synced_dir + os.sep):
         return
-    if os.path.dirname(candidate) != synced_dir:
-        return  # nested sub-directories are not profiles
+    parent = os.path.dirname(candidate)
+    stem = Path(candidate).stem
+    # Flat file, or the YAML of an agent folder (folder name == file stem).
+    # Anything deeper (e.g. a document under <slug>/docs/) is not a profile.
+    if parent != synced_dir and not (
+        os.path.dirname(parent) == synced_dir and os.path.basename(parent) == stem
+    ):
+        return
     safe_path = Path(candidate)
+    # The state key stays ``profiles/<slug>.yaml`` (the template's path in
+    # config_std) whatever the runtime layout.
     rel_key = profile_rel_key(Path("profiles") / safe_path.name)
     if not rel_key or not safe_path.is_file():
         return

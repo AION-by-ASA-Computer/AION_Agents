@@ -279,7 +279,7 @@ def _status_text(info: BotInfo, chat: ChatService) -> str:
     )
     return (
         f"Modalità: <b>{MODE_LABELS.get(info.mode, info.mode)}</b>\n"
-        f"Profilo: <b>{profile}</b>"
+        f"Agente: <b>{profile}</b>"
     )
 
 
@@ -296,7 +296,7 @@ def _help_text(info: BotInfo, in_group: bool) -> str:
             "/stop — interrompi la tua risposta in corso"
         )
     return (
-        "Scrivimi una domanda: risponde l'agente AION con il profilo di questo bot.\n\n"
+        "Scrivimi una domanda: risponde l'agente AION configurato per questo bot.\n\n"
         "<b>Comandi</b>\n"
         "/new — nuova conversazione\n"
         "/stop — interrompi la risposta in corso\n"

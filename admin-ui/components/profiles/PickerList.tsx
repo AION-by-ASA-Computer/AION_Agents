@@ -56,8 +56,10 @@ export function PickerList({
   previewLabel?: string;
   readOnly?: boolean;
 }) {
+  // shrink-0: inside a flex column (the profile editor panel) an overflow-hidden list
+  // would otherwise shrink to the free height and silently clip its last rows.
   return (
-    <ul className="divide-y divide-border/50 overflow-hidden rounded-2xl border border-border/70 bg-card">
+    <ul className="shrink-0 divide-y divide-border/50 overflow-hidden rounded-2xl border border-border/70 bg-card">
       {items.map((it) => (
         <li key={it.id} className="flex items-center">
           <button

@@ -20,7 +20,7 @@ When a call fails, AION answers with an HTTP status code and, in most cases, a J
 | 401 | other | No credentials, or an expired login token. | Send `Authorization: Bearer <key>` or `X-Api-Key: <key>`. |
 | 403 | `api_key_not_allowed` | This endpoint never accepts API keys (admin API, memory, credentials, settings, key management…). | Use the chat app or admin panel for that task. |
 | 403 | `missing_scope` | The key lacks the permission this endpoint needs. | Create a key with the right [permission](./get-an-api-key.md#which-permissions-do-i-need). |
-| 403 | `profile_not_allowed` / `model_not_allowed` | The owner may not use that profile. | Pick a profile from `GET /profiles` or ask the administrator. |
+| 403 | `profile_not_allowed` / `model_not_allowed` | The owner may not use that agent. | Pick an agent from `GET /agents` (or `GET /profiles`) or ask the administrator. |
 | 403 | `password_change_required` | The owner has a temporary password. | The user must sign in to the chat app and change it. |
 
 ## Requests and resources
@@ -29,7 +29,7 @@ When a call fails, AION answers with an HTTP status code and, in most cases, a J
 |---|---|---|
 | 400 | Invalid input, e.g. a conversation id with forbidden characters. | Ids: letters, digits, `-`, `_`, 4–128 characters. |
 | 404 | Conversation, file or model not found — **or it belongs to someone else** (AION does not reveal other people's conversations). | Check the id and that you are using the owner's key. |
-| 404 `model_not_found` | Unknown profile slug on the OpenAI-compatible API. | Use an `id` from `GET /v1/models`. |
+| 404 `model_not_found` | Unknown agent slug on the OpenAI-compatible API. | Use an `id` from `GET /v1/models`. |
 | 422 | The JSON body does not match the schema (missing `message`, wrong type…). | The response lists the invalid fields. |
 
 ## Limits and server problems
@@ -46,7 +46,7 @@ On `POST /v1/chat/stream` the HTTP status is `200` once the stream starts; later
 
 - `{"type": "error", "content": "…"}` — the turn failed or was interrupted (cancellation, limits, model unreachable).
 - `{"type": "llm_error", "code": "…", "message": "…"}` — the AI model returned an error (for example wrong credentials or quota exceeded on the provider side): tell the administrator.
-- an `event: error` frame with `{"error": "…", "code": "…"}` — failure before the agent started, e.g. `profile_not_found`.
+- an `event: error` frame with `{"error": "…", "code": "…"}` — failure before the agent started, e.g. `profile_not_found` (unknown agent).
 
 The end-of-turn rules are in [Chat stream events](../api-and-runtime/sse-events.md#rules-for-clients).
 

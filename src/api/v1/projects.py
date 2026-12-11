@@ -28,7 +28,7 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, Field
 from sqlalchemy import func, select
 
 from src.access.principal import Principal, load_principal_for
@@ -79,7 +79,12 @@ class OwnerTransfer(BaseModel):
 
 
 class ConversationCreate(BaseModel):
-    profile: str = Field(default="aion_std", max_length=256)
+    # "agent" is the user-facing name of the same field (additive alias).
+    profile: str = Field(
+        default="aion_std",
+        max_length=256,
+        validation_alias=AliasChoices("profile", "agent"),
+    )
     title: Optional[str] = Field(default=None, max_length=512)
     # Client-chosen id (a UUID). The project page composer picks the id up
     # front, like a classic new chat at `/c/<uuid>`, because files attached

@@ -343,7 +343,7 @@ async def probe_profile_mcp_servers(
             {
                 "server_slug": "",
                 "ok": False,
-                "error": f"Profile '{profile_name}' not found.",
+                "error": f"Agent '{profile_name}' not found.",
             }
         ]
     out: List[Dict[str, Any]] = []

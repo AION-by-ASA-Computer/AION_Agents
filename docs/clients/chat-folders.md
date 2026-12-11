@@ -8,7 +8,7 @@ description: Group chat-ui conversations, and project chats, into personal folde
 
 **Chat folders** let each user group their conversations in the chat-ui
 sidebar. They are purely organisational: a folder does not change the agent's
-context, memory or profile. Projects are the feature that does that, and they
+context, memory or agent. Projects are the feature that does that, and they
 are a separate concept.
 
 The first section ([User flow](#user-flow)) is for end users. The rest
@@ -38,7 +38,7 @@ New chats, chats coming from Telegram or WhatsApp and every chat created
 before this feature have **no folder**. Each user has at most 200 folders,
 counting classic and project folders together.
 
-Sidebar order: **Preferiti** ("Favorites"), then **Progetti** (see
+Sidebar order: **Fissate** ("Pinned"), then **Progetti** (see
 [Projects](./projects.md)), then **Chat**. Click a section title to collapse
 or expand that section. The choice is remembered in the browser, and so is
 the open/closed state of each folder. Collapsed sections open automatically
@@ -62,8 +62,9 @@ folders while you drag: the chat stays in the project. Rules:
 - The same name can be used once per project and once among classic folders.
 - Deleting the project deletes its folders.
 
-A favorite chat is listed only under **Preferiti**, even when it is in a
-folder. The folder's counter still includes it.
+Pin a chat from its **⋯** menu (**Fissa chat**; **Rimuovi dalle fissate**
+to undo). A pinned chat is listed only under **Fissate**, with a pin icon,
+even when it is in a folder. The folder's counter still includes it.
 
 ## Data model
 

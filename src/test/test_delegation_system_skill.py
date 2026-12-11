@@ -220,7 +220,9 @@ def test_save_profile_never_writes_delegation(pm: ap.ProfileManager):
             )
         )
     )
-    data = yaml.safe_load((pm.write_path / "parent.yaml").read_text(encoding="utf-8"))
+    data = yaml.safe_load(
+        (pm.write_path / "parent" / "parent.yaml").read_text(encoding="utf-8")
+    )
     assert data["skills"] == ["pdf"]
     assert data["critical_skills"] == []
     assert data["subagents"] == ["child"]

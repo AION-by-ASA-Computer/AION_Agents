@@ -424,7 +424,7 @@ class ChatService:
                         raise
                     except ChatAccessError as e:
                         raise ChatAccessError(
-                            "Il tuo utente AION non ha accesso al profilo di questo "
+                            "Il tuo utente AION non ha accesso all'agente di questo "
                             "assistente: chiedi al suo creatore o a un amministratore."
                         ) from e
                 cid = await self._conversation_for(

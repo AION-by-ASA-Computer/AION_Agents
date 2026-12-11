@@ -6,7 +6,7 @@ description: Let the agent research a topic on the web over many steps and produ
 
 # Deep Research Integration
 
-Deep Research is for questions that need more than a quick answer, such as comparing products, checking facts across many sources or writing a how-to. The agent runs on its own for several minutes: it plans searches, reads web pages and then writes a structured report you can open, keep in your research library and share. This page is for **end users** (see [Deep Research Mode](#deep-research-mode) and [UI Integration](#ui-integration)), **administrators** (configuration and profiles) and **developers** (agent tools and REST API).
+Deep Research is for questions that need more than a quick answer, such as comparing products, checking facts across many sources or writing a how-to. The agent runs on its own for several minutes: it plans searches, reads web pages and then writes a structured report you can open, keep in your research library and share. This page is for **end users** (see [Deep Research Mode](#deep-research-mode) and [UI Integration](#ui-integration)), **administrators** (configuration and agents) and **developers** (agent tools and REST API).
 
 AION Agents includes a native **Deep Research** module, ported from the [Odysseus](https://github.com/) IterResearch loop under Apache 2.0 license (see [DeepResearch-Apache-2.0.txt](../../licenses/DeepResearch-Apache-2.0.txt)). 
 
@@ -45,7 +45,7 @@ graph TD
 
 The AION system supports a dedicated **Deep Research Mode** (represented by a **violet** theme in the Chat UI), distinct from normal chat mode and the orange-themed **Plan Mode**.
 
-Deep Research Mode is available on **every profile**: the chat-ui selector is always shown and the backend adds `trigger_research` / `manage_research` to the agent in this mode even when the profile has no Deep Research connector (see [Availability rules](#availability-rules)).
+Deep Research Mode is available on **every agent**: the chat-ui selector is always shown and the backend adds `trigger_research` / `manage_research` to the agent in this mode even when the agent has no Deep Research connector (see [Availability rules](#availability-rules)).
 
 When the agent is placed in Deep Research Mode:
 - **System Prompt Modifications**: The system prompt (rebuilt every turn by `refresh_agent_turn_context`) tells the model that its first and only action is `trigger_research` with the user's request as `topic`: no clarifying questions, no planning, no answer from its own knowledge (the research pipeline does all of that). After the tool returns it only replies with the progress anchor; on a tool error it reports the error.
@@ -130,9 +130,9 @@ Lists, retrieves, or deletes saved research reports from the user's library.
 
 ---
 
-## Profiles Registration
+## Agents Registration
 
-To expose deep research tools to a specific profile, list the `deep_research` bundle under the `native_tool_groups` section in the profile YAML (e.g., [aion_std.yaml](config_std/profiles/aion_std.yaml)), or toggle it in admin-ui → Profiles → Tools → Built-in:
+To expose deep research tools to a specific agent, list the `deep_research` bundle under the `native_tool_groups` section in its profile YAML (e.g., [aion_std.yaml](config_std/profiles/aion_std.yaml)), or toggle it in admin-ui → Agents → Tools → Built-in:
 
 ```yaml
 native_tool_groups:
@@ -140,17 +140,17 @@ native_tool_groups:
   - deep_research
 ```
 
-Profiles that still list `deep_research` under `mcp_servers` (legacy form; no
+Profile files that still list `deep_research` under `mcp_servers` (legacy form; no
 such MCP server exists, the job runs in-process) count as having the connector
 too. That slug is never offered as a loadable MCP group by `tool_search`.
 
 ### Availability rules
 
-Deep Research does **not** depend on the profile's other MCP servers or native
+Deep Research does **not** depend on the agent's other MCP servers or native
 groups: it is a self-contained pipeline. The only check is the connector
 (`src/runtime/deep_research_tools.py`, `deep_research_tools_allowed`):
 
-| Profile has the connector | Chat mode | `trigger_research` callable |
+| Agent has the connector | Chat mode | `trigger_research` callable |
 | :--- | :--- | :--- |
 | yes | normal / plan / ask / debug | yes |
 | no | normal / plan / ask / debug | no |
@@ -160,7 +160,7 @@ groups: it is a self-contained pipeline. The only check is the connector
 agent mode is part of the agent cache key, so the Deep Research agent of a chat
 session never leaks its tools into the normal-mode agent of the same session.
 
-Once started, the job does not inherit anything from the calling profile: it
+Once started, the job does not inherit anything from the calling agent: it
 receives only the topic, the owner (for the library and UI language) and the
 chat session id, and uses the platform web search providers and LLM directly.
 
@@ -221,7 +221,7 @@ Three limits keep a run bounded with slow reasoning models:
   `AION_MODEL`.
 - **The model calls `tool_search('trigger_research')` or says the tool is
   missing**: the tools are resident whenever they are allowed; if they are
-  missing the profile has no connector and the chat is not in Deep Research
+  missing the agent has no connector and the chat is not in Deep Research
   mode (see [Availability rules](#availability-rules)).
 
 ---

@@ -71,6 +71,7 @@ from .admin_profile_memory import router as admin_profile_memory_router
 from .cron_admin import router as cron_admin_router
 from .admin_query_memory import router as admin_query_memory_router
 from .admin_projects import router as admin_projects_router
+from .admin_agent_documents import router as admin_agent_documents_router
 from .llm_providers import router as llm_providers_router
 from .metrics_api import router as metrics_router
 from .version_check import router as version_check_router
@@ -317,6 +318,8 @@ router.include_router(cron_admin_router)
 router.include_router(admin_query_memory_router)
 # /admin/projects*, /admin/project-settings: page Progetti (projects phase 6).
 router.include_router(admin_projects_router)
+# /admin/profiles/{slug}/documents*: knowledge documents of global agents.
+router.include_router(admin_agent_documents_router)
 router.include_router(llm_providers_router)
 router.include_router(metrics_router)
 router.include_router(version_check_router)
@@ -509,7 +512,7 @@ async def investigate_code(path: str, profile: str = "Security Officer"):
             with open(REPORTS_DIR / f"{report_id}.md", "w", encoding="utf-8") as f:
                 f.write(f"# Security Audit Report: {path}\n")
                 f.write(f"- Date: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
-                f.write(f"- Profile: {profile}\n\n")
+                f.write(f"- Agent: {profile}\n\n")
                 f.write("--- \n\n")
                 f.write(full_report_content)
 
@@ -658,7 +661,7 @@ async def wizard_generate_profile(req: WizardPromptRequest):
     except Exception as exc:
         logger.error("Profile wizard generation failed: %s", exc, exc_info=True)
         raise HTTPException(
-            status_code=500, detail=f"Generazione profilo fallita: {exc}"
+            status_code=500, detail=f"Generazione agente fallita: {exc}"
         )
 
 
@@ -680,7 +683,7 @@ class WizardRefineProfileRequest(BaseModel):
         ..., min_length=1, description="Prompt per la modifica/affinamento in-place"
     )
     current_profile: Dict[str, Any] = Field(
-        ..., description="Stato attuale del profilo da modificare"
+        ..., description="Stato attuale dell'agente da modificare"
     )
 
 
@@ -692,7 +695,7 @@ async def wizard_refine_profile(req: WizardRefineProfileRequest):
         return await refine_profile_wizard(req.prompt, req.current_profile)
     except Exception as exc:
         logger.error("Profile wizard refine failed: %s", exc, exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Modifica profilo fallita: {exc}")
+        raise HTTPException(status_code=500, detail=f"Modifica agente fallita: {exc}")
 
 
 @router.post("/skills/wizard-generate")
@@ -834,7 +837,7 @@ async def list_profiles(auth: ChatAuthIdentity = Depends(require_admin_role)):
 async def get_profile(name: str, auth: ChatAuthIdentity = Depends(require_admin_role)):
     p = profile_manager.get_profile(name)
     if not p:
-        raise HTTPException(status_code=404, detail="Profile not found")
+        raise HTTPException(status_code=404, detail="Agent not found")
     await manage.ensure_can_manage(auth, manage.RT_PROFILE, p.slug)
     return {"slug": p.slug, **_profile_to_dict(p)}
 
@@ -864,7 +867,7 @@ async def save_profile(
     if not slug:
         raise HTTPException(
             status_code=400,
-            detail="Invalid profile name: it must contain at least one letter or digit.",
+            detail="Invalid agent name: it must contain at least one letter or digit.",
         )
     try:
         # profile_yaml_path re-checks the slug and that the path stays inside
@@ -926,7 +929,7 @@ async def save_profile(
             raise HTTPException(
                 status_code=400,
                 detail={
-                    "errors": [f"unknown sub-agent profile(s): {', '.join(unknown)}"]
+                    "errors": [f"unknown sub-agent(s): {', '.join(unknown)}"]
                 },
             )
         if subs:
@@ -980,11 +983,16 @@ async def delete_profile(
     # Existence first: a missing profile is a 404 for every caller, not a 403
     # "not manageable" (clients such as AION Apps tell the two apart).
     if p is None:
-        raise HTTPException(status_code=404, detail="Profile not found")
+        raise HTTPException(status_code=404, detail="Agent not found")
     slug = p.slug
     await manage.ensure_can_manage(auth, manage.RT_PROFILE, slug)
+    # Knowledge documents first (rows, originals, extracted text), so the
+    # agent folder is empty and removed together with the YAML.
+    from src import agent_documents
+
+    await agent_documents.delete_all_documents(slug)
     if not profile_manager.delete_profile(name):
-        raise HTTPException(status_code=404, detail="Profile not found")
+        raise HTTPException(status_code=404, detail="Agent not found")
     await manage.forget(manage.RT_PROFILE, slug)
     return {"status": "success"}
 
@@ -995,7 +1003,7 @@ async def export_profile_yaml(
 ):
     p = profile_manager.get_profile(name)
     if not p:
-        raise HTTPException(status_code=404, detail="Profile not found")
+        raise HTTPException(status_code=404, detail="Agent not found")
     await manage.ensure_can_manage(auth, manage.RT_PROFILE, p.slug)
     file_path = profile_manager.profile_yaml_path(p.slug)
     if not file_path.exists():
@@ -1044,7 +1052,7 @@ async def import_profile_preview(file: UploadFile = File(...)):
         # Assicuriamoci che i campi minimi esistano
         if not isinstance(data, dict) or "name" not in data:
             raise ValueError(
-                "Il file YAML non sembra contenere un profilo valido (manca il campo 'name')"
+                "Il file YAML non sembra contenere un agente valido (manca il campo 'name')"
             )
         return data
     except Exception as e:
@@ -1392,7 +1400,7 @@ async def delete_skill(name: str, auth: ChatAuthIdentity = Depends(require_admin
             status_code=400,
             detail={
                 "error": "skill_in_use",
-                "message": f"Impossibile eliminare la skill. È in uso nei seguenti profili: {', '.join(referencing_profiles)}",
+                "message": f"Impossibile eliminare la skill. È in uso nei seguenti agenti: {', '.join(referencing_profiles)}",
                 "profiles": referencing_profiles,
             },
         )
@@ -2279,7 +2287,7 @@ def _build_discovery_advise_markdown(
                 "## Passi admin",
                 "1. Abilita «Disponibile in chat».",
                 "2. Applica env suggerito (placeholder `${AION_USER_*}`).",
-                "3. Aggiungi lo slug al profilo agente (`mcp_servers`).",
+                "3. Aggiungi lo slug all'agente (`mcp_servers`).",
                 "4. Gli utenti compilano **Le mie integrazioni** in chat-ui.",
             ]
         )
@@ -2289,7 +2297,7 @@ def _build_discovery_advise_markdown(
                 "## Passi admin",
                 "1. Imposta i secret in `.env` host o nel form Hub.",
                 "2. Applica env suggerito nel registry.",
-                "3. Abilita chat e profilo agente.",
+                "3. Abilita chat e agente.",
             ]
         )
     else:
@@ -3409,7 +3417,7 @@ async def uninstall_zero_endpoint(server_slug: str):
             status_code=400,
             detail={
                 "error": "mcp_in_use",
-                "message": f"Impossibile eliminare il server MCP. È in uso nei seguenti profili: {', '.join(referencing_profiles)}",
+                "message": f"Impossibile eliminare il server MCP. È in uso nei seguenti agenti: {', '.join(referencing_profiles)}",
                 "profiles": referencing_profiles,
             },
         )
@@ -4259,7 +4267,7 @@ async def delete_mcp(name: str):
             status_code=400,
             detail={
                 "error": "mcp_in_use",
-                "message": f"Impossibile eliminare il server MCP. È in uso nei seguenti profili: {', '.join(referencing_profiles)}",
+                "message": f"Impossibile eliminare il server MCP. È in uso nei seguenti agenti: {', '.join(referencing_profiles)}",
                 "profiles": referencing_profiles,
             },
         )

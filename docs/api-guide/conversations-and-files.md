@@ -129,7 +129,7 @@ Invoke-WebRequest -OutFile offer_summary.docx -Headers @{ Authorization = "Beare
 
 | Task | Request | Permission |
 |---|---|---|
-| Create a conversation with a title, tags or metadata | `POST /v1/conversations` with `{"profile": "aion_std", "title": "Q2 audit", "tags": ["audit"], "metadata": {"source": "crm"}}` | Manage conversations |
+| Create a conversation with a title, tags or metadata | `POST /v1/conversations` with `{"agent": "aion_std", "title": "Q2 audit", "tags": ["audit"], "metadata": {"source": "crm"}}` (`agent` is the agent slug; the older `profile` field is still accepted) | Manage conversations |
 | List your conversations | `GET /v1/conversations?limit=20` | Read conversations |
 | Read one conversation | `GET /v1/conversations/{id}` | Read conversations |
 | Read its messages | `GET /v1/conversations/{id}/messages?limit=50` (`include_internal=true` adds tool messages) | Read conversations |

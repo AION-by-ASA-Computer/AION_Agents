@@ -7,9 +7,13 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Any, Optional, Iterator
 
+from .runtime import profile_layout
+
 logger = logging.getLogger("aion.agent_profile")
 
-# A profile slug is the YAML file stem. The loader skips any file whose stem does
+# A profile slug is the YAML file stem (and the name of the agent folder,
+# ``config/profiles/<slug>/<slug>.yaml``, see src/runtime/profile_layout.py).
+# The loader skips any file whose stem does
 # not match this pattern (see _iter_profile_yaml_files), so it is also the only
 # shape a slug may take when the admin API writes a profile to disk.
 _PROFILE_STEM_RE = re.compile(r"^[a-z0-9_]+$")
@@ -112,9 +116,9 @@ def profiles_template_path() -> Path:
 
 
 def _iter_profile_yaml_files(directory: Path) -> Iterator[Path]:
-    if not directory.is_dir():
-        return
-    for file in sorted(directory.glob("*.yaml")):
+    """Profile YAML files of ``directory``: ``<slug>/<slug>.yaml`` (agent folder)
+    or legacy flat ``<slug>.yaml``; the folder copy wins for the same slug."""
+    for _slug, file in profile_layout.iter_profile_files(directory):
         stem_low = file.stem.lower()
         if stem_low.endswith("_old") or " copy" in stem_low:
             logger.warning("Skipping non-canonical profile file: %s", file.name)
@@ -152,15 +156,17 @@ def migrate_profiles_to_write_dir(*, dry_run: bool = False) -> int:
     if not dry_run:
         write_dir.mkdir(parents=True, exist_ok=True)
     for src in _iter_profile_yaml_files(std_dir):
-        dest = write_dir / src.name
-        if dest.is_file():
+        slug = src.stem.lower()
+        if profile_layout.existing_yaml_path(write_dir, slug):
             continue
+        dest = profile_layout.nested_yaml_path(write_dir, slug)
         template = template_dir / src.name
         if template.is_file() and not _yaml_files_differ(src, template):
             continue
         if dry_run:
             copied += 1
             continue
+        dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, dest)
         logger.info("Migrated profile overlay: %s -> %s", src, dest)
         copied += 1
@@ -450,6 +456,11 @@ class ProfileManager:
         self._private: Dict[str, AgentProfile] = {}
         self._private_owner: Dict[str, str] = {}
         self._dir_mtime: float = 0.0
+        if profiles_dir is None:
+            # Runtime dirs only (tests pass their own dir and keep flat files):
+            # move legacy flat ``<slug>.yaml`` into the per-agent folder layout.
+            for directory in self._profile_dirs():
+                profile_layout.migrate_flat_profiles(directory)
         migrate_profiles_to_write_dir()
         self.load_all()
 
@@ -485,8 +496,10 @@ class ProfileManager:
         return [self.std_path, self.write_path]
 
     @staticmethod
-    def _contained_yaml_path(directory: Path, slug: str) -> Path:
-        """Return ``<directory>/<slug>.yaml`` after checking it cannot escape ``directory``.
+    def _contained_yaml_path(directory: Path, slug: str, *, flat: bool = False) -> Path:
+        """Return ``<directory>/<slug>/<slug>.yaml`` (agent folder layout) or, with
+        ``flat``, the legacy ``<directory>/<slug>.yaml``, after checking it cannot
+        escape ``directory``.
 
         Two independent checks (defence in depth against path traversal, CodeQL
         ``py/path-injection``): the slug must be a canonical stem, and the
@@ -499,7 +512,8 @@ class ProfileManager:
         if not isinstance(slug, str) or not _PROFILE_STEM_RE.match(slug):
             raise InvalidProfileSlugError(f"Invalid profile slug: {slug!r}")
         base = os.path.realpath(directory)
-        candidate = os.path.realpath(os.path.join(base, f"{slug}.yaml"))
+        parts = [f"{slug}.yaml"] if flat else [slug, f"{slug}.yaml"]
+        candidate = os.path.realpath(os.path.join(base, *parts))
         if not candidate.startswith(base + os.sep):
             raise InvalidProfileSlugError(f"Invalid profile slug: {slug!r}")
         return Path(candidate)
@@ -507,17 +521,37 @@ class ProfileManager:
     def profile_yaml_path(self, slug: str, *, for_write: bool = False) -> Path:
         """Path of the YAML file backing profile ``slug``.
 
-        ``for_write`` returns the location in the writable overlay; otherwise the
-        overlay copy wins when present, falling back to the std directory.
+        ``for_write`` returns the location in the writable overlay, always in
+        the agent folder layout (a legacy flat file of that slug is moved into
+        the folder first, so there is never a stale second copy). Otherwise the
+        overlay copy wins when present, falling back to the std directory; in
+        each directory the folder copy wins over a flat file.
 
         Raises:
             InvalidProfileSlugError: ``slug`` is not a safe file stem (see
                 :meth:`_contained_yaml_path`). Admin endpoints map it to HTTP 400.
         """
         overlay = self._contained_yaml_path(self.write_path, slug)
-        if for_write or overlay.is_file():
+        if for_write:
+            if not overlay.is_file():
+                profile_layout.migrate_one(self.write_path, slug)
             return overlay
+        for directory in (self.write_path, self.std_path):
+            for flat in (False, True):
+                path = self._contained_yaml_path(directory, slug, flat=flat)
+                if path.is_file():
+                    return path
         return self._contained_yaml_path(self.std_path, slug)
+
+    def agent_folder(self, slug: str) -> Path:
+        """Folder of agent ``slug`` in the writable dir (YAML, documents, SOUL).
+
+        Raises:
+            InvalidProfileSlugError: ``slug`` is not a safe file stem.
+        """
+        if not isinstance(slug, str) or not _PROFILE_STEM_RE.match(slug):
+            raise InvalidProfileSlugError(f"Invalid profile slug: {slug!r}")
+        return profile_layout.agent_folder(self.write_path, slug)
 
     def _compute_dir_mtime(self) -> float:
         mtimes: List[float] = []
@@ -528,7 +562,9 @@ class ProfileManager:
                 mtimes.append(directory.stat().st_mtime)
             except OSError:
                 continue
-            for file in directory.glob("*.yaml"):
+            # Folder layout: a save rewrites <slug>/<slug>.yaml, which changes
+            # neither the parent dir mtime nor the set of top-level entries.
+            for _slug, file in profile_layout.iter_profile_files(directory):
                 try:
                     mtimes.append(file.stat().st_mtime)
                 except OSError:
@@ -649,17 +685,25 @@ class ProfileManager:
         if not p:
             return False
         removed = False
-        write_file = self.write_path / f"{p.slug}.yaml"
-        std_file = self.std_path / f"{p.slug}.yaml"
-        if write_file.is_file():
-            write_file.unlink()
-            removed = True
-        if std_file.is_file() and std_file.resolve() != write_file.resolve():
-            try:
-                std_file.unlink()
-                removed = True
-            except OSError as exc:
-                logger.warning("Could not delete std profile %s: %s", std_file, exc)
+        # Every copy of the YAML (folder + legacy flat, overlay + std dir). The
+        # agent folder itself is removed only when empty: its documents are
+        # deleted by src/agent_documents.py, called by the admin endpoint.
+        seen: set = set()
+        for directory in self._profile_dirs():
+            for flat in (False, True):
+                path = self._contained_yaml_path(directory, p.slug, flat=flat)
+                key = os.path.normcase(str(path))
+                if key in seen or not path.is_file():
+                    continue
+                seen.add(key)
+                try:
+                    path.unlink()
+                    removed = True
+                except OSError as exc:
+                    logger.warning("Could not delete profile file %s: %s", path, exc)
+            profile_layout.remove_empty_folder(
+                profile_layout.agent_folder(directory, p.slug)
+            )
         self.load_all()
         return removed
 

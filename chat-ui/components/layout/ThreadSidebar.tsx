@@ -18,13 +18,15 @@ import {
   FolderPlus,
   MessageSquare,
   MessageSquarePlus,
+  Plus,
   MessageSquareQuote,
   MoreHorizontal,
   PanelLeftClose,
   PanelLeftOpen,
   Plug,
   Search,
-  Star,
+  Pin,
+  PinOff,
   Trash2,
   X,
   FolderKanban,
@@ -334,14 +336,16 @@ export function ThreadSidebar({
     />
   );
 
-  const startNewChat = () => {
-    const id = randomUUID();
+  /** Opens chat `id` (new or existing) the way the sidebar opens chats. */
+  const openChat = (id: string) => {
     if (onSelectConversation) {
       onSelectConversation(id);
     } else {
       router.push(`/c/${id}`);
     }
   };
+
+  const startNewChat = () => openChat(randomUUID());
 
   // No "Chat" entry: the chats are the sidebar list itself and "Nuova
   // conversazione" opens a new one, so the link only took space.
@@ -378,7 +382,7 @@ export function ThreadSidebar({
       {favoritedItems.length > 0 ? (
         <SidebarSection
           id="favorites"
-          icon={<Star className="h-3 w-3 fill-current" aria-hidden />}
+          icon={<Pin className="h-3 w-3" aria-hidden />}
           label={t("sidebar.favorites")}
           count={favoritedItems.length}
           open={sectionOpen("favorites")}
@@ -428,6 +432,7 @@ export function ThreadSidebar({
               dropTarget={dropTarget}
               setDropTarget={setDropTarget}
               renderRow={renderRow}
+              onOpenChat={openChat}
             />
           ))}
           {!query && sidebarProjects.projects.length > RECENT_PROJECTS ? (
@@ -1011,6 +1016,7 @@ function SidebarProjectRow({
   dropTarget,
   setDropTarget,
   renderRow,
+  onOpenChat,
 }: {
   project: Project;
   api: SidebarProjectsApi;
@@ -1020,9 +1026,24 @@ function SidebarProjectRow({
   dropTarget: string | undefined;
   setDropTarget: (v: string | undefined) => void;
   renderRow: (c: ConversationSummary, favorite: boolean, ctx?: RowFolderCtx) => React.ReactNode;
+  /** Opens a chat in the main view (used by "+" after creating the chat). */
+  onOpenChat: (id: string) => void;
 }) {
   const t = useT();
   const slug = project.slug;
+  const [startingChat, setStartingChat] = useState(false);
+
+  /** "+": new chat inside this project, opened at once (see `api.newChat`). */
+  const startProjectChat = () => {
+    if (startingChat) return;
+    setError(null);
+    setStartingChat(true);
+    api
+      .newChat(slug)
+      .then(onOpenChat)
+      .catch((err: unknown) => setError(folderErrorMessage(err, t)))
+      .finally(() => setStartingChat(false));
+  };
   const data = api.content[slug];
   const open = Boolean(query) ? Boolean(data) || api.expanded.includes(slug) : api.expanded.includes(slug);
   const [creating, setCreating] = useState(false);
@@ -1077,14 +1098,17 @@ function SidebarProjectRow({
           >
             <FolderPlus className="h-3.5 w-3.5" aria-hidden />
           </button>
-          <Link
-            href={`/projects/${encodeURIComponent(slug)}`}
-            className="rounded-lg p-1 text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground"
-            title={t("projects_ws.open_project")}
-            aria-label={`${t("projects_ws.open_project")}: ${project.name}`}
+          {/* New chat in this project, like "Nuova conversazione" for classic chats. */}
+          <button
+            type="button"
+            onClick={startProjectChat}
+            disabled={startingChat}
+            className="rounded-lg p-1 text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground disabled:opacity-50"
+            title={t("projects_ws.new_chat_in_project")}
+            aria-label={`${t("projects_ws.new_chat_in_project")}: ${project.name}`}
           >
-            <ArrowUpRight className="h-3.5 w-3.5" aria-hidden />
-          </Link>
+            <Plus className="h-3.5 w-3.5" aria-hidden />
+          </button>
         </div>
       </div>
 
@@ -1794,7 +1818,7 @@ function ConversationRowInner({
         title={displayTitle}
       >
         {favorite ? (
-          <Star className="h-3.5 w-3.5 shrink-0 fill-amber-400 text-amber-400" aria-hidden />
+          <Pin className="h-3.5 w-3.5 shrink-0 -rotate-45 text-muted-foreground" aria-hidden />
         ) : null}
         {conv.metadata?.source === "whatsapp" ? (
           <span className="shrink-0" title={t("sidebar.from_whatsapp")}>
@@ -1827,26 +1851,6 @@ function ConversationRowInner({
       {threadToggle}
 
       <div className={cn("flex items-center gap-0.5 transition-opacity duration-200", menuOpen ? "opacity-100" : "opacity-0 group-hover:opacity-100")}>
-        {folderCtx?.hideFavorite ? null : (
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onToggleFavorite?.(conv.id, favorite);
-            void onRefresh();
-          }}
-          className="rounded-lg p-1 hover:bg-muted/80 transition-colors"
-          title={favorite ? t("sidebar.remove_favorite") : t("sidebar.add_favorite")}
-          aria-label={favorite ? t("sidebar.remove_favorite") : t("sidebar.add_favorite")}
-        >
-          <Star
-            className={cn(
-              "h-3 w-3",
-              favorite ? "fill-amber-400 text-amber-400" : "text-muted-foreground",
-            )}
-          />
-        </button>
-        )}
         <button
           type="button"
           onClick={(e) => {
@@ -1876,6 +1880,28 @@ function ConversationRowInner({
             }}
           />
           <div className="absolute right-0 top-full z-50 mt-1 w-52 rounded-2xl border border-border bg-popover p-1.5 text-popover-foreground shadow-2xl animate-in fade-in-0 zoom-in-95 duration-150">
+            {/* Pin / unpin ("Fissate" section; stored as `metadata.favorite`).
+                Project chats have no pinned list, so no entry there. */}
+            {folderCtx?.hideFavorite ? null : (
+              <button
+                type="button"
+                onMouseEnter={closeMoveSub}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleFavorite?.(conv.id, favorite);
+                  void onRefresh();
+                  closeMenu();
+                }}
+                className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-medium text-muted-foreground hover:bg-primary/10 hover:text-foreground dark:hover:bg-white/10 transition-colors"
+              >
+                {favorite ? (
+                  <PinOff size={13} className="shrink-0 opacity-80" />
+                ) : (
+                  <Pin size={13} className="shrink-0 opacity-80" />
+                )}
+                <span>{favorite ? t("sidebar.remove_favorite") : t("sidebar.add_favorite")}</span>
+              </button>
+            )}
             <button
               type="button"
               onMouseEnter={closeMoveSub}

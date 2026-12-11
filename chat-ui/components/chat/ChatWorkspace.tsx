@@ -142,6 +142,7 @@ import { rememberWatchedResearch } from "@/lib/api/research";
 import { researchLog } from "@/lib/research-debug";
 import { ArtifactsPanel, type DockArtifactItem } from "@/components/dock/ArtifactsPanel";
 import { ProjectFilesSection } from "@/components/dock/ProjectFilesSection";
+import { AgentFilesSection } from "@/components/dock/AgentFilesSection";
 import { PromptDebugPanel, type PromptSnapshot } from "@/components/dock/PromptDebugPanel";
 import { MemoryDockPanel } from "@/components/memory/MemoryDockPanel";
 import type { ChatProjectRef } from "@/components/layout/ChatHeader";
@@ -570,9 +571,10 @@ export function ChatWorkspace({
     }
     setLoadingFiles(true);
     try {
-      const [uploads, derived, workspace, rootFiles, ledger] = await Promise.all([
+      // derived/ (extracted text) is not listed: the files panel no longer
+      // shows it (it is what the agent reads, not something the user needs).
+      const [uploads, workspace, rootFiles, ledger] = await Promise.all([
         listSessionFilesSubdir(conversationId, userId, "uploads", token).catch(() => []),
-        listSessionFilesSubdir(conversationId, userId, "derived", token).catch(() => []),
         listSessionFilesSubdir(conversationId, userId, "workspace", token).catch(() => []),
         listSessionFilesSubdir(conversationId, userId, "", token).catch(() => []),
         fetchToolLedger(conversationId, userId, token).catch(() => ({
@@ -580,7 +582,7 @@ export function ChatWorkspace({
           entries: [] as ToolLedgerEntry[],
         })),
       ]);
-      setSessionFiles([...uploads, ...derived, ...workspace, ...rootFiles]);
+      setSessionFiles([...uploads, ...workspace, ...rootFiles]);
       setToolLedgerEntries(ledger.entries);
     } catch (err) {
       console.error("Errore recupero file di sessione:", err);
@@ -4258,6 +4260,11 @@ export function ChatWorkspace({
               />
             ) : null
           }
+          agentSection={
+            activeProfileSlug ? (
+              <AgentFilesSection agentSlug={activeProfileSlug} agentName={activeProfileName} />
+            ) : null
+          }
         />
       )}
       {dockTab === "prompt_debug" && (
@@ -4490,7 +4497,7 @@ export function ChatWorkspace({
                 {t("chat.profile.select")}
               </div>
               <span className="text-[0.68em] text-muted-foreground/70 font-medium">
-                {filteredProfiles.length} {filteredProfiles.length === 1 ? "profilo" : "profili"}
+                {filteredProfiles.length} {filteredProfiles.length === 1 ? "agente" : "agenti"}
               </span>
             </div>
 
@@ -4500,7 +4507,7 @@ export function ChatWorkspace({
                 type="text"
                 value={profileSearchQuery}
                 onChange={(e) => setProfileSearchQuery(e.target.value)}
-                placeholder="Cerca profilo o abilità..."
+                placeholder="Cerca agente o abilità..."
                 className="w-full rounded-xl border border-black/[0.08] dark:border-white/[0.08] bg-muted/40 pl-8 pr-7 py-1.5 text-xs text-foreground placeholder:text-muted-foreground/60 focus:border-primary/40 focus:bg-background/80 focus:outline-none focus:ring-2 focus:ring-primary/20 transition-all"
               />
               {profileSearchQuery && (

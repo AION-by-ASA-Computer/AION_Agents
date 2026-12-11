@@ -7,7 +7,7 @@ description: Call AION agents from n8n automation workflows.
 # N8N Integration
 
 [n8n](https://n8n.io) is a workflow automation tool. With the AION community node, an n8n
-workflow can send a question to an existing AION agent **profile** and use the answer in the next
+workflow can send a question to an existing AION **agent** and use the answer in the next
 steps (for example: summarise an incoming email, then post the summary to a channel). This page is
 for **administrators and integrators** who build n8n workflows; it explains what to set up on the
 AION side and how to configure the node credentials.
@@ -21,7 +21,7 @@ this document describes the AION-side contract and how to wire credentials.
 ```text
 n8n workflow
   └─ AION Agent node (credentials: Base URL + API key)
-       ├─ GET  /profiles          → profile dropdown
+       ├─ GET  /agents            → agent dropdown (alias of /profiles)
        ├─ POST /v1/chat           → Ask (sync JSON)
        └─ POST /v1/conversations  → Create conversation (optional multi-turn)
 ```
@@ -35,9 +35,9 @@ until a `final` result (or timeout).
 1. AION API reachable from the n8n host (same Docker network, or public URL via Caddy).
 2. An **API key** created by the user the workflow acts as, from chat-ui → Settings → API keys
    (the admin must first enable API keys for that user in admin-ui → Users). See [API keys](../security/api-keys.md):
-   - Ask and profile dropdown: scope `chat`
+   - Ask and agent dropdown: scope `chat`
    - Create conversation: also `conversations:write`
-3. At least one profile under `config/profiles` (e.g. `aion_std`).
+3. At least one agent (profile file under `config/profiles`, e.g. `aion_std`).
 
 ### Base URL tips
 
@@ -58,7 +58,7 @@ Do **not** add a trailing slash.
 ```json
 {
   "message": "Summarize yesterday's incidents",
-  "profile": "aion_std",
+  "agent": "aion_std",
   "conversation_id": null,
   "message_source": "internal_trigger",
   "timeout_seconds": 300
@@ -68,7 +68,7 @@ Do **not** add a trailing slash.
 | Field | Notes |
 |-------|--------|
 | `message` | Required |
-| `profile` / `profile_slug` / `profile_name` | Default `aion_std` |
+| `agent` / `agent_slug` / `agent_name` | Agent slug, default `aion_std`. The older `profile` / `profile_slug` / `profile_name` are still accepted |
 | `conversation_id` / `session_id` | Omit to auto-create |
 | `message_source` | Default `internal_trigger` for automation |
 | `timeout_seconds` | Default `300`, max `3600`; returns **504** on timeout |
@@ -86,11 +86,11 @@ Do **not** add a trailing slash.
 }
 ```
 
-### Profiles for the dropdown
+### Agents for the dropdown
 
-`GET /profiles` (Requires Chat Auth / API key with scope `chat`) — returns the
-profiles allowed for the caller (same list used by chat-ui; for a key, the
-profiles allowed for its owner).
+`GET /agents` (or the equivalent `GET /profiles`; requires Chat Auth / API key
+with scope `chat`) — returns the agents allowed for the caller (same list used
+by chat-ui; for a key, the agents allowed for its owner).
 
 ## Install the community node
 
@@ -108,7 +108,7 @@ pnpm install && pnpm build
 
 1. Create credentials **AION API** (Base URL + key).
 2. Add node **AION Agent** → Resource **Agent** → Operation **Ask**.
-3. Pick a **Profile** from the dropdown.
+3. Pick an agent from the **Profile** dropdown of the node.
 4. Set **Message** (expression OK, e.g. `{{ $json.body }}`).
 5. Use `{{ $json.text }}` downstream (Slack, email, HTTP, …).
 
@@ -119,7 +119,7 @@ Multi-turn: **Conversation → Create**, then Ask with
 
 - Do not use unauthenticated `POST /a2a/invoke` from n8n in production.
 - Prefer a dedicated API key with least privilege (only the scopes you need) and a short expiration.
-- The key acts **as its owner**: conversations, LTM/STM and allowed profiles are the
+- The key acts **as its owner**: conversations, LTM/STM and allowed agents are the
   owner's, and `user_id` in the body is ignored. For isolated bot memory, create the key
   from a dedicated user (e.g. `n8n`); use a person's own key when the workflow acts on their behalf.
 
@@ -127,4 +127,4 @@ Multi-turn: **Conversation → Create**, then Ask with
 
 - [REST API](../api-and-runtime/rest-api.md) — full chat/stream reference
 - [SDK and Web Widget](./sdk-and-widget.md) — other external clients
-- [Profiles](../configuration/profiles.md) — authoring agent profiles
+- [Profiles](../configuration/profiles.md) — authoring agents (their profile files)

@@ -21,7 +21,7 @@ import {
 } from "lucide-react";
 import { useT } from "@/lib/i18n/use-t";
 import { StreamingContentPreview } from "@/components/dock/StreamingContentPreview";
-import { filterUserVisibleSessionFiles } from "@/lib/session-file-paths";
+import { filterUserVisibleSessionFiles, sessionFileKind } from "@/lib/session-file-paths";
 import {
   sessionDownloadUrl,
   type SessionFileRow,
@@ -207,6 +207,7 @@ export function ArtifactsPanel({
   conversationId,
   token,
   projectSection,
+  agentSection,
 }: {
   items: DockArtifactItem[];
   sessionFiles?: SessionFileRow[];
@@ -220,6 +221,12 @@ export function ArtifactsPanel({
    * "File di progetto" section (`ProjectFilesSection`), otherwise nothing.
    */
   projectSection?: React.ReactNode;
+  /**
+   * Knowledge documents of the chat's agent (`AgentFilesSection`, read-only),
+   * rendered after the project files; it renders nothing when the agent has
+   * no documents.
+   */
+  agentSection?: React.ReactNode;
 }) {
   const t = useT();
 
@@ -276,18 +283,35 @@ export function ArtifactsPanel({
     return !rel.includes("/");
   });
   const uploadsFiles = visibleSessionFiles.filter((f) => f.relative_path?.startsWith("uploads/"));
-  const derivedFiles = visibleSessionFiles.filter((f) => f.relative_path?.startsWith("derived/"));
-  const workspaceFiles = visibleSessionFiles.filter((f) => f.relative_path?.startsWith("workspace/"));
+  // What the agent wrote (workspace/ on disk) is split by file type: results
+  // for the user ("Output": Word, Excel, PDF, images…) and the code that made
+  // them ("Script": .py, .js, .json…), see `sessionFileKind`. The extracted
+  // text (derived/) is not shown: it is the agent's reading material, not a
+  // file the user needs.
+  const agentFiles = sessionFiles.filter((f) => f.relative_path?.startsWith("workspace/"));
+  const outputFiles = agentFiles.filter((f) => sessionFileKind(f.relative_path || f.name) === "output");
+  const scriptFiles = agentFiles.filter((f) => sessionFileKind(f.relative_path || f.name) === "script");
 
+  /**
+   * One collapsible session folder. Every folder but the root carries a
+   * one-line description of what it holds (`artifacts.<key>_hint`), so the
+   * user does not have to guess what each folder holds.
+   * `extra` (with `extraCount` rows) is rendered after the files: the
+   * "Script" folder adds the artifacts that have no listed file yet.
+   */
   const renderFolder = (
-    folderKey: "root" | "uploads" | "derived" | "workspace",
+    folderKey: "root" | "uploads" | "output" | "workspace",
     files: SessionFileRow[],
+    extra?: React.ReactNode,
+    extraCount = 0,
   ) => {
+    const hasExtra = Boolean(extra);
     const isExpanded =
       expandedFolders[folderKey] !== undefined
         ? expandedFolders[folderKey]
-        : files.length > 0;
+        : files.length > 0 || hasExtra;
     const folderTitle = t(`artifacts.${folderKey}`);
+    const folderHint = folderKey === "root" ? "" : t(`artifacts.${folderKey}_hint`);
     
     // Custom theme colors for folders
     const themeColors = {
@@ -303,11 +327,11 @@ export function ArtifactsPanel({
         folderBg: "bg-amber-500/10 dark:bg-amber-500/20",
         border: "border-amber-500/30",
       },
-      derived: {
-        bg: "bg-cyan-500/10 hover:bg-cyan-500/15 border-cyan-500/20",
-        text: "text-cyan-500 dark:text-cyan-400",
-        folderBg: "bg-cyan-500/10 dark:bg-cyan-500/20",
-        border: "border-cyan-500/30",
+      output: {
+        bg: "bg-sky-500/10 hover:bg-sky-500/15 border-sky-500/20",
+        text: "text-sky-500 dark:text-sky-400",
+        folderBg: "bg-sky-500/10 dark:bg-sky-500/20",
+        border: "border-sky-500/30",
       },
       workspace: {
         bg: "bg-violet-500/10 hover:bg-violet-500/15 border-violet-500/20",
@@ -325,26 +349,35 @@ export function ArtifactsPanel({
           onClick={() => toggleFolder(folderKey, isExpanded)}
           className="w-full flex items-center justify-between px-3 py-2 text-xs font-semibold text-foreground hover:bg-muted/40 transition-colors select-none cursor-pointer"
         >
-          <div className="flex items-center gap-2">
-            {isExpanded ? <ChevronDown size={14} className="text-muted-foreground/75" /> : <ChevronRight size={14} className="text-muted-foreground/75" />}
-            <div className={cn("p-1 rounded flex items-center justify-center border", themeColors.folderBg, themeColors.border)}>
-              {isExpanded ? (
+          <div className="flex min-w-0 items-center gap-2">
+            {isExpanded ? <ChevronDown size={14} className="shrink-0 text-muted-foreground/75" /> : <ChevronRight size={14} className="shrink-0 text-muted-foreground/75" />}
+            <div className={cn("p-1 rounded flex shrink-0 items-center justify-center border", themeColors.folderBg, themeColors.border)}>
+              {folderKey === "workspace" ? (
+                <FileCode size={13} className={themeColors.text} />
+              ) : isExpanded ? (
                 <FolderOpen size={13} className={themeColors.text} />
               ) : (
                 <Folder size={13} className={themeColors.text} />
               )}
             </div>
-            <span>{folderTitle}</span>
+            <div className="min-w-0 text-left">
+              <span className="block truncate">{folderTitle}</span>
+              {folderHint ? (
+                <span className="block truncate text-[0.786em] font-normal text-muted-foreground/60" title={folderHint}>
+                  {folderHint}
+                </span>
+              ) : null}
+            </div>
           </div>
           <span className="text-[0.714em] bg-muted/65 text-muted-foreground px-1.5 py-0.5 rounded-full border border-border/30">
-            {files.length}
+            {files.length + extraCount}
           </span>
         </button>
 
         {/* Expanded Content */}
         {isExpanded && (
           <div className="border-t border-border/35 bg-card/10 p-2 space-y-1 animate-in fade-in-50 duration-150">
-            {files.length === 0 ? (
+            {files.length === 0 && !hasExtra ? (
               <p className="text-[0.786em] text-muted-foreground/50 italic py-2 px-3 pl-8 select-none">
                 {t("artifacts.empty_folder") || "Nessun file presente."}
               </p>
@@ -360,10 +393,27 @@ export function ArtifactsPanel({
                   typeLabel: file.mime || "file",
                 });
 
+                // A file the agent wrote in this chat: clicking it scrolls to its
+                // artifact in the conversation (the artifact has no row of its own).
+                const artifact = artifactByPath.get(normPath(relPath));
+
                 return (
                   <div
                     key={idx}
-                    className="group relative flex items-center justify-between rounded-md px-2.5 py-1.5 text-xs text-muted-foreground hover:bg-card/65 hover:text-foreground transition-all duration-150 pl-8"
+                    role={artifact ? "button" : undefined}
+                    tabIndex={artifact ? 0 : undefined}
+                    onClick={artifact ? () => handleItemClick(artifact.id) : undefined}
+                    onKeyDown={
+                      artifact
+                        ? (e) => {
+                            if (e.key === "Enter") handleItemClick(artifact.id);
+                          }
+                        : undefined
+                    }
+                    className={cn(
+                      "group relative flex items-center justify-between rounded-md px-2.5 py-1.5 text-xs text-muted-foreground hover:bg-card/65 hover:text-foreground transition-all duration-150 pl-8",
+                      artifact && "cursor-pointer",
+                    )}
                   >
                     <div className="flex items-center gap-2.5 min-w-0 flex-1">
                       <div className={cn("p-1 rounded shrink-0 flex items-center justify-center", iconConfig.bgClass)}>
@@ -396,11 +446,97 @@ export function ArtifactsPanel({
                 );
               })
             )}
+            {extra}
           </div>
         )}
       </div>
     );
   };
+
+  // Artifacts (files the agent wrote / edited with its tools, live while
+  // streaming) are merged into the "Script" folder as plain rows: no separate
+  // "history" list. One that matches a file already listed (same path) is not
+  // repeated: that file row becomes clickable instead and scrolls to the
+  // artifact in the chat. Only artifacts without a listed file (still being
+  // written, in memory, not saved yet) get a row of their own, one per path.
+  const normPath = (p?: string) => (p || "").replace(/\\/g, "/").replace(/^\/+/, "").trim().toLowerCase();
+  const listedPaths = new Set(visibleSessionFiles.concat(agentFiles).map((f) => normPath(f.relative_path)));
+  const artifactByPath = new Map<string, DockArtifactItem>();
+  for (const item of filteredItems) {
+    const key = normPath(item.savedPath);
+    const prev = key ? artifactByPath.get(key) : undefined;
+    if (key && (!prev || item.order >= prev.order)) artifactByPath.set(key, item);
+  }
+  const extraArtifacts: DockArtifactItem[] = [];
+  const seenExtra = new Set<string>();
+  for (const item of filteredItems) {
+    const key = normPath(item.savedPath);
+    if (!item.streaming && key && listedPaths.has(key)) continue;
+    // Several edits of the same unsaved file: keep the latest one only.
+    if (key && !item.streaming) {
+      if (seenExtra.has(key)) continue;
+      seenExtra.add(key);
+      const latest = artifactByPath.get(key);
+      if (latest && latest !== item && !latest.streaming) continue;
+    }
+    extraArtifacts.push(item);
+  }
+
+  /** Rows of the artifacts with no listed file, styled like the file rows. */
+  const artifactRows =
+    extraArtifacts.length > 0 ? (
+      <>
+        {extraArtifacts.map((item) => {
+          const iconConfig = getFileIconConfig(item);
+          const name = item.savedPath?.split("/").pop() || item.title;
+          return (
+            <div key={item.key}>
+              <div
+                role="button"
+                tabIndex={0}
+                onClick={() => handleItemClick(item.id)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") handleItemClick(item.id);
+                }}
+                className="group relative flex cursor-pointer items-center justify-between rounded-md px-2.5 py-1.5 pl-8 text-xs text-muted-foreground transition-all duration-150 hover:bg-card/65 hover:text-foreground"
+                title={item.savedPath || item.title}
+              >
+                <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                  <div className={cn("flex shrink-0 items-center justify-center rounded p-1", iconConfig.bgClass)}>
+                    <iconConfig.icon size={13} className={iconConfig.iconClass} />
+                  </div>
+                  <div className="flex min-w-0 flex-1 items-center justify-between gap-2 pr-2">
+                    <span className="truncate text-xs font-medium text-foreground/85 group-hover:text-foreground">
+                      {name}
+                    </span>
+                    <span className="shrink-0 text-[0.714em] text-muted-foreground/50">
+                      {item.streaming ? t("artifacts.source.live") : item.downloadUrl ? "" : t("artifacts.in_memory")}
+                    </span>
+                  </div>
+                </div>
+                {item.downloadUrl ? (
+                  <a
+                    href={item.downloadUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="focus-ring shrink-0 rounded p-1 text-muted-foreground opacity-0 transition-opacity hover:bg-muted hover:text-foreground group-hover:opacity-100"
+                    onClick={(e) => e.stopPropagation()}
+                    aria-label={t("artifacts.download")}
+                  >
+                    <DownloadIcon size={13} />
+                  </a>
+                ) : null}
+              </div>
+              {item.streaming ? (
+                <div className="ml-8 mt-1 overflow-hidden rounded-lg border border-border/60">
+                  <StreamingContentPreview title={item.title} content={item.buffer || ""} streaming kind="artifact" />
+                </div>
+              ) : null}
+            </div>
+          );
+        })}
+      </>
+    ) : null;
 
   return (
     <div className="space-y-4 p-3">
@@ -425,113 +561,21 @@ export function ArtifactsPanel({
         </div>
         
         <div className="space-y-2.5">
+          {/* What the user attached, what the agent produced for them, then
+              the code it wrote to produce it (with the artifact history). */}
           {rootFiles.length > 0 && renderFolder("root", rootFiles)}
           {renderFolder("uploads", uploadsFiles)}
-          {renderFolder("derived", derivedFiles)}
-          {renderFolder("workspace", workspaceFiles)}
+          {renderFolder("output", outputFiles)}
+          {renderFolder("workspace", scriptFiles, artifactRows, extraArtifacts.length)}
         </div>
       </div>
 
       {/* Project files (project chats only) */}
       {projectSection ? <div className="mt-6">{projectSection}</div> : null}
 
-      {/* Generated Artifacts Section */}
-      {filteredItems.length > 0 && (
-        <div className="space-y-2 mt-6">
-          <div className="flex items-center justify-between px-1 py-1 border-b border-border/15 pb-2 mb-3 select-none">
-            <h3 className="text-[0.786em] font-bold uppercase tracking-wider text-muted-foreground/60 flex items-center gap-1.5">
-              <FileCode size={12} />
-              {t("artifacts.generated_artifacts")}
-            </h3>
-          </div>
-          <div className="space-y-2">
-            {filteredItems.map((item) => {
-              const iconConfig = getFileIconConfig(item);
+      {/* Agent knowledge documents (self-hiding when there are none) */}
+      {agentSection}
 
-              return (
-                <article
-                  key={item.key}
-                  onClick={() => handleItemClick(item.id)}
-                  className="group relative rounded-aion border border-border bg-card/50 p-3 text-xs hover:bg-card/80 cursor-pointer transition-all duration-200"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                      {/* Icona con stile premium */}
-                      <div className={cn(
-                        "p-1.5 rounded-md shrink-0 flex items-center justify-center transition-transform duration-200 group-hover:scale-105",
-                        iconConfig.bgClass
-                      )}>
-                        <iconConfig.icon size={16} className={iconConfig.iconClass} />
-                      </div>
-
-                      {/* Info File */}
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-[0.929em] font-medium text-foreground transition-colors group-hover:text-foreground/90">
-                          {item.title}
-                        </p>
-                        <p className="mt-0.5 text-[0.786em] text-muted-foreground flex items-center gap-1.5 flex-wrap">
-                          <span>{item.typeLabel}</span>
-                          <span className="text-muted-foreground/30">•</span>
-                          <span>{item.language}</span>
-                          <span className="text-muted-foreground/30">•</span>
-                          <span className={cn(
-                            "inline-flex items-center rounded-full px-1.5 py-0.2 text-[0.643em] font-semibold border uppercase tracking-wider",
-                            item.source === "live"
-                              ? "bg-amber-500/10 text-amber-400 border-amber-500/20"
-                              : "bg-blue-500/10 text-blue-400 border-blue-500/20"
-                          )}>
-                            {item.source === "live" ? t("artifacts.source.live") : t("artifacts.source.history")}
-                          </span>
-                        </p>
-                      </div>
-                    </div>
-
-                    {/* Azioni */}
-                    {item.downloadUrl ? (
-                      <a
-                        className="focus-ring shrink-0 rounded-full bg-primary/15 px-2.5 py-1 text-[0.786em] font-medium text-primary transition-colors hover:bg-primary/25 flex items-center gap-1.5"
-                        href={item.downloadUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <DownloadIcon size={12} aria-hidden />
-                        {t("artifacts.download")}
-                      </a>
-                    ) : (
-                      <span className="shrink-0 rounded-full bg-muted px-2.5 py-1 text-[0.786em] text-muted-foreground">
-                        {t("artifacts.in_memory")}
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Path e Risultato Esecuzione allineati perfettamente */}
-                  {item.savedPath ? (
-                    <p className="mt-2 truncate font-mono text-[0.714em] text-muted-foreground pl-[38px]">
-                      {item.savedPath}
-                    </p>
-                  ) : null}
-                  {item.execution ? (
-                    <p className="mt-2 text-[0.786em] text-muted-foreground pl-[38px]">
-                      {item.execution}
-                    </p>
-                  ) : null}
-                  {item.streaming ? (
-                    <div className="mt-3 overflow-hidden rounded-lg border border-border/60">
-                      <StreamingContentPreview
-                        title={item.title}
-                        content={item.buffer || ""}
-                        streaming
-                        kind="artifact"
-                      />
-                    </div>
-                  ) : null}
-                </article>
-              );
-            })}
-          </div>
-        </div>
-      )}
     </div>
   );
 }

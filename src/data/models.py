@@ -737,6 +737,69 @@ class ProjectDocument(Base):
     )
 
 
+class AgentDocument(Base):
+    """A knowledge document of a global agent (profile), uploaded by an admin.
+
+    An agent is a profile (instructions) + skills + MCP servers; its documents
+    give it company knowledge (procedures, data layouts…) that every chat
+    using the agent can read, whoever the user, as long as they may use the
+    agent. The file lives in ``config/profiles/<slug>/docs/<stored_name>`` and
+    its extracted text in ``config/profiles/<slug>/derived/docs/<derived_slug>/
+    pages/pNNNN.txt`` (same layout and extraction as ``ProjectDocument``),
+    readable by the sandbox under the read-only ``agent/`` prefix. Written
+    only through ``src/agent_documents.py``. Profiles are files, not rows, so
+    ``profile_slug`` is a plain column: deleting the agent deletes its rows
+    explicitly.
+    """
+
+    __tablename__ = "agent_documents"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    # Slug of the global profile (``config/profiles/<slug>/``).
+    profile_slug: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    # Name shown to people (as uploaded, possibly with " (2)" on clashes).
+    original_name: Mapped[str] = mapped_column(String(512), nullable=False)
+    # Safe file name in ``docs/`` (``[A-Za-z0-9._-]``, unique per agent).
+    stored_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    # Folder of the extracted text in ``derived/docs/`` (unique per agent).
+    derived_slug: Mapped[str] = mapped_column(String(128), nullable=False)
+    mime: Mapped[Optional[str]] = mapped_column(String(128))
+    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # Content hash: the same file cannot be uploaded twice to one agent.
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    # ``processing`` | ``ready`` | ``failed`` (text extraction state).
+    status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="processing", server_default="processing"
+    )
+    # Extracted text units (PDF pages, slides, sheets, text parts); NULL until ready.
+    page_count: Mapped[Optional[int]] = mapped_column(Integer)
+    # Pages of the source when known (PDF): > page_count when the limit cut it.
+    pages_total: Mapped[Optional[int]] = mapped_column(Integer)
+    # Pages / parts written so far by a running extraction (progress).
+    pages_done: Mapped[Optional[int]] = mapped_column(Integer)
+    # Short reason when ``failed``, or a note when ``ready`` with caveats.
+    error: Mapped[Optional[str]] = mapped_column(Text)
+    uploaded_by: Mapped[Optional[str]] = mapped_column(
+        String(64), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    uploaded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    processed_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "profile_slug", "stored_name", name="uq_agent_doc_stored_name"
+        ),
+        UniqueConstraint(
+            "profile_slug", "derived_slug", name="uq_agent_doc_derived_slug"
+        ),
+        UniqueConstraint("profile_slug", "sha256", name="uq_agent_doc_sha256"),
+    )
+
+
 class CachedSqlQuery(Base):
     __tablename__ = "cached_sql_queries"
 

@@ -1305,6 +1305,29 @@ async def get_agent(
                 _wp.slug,
                 await _list_project_docs(_wp.id),
             )
+    # Agent knowledge documents (global agents only, src/agent_documents.py):
+    # bind the read-only agent/ root of this session before any MCP worker or
+    # sandbox spawns (they get AION_AGENT_ROOT / the /agent mounts), and list
+    # the documents in the prompt. The list hash joins the cache key so a new,
+    # deleted or newly extracted document applies from the next turn.
+    agent_docs_prompt, agent_docs_sig = "", ""
+    try:
+        from . import agent_documents as _agent_docs
+        from .session_workspace import bind_session_agent
+
+        if _agent_docs.is_global_agent(profile.slug):
+            _agent_root = _agent_docs.ensure_agent_dirs(profile.slug)
+            bind_session_agent(session_id, _agent_root)
+            _adocs = await _agent_docs.list_documents(profile.slug)
+            agent_docs_prompt = _agent_docs.documents_prompt(_adocs)
+            agent_docs_sig = _agent_docs.documents_signature(_adocs)
+        else:
+            bind_session_agent(session_id, None)
+    except ValueError:
+        # Invalid session id / slug: no agent documents for this chat.
+        pass
+    except Exception as exc:  # noqa: BLE001 - documents must never break a chat
+        logger.warning("agent documents of %s not loaded: %s", profile.slug, exc)
     set_memory_forget_allowed(session_id, user_id, forget_allowed)
 
     from src.runtime.user_language import load_user_ui_language
@@ -1365,6 +1388,7 @@ async def get_agent(
         f"\0{gen_cache_sig}\0{skills_hash}\0{skill_prompt_mode}\0{critical_sig}"
         f"\0{user_lang or ''}\0{resolved_agent_mode}\0{llm_provider_name or ''}"
         f"\0fg:{int(forget_allowed)}\0prj:{workspace_slug or ''}:{project_prompt_sig}"
+        f"\0adocs:{agent_docs_sig}"
     )
     build_waiter: Optional[asyncio.Future] = None
     build_leader = False
@@ -1416,7 +1440,9 @@ async def get_agent(
             gen_kw=gen_kw,
             skill_prompt_mode=skill_prompt_mode,
             llm_provider_name=llm_provider_name,
-            project_prompt=project_prompt,
+            # Project section, then the agent knowledge documents list: both
+            # go right after the profile's own instructions.
+            project_prompt=project_prompt + agent_docs_prompt,
             phases={
                 "t0": build_t0,
                 "profile_ms": int(round((time.perf_counter() - build_t0) * 1000)),

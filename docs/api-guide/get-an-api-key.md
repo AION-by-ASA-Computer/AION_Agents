@@ -41,17 +41,17 @@ If the integration must keep working when an employee leaves, use a [service acc
 
 | Permission (scope) | Lets the key… | Needed for |
 |---|---|---|
-| **Chat** (`chat`) | Send messages to the agent and receive replies; list available profiles. | Almost every integration. |
+| **Chat** (`chat`) | Send messages to the agent and receive replies; list available agents. | Almost every integration. |
 | **Read conversations** (`conversations:read`) | List conversations and read their messages. | Reading history, checking the result of a turn. |
 | **Manage conversations** (`conversations:write`) | Create, rename and delete conversations. | Creating a conversation with a title or tags before chatting. |
 | **Read files** (`files:read`) | List and download files of a conversation. | Downloading reports or documents the agent produced. |
 | **Upload files** (`files:write`) | Upload files to a conversation. | Asking the agent to analyze a document. |
 
-A key can never do more than its owner: it sees only the owner's conversations, uses only the profiles the owner is allowed to use and never has administrator rights, even if the owner is an administrator. Some areas never accept keys at all: personal memory, integration credentials, scheduled jobs, settings, key management itself and the whole admin API.
+A key can never do more than its owner: it sees only the owner's conversations, uses only the agents the owner is allowed to use and never has administrator rights, even if the owner is an administrator. Some areas never accept keys at all: personal memory, integration credentials, scheduled jobs, settings, key management itself and the whole admin API.
 
 ## Step 3 — Test the key
 
-Before using the key in an integration, check that it works with one quick request. The test asks AION for the list of **profiles** your key can use: if the list comes back, the key is valid.
+Before using the key in an integration, check that it works with one quick request. The test asks AION for the list of **agents** your key can use: if the list comes back, the key is valid.
 
 You need two values:
 
@@ -73,8 +73,8 @@ import TabItem from '@theme/TabItem';
 $env:AION_URL = "https://aion.example.com/api"
 $env:AION_API_KEY = "aion_ab12cd34_..."
 
-# 2. Ask AION for the profiles you can use
-Invoke-RestMethod "$env:AION_URL/profiles" -Headers @{ Authorization = "Bearer $env:AION_API_KEY" } | Select-Object slug, name
+# 2. Ask AION for the agents you can use
+Invoke-RestMethod "$env:AION_URL/agents" -Headers @{ Authorization = "Bearer $env:AION_API_KEY" } | Select-Object slug, name
 ```
 
 </TabItem>
@@ -85,8 +85,8 @@ Invoke-RestMethod "$env:AION_URL/profiles" -Headers @{ Authorization = "Bearer $
 export AION_URL="https://aion.example.com/api"
 export AION_API_KEY="aion_ab12cd34_..."
 
-# 2. Ask AION for the profiles you can use
-curl -s "$AION_URL/profiles" -H "Authorization: Bearer $AION_API_KEY"
+# 2. Ask AION for the agents you can use
+curl -s "$AION_URL/agents" -H "Authorization: Bearer $AION_API_KEY"
 ```
 
 </TabItem>
@@ -95,10 +95,10 @@ curl -s "$AION_URL/profiles" -H "Authorization: Bearer $AION_API_KEY"
 The two variables `AION_URL` and `AION_API_KEY` are used by all the examples in the API guide: set them once and they stay valid until you close the terminal.
 
 :::note The test calls AION, not the AI model
-`AION_URL` is the address of your AION installation. The request reaches AION, which checks the key and answers with your profiles. The AI model behind AION is configured by the administrator and is never called directly by your scripts.
+`AION_URL` is the address of your AION installation. The request reaches AION, which checks the key and answers with your agents (`/agents` returns the same list as the older `/profiles`, which still works). The AI model behind AION is configured by the administrator and is never called directly by your scripts.
 :::
 
-If the key works (and has the **Chat** permission), you get the list of your profiles. In PowerShell:
+If the key works (and has the **Chat** permission), you get the list of your agents. In PowerShell:
 
 ```text
 slug          name
@@ -106,7 +106,7 @@ slug          name
 aion_std      AION Standard
 ```
 
-With curl you get the same list as JSON, with more details for each profile (description, tools, skills):
+With curl you get the same list as JSON, with more details for each agent (description, tools, skills):
 
 ```json
 [{"slug": "aion_std", "name": "AION Standard", "description": "…", "mcp_servers": […], "skills": […]}]
