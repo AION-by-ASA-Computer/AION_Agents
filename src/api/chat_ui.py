@@ -169,7 +169,7 @@ def _require_unified():
 class ConversationCreateBody(BaseModel):
     profile: str = Field(
         default="generic_assistant",
-        validation_alias=AliasChoices("profile_name", "profile"),
+        validation_alias=AliasChoices("profile_name", "profile", "agent", "agent_name"),
     )
     title: Optional[str] = None
     metadata: Dict[str, Any] = Field(default_factory=dict)

@@ -57,8 +57,8 @@ async def list_queries(
     profile: Optional[str] = Query(
         None,
         description=(
-            "Active profile: when given, only the queries of the databases this "
-            "profile reaches (plus those of unknown database) are listed."
+            "Active agent: when given, only the queries of the databases this "
+            "agent reaches (plus those of unknown database) are listed."
         ),
     ),
     q: Optional[str] = Query(None),

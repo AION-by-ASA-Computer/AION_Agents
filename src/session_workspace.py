@@ -65,9 +65,17 @@ PROJECT_CONTEXT_DIR = "context"
 # by design; the list stays as defence in depth for the read tools.
 PROJECT_READABLE = frozenset({"SOUL.md", "docs", "derived"})
 
+# Virtual read-only root of the chat's agent knowledge documents: ``agent/``
+# maps to the agent folder ``config/profiles/<slug>/`` of the global agent
+# (profile) the chat uses (``src/agent_documents.py``). Only ``docs/``
+# (originals) and ``derived/`` (extracted text) are exposed; the profile YAML
+# and SOUL.md in the same folder never are.
+AGENT_PREFIX = "agent"
+AGENT_READABLE = frozenset({"docs", "derived"})
+
 # Top-level dirs exposed to sandbox list/grep/glob (and typical agent workflows).
 SESSION_CONTENT_ROOTS = frozenset(
-    {"uploads", "derived", "workspace", "unpacked", PROJECT_PREFIX, ""}
+    {"uploads", "derived", "workspace", "unpacked", PROJECT_PREFIX, AGENT_PREFIX, ""}
 )
 # Virtual listing keys for GET /sessions/{id}/files?subdir=...
 LISTABLE_SUBDIRS = SESSION_CONTENT_ROOTS | frozenset({"tool_results"})
@@ -183,6 +191,13 @@ def contained_path_str(base: Path, relative: str = "") -> str:
 # ``--workers 1``, so a process-local dict is coherent.
 _SESSION_PROJECT: Dict[str, Optional[str]] = {}
 
+# session_id -> absolute agent folder of the chat's current global agent
+# (``None`` = personal agent / no agent documents). Set by ``get_agent`` on
+# every turn (``bind_session_agent``): the profile of a chat can change, and
+# MCP workers of the session are respawned on a switch, so the
+# ``AION_AGENT_ROOT`` they receive always matches the current agent.
+_SESSION_AGENT: Dict[str, Optional[str]] = {}
+
 
 def normalize_project_slug(slug: str) -> str:
     """Validated project slug (folder name under ``data/projects/``)."""
@@ -276,13 +291,23 @@ def session_binding(session_id: str) -> tuple[bool, Optional[str]]:
 
 
 def forget_session_binding(session_id: str) -> None:
-    """Drop the cached binding (conversation purged)."""
+    """Drop the cached project and agent bindings (conversation purged)."""
     _SESSION_PROJECT.pop((session_id or "").strip(), None)
+    _SESSION_AGENT.pop((session_id or "").strip(), None)
 
 
 def clear_session_bindings() -> None:
     """Drop every cached binding (tests)."""
     _SESSION_PROJECT.clear()
+    _SESSION_AGENT.clear()
+
+
+def bind_session_agent(session_id: str, agent_root: Optional[Path]) -> None:
+    """Record the agent folder whose documents ``session_id`` reads under
+    ``agent/`` (``None``: the chat's agent has no documents folder, e.g. a
+    personal agent). Called by ``get_agent`` before the MCP workers spawn."""
+    sid = normalize_session_id(session_id)
+    _SESSION_AGENT[sid] = os.path.realpath(agent_root) if agent_root else None
 
 
 def _started_for(sid: str) -> bool:
@@ -387,36 +412,76 @@ def session_project_root(session_id: str) -> Optional[Path]:
     return project_context_root(slug) if slug else None
 
 
+def session_agent_root(session_id: str) -> Optional[Path]:
+    """Agent folder read under ``agent/`` (only its ``docs/`` and ``derived/``
+    are ever exposed), ``None`` when the chat's agent has none.
+
+    ``AION_AGENT_ROOT`` wins in processes started for this session (MCP
+    workers on the host, ``/agent`` inside the sandbox container); in the
+    backend the binding of ``bind_session_agent`` decides.
+    """
+    sid = normalize_session_id(session_id)
+    raw = (os.environ.get("AION_AGENT_ROOT") or "").strip()
+    if raw and os.path.isabs(raw) and _started_for(sid):
+        return Path(os.path.realpath(raw))
+    if _flat_session_mount():
+        return None
+    bound = _SESSION_AGENT.get(sid)
+    return Path(bound) if bound else None
+
+
 def _is_project_path(rel: str) -> bool:
     return rel == PROJECT_PREFIX or rel.startswith(PROJECT_PREFIX + "/")
+
+
+def _is_agent_path(rel: str) -> bool:
+    return rel == AGENT_PREFIX or rel.startswith(AGENT_PREFIX + "/")
+
+
+def _virtual_root(sid: str, rel: str) -> Optional[tuple[str, Path, frozenset]]:
+    """``(prefix, folder, readable top-level names)`` when ``rel`` is under a
+    read-only virtual root of this chat (``project/`` of a project chat,
+    ``agent/`` of a chat whose agent has documents), else ``None``: then the
+    name is an ordinary session folder."""
+    if _is_project_path(rel):
+        root = session_project_root(sid)
+        if root is not None:
+            return PROJECT_PREFIX, root, PROJECT_READABLE
+    elif _is_agent_path(rel):
+        root = session_agent_root(sid)
+        if root is not None:
+            return AGENT_PREFIX, root, AGENT_READABLE
+    return None
 
 
 def resolve_for_read(
     session_id: str, relative_path: str, *, must_exist: bool = False
 ) -> Path:
-    """Like ``safe_resolve``, plus the read-only ``project/`` prefix.
+    """Like ``safe_resolve``, plus the read-only ``project/`` and ``agent/``
+    prefixes.
 
     In a project chat ``project/<x>`` maps to ``data/projects/<slug>/context/<x>``
     where ``<x>`` starts with ``SOUL.md``, ``docs`` or ``derived`` (``project``
-    alone is the listing root). Anything else under ``project/`` (e.g.
-    ``project/sessions/...``) is refused, and the realpath must stay inside
-    the context folder (symlinks cannot escape). Use it only for reads: the
-    caller must not write to the returned path.
+    alone is the listing root). Likewise ``agent/<x>`` maps to the agent
+    folder ``config/profiles/<slug>/<x>`` with ``<x>`` under ``docs`` or
+    ``derived``. Anything else under a prefix (e.g. ``project/sessions/...``,
+    ``agent/<slug>.yaml``) is refused, and the realpath must stay inside the
+    folder (symlinks cannot escape). Use it only for reads: the caller must
+    not write to the returned path.
     """
     sid = normalize_session_id(session_id)
     rel = (relative_path or "").strip().replace("\\", "/").lstrip("/")
-    if not _is_project_path(rel):
+    vroot = _virtual_root(sid, rel)
+    if vroot is None:
+        # Not a prefix, or a chat without that root: an ordinary session path.
         return safe_resolve(sid, rel, must_exist=must_exist)
-    proot = session_project_root(sid)
-    if proot is None:
-        # Classic chat: ``project/`` is an ordinary session folder name.
-        return safe_resolve(sid, rel, must_exist=must_exist)
+    prefix, root, readable = vroot
     if ".." in rel or not _SAFE_REL.match(rel):
         raise ValueError("path non consentito")
-    inner = rel[len(PROJECT_PREFIX) :].strip("/")
-    if inner and inner.split("/", 1)[0] not in PROJECT_READABLE:
-        raise ValueError("project/ espone solo: " + ", ".join(sorted(PROJECT_READABLE)))
-    full = contained_path_str(proot, inner)
+    inner = rel[len(prefix) :].strip("/")
+    if inner and inner.split("/", 1)[0] not in readable:
+        raise ValueError(f"{prefix}/ espone solo: " + ", ".join(sorted(readable)))
+    full = contained_path_str(root, inner)
     if must_exist and not os.path.exists(full):
         raise FileNotFoundError(relative_path)
     return Path(full)
@@ -432,28 +497,36 @@ def expand_read_root(session_id: str, root_rel: str) -> List[tuple[Path, Path, s
     """
     sid = normalize_session_id(session_id)
     rel = (root_rel or "").strip().replace("\\", "/").strip("/")
-    proot = session_project_root(sid) if _is_project_path(rel) else None
-    if proot is None:
+    vroot = _virtual_root(sid, rel)
+    if vroot is None:
         return [(Path(session_fs(sid)), safe_resolve(sid, rel), "")]
-    prefix = PROJECT_PREFIX + "/"
-    if rel == PROJECT_PREFIX:
+    name_prefix, root, readable = vroot
+    prefix = name_prefix + "/"
+    if rel == name_prefix:
+        # The bare prefix walks only the readable folders (``agent`` never
+        # reaches the profile YAML next to ``docs/``).
         out = []
-        for name in sorted(PROJECT_READABLE):
-            folder = resolve_for_read(sid, f"{PROJECT_PREFIX}/{name}")
+        for name in sorted(readable):
+            folder = resolve_for_read(sid, f"{name_prefix}/{name}")
             if folder.is_dir():
-                out.append((proot, folder, prefix))
+                out.append((root, folder, prefix))
         return out
-    return [(proot, resolve_for_read(sid, rel), prefix)]
+    return [(root, resolve_for_read(sid, rel), prefix)]
 
 
 def display_relative_path(session_id: str, path: Path) -> str:
-    """Path shown to the agent: ``project/...`` for files of the project
-    context, the session-relative path otherwise."""
-    proot = session_project_root(session_id)
+    """Path shown to the agent: ``project/...`` / ``agent/...`` for files of
+    the project context / agent documents, the session-relative path
+    otherwise."""
     p = Path(os.path.realpath(path))
-    if proot is not None:
+    for prefix, root in (
+        (PROJECT_PREFIX, session_project_root(session_id)),
+        (AGENT_PREFIX, session_agent_root(session_id)),
+    ):
+        if root is None:
+            continue
         try:
-            return f"{PROJECT_PREFIX}/" + p.relative_to(proot).as_posix()
+            return f"{prefix}/" + p.relative_to(root).as_posix()
         except ValueError:
             pass
     return p.relative_to(Path(session_fs(session_id))).as_posix()
@@ -491,10 +564,12 @@ def safe_resolve(
         raise ValueError("path non consentito")
     if rel and not _SAFE_REL.match(rel):
         raise ValueError("caratteri path non consentiti")
-    # In a project chat ``project/`` is the read-only project context: no
-    # writer may obtain a path there (readers use ``resolve_for_read``).
-    if _is_project_path(rel) and session_project_root(sid) is not None:
-        raise ValueError("project/ è in sola lettura")
+    # In a project chat ``project/`` is the read-only project context, and
+    # ``agent/`` the agent's documents: no writer may obtain a path there
+    # (readers use ``resolve_for_read``).
+    vroot = _virtual_root(sid, rel)
+    if vroot is not None:
+        raise ValueError(f"{vroot[0]}/ è in sola lettura")
     ensure_session_dirs(sid)
     full_s = session_fs(sid, rel)
     if must_exist and not os.path.exists(full_s):
@@ -520,16 +595,17 @@ def _resolve_listed_subdir(session_id: str, sub: str) -> Path:
 
 
 def _list_project_dir(session_id: str, sub: str) -> List[Dict[str, Any]]:
-    """Files of a ``project/...`` folder (read-only project context)."""
+    """Files of a ``project/...`` or ``agent/...`` folder (read-only roots)."""
     d = resolve_for_read(session_id, sub)
     if not d.is_dir():
         return []
+    vroot = _virtual_root(normalize_session_id(session_id), sub)
     out: List[Dict[str, Any]] = []
     for p in sorted(d.iterdir()):
         if p.name.startswith(".") or not p.is_file():
             continue
-        if sub == PROJECT_PREFIX and p.name not in PROJECT_READABLE:
-            continue  # only the readable entries (stray files stay hidden)
+        if vroot is not None and sub == vroot[0] and p.name not in vroot[2]:
+            continue  # only the readable entries (the agent YAML stays hidden)
         mime, _ = mimetypes.guess_type(p.name)
         out.append(
             {
@@ -547,7 +623,7 @@ def list_dir(session_id: str, subdir: str = "uploads") -> List[Dict[str, Any]]:
     sub = subdir.strip().replace("\\", "/").strip("/")
     if sub == ".":
         sub = ""
-    if _is_project_path(sub) and session_project_root(session_id) is not None:
+    if _virtual_root(normalize_session_id(session_id), sub) is not None:
         return _list_project_dir(session_id, sub)
     if sub in LISTABLE_SUBDIRS:
         if sub == "tool_results":

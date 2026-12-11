@@ -33,7 +33,9 @@ router = APIRouter()
 
 
 class ConversationCreate(BaseModel):
-    profile: str = Field(validation_alias=AliasChoices("profile", "profile_slug"))
+    profile: str = Field(
+        validation_alias=AliasChoices("profile", "profile_slug", "agent", "agent_slug")
+    )
     # Ignorato: il proprietario e' sempre il principal della API key.
     user_id: Optional[str] = None
     title: Optional[str] = None

@@ -1,73 +1,75 @@
 ---
-title: Private profiles
+title: Personal agents
 sidebar_position: 5
-description: Users build their own agent profiles in chat-ui from the skills and tools their access rules allow.
+description: Users build their own personal agents in chat-ui from the skills and tools their access rules allow.
 ---
 
-# Private profiles
+# Personal agents
 
-In chat-ui users can build **private profiles**: personal assistants with
-their own instructions, skills and tools. Only the owner can see and use a
-private profile. Administrators decide who may create them (the **Chat**
-column of the **Profili** row in the **Autorizzazioni** tab) and which skills,
-MCP servers and native tools users may pick (see
+In chat-ui users can build **personal agents** (private agents): assistants
+with their own instructions, skills and tools. Only the owner can see and use
+a personal agent. Administrators decide who may create them (the **Chat**
+column of the **Agenti** row in the **Autorizzazioni** tab, access id
+`private_profiles`) and which skills, MCP servers and native tools users may
+pick (see
 [User groups and permissions](../security/groups-and-permissions.md#authorizations)).
 
-## Create and edit a profile
+## Create and edit an agent
 
-1. In the chat-ui sidebar, open **I miei profili** (*My profiles*).
-2. Click **Nuovo profilo** (*New profile*), give it a name and choose where to
+1. In the chat-ui sidebar, open **I miei agenti** (*My agents*).
+2. Click **Nuovo agente** (*New agent*), give it a name and choose where to
    start:
-   - **Vuoto** (*Blank*): an empty profile.
-   - **Copia da un profilo** (*Copy a profile*): copies the instructions and
-     tools of a profile you can use. Only the items you have access to are
+   - **Vuoto** (*Blank*): an empty agent.
+   - **Copia da un agente** (*Copy an agent*): copies the instructions and
+     tools of an agent you can use. Only the items you have access to are
      copied.
    - **Con il wizard AI** (*With the AI wizard*): describe what the assistant
      should do; the AI writes the instructions and picks skills and
      integrations among those you can use. The name is optional (the wizard
      proposes one).
 3. The editor opens. Fill in:
-   - **Istruzioni** (*Instructions*): how the assistant behaves;
+   - **Istruzioni** (*Instructions*): how the assistant behaves (the agent's
+     profile);
    - **Skill**: the skills it can use;
    - **Strumenti** (*Tools*): integrations (MCP servers) and native tools.
      Integrations that need credentials are set up on the **Integrazioni**
      page.
    - **Modelli LLM** (*LLM models*): the model and reasoning level the
-     profile's chats start with. **Predefinito** (*Default*) uses the system
+     agent's chats start with. **Predefinito** (*Default*) uses the system
      model and medium reasoning. You can still change both in each chat.
    In the editor, **Migliora con AI** (*Improve with AI*) asks the wizard to
-   change the profile ("add a section on formal tone", "also use web
+   change the agent ("add a section on formal tone", "also use web
    search"): it updates the form, then you review and save.
 4. Click **Salva** (*Save*).
 
 The wizard writes the texts in English, like the wizard of the admin panel.
-It is available to everyone who can create private profiles, even without
-access to the *AI Wizard Creator* profile.
+It is available to everyone who can create personal agents, even without
+access to the *AI Wizard Creator* agent.
 
-The profile then appears in every profile picker of the chat, with the badge
+The agent then appears in every agent picker of the chat, with the badge
 **Personale** (*Personal*). Use **Duplica** (*Duplicate*) on a card to start
-a new profile from an existing one.
+a new agent from an existing one.
 
 ## When an administrator removes access
 
 If an administrator removes your access to a skill or an integration that one
-of your profiles uses, the profile stops using it **at once**: you do not have
+of your agents uses, the agent stops using it **at once**: you do not have
 to do anything. The editor lists these items under **Elementi non più
 disponibili** (*Items no longer available*) and removes them when you save. If
-access comes back before you save, the profile uses them again.
+access comes back before you save, the agent uses them again.
 
 ## Limits
 
-- A user can have up to 10 private profiles and instructions of up to 20,000
+- A user can have up to 10 personal agents and instructions of up to 20,000
   characters (`AION_PRIVATE_PROFILES_MAX`,
   `AION_PRIVATE_PROFILE_INSTRUCTIONS_MAX`).
-- Creating and editing private profiles needs the **Profili** chat
+- Creating and editing personal agents needs the **Agenti** chat
   authorization (nothing by default; `403 private_profiles_not_allowed`).
-  Profiles already created stay usable and can still be deleted when it is
-  taken away. What a profile can contain follows the user's skill and MCP
+  Agents already created stay usable and can still be deleted when it is
+  taken away. What an agent can contain follows the user's skill and MCP
   rules.
-- Deleting a profile pauses the scheduled jobs that used it; chats that used
-  it continue with the default profile.
+- Deleting an agent pauses the scheduled jobs that used it; chats that used
+  it continue with the default agent.
 
 ## For developers
 
@@ -83,23 +85,27 @@ access comes back before you save, the profile uses them again.
   the profile rules say. In `get_agent` the profile is intersected with the
   owner's current rules (`effective_private_profile`) before the agent cache
   key is computed.
-- `GET /profiles` returns the allowed global profiles followed by the caller's
-  private ones (`"private": true`).
+- `GET /agents` (same as `GET /profiles`, which still works) returns the
+  allowed global profiles followed by the caller's private ones
+  (`"private": true`).
 - LLM defaults: columns `llm_provider` (`llm_providers.slug`) and
   `reasoning_level` (`off|min|medium|max`), revision `y3v4b5t053`. On `PUT`,
   omitted fields keep the stored value and `null` clears it; an unknown
-  provider or level returns `422`. `GET /profiles` exposes both fields for
+  provider or level returns `422`. `GET /agents` / `GET /profiles` expose both fields for
   every profile. See [LLM defaults per profile](../configuration/profiles.md#llm-defaults-per-profile).
+
+The endpoints below are served under `/v1/me/agents*` (preferred) and, with
+the same behaviour, under `/v1/me/profiles*` (still supported).
 
 | Method and path | Purpose |
 |---|---|
-| `GET /v1/me/profiles` | Own profiles, `can_create`, limits |
-| `GET /v1/me/profiles/building-blocks` | Skills, MCP servers and native tools the caller may add |
-| `POST /v1/me/profiles` | Create (`name`, `description`, `instructions`, `skills`, `mcp_servers`, `native_tool_groups`, optional `llm_provider`, `reasoning_level`) |
-| `GET` / `PUT` / `DELETE /v1/me/profiles/{slug}` | Read / replace / delete (delete returns `paused_jobs`) |
-| `POST /v1/me/profiles/{slug}/duplicate` | Copy any profile the caller may use (`{"name": ...}`) |
-| `POST /v1/me/profiles/wizard-generate` | AI draft of a new profile (`{"prompt": ...}`) |
-| `POST /v1/me/profiles/wizard-refine` | AI update of the editor state (`{"prompt": ..., "current_profile": {...}}`) |
+| `GET /v1/me/agents` | Own personal agents, `can_create`, limits |
+| `GET /v1/me/agents/building-blocks` | Skills, MCP servers and native tools the caller may add |
+| `POST /v1/me/agents` | Create (`name`, `description`, `instructions`, `skills`, `mcp_servers`, `native_tool_groups`, optional `llm_provider`, `reasoning_level`) |
+| `GET` / `PUT` / `DELETE /v1/me/agents/{slug}` | Read / replace / delete (delete returns `paused_jobs`) |
+| `POST /v1/me/agents/{slug}/duplicate` | Copy any agent the caller may use (`{"name": ...}`) |
+| `POST /v1/me/agents/wizard-generate` | AI draft of a new agent (`{"prompt": ...}`) |
+| `POST /v1/me/agents/wizard-refine` | AI update of the editor state (`{"prompt": ..., "current_profile": {...}}`) |
 
 Errors: `422 items_not_allowed` (with the offending ids per list),
 `409 private_profiles_limit`, `403 private_profiles_not_allowed`,

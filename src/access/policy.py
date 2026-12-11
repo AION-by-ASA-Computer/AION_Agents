@@ -105,7 +105,7 @@ class ProfileAccessDenied(Exception):
     """
 
     def __init__(self, profile: str, allowed: Sequence[str]):
-        super().__init__(f"Profile '{profile}' is not allowed for this user")
+        super().__init__(f"Agent '{profile}' is not allowed for this user")
         self.profile = profile
         self.allowed = list(allowed)
 

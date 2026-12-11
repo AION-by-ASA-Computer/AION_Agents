@@ -28,10 +28,10 @@ Yes, the repository is public on GitHub. → [Repository model](../opensource/re
 ## Using the chat
 
 **The agent says it cannot access a system (file server, Microsoft 365…).**
-Usually your personal credentials are missing or expired: open **Integrations** in the sidebar. If the connector is not listed, ask your administrator to enable it for your profile.
+Usually your personal credentials are missing or expired: open **Integrations** in the sidebar. If the connector is not listed, ask your administrator to enable it for your agent.
 
-**Why don't I see a profile or an option that a colleague has?**
-Administrators decide which profiles, tools and features each user gets.
+**Why don't I see an agent or an option that a colleague has?**
+Administrators decide which agents, tools and features each user gets.
 
 **The answer is slow.**
 The agent may be using many tools or thinking at high effort. Lower **Thinking**, turn off **Web search** if not needed, or split the request.
@@ -42,7 +42,7 @@ The agent may be using many tools or thinking at high effort. Lower **Thinking**
 Ask your administrator to enable API keys for you, create a key in **Settings → API keys**, then follow [Your first API call](../api-guide/first-api-call.md).
 
 **Can I use the OpenAI SDK or tools such as Open WebUI?**
-Yes: point them at `<base URL>/v1` with an AION key; profiles appear as models. → [OpenAI-compatible API](../api-guide/openai-compatible.md)
+Yes: point them at `<base URL>/v1` with an AION key; agents appear as models. → [OpenAI-compatible API](../api-guide/openai-compatible.md)
 
 **My integration should keep working when I leave the company.**
 Use a service account instead of a personal key. → [Service accounts](../security/service-accounts.md)

@@ -1,4 +1,4 @@
-"""Chat con l'agente: testo → turno AION; /new, /profile, /stop.
+"""Chat con l'agente: testo → turno AION; /new, /agent (alias legacy /profile), /stop.
 
 Raggiunto solo da utenti collegati (``AccessMiddleware``): ``aion_user`` è sempre valorizzato.
 """
@@ -110,7 +110,7 @@ async def cmd_new(
     profile = await chat.current_profile(state, aion_user)
     lines = [
         "🆕 Nuova conversazione.",
-        f"Profilo: <b>{escape(chat.adapter.profile_name(profile))}</b>",
+        f"Agente: <b>{escape(chat.adapter.profile_name(profile))}</b>",
     ]
     await message.answer("\n".join(lines))
 
@@ -146,10 +146,10 @@ async def cmd_profile(
     current = await chat.current_profile(state, aion_user)
     markup = await _profile_keyboard(chat.adapter, aion_user, current)
     if markup is None:
-        await message.answer("Nessun profilo disponibile per il tuo utente.")
+        await message.answer("Nessun agente disponibile per il tuo utente.")
         return
     await message.answer(
-        f"Profilo attuale: <b>{escape(chat.adapter.profile_name(current))}</b>\nScegli il profilo:",
+        f"Agente attuale: <b>{escape(chat.adapter.profile_name(current))}</b>\nScegli l'agente:",
         reply_markup=markup,
     )
 
@@ -170,9 +170,9 @@ async def on_profile_chosen(
     state = await chat.session_for(target, aion_user)
     await chat.sessions.update(state.id, profile_slug=resolved)
     name = escape(chat.adapter.profile_name(resolved))
-    await query.answer(f"Profilo: {chat.adapter.profile_name(resolved)}")
+    await query.answer(f"Agente: {chat.adapter.profile_name(resolved)}")
     await query.message.edit_text(
-        f"✅ Profilo impostato: <b>{name}</b>\nVale dal prossimo messaggio; /new per ripartire da zero."
+        f"✅ Agente impostato: <b>{name}</b>\nVale dal prossimo messaggio; /new per ripartire da zero."
     )
 
 
@@ -183,7 +183,8 @@ def build_router() -> Router:
     router.message.register(on_voice, F.voice | F.video_note)
     router.message.register(cmd_new, Command("new"))
     router.message.register(cmd_stop, Command("stop"))
-    router.message.register(cmd_profile, Command("profile"))
+    # /agent is the command users see; /profile still works for existing habits.
+    router.message.register(cmd_profile, Command("agent", "profile"))
     router.callback_query.register(on_profile_chosen, F.data.startswith(PROFILE_CB))
     # Testo libero (non comandi): all'agente.
     router.message.register(on_text, F.text, ~F.text.startswith("/"))

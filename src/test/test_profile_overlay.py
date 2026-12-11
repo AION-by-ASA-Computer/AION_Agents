@@ -66,8 +66,11 @@ def test_migrate_copies_customized_std_profile(profile_dirs):
 
     copied = migrate_profiles_to_write_dir()
     assert copied == 1
-    assert (overlay / "aion_std.yaml").is_file()
-    assert "admin edit" in (overlay / "aion_std.yaml").read_text(encoding="utf-8")
+    # The overlay copy lands in the agent folder layout.
+    assert (overlay / "aion_std" / "aion_std.yaml").is_file()
+    assert "admin edit" in (overlay / "aion_std" / "aion_std.yaml").read_text(
+        encoding="utf-8"
+    )
 
 
 def test_migrate_skips_identical_to_template(profile_dirs):
@@ -87,6 +90,7 @@ def test_migrate_skips_identical_to_template(profile_dirs):
     copied = migrate_profiles_to_write_dir()
     assert copied == 0
     assert not (overlay / "foo.yaml").exists()
+    assert not (overlay / "foo").exists()
 
 
 def test_admin_write_path(profile_dirs):
@@ -96,7 +100,7 @@ def test_admin_write_path(profile_dirs):
 
     mgr = ProfileManager()
     write = mgr.profile_yaml_path("aion_std", for_write=True)
-    assert write.parent == overlay
+    assert write.parent == overlay / "aion_std"
     write.parent.mkdir(parents=True, exist_ok=True)
     _write_profile(write, "aion_std", name="Saved", instructions="via admin")
 

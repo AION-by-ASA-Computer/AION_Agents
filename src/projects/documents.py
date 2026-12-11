@@ -360,12 +360,15 @@ async def _touch_project(project_id: int) -> None:
 
 # Document ids with an extraction scheduled or running in this process.
 _INFLIGHT: Set[int] = set()
-# Running child process of each document being extracted.
-_PROCS: Dict[int, "subprocess.Popen[str]"] = {}
+# Running child process of each document being extracted. Keys are project
+# document ids; agent documents (src/agent_documents.py) reuse this driver
+# with ``("agent", id)`` keys, so the two tables' ids never collide and
+# ``shutdown_ingestions`` stops both.
+_PROCS: Dict[Any, "subprocess.Popen[str]"] = {}
 # Runs stopped on purpose (delete / shutdown): their exit is not a failure.
 # A kill exits with a negative code on Linux but 1 on Windows, so the exit
 # code alone cannot tell.
-_CANCELLED: Set[int] = set()
+_CANCELLED: Set[Any] = set()
 _LOCKS: Dict[int, asyncio.Lock] = {}
 # How often the parent checks the child and saves progress.
 _POLL_SEC = 0.5
@@ -454,9 +457,9 @@ def _kill(proc: "subprocess.Popen[str]") -> None:
         pass
 
 
-async def cancel_ingestion(doc_id: int) -> None:
-    """Stop the extraction of ``doc_id`` if it is running (document deleted).
-    Its task sees the row gone and writes nothing."""
+async def cancel_ingestion(doc_id: Any) -> None:
+    """Stop the extraction of ``doc_id`` (or of an agent document key) if it is
+    running (document deleted). Its task sees the row gone and writes nothing."""
     proc = _PROCS.get(doc_id)
     if proc is not None:
         _CANCELLED.add(doc_id)
@@ -498,8 +501,16 @@ async def _run_ingestion(doc_id: int, slug: str) -> None:
         _INFLIGHT.discard(doc_id)
 
 
-async def _drive_child(doc_id: int, argv: List[str]) -> Optional[ExtractResult]:
+async def _drive_child(
+    doc_id: Any,
+    argv: List[str],
+    save_progress: Optional[Any] = None,
+) -> Optional[ExtractResult]:
     """Run the child, save its progress, return its result.
+
+    ``doc_id`` keys the running process (cancel / shutdown); ``save_progress``
+    is the async ``(doc_id, done, total)`` writer, project rows by default
+    (agent documents pass their own).
 
     ``Popen`` + reader threads instead of ``asyncio.create_subprocess_exec``:
     it works on every event loop (uvicorn may run a selector loop on
@@ -562,7 +573,9 @@ async def _drive_child(doc_id: int, argv: List[str]) -> Optional[ExtractResult]:
                 break
             if state["done"] is not None and state["done"] != saved_done:
                 saved_done = state["done"]
-                await _save_progress(doc_id, saved_done, state["total"])
+                await (save_progress or _save_progress)(
+                    doc_id, saved_done, state["total"]
+                )
             await asyncio.sleep(_POLL_SEC)
         await asyncio.to_thread(lambda: [t.join(timeout=5) for t in readers])
     finally:

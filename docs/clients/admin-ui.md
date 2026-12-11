@@ -6,7 +6,7 @@ description: The administration panel - what administrators can do with it, how 
 
 # Admin UI
 
-The Admin UI is the web control panel where administrators run an AION installation: they create users, set up agent profiles and skills, connect integrations (MCP servers, LLM providers, SMTP, SSO), schedule jobs and check system health. It is separate from the [Chat UI](./chat-ui.md), which is what end users chat in. This page is for **administrators** and, in the later sections, for **developers and IT staff** who deploy or extend the panel.
+The Admin UI is the web control panel where administrators run an AION installation: they create users, set up agents (profiles, skills and tools), connect integrations (MCP servers, LLM providers, SMTP, SSO), schedule jobs and check system health. It is separate from the [Chat UI](./chat-ui.md), which is what end users chat in. This page is for **administrators** and, in the later sections, for **developers and IT staff** who deploy or extend the panel.
 
 :::tip On this page
 - **Administrators**: start with [What can an administrator do?](#what-can-an-administrator-do) and [First login & default admin](#first-login--default-admin).
@@ -42,7 +42,7 @@ flowchart TD
     end
     
     subgraph Admin Operations
-        PROFILE[Profile Management]
+        PROFILE[Agent Management]
         SKILL[Skill Management]
         MONITOR[Session Monitoring]
         AUDIT[Audit Logs]
@@ -70,7 +70,7 @@ flowchart TD
 | Interface | Who uses it | What they can do |
 |-------------|------------|---------------|
 | **Chat UI** | End users | Messaging, file upload, management of personal sessions and personal credentials |
-| **Admin UI** | Administrators | Management of users (including the per-user API key policy), profiles, skills, cron jobs, global monitoring and security |
+| **Admin UI** | Administrators | Management of users (including the per-user API key policy), agents, skills, cron jobs, global monitoring and security |
 
 ---
 
@@ -82,7 +82,7 @@ flowchart TD
 
 **Features:**
 - Real-time summary view of system metrics.
-- Count of active profiles, registered skills, and installed MCP servers.
+- Count of active agents, registered skills, and installed MCP servers.
 - Visualization of the global system security score.
 - Log of the latest system health checks.
 
@@ -145,16 +145,24 @@ a user edits both later; the Account list shows how many personal
 permissions each user has. See
 [Groups and permissions](../security/groups-and-permissions.md#personal-permissions).
 
-### 3. Profile Management
+### 3. Agent Management
 
-**Path:** `/profiles`
+**Menu:** **Agents** · **Path:** `/profiles`
+
+An agent is a profile (its instructions) plus skills, MCP servers and an optional LLM model (see [Key concepts](../getting-started/key-concepts.md)).
 
 **Features:**
-- Create new agent profiles.
-- Modify existing profiles (system instructions, description, parameters).
-- Export individual profiles to YAML or all in bulk to a ZIP archive.
-- Import profiles via YAML files with schema validation.
-- Associate MCP servers and enable/disable skills for each profile.
+- Create new agents.
+- Modify existing agents: the **Instructions** tab edits the agent's profile (system instructions), plus description and parameters.
+- Export individual agents to YAML or all in bulk to a ZIP archive.
+- Import agents via YAML profile files with schema validation.
+- Associate MCP servers and enable/disable skills for each agent.
+- Attach **knowledge documents** in the **Documenti** tab: company documents
+  (procedures, how data is laid out…) that every chat of the agent can read,
+  whoever the user, as long as they may use the agent. The text is extracted
+  into pages in the background, like [project documents](./projects.md); the
+  limits are the project ones. See
+  [Agent knowledge documents](../configuration/profiles.md#agent-knowledge-documents).
 
 ### 4. Evaluation & Metrics (Agent Telemetry)
 
@@ -163,11 +171,11 @@ permissions each user has. See
 **Features:**
 - **4 Real-Time KPI Cards & Sparklines:** Token consumption (input/output/reasoning breakdown and last turn stats), execution turn durations (average, last turn, P95 latency), total turns & failure rate, and total tool calls & success rate %.
 - **Granular Temporal Sparklines:** Dynamic trendline area and mini-bar charts with local timezone hover tooltips (`1h`, `6h`, `24h`, `7d`, `30d`, `all`).
-- **Agent Profile Breakdown Table:** Per-profile consumption table showing total tokens, input/output/reasoning split, turns, tool calls, success %, and average turn latency.
-- **User Breakdown & Profile Distribution Table:** Expandable user usage view detailing token footprints, turn activity, and per-profile distribution % with specific tool invocation breakdowns.
+- **Agent Breakdown Table:** Per-agent consumption table showing total tokens, input/output/reasoning split, turns, tool calls, success %, and average turn latency.
+- **User Breakdown & Agent Distribution Table:** Expandable user usage view detailing token footprints, turn activity, and per-agent distribution % with specific tool invocation breakdowns.
 - **Tool & MCP Execution Details:** Filterable and searchable table of tool executions across MCP servers with error counts and success rates.
 - **LLM Model Token Consumption:** Visual bar breakdown of prompt vs completion vs reasoning tokens consumed per model.
-- **MCP Error & Failure Diagnostics:** Chronological log of recent MCP errors with server origin, tool name, profile, local timestamp, and full error details.
+- **MCP Error & Failure Diagnostics:** Chronological log of recent MCP errors with server origin, tool name, agent, local timestamp, and full error details.
 - **Prometheus Dual-Mode Indicator:** Real-time badge indicating whether telemetry is being aggregated via Prometheus backend query APIs or via in-process fallback buffers.
 
 ### 5. Skill Management
@@ -178,7 +186,7 @@ permissions each user has. See
 - View registered skills in the system (with usage metrics).
 - Create new skills by directly editing Markdown code with YAML frontmatter metadata.
 - Promote skills generated from drafts ("draft") to verified ("verified").
-- Remove skills (preventing the deletion of those currently in use by active profiles).
+- Remove skills (preventing the deletion of those currently in use by active agents).
 
 ### 6. MCP Hub (unified)
 
@@ -189,7 +197,7 @@ permissions each user has. See
 - **Guided wizard:** installation → AI analysis → admin review → deployment (see [MCP Hub Wizard](../mcp/hub-wizard.md)).
 - Configure registry (`command`, `env`, `aion_connector_id`).
 - **User availability:** chat enablement, `credential_mode` (`none` | `org_shared` | `per_user`), schema preview from the catalog, application of suggested `${AION_USER_*}` env.
-- Advisor: "Ask the assistant" button (`POST /admin/mcp-integrations/advise`) or `mcp_integration_advisor` chat profile.
+- Advisor: "Ask the assistant" button (`POST /admin/mcp-integrations/advise`) or `mcp_integration_advisor` chat agent.
 - **Probe** (`POST /admin/mcp/{slug}/probe`): verifies MCP handshake and tool list after install/config.
 
 **Post-install checklist (e.g. email):**
@@ -197,7 +205,7 @@ permissions each user has. See
 1. Wizard or Edit → correct `credential_mode` → **Apply suggested env**.
 2. Enable chat for users.
 3. **PROBE** on the installed card (≥1 tool, e.g. `search_emails`).
-4. Agent profile: `mcp_servers` includes the slug + MCP skill (e.g. `email_imap_mcp` in `config/profiles/`).
+4. Agent (profile YAML): `mcp_servers` includes the slug + MCP skill (e.g. `email_imap_mcp` in `config/profiles/`).
 5. Chat-ui: user credentials if `per_user`.
 
 ### 7. Chat privacy (no conversation access)
@@ -205,7 +213,7 @@ permissions each user has. See
 Admins cannot read users' chats. There is no conversation viewer in the admin UI, and the backend exposes no `/admin/*` endpoint that returns conversation content.
 
 - **Removed:** `GET /admin/conversations/global`, `GET /admin/conversations/{id}/messages`, `GET /admin/conversations/{id}/render-audit` and `DELETE /admin/feedback/{message_id}`.
-- **Feedback** (`GET /admin/feedback?days=7`) returns aggregate 👍/👎 counts only, in total, per profile and per model. It never returns message text, comments, prompts, user ids or conversation ids. The dashboard shows these counts in the *Feedback · 7 days* card.
+- **Feedback** (`GET /admin/feedback?days=7`) returns aggregate 👍/👎 counts only, in total, per agent and per model. It never returns message text, comments, prompts, user ids or conversation ids. The dashboard shows these counts in the *Feedback · 7 days* card.
 - **Scheduled jobs:** see the section below. Run outputs and prompts of user-created jobs are never returned.
 - **Security investigation** (`/admin/security/investigate`) refuses the data directory (DB, session workspaces), `*.db`/SQLite files and `.env*` files.
 
@@ -215,7 +223,7 @@ Admins cannot read users' chats. There is no conversation viewer in the admin UI
 
 **Features:**
 - Manage cron jobs for the scheduled sending of prompts to the agent (requires `AION_CRON_ENABLED=1` in the backend).
-- Define cron expressions, time zones, associated profiles, and prompts to execute.
+- Define cron expressions, time zones, associated agents, and prompts to execute.
 - The **Progetto** column shows the project a job runs in, or **Personale**
   for jobs outside projects (see [Project automations](./projects.md#project-automations)).
   Jobs created from the admin panel are always personal. A project job paused
@@ -223,7 +231,7 @@ Admins cannot read users' chats. There is no conversation viewer in the admin UI
   is back.
 - A job runs as its creator. A personal job uses the creator's personal memory and personal saved SQL queries; a project job runs inside its project (instructions, documents and project memory).
 - Monitor the outcome of the latest executions and view the history of each run as **metadata only** (status, timestamps, duration, error messages). Run output, assistant previews and the linked conversation stay private to the job owner.
-- For jobs created by users (`created_by != "admin"`), the API returns an empty `prompt` with `prompt_hidden: true`. Prompt and profile cannot be changed by admins; schedule, timezone, name, enable/disable and delete still can.
+- For jobs created by users (`created_by != "admin"`), the API returns an empty `prompt` with `prompt_hidden: true`. Prompt and agent cannot be changed by admins; schedule, timezone, name, enable/disable and delete still can.
 - Admins cannot set `session_id`: every job runs in its own conversation, never inside an existing user chat.
 - Enable, disable, or force immediate execution of a job.
 
@@ -254,7 +262,7 @@ A member also needs the **Progetti** chat permission from a group to open a proj
 
 **Features:**
 - Manage security audit logs and static scan reports.
-- Initiate AI-driven security analyses (via profiles like "Security Officer") on specific code files.
+- Initiate AI-driven security analyses (via agents like "Security Officer") on specific code files.
 - View, mark as trusted ("trust") or download detailed reports in JSON or Markdown format.
 
 ### 12. System Health (Infrastructure Integrity)
@@ -327,7 +335,7 @@ router = APIRouter(
 2. Looks up the request (method + path) in the route table of `src/access/admin_areas.py`: one or more admin **permissions** (`profiles`, `accounts`, … — an allowed permission covers reads and writes), every panel user (dashboard, memory, security) or super-admin only.
 3. Reads the caller's permissions from the database (a personal permission if any, otherwise allowed by one of their groups and denied by none; super-admins: all of them) and responds with `401` if the token is missing, `403 permission_denied` if the permission is missing.
 
-The profile, skill and MCP endpoints also check the single item
+The agent (profile), skill and MCP endpoints also check the single item
 (`src/access/manage.py`): a delegated user manages only the items their
 groups allow or that they created (`403 resource_not_manageable`).
 
@@ -467,7 +475,7 @@ admin-ui/
 ├── app/                    # Next.js App Router
 │   ├── page.tsx            # Home dashboard
 │   ├── users/              # User Management
-│   ├── profiles/           # Profile Management
+│   ├── profiles/           # Agent Management
 │   ├── metrics/            # Evaluation & Agent Metrics
 │   ├── skills/             # Skill Management
 │   ├── hub/                # MCP Hub (marketplace and wizard)
@@ -517,7 +525,7 @@ pnpm start
 ### Input validation
 
 **The Admin UI must validate:**
-- Profile creation (name uniqueness, validity of associated MCP servers).
+- Agent creation (name uniqueness, validity of associated MCP servers).
 - Skill creation (correctness of the frontmatter syntax).
 - MCP configurations (security of commands, arguments, and environment).
 - Global settings (validation of integers and token budgets).
@@ -569,5 +577,5 @@ chown -R $USER admin-ui/public/reports
 - [REST API](../api-and-runtime/rest-api.md) - Backend FastAPI endpoints
 - [Chat UI](./chat-ui.md) - Main chat user interface
 - [Identity and Chat Auth](../security/identity-and-chat-auth.md) - Authentication and authorization
-- [Agent profiles](../configuration/profiles.md) - Management and configuration of profiles
+- [Agent profiles](../configuration/profiles.md) - Management and configuration of agents and their profiles
 - [Hermes features](../learning/hermes-features.md) - Administrative operations for learning features

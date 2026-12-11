@@ -81,7 +81,7 @@ GROUP_COMMANDS = [
 CHILD_COMMANDS = [
     BotCommand(command="new", description="Nuova conversazione"),
     BotCommand(command="stop", description="Interrompi la risposta in corso"),
-    BotCommand(command="status", description="Profilo del bot"),
+    BotCommand(command="status", description="Agente del bot"),
     BotCommand(command="help", description="Elenco dei comandi"),
 ]
 
@@ -860,7 +860,7 @@ class BotFactory:
                 "in chat privata, con i propri permessi."
             )
         return (
-            f"{head}\n\nModalità: <b>{mode}</b>\nProfilo: <b>{profile}</b>\n\n"
+            f"{head}\n\nModalità: <b>{mode}</b>\nAgente: <b>{profile}</b>\n\n"
             f"{usage}\nGestiscilo da /mybots."
         )
 
@@ -917,7 +917,7 @@ class BotFactory:
                 else ""
             )
             await child.set_my_description(
-                f"Assistente AION condiviso (profilo {profile}). Per usarlo collega "
+                f"Assistente AION condiviso (agente {profile}). Per usarlo collega "
                 f"il tuo account Telegram ad AION.{group_hint}"
             )
             # With groups disabled the group menu is removed, so bots provisioned
@@ -930,7 +930,7 @@ class BotFactory:
                 await child.delete_my_commands(scope=BotCommandScopeAllGroupChats())
         else:
             await child.set_my_description(
-                f"Assistente personale AION (profilo {profile}). "
+                f"Assistente personale AION (agente {profile}). "
                 "Accessibile solo al proprietario."
             )
             await child.delete_my_commands(scope=BotCommandScopeAllGroupChats())

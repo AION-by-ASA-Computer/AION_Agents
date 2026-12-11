@@ -35,7 +35,7 @@ flowchart LR
 | Part | What it is | Who uses it |
 |---|---|---|
 | **Chat app** (chat-ui) | The web page where you chat with the agent, attach files and download results. | Everyone |
-| **Admin panel** (admin-ui) | Where administrators manage users, AI models, agent profiles, connectors and security. | Administrators |
+| **Admin panel** (admin-ui) | Where administrators manage users, AI models, agents, connectors and security. | Administrators |
 | **Agent** (backend) | The server that receives questions, calls the AI model and the tools, and stores conversations. | — (runs in the background) |
 | **Connectors** | Plug-ins that give the agent access to a system (files, Microsoft 365, databases…). They use the **MCP** standard (Model Context Protocol). | Configured by administrators, some need each user's credentials |
 | **AI model** (LLM) | The language model that "thinks". AION is not tied to a specific model: your company chooses the one it prefers. | Chosen by administrators |
@@ -44,7 +44,7 @@ flowchart LR
 ## What happens when I ask a question
 
 1. You write a message (and maybe attach a file) in the chat.
-2. AION prepares the context: the instructions of the **profile** you chose, the relevant parts of the conversation and what it remembers about you.
+2. AION prepares the context: the instructions of the **agent** you chose (its profile), the relevant parts of the conversation and what it remembers about you.
 3. The AI model reads everything and decides whether it can answer directly or needs a **tool** (for example "read the file `budget.xlsx`" or "search the web").
 4. AION runs the tool, gives the result back to the model, and repeats until the model has enough information.
 5. The answer is written in the chat as it is generated (*streaming*). You can see which tools were used and download any file produced.
@@ -54,7 +54,7 @@ flowchart LR
 - **It runs on your servers.** Conversations, files and memory are stored in your infrastructure.
 - **Everyone sees only their own data.** Conversations and files belong to their author; even administrators cannot read other people's chats from the admin panel.
 - **Tools act with your permissions.** Connectors such as the Windows file server or Microsoft 365 use *your* credentials, so you can only reach what you could reach anyway.
-- **Administrators control access**: which profiles and tools each user can use, sign-in with company accounts (Microsoft or Google SSO), two-factor authentication, and API keys with limited permissions.
+- **Administrators control access**: which agents and tools each user can use, sign-in with company accounts (Microsoft or Google SSO), two-factor authentication, and API keys with limited permissions.
 
 More details: [Security and identity](../security/identity-and-chat-auth.md) and [Session isolation](../security/session-isolation.md).
 

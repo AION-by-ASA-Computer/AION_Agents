@@ -87,7 +87,7 @@ export function DeleteScheduleDialog({
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 text-muted-foreground font-medium">
                 <Bot className="h-3.5 w-3.5 text-primary opacity-80" />
-                <span>Profilo agente:</span>
+                <span>Agente:</span>
               </span>
               <span className="font-semibold text-foreground">{job.profile_slug}</span>
             </div>

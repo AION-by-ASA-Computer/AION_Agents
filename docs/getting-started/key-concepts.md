@@ -1,7 +1,7 @@
 ---
 sidebar_position: 2
 title: Key concepts
-description: The words you will meet in AION and in this documentation (profile, skill, connector, conversation, memory, API key…), explained simply.
+description: The words you will meet in AION and in this documentation (agent, profile, skill, connector, conversation, memory, API key…), explained simply.
 ---
 
 # Key concepts
@@ -12,8 +12,8 @@ This page is a small glossary. Each term is explained in one or two sentences, w
 
 | Term | What it means |
 |---|---|
-| **Agent** | The AI assistant. Unlike a plain chatbot, it can call *tools* to fetch information or perform actions, then answer using the results. |
-| **Profile** | A ready-made "version" of the agent for a job: its instructions, the tools it can use and, optionally, the AI model. Examples: `aion_std` (general assistant), `file_server_assistant`, `infra_sre`. You pick it in the chat; in the API it is the `profile` field (or `model` in the OpenAI-compatible API). → [Profiles](../configuration/profiles.md) |
+| **Agent** | An AI assistant ready for a job. Unlike a plain chatbot, it can call *tools* to fetch information or perform actions, then answer using the results. An agent is the sum of three parts: a **profile** (its instructions), its **skills** and its **connectors (MCP servers)**, plus optionally the AI model it uses. Examples: `aion_std` (general assistant), `file_server_assistant`, `infra_sre`. You pick it in the chat; in the API it is the `agent` field (`profile` is still accepted) or `model` in the OpenAI-compatible API. → [Profiles](../configuration/profiles.md) |
+| **Profile** | The part of an agent that defines *who it is and how it behaves*: its instructions (system prompt). Administrators and developers configure it in YAML files and in the admin panel; in the code and in the configuration files the agent keeps the name "profile". |
 | **Skill** | A short written procedure the agent can read when needed (for example "how to build a monthly report"). Skills teach the agent *how* to do something; tools give it the *means*. → [Skills and prompts](../configuration/skills-and-prompts.md) |
 | **Tool** | A single action the agent can perform, such as reading a file, searching the web or querying Prometheus. In the chat you can see which tools were used for each answer. |
 | **Connector (MCP server)** | A plug-in that provides a group of tools for one system (file server, Microsoft 365, a database…). MCP (Model Context Protocol) is the open standard used to plug them in. Your developers can also build their own. → [MCP registry](../mcp/registry.md), [Custom MCP servers](../mcp/custom-mcp-servers.md) |
@@ -37,7 +37,7 @@ This page is a small glossary. Each term is explained in one or two sentences, w
 | Term | What it means |
 |---|---|
 | **User** | A person with an account. Can sign in with a password or, if enabled, with a Microsoft or Google company account (SSO). |
-| **Administrator** | A user with the `admin` role: can open the admin panel and manage users, models, profiles and connectors. |
+| **Administrator** | A user with the `admin` role: can open the admin panel and manage users, models, agents and connectors. |
 | **API key** | A secret string (`aion_…`) that lets a program call AION **on behalf of one user**, with limited permissions (*scopes*). → [Get an API key](../api-guide/get-an-api-key.md) |
 | **Scope** | A permission attached to an API key: `chat`, `conversations:read`, `conversations:write`, `files:read`, `files:write`. |
 | **Service account** | A non-human account (`svc-…`) for integrations that should not depend on a real person. Only administrators create it and its keys. → [Service accounts](../security/service-accounts.md) |

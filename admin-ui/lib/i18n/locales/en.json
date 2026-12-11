@@ -1,7 +1,7 @@
 {
   "admin_nav": {
     "dashboard": "Overview",
-    "profiles": "Profiles",
+    "profiles": "Agents",
     "skills": "Skills",
     "hub": "MCP Hub",
     "projects": "Projects",
@@ -44,7 +44,7 @@
     "greeting_morning": "Good morning, {{name}}",
     "greeting_afternoon": "Good afternoon, {{name}}",
     "greeting_evening": "Good evening, {{name}}",
-    "summary": "{{profiles}} profiles · {{mcp}} MCP servers · {{users}} users",
+    "summary": "{{profiles}} agents · {{mcp}} MCP servers · {{users}} users",
     "updated_at": "Updated {{time}}",
     "refresh": "Refresh",
     "status": {
@@ -62,7 +62,7 @@
       "empty": "No page matches. Try “model”, “MCP” or “2FA”.",
       "quick_models": "Configure models",
       "quick_mcp": "Install an MCP server",
-      "quick_profiles": "Edit agent profiles",
+      "quick_profiles": "Edit agents",
       "quick_users": "Manage users",
       "keywords": {
         "profiles": "agent persona prompt soul profile",
@@ -114,14 +114,14 @@
     },
     "map": {
       "title": "How the agent answers",
-      "subtitle": "Who asks, which profile answers, the model that runs it and what it works with. Open any step to configure it.",
+      "subtitle": "Who asks, which agent answers, the model that runs it and what it works with. Open any step to configure it.",
       "col_callers": "Who asks",
-      "col_agent": "Profile",
+      "col_agent": "Agent",
       "col_tools": "What it uses",
       "col_services": "Services",
       "col_model": "Model",
       "legend_uses": "Request path",
-      "legend_contains": "Included in the profile"
+      "legend_contains": "Included in the agent"
     },
     "nodes": {
       "users": "Users",
@@ -129,7 +129,7 @@
       "jobs": "Scheduled jobs",
       "jobs_enabled": "{{count}} enabled",
       "jobs_failed": "{{count}} failed",
-      "profiles": "Profiles",
+      "profiles": "Agents",
       "profiles_used": "{{count}} used in 24 h",
       "skills": "Skills",
       "skills_detail": "Shared registry",
@@ -178,7 +178,7 @@
       "feedback_detail": "Ratings left in chat",
       "positive": "Positive",
       "negative": "Negative",
-      "feedback_by_profile": "By profile",
+      "feedback_by_profile": "By agent",
       "feedback_by_model": "By model",
       "open_feedback": "Details"
     }
@@ -187,19 +187,19 @@
     "badge": "Agent Studio",
     "title": "Agent & Capabilities Studio",
     "subtitle": "Create, customize, and extend your AI agent identities with skill protocols and MCP integrations.",
-    "tab_profiles": "Agent Profiles",
+    "tab_profiles": "Agents",
     "tab_skills": "Skill Registry",
     "copilot": {
       "title": "AI Studio Co-Pilot",
-      "placeholder_profile": "Ask AI to refine this profile (e.g. 'Format as JSON', 'Add Mnemos memory and web search')...",
+      "placeholder_profile": "Ask AI to refine this agent (e.g. 'Format as JSON', 'Add Mnemos memory and web search')...",
       "placeholder_skill": "Ask AI to improve this protocol (e.g. 'Add parameter validation', 'Simplify steps')...",
       "apply": "Apply",
       "applying": "Applying..."
     },
     "wizard": {
-      "open_profile": "Generate Profile with AI",
+      "open_profile": "Generate Agent with AI",
       "open_skill": "Create Skill with AI",
-      "modal_title_profile": "AI Agent Profile Generator",
+      "modal_title_profile": "AI Agent Generator",
       "modal_title_skill": "AI Skill Protocol Generator",
       "modal_desc_profile": "Describe your desired agent in natural language: AI will draft instructions, attach skills, and wire MCP servers.",
       "modal_desc_skill": "Describe the goal and workflows for this skill: AI will generate the structured Markdown protocol.",
@@ -209,8 +209,8 @@
       "generating": "Generating..."
     },
     "profiles": {
-      "search_placeholder": "Search profiles by name or description...",
-      "new_btn": "New Profile",
+      "search_placeholder": "Search agents by name or description...",
+      "new_btn": "New Agent",
       "import_btn": "Import YAML",
       "export_all": "Export All",
       "export_current": "Export",
@@ -232,7 +232,7 @@
       "critical_skill": "Critical Skill (Always Active)",
       "critical_skill_title": "Mark as critical skill or toggle priority",
       "edit_in_registry": "Edit in Registry",
-      "no_profiles_found": "No profiles found",
+      "no_profiles_found": "No agents found",
       "no_skills_found": "No skills found matching your search",
       "no_mcps_found": "No MCP servers found matching your search"
     },
@@ -251,27 +251,27 @@
       "no_skills_found": "No skills found in registry"
     },
     "toast": {
-      "profile_saved": "Profile saved successfully!",
-      "profile_deleted": "Profile deleted successfully!",
+      "profile_saved": "Agent saved successfully!",
+      "profile_deleted": "Agent deleted successfully!",
       "skill_saved": "Skill saved successfully!",
       "skill_deleted": "Skill deleted successfully!",
-      "duplicate_warn": "Warning: a profile with this name already exists. Saving will overwrite it.",
-      "import_success": "YAML profile loaded into editor. Review and save to confirm."
+      "duplicate_warn": "Warning: an agent with this name already exists. Saving will overwrite it.",
+      "import_success": "YAML agent loaded into editor. Review and save to confirm."
     }
   },
   "admin_profiles": {
-    "title": "Profiles",
-    "subtitle": "Each profile is an agent identity: its instructions, skills and tools.",
-    "new": "New profile",
+    "title": "Agents",
+    "subtitle": "Each agent combines a profile (its instructions), skills and tools.",
+    "new": "New agent",
     "import": "Import YAML",
     "export_all": "Export all",
     "ai_create": "Create with AI",
-    "loading": "Loading profiles…",
+    "loading": "Loading agents…",
     "list": {
-      "search": "Search profiles",
-      "aria": "Profiles",
-      "empty_search": "No profile matches your search.",
-      "draft": "New profile",
+      "search": "Search agents",
+      "aria": "Agents",
+      "empty_search": "No agent matches your search.",
+      "draft": "New agent",
       "unsaved": "Unsaved",
       "meta_skills_one": "{{count}} skill",
       "meta_skills_other": "{{count}} skills",
@@ -279,14 +279,14 @@
       "meta_tools_other": "{{count}} tools",
       "meta_subagents_one": "{{count}} sub-agent",
       "meta_subagents_other": "{{count}} sub-agents",
-      "back": "All profiles"
+      "back": "All agents"
     },
     "empty": {
-      "title": "No profiles yet",
+      "title": "No agents yet",
       "body": "Create the first agent identity, import one from a YAML file, or describe it and let AI draft it."
     },
     "pick": {
-      "title": "Select a profile",
+      "title": "Select an agent",
       "body": "Pick one from the list to edit it, or start a new one."
     },
     "editor": {
@@ -294,7 +294,7 @@
       "name_placeholder": "e.g. support_agent",
       "description": "Description",
       "description_placeholder": "What this agent is for",
-      "tabs_aria": "Profile sections",
+      "tabs_aria": "Agent sections",
       "tab_instructions": "Instructions",
       "tab_skills": "Skills",
       "tab_tools": "Tools",
@@ -307,9 +307,10 @@
       "state_draft": "Not saved yet",
       "revert": "Revert",
       "export": "Export YAML",
-      "delete": "Delete profile",
+      "delete": "Delete agent",
       "discard_draft": "Discard draft",
-      "tab_llm": "LLM models"
+      "tab_llm": "LLM models",
+      "tab_documents": "Documents"
     },
     "ai": {
       "toggle": "Refine with AI",
@@ -351,17 +352,17 @@
     },
     "subagents": {
       "title": "Sub-agents",
-      "hint": "The agent can delegate a self-contained task to these profiles with the delegate_to_agent tool. Each sub-agent runs in its own read-only conversation and cannot delegate further. Users only reach the profiles they are allowed to use.",
+      "hint": "The agent can delegate a self-contained task to these agents with the delegate_to_agent tool. Each sub-agent runs in its own read-only conversation and cannot delegate further. Users only reach the agents they are allowed to use.",
       "no_description": "No description: add one, the agent uses it to choose whom to delegate to.",
       "missing": "Missing",
-      "missing_hint": "This profile no longer exists: remove it before saving.",
-      "search": "Search profiles",
+      "missing_hint": "This agent no longer exists: remove it before saving.",
+      "search": "Search agents",
       "filter_aria": "Filter sub-agents",
-      "none": "No profile matches the search.",
-      "no_profiles": "There are no other profiles yet: create one to use it as a sub-agent."
+      "none": "No agent matches the search.",
+      "no_profiles": "There are no other agents yet: create one to use it as a sub-agent."
     },
     "wizard": {
-      "title": "Create a profile with AI",
+      "title": "Create an agent with AI",
       "body": "Describe the agent you want. AI picks matching skills and MCP servers and drafts the instructions, which you can review before saving.",
       "placeholder": "e.g. A customer-support agent that reads our internal docs and answers Jira tickets…",
       "hint": "Instructions are generated in English.",
@@ -370,7 +371,7 @@
       "generating": "Generating…"
     },
     "delete": {
-      "title": "Delete this profile?",
+      "title": "Delete this agent?",
       "body": "{{name}} will be permanently removed. This cannot be undone.",
       "confirm_label": "Type {{name}} to confirm",
       "cancel": "Cancel",
@@ -379,16 +380,16 @@
     },
     "toast": {
       "backend_error": "Could not reach the backend: {{error}}",
-      "load_error": "Could not load the profile: {{error}}",
-      "name_required": "Give the profile a name before saving.",
-      "saved": "Profile saved.",
-      "saved_without_mcp": "Profile saved. Removed MCP servers that need setup: {{servers}}.",
-      "deleted": "Profile deleted.",
+      "load_error": "Could not load the agent: {{error}}",
+      "name_required": "Give the agent a name before saving.",
+      "saved": "Agent saved.",
+      "saved_without_mcp": "Agent saved. Removed MCP servers that need setup: {{servers}}.",
+      "deleted": "Agent deleted.",
       "delete_error": "Delete failed: {{error}}",
       "save_error": "Save failed: {{error}}",
       "mcp_needs_oauth": "This MCP server needs OAuth credentials in MCP Hub before it can be attached.",
       "export_error": "Export failed: {{error}}",
-      "import_duplicate": "A profile named “{{name}}” already exists. Saving will overwrite it.",
+      "import_duplicate": "An agent named “{{name}}” already exists. Saving will overwrite it.",
       "imported": "YAML loaded. Review it and save to confirm.",
       "import_error": "Import failed: {{error}}",
       "generated": "Draft “{{name}}” created. Review it and save.",
@@ -396,20 +397,20 @@
       "refined": "Changes applied. Review them and save.",
       "refine_error": "AI refinement failed: {{error}}",
       "resource_not_allowed": "You can add only items you may use yourself. Not allowed: {{items}}",
-      "resource_not_manageable": "You cannot edit this profile: it is not among the ones you manage."
+      "resource_not_manageable": "You cannot edit this agent: it is not among the ones you manage."
     },
     "leave": {
       "title": "Discard unsaved changes?",
-      "body": "Your edits to this profile haven't been saved and will be lost.",
+      "body": "Your edits to this agent haven't been saved and will be lost.",
       "stay": "Keep editing",
       "discard": "Discard changes"
     },
     "llm": {
-      "summary": "New chats with this profile start with",
+      "summary": "New chats with this agent start with",
       "summary_default_model": "{{name}} (default)",
       "summary_reasoning": "Reasoning: {{level}}",
       "provider_label": "Base model",
-      "provider_hint": "The model that answers in this profile's chats. Users can change it in each chat.",
+      "provider_hint": "The model that answers in this agent's chats. Users can change it in each chat.",
       "provider_default": "System default",
       "provider_default_desc": "The default model configured in settings",
       "provider_default_desc_named": "Follows the default model in settings, currently {{name}}",
@@ -430,6 +431,34 @@
       "reasoning_max": "Maximum",
       "reasoning_max_desc": "Deep reasoning, for complex tasks",
       "channels_note": "On WhatsApp and Telegram, the level set on the channel page wins when present."
+    },
+    "documents": {
+      "intro": "Company documents that give the agent knowledge: every chat using this agent can read them, whoever the user, if they may use it. The text is extracted into pages automatically.",
+      "limits": "{{count}} of {{max}} documents · {{used}} of {{storage}} MB · max {{size}} MB per file · types: {{types}}",
+      "upload": "Upload documents",
+      "uploading": "Uploading {{name}}…",
+      "loading": "Loading…",
+      "empty": "No documents.",
+      "empty_drop": "No documents. Drop files here or click Upload documents.",
+      "processing": "analysing…",
+      "progress": "page {{done}} of {{total}}",
+      "failed": "text extraction failed",
+      "pages": "Pages: {{count}}",
+      "parts": "Parts: {{count}}",
+      "retry": "Retry extraction",
+      "download": "Download",
+      "delete": "Delete",
+      "cancel": "Cancel",
+      "delete_title": "Delete this document?",
+      "delete_body": "{{name}} and its extracted text will be removed: the agent will no longer read it.",
+      "save_first": "Save the agent before uploading documents.",
+      "err_type": "file type not allowed",
+      "err_size": "file too large (max {{limit}} MB)",
+      "err_count": "document limit reached ({{limit}})",
+      "err_storage": "storage full (max {{limit}} MB)",
+      "err_duplicate": "document already uploaded",
+      "err_empty": "empty file",
+      "err_forbidden": "you cannot edit this agent"
     }
   },
   "admin_skills": {
@@ -468,7 +497,7 @@
       "saving": "Saving…",
       "name": "Name",
       "name_placeholder": "e.g. kubernetes_docs",
-      "name_hint": "Saving renames the skill and updates the profiles that use it.",
+      "name_hint": "Saving renames the skill and updates the agents that use it.",
       "description": "Description",
       "description_placeholder": "What this skill is for and when to use it",
       "tags": "Tags",
@@ -502,8 +531,8 @@
     },
     "blocked": {
       "title": "Skill in use",
-      "body": "{{name}} can't be deleted because these profiles use it:",
-      "hint": "Remove it from those profiles first, then delete it.",
+      "body": "{{name}} can't be deleted because these agents use it:",
+      "hint": "Remove it from those agents first, then delete it.",
       "close": "Got it"
     },
     "leave": {
@@ -519,7 +548,7 @@
       "saved": "Skill saved.",
       "deleted": "Skill deleted.",
       "delete_error": "Delete failed: {{error}}",
-      "check_error": "Could not check which profiles use this skill: {{error}}",
+      "check_error": "Could not check which agents use this skill: {{error}}",
       "save_error": "Save failed: {{error}}",
       "export_error": "Export failed: {{error}}",
       "import_duplicate": "A skill named “{{name}}” already exists. Saving will overwrite it.",
@@ -529,7 +558,7 @@
       "generate_error": "AI generation failed: {{error}}",
       "refined": "Changes applied. Review them and save.",
       "refine_error": "AI refinement failed: {{error}}",
-      "renamed": "Skill renamed to “{{name}}”. Updated profiles: {{profiles}}."
+      "renamed": "Skill renamed to “{{name}}”. Updated agents: {{profiles}}."
     },
     "import": "Import .md"
   },
@@ -677,7 +706,7 @@
     },
     "delete": {
       "title": "Uninstall this server?",
-      "body": "{{name}} will be removed and the credentials users saved for it deleted. Profiles can no longer use it.",
+      "body": "{{name}} will be removed and the credentials users saved for it deleted. Agents can no longer use it.",
       "confirm_label": "Type {{name}} to confirm",
       "cancel": "Cancel",
       "confirm": "Uninstall",
@@ -685,8 +714,8 @@
     },
     "blocked": {
       "title": "Server in use",
-      "body": "{{name}} can't be uninstalled because these profiles use it:",
-      "hint": "Remove it from those profiles first, then uninstall it.",
+      "body": "{{name}} can't be uninstalled because these agents use it:",
+      "hint": "Remove it from those agents first, then uninstall it.",
       "close": "Got it"
     },
     "advisor": {
@@ -723,7 +752,7 @@
       "probe_note": "Connection OK: {{note}}",
       "probe_ok": "Connection OK: {{count}} tools found ({{tools}})",
       "probe_error": "Test failed: {{error}}",
-      "profiles_failed": "Could not check profiles: {{error}}",
+      "profiles_failed": "Could not check agents: {{error}}",
       "removed": "{{name}} uninstalled. User credentials were deleted.",
       "remove_failed": "Could not uninstall: {{error}}",
       "catalog_installed": "{{id}} installed as {{slug}}.",
@@ -1040,7 +1069,7 @@
       "toggle_failed": "Couldn't change the scheduler."
     },
     "list": {
-      "search": "Search name, user, profile or prompt",
+      "search": "Search name, user, agent or prompt",
       "status_aria": "Filter by status",
       "status_all": "All",
       "status_on": "Active",
@@ -1050,7 +1079,7 @@
       "count_filtered": "{{shown}} of {{total}}",
       "col_job": "Job",
       "col_user": "User",
-      "col_profile": "Profile",
+      "col_profile": "Agent",
       "col_next": "Next run",
       "col_last": "Last run",
       "col_actions": "Actions",
@@ -1095,7 +1124,7 @@
       "cron_hint": "Five fields: minute, hour, day, month, weekday.",
       "timezone": "Timezone",
       "prompt": "Prompt",
-      "profile": "Profile",
+      "profile": "Agent",
       "session_mode": "Session",
       "enabled": "Active",
       "enabled_hint": "Fires on schedule while on.",
@@ -1169,9 +1198,9 @@
     },
     "filter": {
       "all_users": "All users",
-      "all_profiles": "All profiles",
+      "all_profiles": "All agents",
       "user": "User",
-      "profile": "Profile",
+      "profile": "Agent",
       "range": "Time range"
     },
     "summary": {
@@ -1193,10 +1222,10 @@
       "duration": "Avg turn time",
       "p95": "P95",
       "last_turn": "Last turn",
-      "duration_hint": "Mean response time across profiles"
+      "duration_hint": "Mean response time across agents"
     },
     "col": {
-      "profile": "Profile",
+      "profile": "Agent",
       "user": "User",
       "tokens": "Tokens",
       "mix": "In · Out · Reasoning",
@@ -1210,16 +1239,16 @@
       "errors": "Errors"
     },
     "profiles": {
-      "title": "By profile",
+      "title": "By agent",
       "count": "{{n}}",
-      "empty": "No profile activity. Range: {{range}}."
+      "empty": "No agent activity. Range: {{range}}."
     },
     "users": {
       "title": "By user",
       "count": "{{n}}",
       "empty": "No user activity. Range: {{range}}.",
-      "profiles_n": "Profiles: {{n}}",
-      "no_breakdown": "No profile breakdown recorded for this user.",
+      "profiles_n": "Agents: {{n}}",
+      "no_breakdown": "No agent breakdown recorded for this user.",
       "share": "{{n}}% of this user's turns",
       "profile_stats": "{{turns}} turns · {{tokens}} tokens · {{calls}} tool calls",
       "no_tools": "No tool calls",
@@ -1245,7 +1274,7 @@
       "count": "{{n}}",
       "none": "No MCP errors",
       "none_detail": "Every tool call in this range completed.",
-      "profile": "Profile: {{profile}}",
+      "profile": "Agent: {{profile}}",
       "limit_label": "Errors shown",
       "limit_n": "Last {{n}}",
       "limit_all": "All ({{n}})"
@@ -1296,9 +1325,9 @@
   },
   "admin_diagnostics": {
     "title": "Smoke tests",
-    "subtitle": "Run the end-to-end scenarios against a profile and inspect every step: reasoning, tool calls, deliverables and the scored report.",
-    "profile_label": "Profile under test",
-    "profile_loading": "Loading profiles…",
+    "subtitle": "Run the end-to-end scenarios against an agent and inspect every step: reasoning, tool calls, deliverables and the scored report.",
+    "profile_label": "Agent under test",
+    "profile_loading": "Loading agents…",
     "run": "Run suite",
     "stop": "Stop",
     "scenarios": {
@@ -1393,7 +1422,7 @@
       "tab_files": "Files",
       "tab_timeline": "Timeline",
       "tab_reasoning": "Reasoning",
-      "meta_profile": "Profile",
+      "meta_profile": "Agent",
       "meta_duration": "Duration",
       "meta_tools": "Tools",
       "report_file": "Report file",
@@ -1527,7 +1556,7 @@
       "personal_rules_hint": "Personal permissions: they always apply, even against the groups."
     },
     "row": {
-      "profiles": "Profile access for {{name}}",
+      "profiles": "Agent access for {{name}}",
       "reset": "Reset 2FA for {{name}}",
       "edit": "Edit {{name}}",
       "delete": "Delete {{name}}",
@@ -1557,7 +1586,7 @@
       "password_sso": "Signs in with {{provider}}: the password is managed by the identity provider.",
       "role": "Role",
       "role_user": "User",
-      "role_user_hint": "Uses the chat with the assigned profiles.",
+      "role_user_hint": "Uses the chat with the assigned agents.",
       "api_keys": {
         "title": "API keys",
         "description": "Limits of the personal keys. Creating them needs the “API keys” permission (Authorizations → Chat).",
@@ -1990,14 +2019,14 @@
     },
     "models": {
       "title": "Models",
-      "description": "LLM providers available to profiles. The default one answers when a profile does not pick its own.",
+      "description": "LLM providers available to agents. The default one answers when an agent does not pick its own.",
       "add": "Add provider",
       "add_first": "Add the first provider",
       "loading": "Loading providers…",
       "load_error": "Providers could not be loaded.",
       "retry": "Try again",
       "empty_title": "No providers yet",
-      "empty_body": "Connect a model endpoint so profiles have something to answer with.",
+      "empty_body": "Connect a model endpoint so agents have something to answer with.",
       "default_badge": "Default",
       "no_url": "Provider default endpoint",
       "active": "Active",
@@ -2044,7 +2073,7 @@
       "context_window": "Context window: {{n}} tokens",
       "display_name": "Display name",
       "slug": "Slug",
-      "slug_hint": "Identifier used by profiles. Cannot change later.",
+      "slug_hint": "Identifier used by agents. Cannot change later.",
       "timeout": "Timeout (s)",
       "max_tokens": "Max response tokens",
       "thinking": "Thinking budget (tokens)",
@@ -2054,7 +2083,7 @@
       "make_default_hint": "Replaces the current default provider.",
       "delete_dialog": {
         "title": "Delete this provider?",
-        "body": "{{name}} will be removed for good. Profiles that use it will fall back to the default.",
+        "body": "{{name}} will be removed for good. Agents that use it will fall back to the default.",
         "confirm_label": "Type {{name}} to confirm",
         "cancel": "Cancel",
         "confirm": "Delete",
@@ -2264,7 +2293,7 @@
       "limits": "Restrictions",
       "limits_hint": "Control where the agent may search and which pages it may open.",
       "enforce": "Apply the global allowlist",
-      "enforce_hint": "Profiles cannot search outside the hosts listed below.",
+      "enforce_hint": "Agents cannot search outside the hosts listed below.",
       "opt_in": "Require client opt-in",
       "opt_in_hint": "Web search runs only when the chat client asks for it.",
       "hosts": "Allowed hosts",
@@ -2625,12 +2654,12 @@
     "total": "{{count}} ratings in the {{window}}",
     "empty_title": "No ratings in the {{window}}",
     "empty_detail": "Users rate answers with the thumbs buttons under each reply in chat. Counts appear here as soon as someone does.",
-    "by_profile": "By profile",
+    "by_profile": "By agent",
     "by_model": "By model",
     "count": "{{n}} rated",
     "empty_table": "No ratings in the {{window}}.",
     "col": {
-      "profile": "Profile",
+      "profile": "Agent",
       "model": "Model",
       "split": "Positive vs negative",
       "positive": "Positive",
@@ -2638,8 +2667,8 @@
       "approval": "Approval"
     },
     "few_ratings": "Fewer than {{n}} ratings: too few to judge",
-    "footnote": "Approval is colored only from {{n}} ratings up. To act on a weak profile, adjust its prompt or model.",
-    "open_profiles": "Open profiles"
+    "footnote": "Approval is colored only from {{n}} ratings up. To act on a weak agent, adjust its prompt or model.",
+    "open_profiles": "Open agents"
   },
   "restart_overlay": {
     "title": "Restarting the API",
@@ -2744,8 +2773,8 @@
       "not_stored": "Not set yet.",
       "show": "Show",
       "hide": "Hide",
-      "profile": "Default agent profile",
-      "profile_hint": "Profile used for WhatsApp conversations.",
+      "profile": "Default agent",
+      "profile_hint": "Agent used for WhatsApp conversations.",
       "profile_none": "System default",
       "thinking": "Default thinking level",
       "thinking_hint": "Reasoning effort for WhatsApp replies. Higher levels are slower: replies may hit the WhatsApp turn timeout.",
@@ -2897,8 +2926,8 @@
       "proxy_hint": "Optional: HTTP(S) or SOCKS5, e.g. a corporate proxy.",
       "assistants": "Personal assistants",
       "assistants_hint": "Created by users with /newbot on the manager bot.",
-      "default_profile": "Suggested profile",
-      "default_profile_hint": "Slug of the profile shown first when creating one.",
+      "default_profile": "Suggested agent",
+      "default_profile_hint": "Slug of the agent shown first when creating one.",
       "max_bots": "Assistants per user",
       "max_running": "Max assistants listening",
       "max_running_hint": "Safety limit for the whole installation.",
@@ -2933,14 +2962,14 @@
       "rich_hint": "Real tables, code and collapsible sections in Telegram's new format; falls back to HTML when unavailable.",
       "reasoning": "Show reasoning",
       "reasoning_hint": "The model's reasoning in a collapsible section (rich messages only).",
-      "allowed_profiles": "Profiles allowed on Telegram",
-      "allowed_profiles_hint": "Only the checked profiles can be chosen for Telegram assistants; the others are hidden and refused. None checked = none allowed, and new profiles must be enabled here.",
+      "allowed_profiles": "Agents allowed on Telegram",
+      "allowed_profiles_hint": "Only the checked agents can be chosen for Telegram assistants; the others are hidden and refused. None checked = none allowed, and new agents must be enabled here.",
       "allowed_count": "{{count}} selected",
       "select_all": "Select all",
       "select_none": "Clear",
-      "no_profiles": "No profiles available.",
-      "none_allowed": "No profile is allowed: Telegram assistants cannot be created or used until you check at least one.",
-      "default_not_allowed": "The suggested profile is not among the allowed ones, so it will never be offered when creating assistants.",
+      "no_profiles": "No agents available.",
+      "none_allowed": "No agent is allowed: Telegram assistants cannot be created or used until you check at least one.",
+      "default_not_allowed": "The suggested agent is not among the allowed ones, so it will never be offered when creating assistants.",
       "v_number": "{{key}} must be a positive integer.",
       "v_non_negative": "{{key}} must be an integer greater than or equal to 0.",
       "v_proxy": "The Telegram proxy must start with http://, https:// or socks5://.",
@@ -2971,7 +3000,7 @@
     "load_failed": "Data unavailable. Is the backend reachable?",
     "retry": "Retry",
     "refresh": "Refresh",
-    "search": "Search by name, owner or profile",
+    "search": "Search by name, owner or agent",
     "show_deleted": "Show deleted",
     "empty": "No assistants yet. Users create them with /newbot on the manager bot.",
     "no_match": "No assistant matches the search.",
@@ -2988,7 +3017,7 @@
     },
     "listening": "listening",
     "owner": "Owner: {{owner}}",
-    "profile": "Profile: {{profile}}",
+    "profile": "Agent: {{profile}}",
     "last_activity": "last used {{when}}",
     "never_used": "never used",
     "pending_owner": "Transferred on Telegram to {{owner}}: confirm with “Reassign”.",
@@ -3041,7 +3070,7 @@
       "bot_created": "Assistant created",
       "bot_provisioned": "Assistant set up",
       "bot_provision_failed": "Setup failed",
-      "bot_profile_changed": "Profile changed",
+      "bot_profile_changed": "Agent changed",
       "bot_project_changed": "Project changed",
       "bot_mode_changed": "Mode changed",
       "bot_suspended": "Suspended by owner",
@@ -3278,7 +3307,7 @@
   },
   "admin_groups": {
     "title": "Groups",
-    "subtitle": "Every user gets permissions from their groups: for each profile, skill, MCP, tool or authorization a group allows, denies or says nothing. Between groups deny wins; a user's personal permission always applies.",
+    "subtitle": "Every user gets permissions from their groups: for each agent, skill, MCP, tool or authorization a group allows, denies or says nothing. Between groups deny wins; a user's personal permission always applies.",
     "add": "New group",
     "loading": "Loading groups…",
     "error": "Could not load the groups.",
@@ -3345,8 +3374,8 @@
     },
     "types": {
       "profile": {
-        "tab": "Profiles",
-        "title": "Profiles"
+        "tab": "Agents",
+        "title": "Agents"
       },
       "skill": {
         "tab": "Skills",
@@ -3476,9 +3505,9 @@
         "other": "Other"
       },
       "profiles": {
-        "name": "Profiles",
-        "admin": "Creates profiles and edits only those allowed in the Profiles tab (plus the ones they created).",
-        "chat": "Creates and edits their own custom profiles in the chat."
+        "name": "Agents",
+        "admin": "Creates agents and edits only those allowed in the Agents tab (plus the ones they created).",
+        "chat": "Creates and edits their own custom agents in the chat."
       },
       "skills": {
         "name": "Skills",

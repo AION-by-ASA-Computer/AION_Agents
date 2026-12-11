@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 
 import { ModalShell } from "@/components/my-profiles/ModalShell";
+import { getFileIconConfig } from "@/components/dock/ArtifactsPanel";
 import {
   deleteProjectDocument,
   downloadProjectDocument,
@@ -312,18 +313,26 @@ export function DocumentsSection({
         <ul className="px-2 pb-2">
           {docs.map((d) => {
             const meta = docMeta(t, d);
+            // Icon and colour by file type (PDF red, Word blue, Excel green, …),
+            // the same palette as the chat's file panel.
+            const icon = getFileIconConfig({ title: d.name, typeLabel: d.mime || "file" });
             return (
               <li
                 key={d.id}
                 className="group flex items-center gap-3 rounded-xl px-3 py-2 hover:bg-muted/40 dark:hover:bg-zinc-800/30"
               >
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground dark:bg-zinc-800">
+                <span
+                  className={cn(
+                    "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg",
+                    d.status === "failed" ? "bg-muted text-muted-foreground dark:bg-zinc-800" : icon.bgClass,
+                  )}
+                >
                   {d.status === "processing" ? (
-                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                    <Loader2 className={cn("h-4 w-4 animate-spin", icon.iconClass)} aria-hidden />
                   ) : d.status === "failed" ? (
                     <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400" aria-hidden />
                   ) : (
-                    <FileText className="h-4 w-4" aria-hidden />
+                    <icon.icon className={cn("h-4 w-4", icon.iconClass)} aria-hidden />
                   )}
                 </span>
                 <div className="min-w-0 flex-1">

@@ -51,7 +51,7 @@ async def enforce_profile_access(user_row_id: Optional[str], profile_name: str) 
             403,
             detail={
                 "code": "profile_not_allowed",
-                "message": f"Profile '{profile_name}' is not allowed for this user",
+                "message": f"Agent '{profile_name}' is not allowed for this user",
             },
         ) from None
 

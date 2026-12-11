@@ -170,12 +170,11 @@ async def on_new_mode(
     await query.answer()
     if markup is None:
         await state.clear()
-        await query.message.edit_text("Nessun profilo disponibile per il tuo utente.")
+        await query.message.edit_text("Nessun agente disponibile per il tuo utente.")
         return
     await state.set_state(NewBot.profile)
     await query.message.edit_text(
-        f"Modalità: <b>{MODE_LABELS[mode]}</b>\n\n"
-        "Scegli il profilo dell'agente per questo bot:",
+        f"Modalità: <b>{MODE_LABELS[mode]}</b>\n\nScegli l'agente per questo bot:",
         reply_markup=markup,
     )
 
@@ -238,7 +237,7 @@ async def _show_summary(
         "<b>Riepilogo</b>\n"
         f"Nome: <b>{escape(data['name'])}</b>\n"
         f"Modalità: <b>{MODE_LABELS[mode]}</b>\n"
-        f"Profilo: <b>{escape(bot_factory.adapter.profile_name(data['profile']))}</b>\n\n"
+        f"Agente: <b>{escape(bot_factory.adapter.profile_name(data['profile']))}</b>\n\n"
         + access,
         reply_markup=kb.as_markup(),
     )
@@ -405,12 +404,12 @@ def _details_view(
         f"<b>{escape(info.name or info.mention)}</b> ({escape(info.mention)})",
         f"Stato: {STATUS_LABELS.get(info.status, info.status)}",
         f"Modalità: {MODE_LABELS.get(info.mode, info.mode)}",
-        f"Profilo: <b>{profile}</b>",
+        f"Agente: <b>{profile}</b>",
     ]
     if info.last_error:
         lines.append(f"Ultimo errore: <i>{escape(info.last_error[:200])}</i>")
     kb = InlineKeyboardBuilder()
-    kb.button(text="Profilo", callback_data=f"{MY_PROFILE_MENU}{info.id}")
+    kb.button(text="Agente", callback_data=f"{MY_PROFILE_MENU}{info.id}")
     if info.status == BotStatus.ACTIVE.value:
         kb.button(text="⏸️ Sospendi", callback_data=f"{MY_SUSPEND}{info.id}")
     elif info.status == BotStatus.SUSPENDED.value:
@@ -498,7 +497,7 @@ async def on_my_profile_menu(
     kb.adjust(1)
     await query.answer()
     await query.message.edit_text(
-        f"Profilo di {escape(info.mention)}:", reply_markup=kb.as_markup()
+        f"Agente di {escape(info.mention)}:", reply_markup=kb.as_markup()
     )
 
 
@@ -520,7 +519,7 @@ async def on_my_profile_set(
         audit="bot_profile_changed",
         actor_tg_user_id=query.from_user.id,
     )
-    await query.answer("Profilo aggiornato")
+    await query.answer("Agente aggiornato")
     await _show_details(query, updated or info, bot_factory)
 
 

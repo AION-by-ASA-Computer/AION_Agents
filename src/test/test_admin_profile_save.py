@@ -52,7 +52,10 @@ def _update(**extra) -> ProfileUpdate:
 
 
 def _saved(pm: ap.ProfileManager) -> dict:
-    return yaml.safe_load((pm.write_path / "sre.yaml").read_text(encoding="utf-8"))
+    # Saves go to the agent folder layout: <dir>/<slug>/<slug>.yaml.
+    return yaml.safe_load(
+        (pm.write_path / "sre" / "sre.yaml").read_text(encoding="utf-8")
+    )
 
 
 def test_save_keeps_unmanaged_keys(pm: ap.ProfileManager) -> None:
@@ -78,7 +81,7 @@ def test_get_and_export_include_agent_fields(pm: ap.ProfileManager) -> None:
     assert out["max_agent_steps"] == 12
     assert out["agent"] == {"max_steps": 12}
 
-    (pm.write_path / "sre.yaml").unlink()
+    (pm.write_path / "sre.yaml").unlink()  # fixture file (flat layout)
     exported = yaml.safe_load(asyncio.run(admin.export_profile_yaml("sre")).body)
     assert exported["max_agent_steps"] == 12
     assert "agent" not in exported
@@ -120,7 +123,8 @@ def test_profile_yaml_path_rejects_unsafe_slugs(
 def test_profile_yaml_path_stays_inside_profiles_dir(pm: ap.ProfileManager) -> None:
     """A valid slug resolves to a file directly inside the profiles directory."""
     path = pm.profile_yaml_path("sre", for_write=True)
-    assert path.parent == pm.write_path.resolve()
+    # Agent folder layout: <write_path>/<slug>/<slug>.yaml.
+    assert path.parent == pm.write_path.resolve() / "sre"
     assert path.name == "sre.yaml"
 
 
@@ -141,7 +145,7 @@ def test_save_with_traversal_slug_writes_inside_profiles_dir(
         )
     )
     assert out["slug"] == "escaped"
-    assert (pm.write_path / "escaped.yaml").is_file()
+    assert (pm.write_path / "escaped" / "escaped.yaml").is_file()
     assert not (tmp_path.parent / "escaped.yaml").exists()
 
 
@@ -229,4 +233,4 @@ def test_save_rejects_unknown_provider_or_level(
         with pytest.raises(HTTPException) as exc:
             asyncio.run(admin.save_profile(bad))
         assert exc.value.status_code == 400
-    assert not (pm.write_path / "sre.yaml").exists() or "llm" not in _saved(pm)
+    assert not (pm.write_path / "sre" / "sre.yaml").exists() or "llm" not in _saved(pm)

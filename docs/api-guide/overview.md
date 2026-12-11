@@ -6,7 +6,7 @@ description: What you can do with the AION REST API, the base URL, how to authen
 
 # API overview
 
-The AION REST API lets any program talk to the agent: a Python script, a backend service, an n8n workflow, a chatbot already built with the OpenAI SDK. It is the same agent people use in the chat, with the same profiles, tools and memory. This section is a hands-on guide; the complete list of endpoints is in the [REST API reference](../api-and-runtime/rest-api.md).
+The AION REST API lets any program talk to the agent: a Python script, a backend service, an n8n workflow, a chatbot already built with the OpenAI SDK. It is the same agent people use in the chat, with the same agents, tools and memory. This section is a hands-on guide; the complete list of endpoints is in the [REST API reference](../api-and-runtime/rest-api.md).
 
 ## What you can do
 
@@ -62,7 +62,7 @@ Authorization: Bearer aion_ab12cd34_...
 X-Api-Key: aion_ab12cd34_...
 ```
 
-- A key belongs to **one user** and acts **as that user**: it sees their conversations and can use only the profiles they are allowed to use.
+- A key belongs to **one user** and acts **as that user**: it sees their conversations and can use only the agents they are allowed to use.
 - A key has **scopes** that limit what it can do: `chat`, `conversations:read`, `conversations:write`, `files:read`, `files:write`.
 - Keys always expire (the maximum lifetime is set by the administrator) and can be revoked at any time.
 - Administrative endpoints (`/admin/*`) never accept API keys.
@@ -82,7 +82,7 @@ How to get one: [Get an API key](./get-an-api-key.md). For integrations that mus
 
 ## Things worth knowing
 
-- **Profiles.** Every request runs with a profile (the "kind" of agent). If you don't send one, `aion_std` is used. List the profiles your key can use with `GET /profiles` (the `slug` field is the value to send).
+- **Agents.** Every request runs with an agent (instructions, skills and tools for one kind of job). If you don't send one, `aion_std` is used. List the agents your key can use with `GET /agents` (`GET /profiles` still works); the `slug` field is the value to send in the `agent` field (the older `profile` field is still accepted).
 - **Conversations.** Without a `conversation_id` each call starts a new conversation. Reuse the id returned by the first call to continue it. Conversations created through the API appear in the user's chat sidebar too.
 - **Answers take time.** A turn can last from a few seconds to several minutes when the agent uses many tools. Set generous client timeouts (the synchronous endpoint waits up to 300 seconds by default).
 - **Compatibility.** Within a release line, changes are additive: new fields, new event types. Your client must **ignore fields and event types it does not know**. The stable routes are listed in [API contract and deprecation](../api-and-runtime/rest-api.md#api-contract-and-deprecation).

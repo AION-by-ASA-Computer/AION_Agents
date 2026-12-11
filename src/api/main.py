@@ -314,6 +314,20 @@ async def _lifespan(app: FastAPI):
                     )
             except Exception as doc_exc:  # noqa: BLE001
                 logger.warning("Project documents not re-queued: %s", doc_exc)
+            # Same for agent knowledge documents (src/agent_documents.py);
+            # their children are stopped by shutdown_ingestions below too.
+            try:
+                from src.agent_documents import (
+                    resume_pending_ingestions as resume_agent_docs,
+                )
+
+                n_agent_docs = await resume_agent_docs()
+                if n_agent_docs:
+                    logger.info(
+                        "Agent documents re-queued for extraction: %d", n_agent_docs
+                    )
+            except Exception as doc_exc:  # noqa: BLE001
+                logger.warning("Agent documents not re-queued: %s", doc_exc)
 
             # Bootstrap admin di default (stile Grafana): garantisce che il
             # pannello /admin sia sempre raggiungibile al primo boot anche
@@ -694,10 +708,15 @@ async def get_allowed_profiles_for_user(user_id: Optional[str]) -> List[dict]:
 
 
 @app.get("/profiles", response_model=List[ProfileSummary])
+@app.get("/agents", response_model=List[ProfileSummary])
 async def profiles_list_compat(
     _auth: ChatAuthIdentity = Depends(require_chat_scope(Scope.CHAT)),
 ):
-    """Compat: alcuni client chiamano /profiles invece di /admin/profiles."""
+    """Agents (profiles) the caller may use, for chat clients and API keys.
+
+    ``/agents`` is the user-facing name (an agent is a profile plus its skills
+    and MCP servers); ``/profiles`` is kept unchanged for existing clients.
+    """
     return await get_allowed_profiles_for_user(_auth.user_row_id)
 
 
@@ -717,7 +736,7 @@ async def debug_prompt(
 
     profile = profile_manager.get_profile(profile_name)
     if not profile:
-        return {"error": "Profile not found"}
+        return {"error": "Agent not found"}
     return {"prompt": profile.generate_system_prompt(user_id=user_id)}
 
 
@@ -757,7 +776,7 @@ class ChatRequest(BaseModel):
     session_id: str
     profile: str = Field(
         default="generic_assistant",
-        validation_alias=AliasChoices("profile", "profile_name"),
+        validation_alias=AliasChoices("profile", "profile_name", "agent", "agent_name"),
     )
     user_id: Optional[str] = None
     attachments: Optional[List[AttachmentRef]] = None

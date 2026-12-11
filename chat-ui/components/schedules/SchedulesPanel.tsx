@@ -273,7 +273,7 @@ export function SchedulesPanel() {
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Cerca per nome o profilo…"
+                placeholder="Cerca per nome o agente…"
                 className="w-full rounded-xl border border-border/80 dark:border-white/15 bg-background/90 dark:bg-black/40 pl-9 pr-8 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:border-zinc-400 dark:focus:border-zinc-500 focus:ring-2 focus:ring-zinc-400/20 dark:focus:ring-zinc-400/20 outline-none transition"
               />
               {searchQuery ? (

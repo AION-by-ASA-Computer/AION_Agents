@@ -281,7 +281,14 @@ class ChatStreamBody(BaseModel):
     turn_attachments: Optional[List[AttachmentRef]] = None
     profile: str = Field(
         default="aion_std",
-        validation_alias=AliasChoices("profile", "profile_slug", "profile_name"),
+        validation_alias=AliasChoices(
+            "profile",
+            "profile_slug",
+            "profile_name",
+            "agent",
+            "agent_slug",
+            "agent_name",
+        ),
     )
     user_id: Optional[str] = None
     reasoning_effort: Optional[ReasoningEffort] = Field(
@@ -348,7 +355,14 @@ class ChatSyncBody(BaseModel):
     )
     profile: str = Field(
         default="aion_std",
-        validation_alias=AliasChoices("profile", "profile_slug", "profile_name"),
+        validation_alias=AliasChoices(
+            "profile",
+            "profile_slug",
+            "profile_name",
+            "agent",
+            "agent_slug",
+            "agent_name",
+        ),
     )
     user_id: Optional[str] = None
     reasoning_effort: Optional[ReasoningEffort] = None
@@ -395,7 +409,14 @@ class ChatPrepareBody(BaseModel):
     conversation_id: str
     profile: str = Field(
         default="aion_std",
-        validation_alias=AliasChoices("profile", "profile_slug", "profile_name"),
+        validation_alias=AliasChoices(
+            "profile",
+            "profile_slug",
+            "profile_name",
+            "agent",
+            "agent_slug",
+            "agent_name",
+        ),
     )
     user_id: Optional[str] = None
     agent_mode: Optional[str] = "normal"

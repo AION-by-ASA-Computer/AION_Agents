@@ -17,6 +17,8 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { apiBase } from "@/lib/api";
+import { apiFetch } from "@/lib/api/headers";
 import { useT } from "@/lib/i18n/use-t";
 import { getLocale } from "@/lib/i18n/i18n-store";
 import { PageToast } from "@/components/PageToast";
@@ -29,10 +31,11 @@ import { SkillPreview } from "@/components/skills/SkillPreview";
 import { PickerList, type PickerItem } from "@/components/profiles/PickerList";
 import { NATIVE_TOOL_BUNDLES, profileSlug, useProfiles } from "@/components/profiles/useProfiles";
 import { ProfileLlmSection } from "@/components/profiles/ProfileLlmSection";
+import { ProfileDocumentsSection } from "@/components/profiles/ProfileDocumentsSection";
 import { useAdminAccess, useCanWrite } from "@/lib/auth/admin-access";
 import { canUseResource } from "@/lib/auth/permissions";
 
-type Tab = "instructions" | "skills" | "tools" | "subagents" | "llm";
+type Tab = "instructions" | "skills" | "tools" | "subagents" | "llm" | "documents";
 
 /** All / attached segmented control shared by the skills and tools pickers. */
 function AttachedFilter({
@@ -138,6 +141,25 @@ export default function ProfilesPage() {
   };
 
   const currentSlug = selected ? profileSlug(selected) : null;
+
+  // Number of knowledge documents of the agent, shown on the "Documenti" tab
+  // like the other tabs' counts. Fetched when the agent changes (the tab
+  // itself refreshes it after uploads / deletes through `onCount`).
+  const [docCount, setDocCount] = useState<number | null>(null);
+  useEffect(() => {
+    if (!currentSlug || !isPersisted) return;
+    let alive = true;
+    apiFetch(`${apiBase()}/admin/profiles/${encodeURIComponent(currentSlug)}/documents`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body: { documents?: unknown[] } | null) => {
+        if (alive) setDocCount(body?.documents?.length ?? null);
+      })
+      .catch(() => alive && setDocCount(null));
+    return () => {
+      alive = false;
+      setDocCount(null);
+    };
+  }, [currentSlug, isPersisted]);
 
   const visibleProfiles = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -285,6 +307,8 @@ export default function ProfilesPage() {
     },
     { id: "subagents", label: t(`${k}.editor.tab_subagents`), count: selected?.subagents.length },
     { id: "llm", label: t(`${k}.editor.tab_llm`) },
+    // Knowledge documents every chat of the agent can read (src/agent_documents.py).
+    { id: "documents", label: t(`${k}.editor.tab_documents`), count: docCount ?? undefined },
   ];
 
   const showEmpty = p.listLoaded && p.profiles.length === 0 && !selected;
@@ -584,7 +608,10 @@ export default function ProfilesPage() {
                   )}
 
                   {/* lg+: the panel takes the card's remaining height and scrolls the skills/tools pickers;
-                      as a flex column it also lets the instructions editor (fill mode) stretch to that height. */}
+                      as a flex column it also lets the instructions editor (fill mode) stretch to that height.
+                      The skills / tools / sub-agent wrappers are `shrink-0`: otherwise, as flex items of this
+                      fixed-height column, they shrink to the panel height and the pickers (overflow-hidden)
+                      clip the rows past the first screen instead of letting the panel scroll. */}
                   <div
                     id="profile-panel"
                     role="tabpanel"
@@ -604,7 +631,7 @@ export default function ProfilesPage() {
                     )}
 
                     {tab === "skills" && (
-                      <div className="flex flex-col gap-4">
+                      <div className="flex shrink-0 flex-col gap-4">
                         <div className="flex flex-col gap-2 sm:flex-row">
                           <div className="flex-1">
                             <SearchField value={skillQuery} onChange={setSkillQuery} placeholder={t(`${k}.skills.search`)} className="bg-background" />
@@ -638,7 +665,7 @@ export default function ProfilesPage() {
                     )}
 
                     {tab === "tools" && (
-                      <div className="flex flex-col gap-5">
+                      <div className="flex shrink-0 flex-col gap-5">
                         <div className="flex flex-col gap-2 sm:flex-row">
                           <div className="flex-1">
                             <SearchField value={toolQuery} onChange={setToolQuery} placeholder={t(`${k}.tools.search`)} className="bg-background" />
@@ -681,7 +708,7 @@ export default function ProfilesPage() {
 
                     {/* Sub-agent allowlist: the profiles this agent may delegate to via delegate_to_agent. */}
                     {tab === "subagents" && (
-                      <div className="flex flex-col gap-4">
+                      <div className="flex shrink-0 flex-col gap-4">
                         <p className="px-1 text-sm text-muted-foreground">{t(`${k}.subagents.hint`)}</p>
                         {noSubagentCandidates ? (
                           <p className="py-10 text-center text-sm text-muted-foreground">{t(`${k}.subagents.no_profiles`)}</p>
@@ -722,6 +749,17 @@ export default function ProfilesPage() {
                         providers={p.llmProviders}
                         readOnly={!canWrite}
                         onChange={(patch) => p.update(patch)}
+                      />
+                    )}
+
+                    {/* "Documenti": company knowledge attached to the agent (admin upload, read-only in chat). */}
+                    {tab === "documents" && (
+                      <ProfileDocumentsSection
+                        key={profileSlug(selected)}
+                        slug={profileSlug(selected)}
+                        persisted={isPersisted}
+                        readOnly={!canWrite}
+                        onCount={setDocCount}
                       />
                     )}
                   </div>

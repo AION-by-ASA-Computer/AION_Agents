@@ -37,7 +37,12 @@ from src.api.auth_login import ChatAuthIdentity, require_chat_auth
 
 logger = logging.getLogger("aion.api.me_profiles")
 
-router = APIRouter(prefix="/me/profiles", tags=["v1-me-profiles"])
+# Prefix-less router, mounted twice by ``src/api/v1/__init__.py``: under
+# PREFIX (historical path) and AGENTS_PREFIX (the name users see, see
+# docs/getting-started/key-concepts.md). Both paths serve the same handlers.
+PREFIX = "/me/profiles"
+AGENTS_PREFIX = "/me/agents"
+router = APIRouter(tags=["v1-me-profiles"])
 
 
 class ProfileBody(BaseModel):

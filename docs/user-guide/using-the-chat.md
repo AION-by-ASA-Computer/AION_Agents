@@ -1,7 +1,7 @@
 ---
 sidebar_position: 1
 title: Using the chat
-description: Everyday guide to the AION chat app - conversations, profiles, files, thinking, web search, voice, integrations, settings and API keys.
+description: Everyday guide to the AION chat app - conversations, agents, files, thinking, web search, voice, integrations, settings and API keys.
 ---
 
 # Using the chat
@@ -33,15 +33,20 @@ Write as you would to a colleague, and be specific. Good requests say **what** y
 
 While the agent works you see its progress: which tools it is using and, if you open the step, what it sent and received. You can **stop** an answer at any moment, **regenerate** it, and rate it to help administrators improve the service.
 
-## Choosing the profile
+## Choosing the agent
 
-A **profile** is a version of the agent specialised for a job (general assistant, file-server assistant, data analysis, IT operations…). Choose it with the **Profile** selector before writing. Each profile has its own instructions and tools, so the right profile gives better answers. You only see the profiles your administrator has allowed for you.
+An **agent** is an assistant specialised for a job (general assistant, file-server assistant, data analysis, IT operations…). Choose it with the **Agent** selector before writing. Each agent has its own instructions, skills and tools, so the right agent gives better answers. You only see the agents your administrator has allowed for you, plus your own [personal agents](../clients/private-profiles.md) (**My agents** in the sidebar).
 
 ## Files
 
 - **Attach** files with **+** or by dragging them into the chat: PDF, Word (also old `.doc`), Excel, CSV, images, text, audio. Scanned documents are read with OCR.
 - The agent can **create files** — reports, Word documents, spreadsheets, charts. They appear in the conversation and in the file panel, ready to download.
 - Files belong to the conversation: to reuse a document in a new chat, attach it again.
+- The **File** tab of the right panel groups the files of the chat:
+  - **Uploaded files**: what you attached;
+  - **Output**: the files the agent produced for you (Word, Excel, PDF, PowerPoint, CSV, images, reports);
+  - **Scripts**: the code the agent wrote to produce them (`.py`, `.js`, `.json`…), including files it is still writing. Click a file it wrote in this chat to jump to that step of the conversation.
+- Some agents come with **company documents** loaded by the administrator (procedures, data layouts…). They appear under **Agent files** in the same tab: you can download them, and the agent uses them to answer.
 
 ## Options in the message box
 

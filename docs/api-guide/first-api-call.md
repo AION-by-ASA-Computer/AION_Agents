@@ -1,7 +1,7 @@
 ---
 sidebar_position: 3
 title: Your first API call
-description: Send a message to the agent and read the answer with curl, PowerShell, Python and JavaScript; continue a conversation; choose a profile and options.
+description: Send a message to the agent and read the answer with curl, PowerShell, Python and JavaScript; continue a conversation; choose an agent and options.
 ---
 
 # Your first API call
@@ -103,7 +103,7 @@ Code running in a browser exposes the key to anyone who opens the page. Call AIO
 |---|---|
 | `text` | The final answer of the agent (Markdown). |
 | `conversation_id` / `session_id` | The conversation the message was saved in (same value). Keep it to continue. |
-| `profile` | The profile that answered. |
+| `profile` | The agent (slug) that answered. |
 | `success` | `false` when the turn ended with an error; `error` then explains why. |
 | `charts` | Charts generated during the turn, if any (see [Session charts](../api-and-runtime/session-charts.md)). |
 
@@ -121,12 +121,12 @@ curl -s "$AION_URL/v1/chat" \
 
 You only send the **new** message; AION keeps the history. The conversation also appears in the user's chat sidebar, so you can open it in the browser to see what happened, tools included.
 
-## Choose a profile and options
+## Choose an agent and options
 
 ```json
 {
   "message": "How many 5xx errors did the API gateway have in the last hour?",
-  "profile": "infra_sre",
+  "agent": "infra_sre",
   "thinking_enabled": false,
   "web_search_enabled": false,
   "timeout_seconds": 600
@@ -137,10 +137,10 @@ You only send the **new** message; AION keeps the history. The conversation also
 |---|---|---|
 | `message` | — (required) | The text of your message. |
 | `conversation_id` | new conversation | Continue an existing conversation. |
-| `profile` | `aion_std` | Which agent profile answers. The list your key can use: `GET /profiles` (the `slug` field). |
+| `agent` | `aion_std` | Which agent answers. The list your key can use: `GET /agents` (the `slug` field; `GET /profiles` still works). The older names `profile`, `profile_slug` and `profile_name` are still accepted. |
 | `timeout_seconds` | `300` | How long to wait (1–3600). After that you get `504`. |
-| `thinking_enabled` | profile default | `false` for faster answers on models that "think". |
-| `reasoning_effort` | profile default | How much the model thinks, when thinking is on (see the [REST reference](../api-and-runtime/rest-api.md)). |
+| `thinking_enabled` | agent default | `false` for faster answers on models that "think". |
+| `reasoning_effort` | agent default | How much the model thinks, when thinking is on (see the [REST reference](../api-and-runtime/rest-api.md)). |
 | `web_search_enabled` | server default | Allow or forbid web search for this turn. |
 | `message_source` | `internal_trigger` | Who started the turn: keep the default for automations, use `user_input` when the text was typed by a person. |
 

@@ -101,7 +101,7 @@ async def _read_call_body(request: Request) -> ToolCallBody:
 
 
 _PROFILE_Q = Query(
-    None, max_length=128, description="Agent profile to act under (default profile)."
+    None, max_length=128, description="Agent to act under (default agent)."
 )
 
 

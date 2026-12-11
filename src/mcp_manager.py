@@ -30,6 +30,18 @@ from src.observability import metrics
 logger = logging.getLogger(__name__)
 
 
+# Strong references to fire-and-forget tasks: asyncio keeps only weak ones,
+# so an unreferenced task may be garbage-collected before it finishes.
+_BACKGROUND_TASKS: "set[asyncio.Task[Any]]" = set()
+
+
+def _spawn_background(coro: Any) -> None:
+    """Run ``coro`` as a background task of the running loop (kept referenced)."""
+    task = asyncio.ensure_future(coro)
+    _BACKGROUND_TASKS.add(task)
+    task.add_done_callback(_BACKGROUND_TASKS.discard)
+
+
 def _repo_root() -> Path:
     """Root del repository (indipendente da ``os.getcwd()``)."""
     return Path(__file__).resolve().parent.parent
@@ -1883,7 +1895,11 @@ class MCPManager:
     async def _pre_materialize_office_skills(
         self, chat_session_id: str, profile_slug: str
     ) -> None:
-        """Copy office skill scripts into the session before the first docx exec."""
+        """Copy office skill scripts into the session before the first docx exec.
+
+        Started in the background by ``warm_session`` (it does not delay the
+        first turn). Errors are logged, never raised.
+        """
         try:
             from .agent_profile import profile_manager
             from .tools.skill_materialize import (
@@ -1891,9 +1907,10 @@ class MCPManager:
                 materialize_skill_scripts,
             )
 
-            # Eseguiamo il caricamento dei profili in un thread per non bloccare l'event loop.
+            # Profile read in a thread (YAML I/O off the event loop); a reload
+            # only when the files changed: the agent build has just loaded them.
             def load_profile():
-                profile_manager.load_all()
+                profile_manager.load_all_if_stale()
                 return profile_manager.get_profile(profile_slug)
 
             profile = await asyncio.to_thread(load_profile)
@@ -2135,7 +2152,16 @@ class MCPManager:
                 chat_session_id[:8] + "...",
                 stdio_names,
             )
-        await self._pre_materialize_office_skills(chat_session_id, profile_slug)
+        # Office skill scripts (docx / pdf / xlsx / pptx, ~120 files) are copied
+        # in the background: on Docker Desktop bind mounts the copy took ~10 s
+        # and blocked the first turn of every new chat, while the agent needs
+        # them only when it runs a script, several LLM steps later. The copy is
+        # idempotent and `skill_view` / `sandbox_materialize_skill_scripts`
+        # materialize on demand anyway, so a turn that is faster than the copy
+        # still finds the scripts.
+        _spawn_background(
+            self._pre_materialize_office_skills(chat_session_id, profile_slug)
+        )
         # TODO(multi-worker): warm MCP pool / agent cache in Redis to avoid thundering herd across workers.
 
     async def restart_worker(self, chat_session_id: str, server_name: str) -> None:
