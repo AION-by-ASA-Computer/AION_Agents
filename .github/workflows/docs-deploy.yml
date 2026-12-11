@@ -6,7 +6,7 @@ name: Docs Deploy
 
 on:
   push:
-    branches: [main, docs-deploy-workflow]
+    branches: [main]
     # docs/ = Markdown sources, website/ = Docusaurus site that renders them
     paths:
       - "docs/**"
