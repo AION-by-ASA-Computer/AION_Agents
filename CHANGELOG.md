@@ -5,6 +5,75 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.8.0](https://github.com/AION-by-ASA-Computer/AION_Agents/compare/v1.7.1...v1.8.0) (2026-12-11)
+
+
+### Features
+
+* add users permissions per each user ([38abd90](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/38abd90a08c5372d40c8693defab9405ab36ac01))
+* admin rbac ([70705cf](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/70705cfc6d62cd43a6377fda7afe138b106c2a51))
+* **admin:** let service-account keys manage profiles, skills and MCP areas ([5a89369](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/5a89369a30f16315ee143e0a7527d110f81a31d5)), closes [#199](https://github.com/AION-by-ASA-Computer/AION_Agents/issues/199)
+* agent refactor ([c793332](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/c7933324d3a11cb4624a31821946ad4b67180abd))
+* agents document upload and profiles rename in Agents ([42e7ce8](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/42e7ce877e10c9aea70d48592e4b47f819754ebc))
+* **api:** add GET /v1/extensions/settings with extensions:read scope ([c3a9660](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/c3a96608b70f70ead79ad7e3fccc234de8e31770))
+* **api:** data bridge /v1/connections for programmatic MCP access ([1b330b3](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/1b330b385b0b67879b80343c9640e3e1d1d4d176))
+* **api:** integrations bundle (web tools, service-account admin, data bridge, extension settings and registry) ([6c58afd](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/6c58afdc4c33503d5205c57bfb90f28d4fea5e9b))
+* **api:** register tools:web scope, router and docs; split web_search_data ([0414782](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/0414782bc06dea4070dec5d3f668adaf9b2a5cdf))
+* **api:** web search and fetch API for integrations (/v1/tools/web-*) ([16bb607](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/16bb6073a751bc28e57feb1bd464a09684e4c02c))
+* app identity (forward-auth, app registry, on-behalf-of tokens) ([220cc25](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/220cc258a9f8fb5c4caaa625c14eef88df2ce5e3))
+* app identity (forward-auth, app registry, on-behalf-of tokens) ([a072a21](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/a072a2145600962da67f1956e4f05fcff5f0c528)), closes [#197](https://github.com/AION-by-ASA-Computer/AION_Agents/issues/197)
+* **branding:** tenant logo, favicon and primary colour ([765af94](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/765af94d94f140ece6c4d394bf7e4ee49825176e))
+* chat folder and delete session fix ([0e3e0d2](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/0e3e0d2aadf7e59b1633a8d7f9bdd4000d9491fa))
+* chat folder and delete session fix ([48465ce](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/48465ce2f3375fef03fcaddb5c63f0891ed6fb67))
+* **extensions:** registry with one-time-code pairing for external apps ([87986e8](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/87986e89fc397167984020baeee5528f4f5d5cf2))
+* gmail and ms365 simplified with guide and permission fix ([4188d9a](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/4188d9a6432d59ffb652d145d81b053c182d3a18))
+* llm and reasoning level selection per profiles ([c1b3c8c](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/c1b3c8c2fac571274b8536259325daa847a846e4))
+* MCPs, skills and tools permissions + custom and private profiles ([4466ef2](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/4466ef234d17de47a5f5d588b8967bb729792929))
+* profiles llm customize ([1c3e3b4](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/1c3e3b4a7205e7d1256aa444b81c09f213645b41))
+* shared project implementation ([705f16e](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/705f16ee18895ad2e506d23643a9c9ec88ba7373))
+* shared project implementation ([c4d23d2](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/c4d23d2de714287c4de1f3122356ae2ac45bc553))
+* skills mcp permissions ([1a7c1b4](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/1a7c1b41555a7b5808b266d4f7264cd942c07db2))
+* **subagents:** native delegate_to_agent tool + automatic delegation skill ([9bb2a9b](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/9bb2a9bc788f8db09870b9c02e8eb38d2e211a35))
+* **subagents:** native delegate_to_agent tool with automatic delegation skill ([30862ae](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/30862aedae12467ac3785b55605ed9c6e646cead))
+* user group and granular permissions ([897b32d](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/897b32de411a6b9d7211bf3d7a8a1c5a8a3e667e))
+* user permissions and RBAC ([45bf4f7](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/45bf4f73c06639f54535cfd1e9cc26e83106eff3))
+* users group creation and fix permission access ([2252f2a](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/2252f2a49c7c68b6624426802c5446d1bded2acf))
+* users groups ([12297af](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/12297aff983dd8319cbb5a13423b0b728558bc8f))
+* users permissions ([7946e1e](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/7946e1e172eb8b46704fb862fe5ff4a200d0b7a6))
+
+
+### Bug Fixes
+
+* **admin-ui:** interpolate placeholders in extension pairing strings ([56d64c2](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/56d64c2afe1f69f6b6e45465ae54c2f73d0c26b4))
+* **admin-ui:** interpolate placeholders in extension pairing strings ([89f88d1](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/89f88d15d8e68fca162fccd810ab65d6cb20fe40))
+* **admin-ui:** let admins grant every extension scope, including extensions:read ([1b5a4b6](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/1b5a4b620b8156c95b609dd2f97968af88b87622))
+* **admin-ui:** let admins grant every extension scope, including extensions:read ([37b8da8](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/37b8da8efe6c87c065c9e5a17147fdf2f9e9d1a1))
+* **admin:** harden service-key admin access after review ([930ee57](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/930ee57ab929cb5906d94a34c7e7ad6df5e9397c))
+* **api:** address review of web tools API ([#203](https://github.com/AION-by-ASA-Computer/AION_Agents/issues/203)) ([ccf2336](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/ccf2336237aa41e35072117ccd5701a23e0b1d84))
+* **api:** harden data bridge (profile scoping, default-deny tools, resources) ([1e45988](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/1e45988ea9f87864050d0eba6604bac6f9cd88b1))
+* **app-identity:** single-use assertions, live narrowing, rate limit, docs ([c260326](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/c260326db8ba51dc0cf3389aaa22c603f897f7d0))
+* **chat-ui:** wire PII review confirm button to handlePiiAction ([1951745](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/1951745a1ab1a5f732ca0a2bf6cb18d18d4ebda9))
+* **chat-ui:** wire PII review confirm button to handlePiiAction ([7573ea0](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/7573ea0702191b14313bf5e34c50036e846b059d))
+* **ci:** ruff formatting and CodeQL URL-sanitization alerts in tests ([6961779](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/69617796a37e7ba605b51bd69c011fa4ce59279f))
+* conflict ([4bcab4f](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/4bcab4feea75e135747478555c08296238d1b4b2))
+* docker build ([ad00f80](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/ad00f806125a2971c41bfcb5294ee4c1518aca0c))
+* docs ([9445435](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/9445435abbde52ef1351201a8a31e1a8b93589bb))
+* docs update ([ab8c56a](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/ab8c56ab88ca54a1c8b74c186ed78cdde076dd54))
+* documentation clarity and structure ([3cd976f](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/3cd976ff785dc3529865345e18f9313bc59b22b9))
+* docx usage and word generation ([6adaf70](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/6adaf70f5c2c7ae4afee4c59276833540d4b1bdb))
+* gmail and ms365 simplified with guide and permission fix ([fdd1799](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/fdd17996fcc285cca3da0e785dc5f7530bc3f25a))
+* grafica ([4fb1435](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/4fb1435c4c2d781a26a0fb0c623ab1935cc28f27))
+* linting ([e4b1f98](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/e4b1f9844bd24edc3d2f4feb459edd2ca8134e66))
+* linting ([9b09c91](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/9b09c91878be3abe9b3b2b03b8914e8467673025))
+* linting ([25a6d2b](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/25a6d2b87f4c3ad9db43a5ccbf44ed735655a6ca))
+* linting ([09dd031](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/09dd03159aedc587809156c5c04a7a025580a025))
+* security ([05e0d8d](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/05e0d8d250227f0917bddef4a58a0d4eb96577c9))
+
+
+### Documentation
+
+* test docs portal rebuild trigger ([e3cf529](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/e3cf529b8ba9bbf2775ac522b81ca0c1bb140757))
+
 ## [1.7.1](https://github.com/AION-by-ASA-Computer/AION_Agents/compare/v1.7.0...v1.7.1) (2026-11-17)
 
 
