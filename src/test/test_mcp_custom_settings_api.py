@@ -16,6 +16,7 @@ from fastapi import HTTPException
 
 import src.aion_env  # noqa: F401
 from src.api import settings_api
+from src.api.auth_login import ChatAuthIdentity
 
 
 @pytest.fixture
@@ -42,9 +43,17 @@ def env(monkeypatch: pytest.MonkeyPatch):
 
 
 def _post(settings: Dict[str, str]):
+    admin_auth = ChatAuthIdentity(
+        user_row_id="admin-test",
+        identifier="admin",
+        via="admin_token",
+        roles=["admin"],
+    )
+
     async def go():
         out = await settings_api.update_settings(
-            settings_api.SettingsUpdate(settings=settings)
+            settings_api.SettingsUpdate(settings=settings),
+            auth=admin_auth,
         )
         await asyncio.sleep(0)  # let scheduled tasks run
         return out
