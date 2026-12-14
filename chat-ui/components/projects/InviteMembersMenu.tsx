@@ -1,14 +1,16 @@
 "use client";
 
 /**
- * "Invita" drop-down of the project members section (owner only).
+ * "Invita" drop-down of the project members section (owner and project admins).
  *
  * Opens a menu anchored to the button with the users the owner may invite
  * (`GET /v1/projects/<slug>/invitable-users`: existing, active, human users
  * not yet members). The owner filters by name / username / email, ticks one
  * or more people (or "Seleziona tutti" on the filtered list) and adds them in
- * one go. The API adds one member per call, so the selection is posted one by
- * one; failed invites stay selected and are reported, the others are added.
+ * one go, with the project role chosen in the footer ("Membro" or "Admin",
+ * applied to the whole selection). The API adds one member per call, so the
+ * selection is posted one by one; failed invites stay selected and are
+ * reported, the others are added.
  *
  * Closes on outside click and Escape. `onAdded` lets the page reload members.
  */
@@ -16,7 +18,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Search, UserPlus } from "lucide-react";
 
-import { addMember, listInvitableUsers, type InvitableUser } from "@/lib/api/projects";
+import {
+  addMember,
+  listInvitableUsers,
+  type AssignableProjectRole,
+  type InvitableUser,
+} from "@/lib/api/projects";
 import { useStoredToken, useStoredUserId } from "@/lib/auth/use-stored-auth";
 import { cn } from "@/lib/cn";
 import { useT } from "@/lib/i18n/use-t";
@@ -50,6 +57,8 @@ export function InviteMembersMenu({ slug, onAdded }: { slug: string; onAdded: ()
   const [users, setUsers] = useState<InvitableUser[] | null>(null);
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  // Project role given to every selected person (default: plain member).
+  const [role, setRole] = useState<AssignableProjectRole>("member");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -96,6 +105,7 @@ export function InviteMembersMenu({ slug, onAdded }: { slug: string; onAdded: ()
     setOpen(false);
     setQuery("");
     setSelected(new Set());
+    setRole("member");
     setError(null);
     setUsers(null);
   }
@@ -138,7 +148,7 @@ export function InviteMembersMenu({ slug, onAdded }: { slug: string; onAdded: ()
     // the members list order and avoid racing the same project row.
     for (const id of selected) {
       try {
-        await addMember(userId, slug, id, token);
+        await addMember(userId, slug, id, token, role);
       } catch {
         failed.add(id);
       }
@@ -237,6 +247,35 @@ export function InviteMembersMenu({ slug, onAdded }: { slug: string; onAdded: ()
           )}
 
           {error ? <p className="border-t border-border/60 px-4 py-2 text-xs text-destructive dark:border-white/10">{error}</p> : null}
+
+          {/* Role of the invited people: segmented control, one role for the whole selection. */}
+          <div className="border-t border-border/60 px-4 py-2.5 dark:border-white/10">
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-xs font-medium text-muted-foreground">{t("projects_ws.invite_role")}</span>
+              <div role="radiogroup" aria-label={t("projects_ws.invite_role")} className="inline-flex rounded-lg bg-muted/60 p-0.5 dark:bg-zinc-900">
+                {(["member", "admin"] as const).map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    role="radio"
+                    aria-checked={role === r}
+                    onClick={() => setRole(r)}
+                    className={cn(
+                      "focus-ring cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium transition",
+                      role === r
+                        ? "bg-background text-foreground shadow-sm dark:bg-zinc-700"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {t(r === "admin" ? "projects_ws.role_admin" : "projects_ws.role_member")}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {role === "admin" ? (
+              <p className="mt-1.5 text-[11px] leading-snug text-muted-foreground">{t("projects_ws.invite_role_hint_admin")}</p>
+            ) : null}
+          </div>
 
           <div className="flex items-center justify-between gap-2 border-t border-border/60 bg-muted/25 px-3 py-2.5 dark:border-white/10 dark:bg-zinc-900/60">
             <button type="button" className="focus-ring cursor-pointer rounded-lg px-2 py-1 text-xs text-muted-foreground hover:text-foreground" onClick={close}>

@@ -98,7 +98,12 @@ def _has_value(v: Any) -> bool:
 
 
 def normalize_workspace_relative_path(path: str) -> str:
-    """Ensure session paths are under workspace/ or valid session roots (models often omit the prefix)."""
+    """Ensure session paths are under workspace/ or valid session roots (models often omit the prefix).
+
+    The read-only virtual roots ``project/`` (project context) and ``agent/``
+    (agent knowledge documents) are kept as they are: prefixing them with
+    ``workspace/`` would turn a valid read into a missing session file.
+    """
     p = (path or "").strip().replace("\\", "/").lstrip("/")
     if not p:
         return p
@@ -107,7 +112,15 @@ def normalize_workspace_relative_path(path: str) -> str:
     if p.startswith("workspace/scripts/"):
         p = p[len("workspace/") :]
     if p.startswith(
-        ("workspace/", "uploads/", "derived/", "unpacked/", "scripts/", "project/")
+        (
+            "workspace/",
+            "uploads/",
+            "derived/",
+            "unpacked/",
+            "scripts/",
+            "project/",
+            "agent/",
+        )
     ):
         return p
     return f"workspace/{p}"

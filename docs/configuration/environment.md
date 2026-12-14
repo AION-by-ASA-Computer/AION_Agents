@@ -140,7 +140,8 @@ Hard limits on the single turn to avoid LLM runaway loops:
 | `AION_REASONING_REPLAY` | `1` | Replay the model's own reasoning from earlier steps of the current turn on assistant messages (interleaved thinking). `0` disables. Skipped for Anthropic/Google |
 | `AION_REASONING_REPLAY_FIELDS` | `reasoning_content,reasoning` | Assistant-message fields carrying the replayed reasoning (vLLM reads `reasoning`, llama.cpp/SGLang read `reasoning_content`) |
 | `AION_TOOL_CALLS_MAX_PER_TURN` | `24` | Hard cap on tool calls |
-| `AION_TOOL_EVENTS_MAX_PER_TURN` | `60` | Hard cap on emitted tool events |
+| `AION_MAX_STEPS_GRACEFUL` | `1` | At the agent step limit, the last step runs without tools and a turn that still ends without text gets an LLM summary of the work done instead of a warning (see [Agent pipeline](../api-and-runtime/agent-pipeline.md#reaching-the-step-limit)). `0` disables |
+| `AION_TOOL_EVENTS_MAX_PER_TURN` | `60` | Hard cap on tool invocations per turn, counted once per call (`tool_start`, or a `tool_error` for a call refused before starting); internal events such as `request_sync`, charts and plan refreshes do not count. Shown as "Max tool events" in chat-ui runtime settings |
 | `AION_TOOL_DEDUPE_ENABLED` | `1` | Deduplicates identical tool calls close in time (loop guard) |
 | `AION_TOOL_DEDUPE_TTL_SEC` | `20` | Deduplication TTL window |
 | `AION_TTC_MAX_ATTEMPTS` | `3` | Test-Time Compute: max retries per turn |

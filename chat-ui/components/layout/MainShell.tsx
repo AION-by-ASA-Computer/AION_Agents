@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 
 import { AppShell } from "@/components/layout/AppShell";
 import { ThreadSidebar } from "@/components/layout/ThreadSidebar";
+import { VersionTag } from "@/components/layout/VersionTag";
 import {
   ShellProvider,
   parseTuningsTabFromQuery,
@@ -92,7 +93,10 @@ function MainShellInner({ children }: { children: ReactNode }) {
         actions.invokeDockClose();
       }}
     >
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">{children}</div>
+      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        {children}
+        <VersionTag />
+      </div>
     </AppShell>
   );
 }

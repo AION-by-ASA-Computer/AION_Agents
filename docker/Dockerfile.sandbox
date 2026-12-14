@@ -63,7 +63,12 @@ COPY mcp_servers_std/session_sandbox/ ./mcp_servers/session_sandbox/
 COPY config_std/fs_policy.example.yaml ./config_std/fs_policy.example.yaml
 COPY requirements-sandbox-skills.txt ./requirements-sandbox-skills.txt
 
-RUN mkdir -p /session && chown sandbox:sandbox /session /app
+# COPY keeps the file modes of the build host: a checkout made with a strict
+# umask (e.g. 077) yields root-owned 0600 files the sandbox user cannot read,
+# and the MCP server fails to start ("Permission denied"). Make the copied
+# code world-readable (directories traversable) regardless of the host modes.
+RUN chmod -R a+rX /app/src /app/mcp_servers /app/config_std /app/requirements-sandbox-skills.txt \
+ && mkdir -p /session && chown sandbox:sandbox /session /app
 
 USER sandbox
 

@@ -1,3 +1,11 @@
+/**
+ * Per-tab marker of the turn this tab is streaming (sessionStorage), used to
+ * re-attach after a reload. Writing / clearing it also tells the sidebar's
+ * "processing" indicator (lib/stream-activity.ts) that the chat started or
+ * finished a turn, so its row reacts at once instead of at the next poll.
+ */
+import { markConversationStreaming } from "@/lib/stream-activity";
+
 const PREFIX = "aion-active-stream:";
 
 export type ActiveStreamMarker = {
@@ -14,6 +22,7 @@ export function writeActiveStreamMarker(
   conversationId: string,
   ids: { assistantMessageId: string; userMessageId: string },
 ): void {
+  markConversationStreaming(conversationId, true);
   try {
     sessionStorage.setItem(
       activeStreamMarkerKey(conversationId),
@@ -41,6 +50,7 @@ export function readActiveStreamMarker(conversationId: string): ActiveStreamMark
 }
 
 export function clearActiveStreamMarker(conversationId: string): void {
+  markConversationStreaming(conversationId, false);
   try {
     sessionStorage.removeItem(activeStreamMarkerKey(conversationId));
   } catch {

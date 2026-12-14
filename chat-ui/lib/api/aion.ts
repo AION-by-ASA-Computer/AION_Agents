@@ -509,6 +509,15 @@ export type ConversationSummary = {
   thread_count?: number;
   /** Sidebar folder (`/chat-ui/folders`); null/absent = no folder ("Recent"). */
   folder_id?: string | null;
+  /**
+   * Set on a branch (fork created by editing an older message): the chat it
+   * was forked from. The sidebar nests the branch under that chat.
+   */
+  forked_from_id?: string | null;
+  /** First chat of the branch tree (`BranchNavigator` variants); null on a root chat. */
+  root_conversation_id?: string | null;
+  /** Creation time: branches are listed in fork order under their parent. */
+  created_at?: string | null;
 };
 
 /** TextQuoteSelector-style anchor of a side thread inside its source assistant message. */
@@ -587,6 +596,9 @@ export async function listChatUiConversations(
     // Chats of project workspaces live on their project page, not in the
     // sidebar (PLAN_projects.md §11).
     exclude_projects: "true",
+    // Branches are listed too, nested under the chat they were forked from
+    // (lib/sidebar/branch-tree.ts).
+    include_branches: "true",
   });
   if (opts?.folderId) params.set("folder_id", opts.folderId);
   const r = await fetch(`${apiBase()}/chat-ui/conversations?${params.toString()}`, {
@@ -813,6 +825,79 @@ export async function fetchStreamStatus(
   );
   if (!r.ok) return { active: false };
   return (await r.json()) as StreamStatusResponse;
+}
+
+/**
+ * Ids of the caller's chats with a turn running on the backend right now
+ * (`GET /chat-ui/conversations/stream-active`). Polled by the sidebar's
+ * "processing" indicator (lib/stream-activity.ts). Returns null on failure so
+ * the caller can keep its last known state instead of clearing it.
+ */
+export async function fetchActiveStreamConversations(
+  userId: string,
+  token?: string | null,
+  signal?: AbortSignal,
+): Promise<string[] | null> {
+  try {
+    const r = await fetch(`${apiBase()}/chat-ui/conversations/stream-active`, {
+      headers: baseUserHeaders(userId, token),
+      signal,
+      cache: "no-store",
+    });
+    if (!r.ok) return null;
+    const data = (await r.json()) as { conversation_ids?: unknown };
+    return Array.isArray(data.conversation_ids)
+      ? data.conversation_ids.filter((x): x is string => typeof x === "string")
+      : [];
+  } catch {
+    return null;
+  }
+}
+
+/** What the user picked in the export dialog (questions/answers are always in). */
+export type ChatExportOptions = {
+  includeReasoning: boolean;
+  includeTools: boolean;
+  /** UI language for the PDF labels (it, en, de, es, fr). */
+  lang: string;
+  /** IANA zone used to print dates, e.g. "Europe/Rome". */
+  timeZone: string;
+};
+
+/**
+ * The chat as a PDF Blob (`GET /chat-ui/conversations/{id}/export.pdf`,
+ * backend src/chat_export/). A link cannot carry the Bearer token, so the
+ * caller saves the Blob through an object URL (components/chat/ExportChatDialog).
+ * Throws on any non-2xx answer.
+ */
+export async function exportConversationPdf(
+  conversationId: string,
+  userId: string,
+  token: string | null | undefined,
+  opts: ChatExportOptions,
+  signal?: AbortSignal,
+): Promise<Blob> {
+  const q = new URLSearchParams({
+    include_reasoning: String(opts.includeReasoning),
+    include_tools: String(opts.includeTools),
+    lang: opts.lang,
+    tz: opts.timeZone,
+  });
+  const r = await fetch(
+    `${apiBase()}/chat-ui/conversations/${encodeURIComponent(conversationId)}/export.pdf?${q}`,
+    { headers: baseUserHeaders(userId, token), signal, cache: "no-store" },
+  );
+  if (r.status === 404) throw new ChatExportEmptyError();
+  if (!r.ok) throw new Error(`Export HTTP ${r.status}`);
+  return r.blob();
+}
+
+/** The chat has no saved row yet (new chat before its first message). */
+export class ChatExportEmptyError extends Error {
+  constructor() {
+    super("chat_export_empty");
+    this.name = "ChatExportEmptyError";
+  }
 }
 
 export type ConversationHistoryResult =

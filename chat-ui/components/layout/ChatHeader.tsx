@@ -1,8 +1,9 @@
 "use client";
 
-import { FolderKanban, PanelLeft, PanelRight } from "lucide-react";
+import { FileDown, FolderKanban, PanelLeft, PanelRight } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useState, useRef, useEffect } from "react";
+import { ExportChatDialog } from "@/components/chat/ExportChatDialog";
 import { CapabilitiesChip, type UsedTool } from "@/components/layout/CapabilitiesChip";
 import type { SkillStatus } from "@/components/chat/ChatWorkspace";
 import { cn } from "@/lib/cn";
@@ -15,6 +16,7 @@ export type AgentMode = "normal" | "plan" | "ask" | "debug" | "deep_research";
 export type ChatProjectRef = { slug: string; name: string };
 
 export function ChatHeader({
+  conversationId,
   dockTab,
   onToggleDock,
   isSidebarOpen,
@@ -24,6 +26,7 @@ export function ChatHeader({
   usedTools,
   skillStatuses,
   project,
+  canExport = false,
 }: {
   conversationId?: string;
   profiles?: unknown[];
@@ -48,8 +51,12 @@ export function ChatHeader({
   /** Chat of a project workspace: coloured badge linking to the project page,
    *  so the user always knows the chat lives inside that project. */
   project?: ChatProjectRef | null;
+  /** The chat has messages: shows the "Export as PDF" button. */
+  canExport?: boolean;
 }) {
   const [isEditing, setIsEditing] = useState(false);
+  /** "Export as PDF" dialog (button next to the right panel toggle). */
+  const [exportOpen, setExportOpen] = useState(false);
   const [editValue, setEditValue] = useState(title || "");
   const inputRef = useRef<HTMLInputElement>(null);
   const t = useT();
@@ -152,24 +159,47 @@ export function ChatHeader({
         </div>
       </div>
 
-      {/* Right: Dock Toggle Button */}
+      {/* Right: export PDF and dock toggle, two separate pills so they read
+          as two different actions. The export pill carries a short label
+          (hidden on narrow screens, where the icon + tooltip remain). */}
       <div className="flex items-center gap-2 sm:justify-end">
+        {conversationId && canExport ? (
+          <button
+            type="button"
+            onClick={() => setExportOpen(true)}
+            className="focus-ring inline-flex shrink-0 items-center gap-1.5 rounded-full border border-black/[0.08] dark:border-white/[0.08] bg-card/60 dark:bg-card/40 py-1.5 pl-2 pr-2 sm:pr-3 text-xs font-medium text-muted-foreground backdrop-blur-xl shadow-2xs transition-all duration-200 hover:text-foreground hover:bg-muted/60"
+            title={t("chat_export.action")}
+            aria-label={t("chat_export.action")}
+          >
+            <FileDown size={15} aria-hidden />
+            <span className="hidden sm:inline">{t("chat_export.button")}</span>
+          </button>
+        ) : null}
         {onToggleDock && (
           <div className="flex items-center rounded-full border border-black/[0.08] dark:border-white/[0.08] bg-card/60 dark:bg-card/40 p-1 backdrop-blur-xl shadow-2xs">
-            <button
-              type="button"
-              onClick={onToggleDock}
-              className={cn(
-                "focus-ring shrink-0 rounded-full p-1.5 transition-all duration-200 text-muted-foreground hover:text-foreground hover:bg-muted/60",
-                dockTab !== "none" && "bg-muted text-foreground"
-              )}
-              title={dockTab !== "none" ? t("header.toggle_dock.hide") : t("header.toggle_dock.show")}
-            >
-              <PanelRight size={15} aria-hidden />
-            </button>
+            {onToggleDock && (
+              <button
+                type="button"
+                onClick={onToggleDock}
+                className={cn(
+                  "focus-ring shrink-0 rounded-full p-1.5 transition-all duration-200 text-muted-foreground hover:text-foreground hover:bg-muted/60",
+                  dockTab !== "none" && "bg-muted text-foreground"
+                )}
+                title={dockTab !== "none" ? t("header.toggle_dock.hide") : t("header.toggle_dock.show")}
+              >
+                <PanelRight size={15} aria-hidden />
+              </button>
+            )}
           </div>
         )}
       </div>
+      {exportOpen && conversationId ? (
+        <ExportChatDialog
+          conversationId={conversationId}
+          title={title}
+          onClose={() => setExportOpen(false)}
+        />
+      ) : null}
     </header >
   );
 }

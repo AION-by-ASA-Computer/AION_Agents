@@ -391,6 +391,13 @@
     }
   },
   "sidebar": {
+    "branches_expand": "Show branches",
+    "branches_collapse": "Hide branches",
+    "branches_count": "Branches: {{count}}",
+    "nested_expand": "Show threads and branches",
+    "nested_collapse": "Hide threads and branches",
+    "nested_count": "Threads: {{threads}} · Branches: {{branches}}",
+    "branch": "Branch",
     "new_conversation": "New conversation",
     "refresh": "Refresh",
     "no_conversations": "No conversations.",
@@ -408,6 +415,7 @@
     "remove_favorite": "Unpin",
     "rename": "Rename",
     "delete": "Delete",
+    "processing": "Processing",
     "chat_options": "Chat options",
     "collapse": "Collapse sidebar",
     "expand": "Expand sidebar",
@@ -780,6 +788,21 @@
     "oauth_exchange_error": "OAuth token exchange failed",
     "admin_setup_required": "Some integrations are not available yet. Ask your administrator to configure the client ID and client secret correctly in MCP Hub."
   },
+  "chat_export": {
+    "button": "Export chat",
+    "action": "Export as PDF",
+    "title": "Export chat as PDF",
+    "subtitle": "An easy-to-read document to keep or share.",
+    "always": "Questions, answers and a closing list of uploaded and generated files are always included.",
+    "reasoning": "Include reasoning",
+    "reasoning_desc": "How the model worked its way to each answer.",
+    "tools": "Include tool calls",
+    "tools_desc": "The tools the agent used, with their input and output.",
+    "download": "Download PDF",
+    "downloading": "Creating PDF…",
+    "error": "Couldn't create the PDF. Try again in a moment.",
+    "empty": "This chat has no messages to export yet."
+  },
   "header": {
     "toggle_sidebar": {
       "hide": "Hide left panel",
@@ -819,6 +842,7 @@
       "select": "Select thinking budget"
     },
     "stream_recovery": "The agent is still working on this chat on the server. Refreshing automatically…",
+    "agent_step_label": "step {{n}}",
     "agent_status": {
       "thinking": "The agent is thinking…",
       "working": "The agent is thinking…",
@@ -950,6 +974,7 @@
       "reasoning_budget_no_answer": "The turn stopped because reasoning exceeded the {{effort}} Thinking budget (~{{max_chars}} chars / {{max_events}} chunks in the first LLM step) before a visible reply. The Reasoning block only contains internal thought (~{{reasoning_len}} chars). Try: turn off Thinking from the + menu, lower the level, send «Continue», or adjust limits in sidebar Tuning.",
       "reasoning_only_no_answer": "The model produced only internal reasoning (~{{reasoning_len}} chars) with no visible chat reply (Thinking: {{effort}}). Retry with a shorter prompt, turn off Thinking from the + menu, or ask explicitly for a final answer.",
       "tools_without_final_answer": "The agent ran {{tool_calls}} tool calls but did not write a final summary in chat.",
+      "step_limit_no_answer": "Agent step limit reached ({{llm_steps}}/{{max_agent_steps}}) after {{tool_calls}} tool calls, without a final summary. Reply «Continue» to go on or raise «Max agent steps» in Tuning and parameters.",
       "empty_final": "The turn ended with no visible reply text.",
       "persisted_no_visible_text": "The turn saved messages (e.g. tool-only) with no visible assistant text."
     },
@@ -1571,7 +1596,7 @@
     "docs_err_storage": "project storage full (max {{limit}} MB)",
     "docs_err_duplicate": "already uploaded as “{{name}}”",
     "docs_err_empty": "the file is empty",
-    "docs_err_owner": "only the owner can manage documents",
+    "docs_err_owner": "only the owner or an admin can manage documents",
     "title": "Projects",
     "subtitle": "Shared workspaces: project instructions, members and chats.",
     "new": "New project",
@@ -1579,6 +1604,13 @@
     "empty_title": "No projects",
     "empty_body": "Create a project to work with colleagues on the same topic, with shared instructions and memory.",
     "role_owner": "Owner",
+    "role_admin": "Admin",
+    "role_member": "Member",
+    "invite_role": "Role",
+    "invite_role_hint_admin": "Admins manage instructions, documents, members and memory. Only the owner can delete the project.",
+    "make_admin": "Make admin",
+    "make_member": "Make member",
+    "role_change_failed": "Could not change the role.",
     "members_count": "{{count}} members",
     "new_title": "New project",
     "new_subtitle": "A shared workspace",
@@ -1633,7 +1665,7 @@
     "soul_subtitle": "SOUL.md · the agent reads it in every chat of the project",
     "soul_tab_write": "Write",
     "soul_tab_preview": "Preview",
-    "soul_readonly": "Only the owner can edit the instructions.",
+    "soul_readonly": "Only the owner or an admin can edit the instructions.",
     "soul_saved": "All saved",
     "soul_unsaved": "Unsaved changes",
     "soul_shortcut": "Ctrl+S to save",

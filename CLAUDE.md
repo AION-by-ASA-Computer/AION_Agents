@@ -449,8 +449,9 @@ Projects are optional shared workspaces (`PLAN_projects.md`, phases in
 `PLAN_projects_phases.md`); nobody is auto-joined. Single entry point `src/projects/` (`service.py`
 projects/members/access rule, `settings.py` per-tenant limits in
 `project_settings`, `conversation.py` chat → project). Members live in
-`project_members` (`users.id`, roles `owner`/`member`; migration
-`q5n6t7l045`).
+`project_members` (`users.id`, roles `owner`/`admin`/`member`; migration
+`q5n6t7l045`). Admins (`service.is_manager` / `can_manage`) manage like the
+owner; only the owner (`can_own`) deletes or transfers the project.
 Access = super-admin OR (chat feature `projects` AND member); only existing,
 active, human users can be invited. Context documents (phase 3):
 `src/projects/documents.py` (table `project_documents`, limits of

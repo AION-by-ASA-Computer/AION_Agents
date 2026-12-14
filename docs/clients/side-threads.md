@@ -58,7 +58,7 @@ sequenceDiagram
 | Parent feed | The passage is marked with the CSS Custom Highlight API (no DOM mutation): a soft brand wash plus a solid underline, stronger on hover and for the thread open in the panel. Clicking it opens the thread. |
 | Message actions | A chip with the thread count under the source answer. It always works, even when the passage cannot be located (regenerated or edited answer). |
 | Dock panel | New dock tab `"thread"`: quote (click to scroll to and flash the passage), title, switcher between the conversation's threads, "open as chat", messages, compact composer. Full-screen sheet on mobile. |
-| Sidebar | Threads are hidden from the main list and nested under their parent (chevron + count, lazily loaded). The parent of the open thread expands automatically. |
+| Sidebar | Threads are hidden from the main list and nested under their parent (chevron + count, lazily loaded). The parent of the open thread expands automatically. Branches of the same chat (see [Chat UI](./chat-ui.md#conversation-branches-in-the-sidebar)) share the same toggle (count = threads + branches) and are listed below the threads, as full chat rows with a corner arrow; threads are small quote rows on a hairline guide. |
 | Full page `/c/{threadId}` | Breadcrumb "Thread from *parent*" with the quote; the back link `/c/{parent}?thread={id}` reopens the thread in the panel. |
 | Admin UI `/conversations` | Threads are nested under their parent (collapsible, with tree connectors and the quote). Filters keep a matching thread's parent as dimmed context; sorting uses the latest activity of the whole family. The reader shows "Thread from *parent*" (opens the parent at the source message) and thread chips under each source answer. |
 

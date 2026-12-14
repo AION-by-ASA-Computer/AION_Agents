@@ -40,6 +40,18 @@ class SseToken(_Event):
     content: str
 
 
+class SseLlmStep(_Event):
+    """Start of agent step ``step`` (one LLM call of the agent loop, 1-based).
+
+    Reasoning, text and tool calls that follow belong to this step until the
+    next ``llm_step``. chat-ui shows it as a small "step N" label in the full
+    tools view; the persisted timeline stores it as ``llmStep`` on segments.
+    """
+
+    type: Literal["llm_step"]
+    step: int
+
+
 class SseReasoning(_Event):
     type: Literal["reasoning"]
     reasoning: str
@@ -343,6 +355,7 @@ ChatStreamEvent = Annotated[
     Union[
         SseTurnStarted,
         SseToken,
+        SseLlmStep,
         SseReasoning,
         SseStreamEnd,
         SseTurnStatus,

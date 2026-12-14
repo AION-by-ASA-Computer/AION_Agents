@@ -6,13 +6,16 @@ Every route needs the ``projects`` chat feature (``require_chat_feature``,
 - members read the project, its ``SOUL.md``, the members, the context
   documents (list + download) and **their own** chats of the project
   (chats stay private, D3);
-- only the owner edits name / description / ``SOUL.md``, uploads, retries
-  and deletes documents (phase 3), invites and
-  removes members, transfers the ownership and deletes the project (D1, D4);
+- the owner and the project admins (role ``admin``) edit name / description /
+  ``SOUL.md``, upload, retry and delete documents (phase 3), invite members
+  (as ``member`` or ``admin``), change their role and remove them (D1, D4);
+- only the owner transfers the ownership and deletes the project;
 - a member can leave the project; the owner must transfer it first.
 
 A project the caller cannot enter answers ``404`` (its existence is not
-revealed); an owner-only action by a member answers ``403 project_owner_only``.
+revealed); a managers-only action by a member answers ``403
+project_owner_only``, an owner-only one by an admin ``403
+project_owner_required``.
 Projects are addressed by their immutable slug, as in the chat-ui URLs
 (``/projects/<slug>``). Logic lives in ``src/projects/``.
 """
@@ -24,7 +27,7 @@ import logging
 import os
 import re
 import uuid
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
@@ -72,6 +75,14 @@ class SoulBody(BaseModel):
 
 class MemberAdd(BaseModel):
     user_id: str = Field(..., min_length=1, max_length=64)
+    # Role in the project: ``member`` (default) or ``admin`` (co-manager).
+    role: Literal["member", "admin"] = "member"
+
+
+class MemberRole(BaseModel):
+    """Body of the role change: promote to ``admin`` or demote to ``member``."""
+
+    role: Literal["member", "admin"]
 
 
 class OwnerTransfer(BaseModel):
@@ -110,6 +121,8 @@ def _error(exc: service.ProjectError) -> HTTPException:
         "project_members_limit": 409,
         "project_exists": 409,
         "invalid_name": 422,
+        "invalid_role": 422,
+        "member_not_found": 404,
     }.get(exc.code, 400)
     return HTTPException(status, detail={"code": exc.code, **exc.details})
 
@@ -127,10 +140,19 @@ async def _enter(slug: str, principal: Principal) -> Project:
 
 
 async def _manage(slug: str, principal: Principal) -> Project:
-    """The project if the caller may manage it (owner / super-admin)."""
+    """The project if the caller may manage it (owner / admin / super-admin)."""
     project = await _enter(slug, principal)
     if not await service.can_manage(principal, project):
         raise HTTPException(403, detail={"code": "project_owner_only"})
+    return project
+
+
+async def _own(slug: str, principal: Principal) -> Project:
+    """The project if the caller owns it (owner / super-admin): deleting it
+    and transferring it are not open to project admins."""
+    project = await _manage(slug, principal)
+    if not await service.can_own(principal, project):
+        raise HTTPException(403, detail={"code": "project_owner_required"})
     return project
 
 
@@ -153,6 +175,7 @@ async def _project_out(project: Project, principal: Principal) -> Dict[str, Any]
             or 0
         )
     is_owner = await service.is_owner(principal, project)
+    is_admin = not is_owner and await service.is_manager(principal, project)
     return {
         "id": project.id,
         "slug": project.slug,
@@ -167,8 +190,10 @@ async def _project_out(project: Project, principal: Principal) -> Dict[str, Any]
             if owner
             else None
         ),
-        "role": "owner" if is_owner else "member",
+        "role": "owner" if is_owner else ("admin" if is_admin else "member"),
         "can_manage": await service.can_manage(principal, project),
+        # Delete / transfer the project: owner or super-admin, not admins.
+        "can_own": await service.can_own(principal, project),
         "members_count": members,
         "has_soul": bool(read_soul(project.slug).strip()),
         "documents_count": (await documents.usage(project.id))[0],
@@ -218,7 +243,8 @@ def _soul_excerpt(slug: str) -> Optional[str]:
 async def list_projects(
     auth: ChatAuthIdentity = Depends(require_chat_feature(FEATURE)),
 ) -> List[Dict[str, Any]]:
-    """Projects the caller owns or is a member of (all for super-admins).
+    """Projects the caller owns or is a member of (super-admins included:
+    the full tenant list is only in the admin panel).
 
     Each project carries ``last_activity_at``: the later of the project's own
     ``updated_at`` and the caller's most recent chat in it. chat-ui sorts by
@@ -354,9 +380,10 @@ async def delete_project(
     slug: str,
     auth: ChatAuthIdentity = Depends(require_chat_feature(FEATURE)),
 ) -> Dict[str, Any]:
-    """Delete the project and everything it owns, members' chats included (A5)."""
+    """Delete the project and everything it owns, members' chats included (A5).
+    Owner only (project admins cannot)."""
     principal = await _principal(auth)
-    project = await _manage(slug, principal)
+    project = await _own(slug, principal)
     await service.delete_project(project.id)
     return {"ok": True, "slug": slug}
 
@@ -589,15 +616,33 @@ async def add_member(
     body: MemberAdd,
     auth: ChatAuthIdentity = Depends(require_chat_feature(FEATURE)),
 ) -> Dict[str, Any]:
-    """Invite an existing user (immediately a member, D6)."""
+    """Invite an existing user (immediately a member, D6) as ``member`` or
+    ``admin``. Owner and project admins may invite with either role."""
     principal = await _principal(auth)
     project = await _manage(slug, principal)
     if not await _user_can_join(body.user_id, project.tenant_id):
         raise HTTPException(400, detail={"code": "user_without_projects_permission"})
     try:
         return await service.add_member(
-            project.id, body.user_id, added_by=principal.user_row_id
+            project.id, body.user_id, role=body.role, added_by=principal.user_row_id
         )
+    except service.ProjectError as exc:
+        raise _error(exc) from exc
+
+
+@router.patch("/{slug}/members/{user_id}")
+async def set_member_role(
+    slug: str,
+    user_id: str,
+    body: MemberRole,
+    auth: ChatAuthIdentity = Depends(require_chat_feature(FEATURE)),
+) -> Dict[str, Any]:
+    """Promote a member to project admin or demote an admin (owner and
+    admins). The owner's role is changed only by transferring the project."""
+    principal = await _principal(auth)
+    project = await _manage(slug, principal)
+    try:
+        return await service.set_member_role(project.id, user_id, body.role)
     except service.ProjectError as exc:
         raise _error(exc) from exc
 
@@ -629,9 +674,10 @@ async def transfer_owner(
     body: OwnerTransfer,
     auth: ChatAuthIdentity = Depends(require_chat_feature(FEATURE)),
 ) -> Dict[str, Any]:
-    """Give the project to another user; the previous owner stays a member."""
+    """Give the project to another user (owner only); the previous owner
+    stays as admin."""
     principal = await _principal(auth)
-    project = await _manage(slug, principal)
+    project = await _own(slug, principal)
     if not await _user_can_join(body.user_id, project.tenant_id):
         raise HTTPException(400, detail={"code": "user_without_projects_permission"})
     try:
@@ -701,6 +747,9 @@ async def list_conversations(
                 "message_count": c.message_count,
                 "created_at": c.created_at,
                 "updated_at": c.updated_at,
+                # Branch of a project chat (fork on message edit): the project
+                # page nests it under the chat it was forked from.
+                "forked_from_id": c.forked_from_id,
                 "source": meta.get("source"),
                 "cron_job_name": meta.get("cron_job_name"),
             }

@@ -1172,7 +1172,8 @@ async def _memory_forget_allowed(
     ``project_slug`` is the workspace project of the chat
     (``conversations.project_id``). Classic chat: yes, the user manages
     their personal memory as before. Project chat: only for the project
-    owner (``src.projects.service.can_edit_project_memory``). Fails closed
+    owner or a project admin
+    (``src.projects.service.can_edit_project_memory``). Fails closed
     (no tool) if the check itself fails.
     """
     from src.memory.mnemos.scope import usable_project_slug
@@ -1301,7 +1302,9 @@ async def get_agent(
         _wp = await _get_project(slug=workspace_slug, tenant_id=tenant_id)
         if _wp is not None:
             project_prompt, project_prompt_sig = build_project_prompt(
-                _wp.name or _wp.display_name,
+                # ``display_name`` was dropped in phase 6 (w1t2z3r051): the
+                # slug is the fallback for rows whose name is still empty.
+                _wp.name or _wp.slug,
                 _wp.slug,
                 await _list_project_docs(_wp.id),
             )
@@ -2049,6 +2052,17 @@ async def _finish_get_agent_build(
 
         original_generator_run = chat_generator.run
 
+        def _llm_call_marker(tools: Any) -> Dict[str, Any]:
+            """Queue marker of an LLM call; ``agent_step`` numbers the steps of
+            the agent loop (calls with tools) for the chat-ui "step N" label."""
+            from src.runtime.max_steps_guard import next_agent_step
+
+            marker: Dict[str, Any] = {"type": "llm_call"}
+            step = next_agent_step(tools)
+            if step:
+                marker["agent_step"] = step
+            return marker
+
         @functools.wraps(original_generator_run)
         def telemetry_wrapped_run(*args, **kwargs):
             from src.runtime.turn_compaction import (
@@ -2064,7 +2078,7 @@ async def _finish_get_agent_build(
                     if loop and queue:
                         sync_live_turn_messages(str(rt.get("session_id") or "") or None)
                         loop.call_soon_threadsafe(
-                            queue.put_nowait, {"type": "llm_call"}
+                            queue.put_nowait, _llm_call_marker(kwargs.get("tools"))
                         )
                 except Exception:
                     pass
@@ -2092,7 +2106,8 @@ async def _finish_get_agent_build(
                                 str(rt.get("session_id") or "") or None
                             )
                             loop.call_soon_threadsafe(
-                                queue.put_nowait, {"type": "llm_call"}
+                                queue.put_nowait,
+                                _llm_call_marker(kwargs.get("tools")),
                             )
                     except Exception:
                         pass

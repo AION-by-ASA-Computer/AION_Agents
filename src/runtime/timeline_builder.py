@@ -44,6 +44,21 @@ class TimelineBuilder:
         # Sub-agent progress keyed by the parent ``delegate_to_agent`` tool
         # call id; attached to that tool segment as ``subagent``.
         self._subagents: Dict[str, Dict[str, Any]] = {}
+        # Agent step in progress (``llm_step`` SSE event, 1-based). Reasoning,
+        # text and tool segments record it as ``llmStep`` for the "step N"
+        # label of chat-ui's full tools view; None before the first step.
+        self._llm_step: Optional[int] = None
+
+    def _stamp(self, seg: Dict[str, Any]) -> Dict[str, Any]:
+        """Return ``seg`` with the current agent step, when one is known."""
+        if self._llm_step is not None and "llmStep" not in seg:
+            return {**seg, "llmStep": self._llm_step}
+        return seg
+
+    def _same_step(self, seg: Dict[str, Any]) -> bool:
+        """True when ``seg`` belongs to the step in progress (text and
+        reasoning of different steps are never merged into one segment)."""
+        return seg.get("llmStep") == self._llm_step
 
     def apply_chunk(self, chunk: Dict[str, Any]) -> None:
         ctype = str(chunk.get("type") or "")
@@ -59,6 +74,13 @@ class TimelineBuilder:
             self._plan_capture_active = self._plan_capture_phase != "none"
             if filtered:
                 self._append_text(filtered)
+            return
+
+        if ctype == "llm_step":
+            try:
+                self._llm_step = int(chunk.get("step"))
+            except (TypeError, ValueError):
+                pass
             return
 
         if ctype == "reasoning":
@@ -402,31 +424,43 @@ class TimelineBuilder:
     def _append_reasoning(self, piece: str) -> None:
         if not piece:
             return
-        if self.segments and self.segments[-1].get("kind") == "reasoning":
+        if (
+            self.segments
+            and self.segments[-1].get("kind") == "reasoning"
+            and self._same_step(self.segments[-1])
+        ):
             last = self.segments[-1]
             self.segments[-1] = {**last, "content": (last.get("content") or "") + piece}
             return
         self.segments.append(
-            {
-                "kind": "reasoning",
-                "id": _seg_id("reasoning", len(self.segments)),
-                "content": piece,
-            }
+            self._stamp(
+                {
+                    "kind": "reasoning",
+                    "id": _seg_id("reasoning", len(self.segments)),
+                    "content": piece,
+                }
+            )
         )
 
     def _append_text(self, piece: str) -> None:
         if not piece:
             return
-        if self.segments and self.segments[-1].get("kind") == "text":
+        if (
+            self.segments
+            and self.segments[-1].get("kind") == "text"
+            and self._same_step(self.segments[-1])
+        ):
             last = self.segments[-1]
             self.segments[-1] = {**last, "content": (last.get("content") or "") + piece}
             return
         self.segments.append(
-            {
-                "kind": "text",
-                "id": _seg_id("text", len(self.segments)),
-                "content": piece,
-            }
+            self._stamp(
+                {
+                    "kind": "text",
+                    "id": _seg_id("text", len(self.segments)),
+                    "content": piece,
+                }
+            )
         )
 
     def _apply_subagent_event(self, ev: Dict[str, Any]) -> None:
@@ -555,9 +589,14 @@ class TimelineBuilder:
             -1,
         )
         if idx >= 0:
+            # tool_end / tool_error rebuild the segment: keep the step of the
+            # call that started it.
+            prev_step = self.segments[idx].get("llmStep")
+            if prev_step is not None and "llmStep" not in seg:
+                seg = {**seg, "llmStep": prev_step}
             self.segments[idx] = seg
         else:
-            self.segments.append(seg)
+            self.segments.append(self._stamp(seg))
 
     def _resolve_tool_id(self, ev: Dict[str, Any], name: str) -> str:
         eid = str(ev.get("id") or "").strip()

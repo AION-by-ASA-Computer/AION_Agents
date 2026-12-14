@@ -8,7 +8,9 @@ description: Shared workspaces in chat-ui where colleagues chat with common inst
 
 A **project** is a workspace shared with colleagues. The person who creates
 it is its **owner**: they write the project instructions and invite other
-users. Every member opens their own chats inside the project. Those chats
+users, as plain **members** or as **admins**. Admins help the owner run the
+project: they have the same rights, except deleting the project and handing
+it over. Every member opens their own chats inside the project. Those chats
 follow the project instructions and share the project memory, while the
 conversations themselves stay private to each member. This page explains how
 projects work for users and how they are built, for developers.
@@ -22,15 +24,19 @@ permission lets a user create projects and take part in the ones they are
 invited to. Without it, chat-ui hides the **Progetti** button and the API
 answers `403 feature_not_allowed`.
 
-| Action | Owner | Member |
-|---|---|---|
-| See the project, its instructions and members | ✅ | ✅ |
-| Open chats in the project | ✅ | ✅ |
-| See other members' chats | ❌ | ❌ |
-| Edit name, description and instructions | ✅ | ❌ |
-| Invite and remove members | ✅ | ❌ |
-| Leave the project | ❌ (transfer it first) | ✅ |
-| Delete the project | ✅ | ❌ |
+| Action | Owner | Admin | Member |
+|---|---|---|---|
+| See the project, its instructions and members | ✅ | ✅ | ✅ |
+| Open chats in the project | ✅ | ✅ | ✅ |
+| See other members' chats | ❌ | ❌ | ❌ |
+| Edit name, description, instructions and documents | ✅ | ✅ | ❌ |
+| Invite and remove members, make them admin or member | ✅ | ✅ | ❌ |
+| Leave the project | ❌ (transfer it first) | ✅ | ✅ |
+| Transfer the ownership, delete the project | ✅ | ❌ | ❌ |
+
+A project has one owner and any number of admins. The owner's role never
+changes from the members list: transferring the ownership makes another user
+the owner, and the previous owner stays as admin.
 
 Only existing, active users who also hold the **Progetti** permission can be
 invited. Service accounts cannot join a project.
@@ -49,18 +55,21 @@ invited. Service accounts cannot join a project.
    by default on wide screens; the panel button in the header (or its **X**)
    shows and hides it.
 4. In **Documenti**, drop files on the upload area or click it to choose
-   them (owner only). The uploaded documents are listed below, with a spinner
+   them (owner and admins). The uploaded documents are listed below, with a spinner
    while they are being analysed. Every chat of the project can read them:
    see [Project documents](#project-documents).
 5. In **Istruzioni**, read how the agent should answer in this project
-   (tone, format, topics). The owner clicks **Modifica**: the editor opens
+   (tone, format, topics). The owner (or an admin) clicks **Modifica**: the editor opens
    full size, with a **Scrivi** tab (Markdown) and an **Anteprima** tab
    that shows it formatted (headings, lists, line breaks);
    `Ctrl+S` saves. Members only read. The instructions are the project's
    `SOUL.md`.
-6. In **Membri**, the owner clicks **Invita**: search, tick one or more
-   colleagues (or **Seleziona tutti**) and click **Aggiungi**. Members can
-   leave the project from the same tab.
+6. In **Membri**, the owner or an admin clicks **Invita**: search, tick one
+   or more colleagues (or **Seleziona tutti**), choose the **Ruolo**
+   (**Membro** or **Admin**) and click **Aggiungi**. Next to each member, the
+   shield button makes them admin or member again, and the remove button
+   takes them out of the project. Members can leave the project from the same
+   tab.
 7. In **Automazioni**, click **Nuova** to schedule a recurring prompt that
    runs inside the project: see [Project automations](#project-automations).
 8. Write in the box at the top of the project page and press Enter
@@ -182,7 +191,7 @@ personal. Each note records its **author** (the member whose turn or request
 wrote it) and the **agent** that wrote it; notes written before this
 change have neither.
 
-| Action on project notes | Owner | Member |
+| Action on project notes | Owner and admins | Member |
 |---|---|---|
 | Read and search | ✅ | ✅ |
 | Correct a note (the corrected text replaces the old note) | ✅ | ✅ |
@@ -248,9 +257,9 @@ your automations of that project.
 
 ## Project settings
 
-The owner changes name and description from the gear button
+The owner and the admins change name and description from the gear button
 (**Impostazioni del progetto**). Deleting a project, in the danger zone of the
-same dialog, deletes its instructions, documents, memory and the chats of every member,
+same dialog (shown to the owner only), deletes its instructions, documents, memory and the chats of every member,
 after typing the project name. This cannot be undone.
 
 ## Administration
@@ -258,8 +267,8 @@ after typing the project name. This cannot be undone.
 The admin page **Progetti** (admin permission `projects`, see
 [Admin UI](./admin-ui.md)) supervises every project of the tenant, whatever
 its members: owner, members, documents, storage, chats and last activity. From
-the detail an admin renames a project, adds or removes members, transfers the
-ownership, deletes notes of the project memory (hard delete, moderation) and
+the detail an admin renames a project, adds members (as member or project
+admin), changes their role or removes them, transfers the ownership, deletes notes of the project memory (hard delete, moderation) and
 deletes the whole project. The **Impostazioni** tab holds the
 [limits](#limits).
 
@@ -273,7 +282,7 @@ starts with no project. Projects are not available on Telegram.
 | What | Where |
 |---|---|
 | Project | `projects` table (`owner_user_id`, immutable `slug`) |
-| Members | `project_members` table (`users.id`, role `owner` / `member`) |
+| Members | `project_members` table (`users.id`, role `owner` / `admin` / `member`; no migration, the column is free text) |
 | Chats | `conversations.project_id`, set when the chat is created and never changed |
 | Instructions | `data/projects/<slug>/context/SOUL.md` |
 | Documents | `project_documents` table; files in `data/projects/<slug>/context/docs/`, text in `context/derived/docs/<doc>/pages/pNNNN.txt` |
@@ -362,17 +371,20 @@ project.
 ## API
 
 All routes are under `/v1/projects` and need the `projects` chat feature.
-A project the caller cannot enter answers `404` (`project_not_found`), and an
-owner-only action attempted by a member answers `403 project_owner_only`
-(`403 project_memory_owner_only` for the memory routes).
+A project the caller cannot enter answers `404` (`project_not_found`). An
+action for the managers (owner and admins) attempted by a member answers
+`403 project_owner_only` (`403 project_memory_owner_only` for the memory
+routes); deleting or transferring the project as an admin answers
+`403 project_owner_required`. In the table, **owner** means the owner and the
+project admins unless it says **owner only**.
 
 | Method and path | Who | What |
 |---|---|---|
 | `GET /v1/projects` | user | Projects the caller owns or belongs to, with `last_activity_at` (the caller's latest chat in the project, or the project's update) |
 | `POST /v1/projects` | user | Create (`name`, `description`); the caller becomes owner |
-| `GET /v1/projects/{slug}` | member | Detail with the caller's `role` and `can_manage` |
+| `GET /v1/projects/{slug}` | member | Detail with the caller's `role` (`owner`, `admin`, `member`), `can_manage` and `can_own` (may delete / transfer) |
 | `PATCH /v1/projects/{slug}` | owner | Rename / describe |
-| `DELETE /v1/projects/{slug}` | owner | Delete the project and everything it owns |
+| `DELETE /v1/projects/{slug}` | owner only | Delete the project and everything it owns |
 | `GET` / `PUT /v1/projects/{slug}/soul` | member reads, owner writes | Instructions (`422 project_soul_too_long` over the limit) |
 | `GET /v1/projects/{slug}/documents` | member | Documents with state, plus `usage` and `limits` |
 | `POST /v1/projects/{slug}/documents` | owner | Upload one file (multipart `file`); answers `status: processing` |
@@ -381,9 +393,10 @@ owner-only action attempted by a member answers `403 project_owner_only`
 | `DELETE /v1/projects/{slug}/documents/{id}` | owner | Delete the file and its text |
 | `GET /v1/projects/{slug}/members` | member | Members |
 | `GET /v1/projects/{slug}/invitable-users` | owner | Users that can be invited |
-| `POST /v1/projects/{slug}/members` | owner | Invite (`user_id`) |
+| `POST /v1/projects/{slug}/members` | owner | Invite (`user_id`, `role`: `member` default or `admin`; `422 invalid_role` otherwise) |
+| `PATCH /v1/projects/{slug}/members/{user_id}` | owner | Change the role (`role`: `admin` or `member`); `400 cannot_change_owner_role` for the owner, `404 member_not_found` |
 | `DELETE /v1/projects/{slug}/members/{user_id}` | owner, or the member to leave | Remove |
-| `POST /v1/projects/{slug}/owner` | owner | Transfer the ownership (`user_id`) |
+| `POST /v1/projects/{slug}/owner` | owner only | Transfer the ownership (`user_id`); the previous owner stays as admin |
 | `GET /v1/projects/{slug}/memory` | member | Project memory counters, plus `can_edit` (the caller may add / delete notes) |
 | `GET /v1/projects/{slug}/memory/notes` | member | Notes, newest first (`status=active` default or `all` to include superseded notes, `category`, `limit`, `offset`); each note has `author`, `author_name`, `source_profile` |
 | `GET /v1/projects/{slug}/memory/notes/search?q=` | member | Full-text and semantic search in the notes |

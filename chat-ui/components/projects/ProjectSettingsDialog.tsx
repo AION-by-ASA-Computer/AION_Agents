@@ -10,7 +10,9 @@
  *   memory and every member's chats, so it opens a second confirmation where
  *   the owner types the project name (`DELETE /v1/projects/<slug>`).
  *
- * The backend re-checks ownership (`403 project_owner_only`).
+ * The danger zone is shown only to the owner / super-admin (`project.can_own`):
+ * project admins edit the details but cannot delete the project. The backend
+ * re-checks it (`403 project_owner_only` / `project_owner_required`).
  */
 
 import { useState } from "react";
@@ -179,7 +181,9 @@ export function ProjectSettingsDialog({
           {error ? <p className="text-xs text-destructive">{error}</p> : null}
         </div>
 
-        {/* Danger zone: kept apart from the details, deletion needs a second confirmation. */}
+        {/* Danger zone: kept apart from the details, deletion needs a second
+            confirmation; owner only (admins manage but cannot delete). */}
+        {project.can_own ? (
         <section className="rounded-2xl border border-destructive/30 bg-destructive/5 p-4">
           <h3 className="flex items-center gap-2 text-sm font-semibold text-destructive">
             <AlertTriangle className="h-4 w-4" aria-hidden />
@@ -193,6 +197,7 @@ export function ProjectSettingsDialog({
             </button>
           </div>
         </section>
+        ) : null}
       </div>
     </ModalShell>
   );

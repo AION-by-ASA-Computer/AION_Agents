@@ -10,8 +10,10 @@ import {
   Check,
   ChevronRight,
   Clock,
+  CornerDownRight,
   UserRound,
   Edit3,
+  FileDown,
   Folder,
   FolderMinus,
   FolderOpen,
@@ -54,11 +56,14 @@ import {
 import { useCollapsedSections, type SidebarSectionId } from "@/lib/shell/use-collapsed-sections";
 import { cn } from "@/lib/cn";
 import { ChatBrand } from "../brand/ChatBrand";
+import { ExportChatDialog } from "../chat/ExportChatDialog";
 import { TelegramIcon } from "../brand/TelegramIcon";
 import { WhatsAppIcon } from "../brand/WhatsAppIcon";
 import { SidebarProfileMenu } from "./SidebarProfileMenu";
 import { useStoredToken } from "@/lib/auth/use-stored-auth";
+import { buildBranchTree, type BranchTree } from "@/lib/sidebar/branch-tree";
 import { useCurrentUser } from "@/lib/auth/current-user";
+import { useConversationStreaming } from "@/lib/stream-activity";
 import { useT } from "@/lib/i18n/use-t";
 import { randomUUID } from "@/lib/uuid";
 
@@ -260,26 +265,29 @@ export function ThreadSidebar({
     [query],
   );
   const filteredItems = useMemo(() => allConversations.filter(matches), [allConversations, matches]);
+  // Branches (forks on message edit) are drawn under the chat they come from,
+  // in whatever section that chat is; only orphans stay top-level.
+  const branchTree = useMemo(() => buildBranchTree(filteredItems), [filteredItems]);
 
   // Favorites win over folders: a favorite chat is listed only under Favorites
   // (its folder still counts it), the same way it is not repeated in "Chat".
   const favoritedItems = useMemo(
-    () => filteredItems.filter(isFavorite),
-    [filteredItems],
+    () => filteredItems.filter((c) => isFavorite(c) && !branchTree.isNested(c)),
+    [filteredItems, branchTree],
   );
   const normalItems = useMemo(
-    () => filteredItems.filter((c) => !isFavorite(c) && folderOf(c) === null),
-    [filteredItems, folderOf],
+    () => filteredItems.filter((c) => !isFavorite(c) && folderOf(c) === null && !branchTree.isNested(c)),
+    [filteredItems, folderOf, branchTree],
   );
   const itemsByFolder = useMemo(() => {
     const map = new Map<string, ConversationSummary[]>();
     for (const c of filteredItems) {
       const fid = folderOf(c);
-      if (!fid || isFavorite(c)) continue;
+      if (!fid || isFavorite(c) || branchTree.isNested(c)) continue;
       map.set(fid, [...(map.get(fid) ?? []), c]);
     }
     return map;
-  }, [filteredItems, folderOf]);
+  }, [filteredItems, folderOf, branchTree]);
   // While searching, show only folders whose name or loaded chats match, opened.
   const visibleFolders = useMemo(
     () =>
@@ -319,22 +327,40 @@ export function ThreadSidebar({
     },
   });
 
-  const renderRow = (c: ConversationSummary, favorite: boolean, ctx: RowFolderCtx = rowFolderCtx(c)) => (
-    <ConversationRow
-      key={c.id}
-      conv={c}
-      currentId={currentId}
-      isFavorite={favorite}
-      onSelectConversation={onSelectConversation}
-      onDeleteConversation={onDeleteConversation}
-      onRenameConversation={onRenameConversation}
-      onToggleFavorite={onToggleFavorite}
-      onRefresh={onRefresh}
-      userId={userId}
-      autoExpand={c.id === activeParentId}
-      folderCtx={ctx}
-    />
-  );
+  /**
+   * One chat row with its branches nested below it (recursively: a branch can
+   * be forked again). Nested branches follow their parent: no folder menu or
+   * drag, no pin. `tree` is the branch tree of the list being drawn (the
+   * project tree passes its own).
+   */
+  const renderRow: RenderRow = (c, favorite, ctx = rowFolderCtx(c), tree = branchTree) => {
+    const branches = tree.branchesOf(c.id);
+    return (
+      <ConversationRow
+        key={c.id}
+        conv={c}
+        currentId={currentId}
+        isFavorite={favorite}
+        onSelectConversation={onSelectConversation}
+        onDeleteConversation={onDeleteConversation}
+        onRenameConversation={onRenameConversation}
+        onToggleFavorite={onToggleFavorite}
+        onRefresh={onRefresh}
+        userId={userId}
+        // Open on its own when it holds the open chat: parent of the open
+        // thread, or the open chat (or its thread's parent) is one of its branches.
+        autoExpand={c.id === activeParentId || tree.holds(c.id, [currentId, activeParentId])}
+        folderCtx={ctx}
+        nestedBranch={tree.isNested(c)}
+        branchCount={branches.length}
+        branches={
+          branches.length > 0
+            ? branches.map((b) => renderRow(b, false, null, tree))
+            : undefined
+        }
+      />
+    );
+  };
 
   /** Opens chat `id` (new or existing) the way the sidebar opens chats. */
   const openChat = (id: string) => {
@@ -1025,7 +1051,7 @@ function SidebarProjectRow({
   currentId: string;
   dropTarget: string | undefined;
   setDropTarget: (v: string | undefined) => void;
-  renderRow: (c: ConversationSummary, favorite: boolean, ctx?: RowFolderCtx) => React.ReactNode;
+  renderRow: RenderRow;
   /** Opens a chat in the main view (used by "+" after creating the chat). */
   onOpenChat: (id: string) => void;
 }) {
@@ -1169,7 +1195,7 @@ export function ProjectTreeBody({
   matches: (c: ConversationSummary) => boolean;
   dropTarget: string | undefined;
   setDropTarget: (v: string | undefined) => void;
-  renderRow: (c: ConversationSummary, favorite: boolean, ctx?: RowFolderCtx) => React.ReactNode;
+  renderRow: RenderRow;
   /** Inline "new folder" field open (driven by the caller's "+ cartella" button). */
   creating: boolean;
   onCreatingChange: (v: boolean) => void;
@@ -1198,9 +1224,12 @@ export function ProjectTreeBody({
   }, [draggingId]);
 
   const chats = (data?.chats ?? []).filter(matches);
+  // Branches of project chats are drawn under the chat they come from.
+  const tree = buildBranchTree(chats);
+  const topLevel = chats.filter((c) => !tree.isNested(c));
   const folderIds = new Set((data?.folders ?? []).map((f) => f.id));
-  const loose = chats.filter((c) => !c.folder_id || !folderIds.has(c.folder_id));
-  const byFolder = (fid: string) => chats.filter((c) => c.folder_id === fid);
+  const loose = topLevel.filter((c) => !c.folder_id || !folderIds.has(c.folder_id));
+  const byFolder = (fid: string) => topLevel.filter((c) => c.folder_id === fid);
   const visibleFolders = (data?.folders ?? []).filter(
     (f) => !query || f.name.toLowerCase().includes(query) || byFolder(f.id).length > 0,
   );
@@ -1269,7 +1298,7 @@ export function ProjectTreeBody({
               }
               dropProps={dropZoneProps(f.id, mime, setDropTarget, (id) => move(id, f.id))}
             >
-              {byFolder(f.id).map((c) => renderRow(c, false, ctxFor(c)))}
+              {byFolder(f.id).map((c) => renderRow(c, false, ctxFor(c), tree))}
             </FolderRow>
           ))}
           {draggingFiled ? (
@@ -1277,7 +1306,7 @@ export function ProjectTreeBody({
               {t("sidebar.folders.drop_here")}
             </p>
           ) : null}
-          {loose.map((c) => renderRow(c, false, ctxFor(c)))}
+          {loose.map((c) => renderRow(c, false, ctxFor(c), tree))}
           {chats.length === 0 && visibleFolders.length === 0 && !creating ? (
             <p className="px-2 py-1 text-[11px] text-muted-foreground">{t("sidebar.project_no_chats")}</p>
           ) : null}
@@ -1296,8 +1325,27 @@ type ConversationRowProps = {
   onRenameConversation?: (id: string, newTitle: string) => void;
   onToggleFavorite?: (id: string, isFav: boolean) => void;
   onRefresh: () => void;
-  folderCtx?: RowFolderCtx;
+  /** Folder menu + drag source; absent (or null) on rows that follow a parent. */
+  folderCtx?: RowFolderCtx | null;
+  /**
+   * Branch drawn under the chat it was forked from: follows its parent (no
+   * pin). The corner arrow is shown on every branch (`conv.forked_from_id`).
+   */
+  nestedBranch?: boolean;
 };
+
+/**
+ * Draws one chat row of a list, with its branches nested below.
+ *
+ * @param ctx folder context of the row (`null` = none: nested branches).
+ * @param tree branch tree of the list being drawn (`lib/sidebar/branch-tree.ts`).
+ */
+export type RenderRow = (
+  c: ConversationSummary,
+  favorite: boolean,
+  ctx?: RowFolderCtx | null,
+  tree?: BranchTree,
+) => React.ReactNode;
 
 /**
  * Inline text field used to create or rename a folder.
@@ -1579,49 +1627,84 @@ function FolderRow({
   );
 }
 
-/** A conversation row plus its side threads, lazily loaded and nested under a hairline guide. */
 /**
- * One chat row (title, side-thread toggle, "⋯" menu with rename, folder,
- * favorite and delete). Exported for the project page chat tree.
+ * One chat row (title, dropdown toggle, "⋯" menu with rename, folder,
+ * favorite and delete), then everything that hangs from the chat, opened and
+ * closed together by one dropdown toggle (count = threads + branches):
+ *
+ * - its side threads, lazily loaded, small quote rows under a hairline guide;
+ * - its branches (forks on message edit), full chat rows with a corner arrow.
+ *
+ * The dropdown opens on its own while it holds the open chat (`autoExpand`).
+ * Exported for the project page chat tree.
  */
 export function ConversationRow({
   userId,
   autoExpand = false,
+  branches,
+  branchCount = 0,
   ...props
-}: ConversationRowProps & { userId: string; autoExpand?: boolean }) {
+}: ConversationRowProps & {
+  userId: string;
+  /** Open the dropdown by default: it holds the open chat (thread or branch). */
+  autoExpand?: boolean;
+  /** Rendered branch rows (`renderRow` recursion), drawn below the threads. */
+  branches?: React.ReactNode;
+  /** Number of direct branches (rows in `branches`), for the toggle count. */
+  branchCount?: number;
+}) {
   const t = useT();
   const token = useStoredToken();
   const { conv, currentId, onSelectConversation } = props;
-  const count = conv.thread_count ?? 0;
-  // null = follow `autoExpand` (parent of the open thread); a click pins the user's choice.
-  const [expandedChoice, setExpanded] = useState<boolean | null>(null);
-  const expanded = expandedChoice ?? autoExpand;
+  // True while this chat runs a turn (here, in another tab or from a channel).
+  const processing = useConversationStreaming(conv.id, userId, token);
+  const threadCount = conv.thread_count ?? 0;
+  const total = threadCount + branchCount;
+  // A click pins the user's choice, but only for the `autoExpand` value it was
+  // made against: when the open chat moves in (e.g. a new branch was just
+  // forked) or out, the row follows `autoExpand` again.
+  const [choice, setChoice] = useState<{ open: boolean; auto: boolean } | null>(null);
+  const expanded = choice && choice.auto === autoExpand ? choice.open : autoExpand;
   const [children, setChildren] = useState<SideThreadSummary[] | null>(null);
 
   // (Re)load when opened and whenever the parent's thread count or activity changes.
   useEffect(() => {
-    if (!expanded || count === 0) return;
+    if (!expanded || threadCount === 0) return;
     const ac = new AbortController();
     void listSideThreads(conv.id, userId, token, ac.signal).then((rows) => {
       if (!ac.signal.aborted) setChildren(rows);
     });
     return () => ac.abort();
-  }, [expanded, count, conv.id, conv.updated_at, userId, token]);
+  }, [expanded, threadCount, conv.id, conv.updated_at, userId, token]);
+
+  // Labels name only what the dropdown holds (threads, branches or both).
+  const toggleLabel =
+    branchCount === 0
+      ? t(expanded ? "sideThread.sidebar.collapse" : "sideThread.sidebar.expand")
+      : threadCount === 0
+        ? t(expanded ? "sidebar.branches_collapse" : "sidebar.branches_expand")
+        : t(expanded ? "sidebar.nested_collapse" : "sidebar.nested_expand");
+  const toggleTitle =
+    branchCount === 0
+      ? t("sideThread.sidebar.count", { count: threadCount })
+      : threadCount === 0
+        ? t("sidebar.branches_count", { count: branchCount })
+        : t("sidebar.nested_count", { threads: threadCount, branches: branchCount });
 
   const toggle =
-    count > 0 ? (
+    total > 0 ? (
       <button
         type="button"
         onClick={(e) => {
           e.stopPropagation();
-          setExpanded(!expanded);
+          setChoice({ open: !expanded, auto: autoExpand });
         }}
         aria-expanded={expanded}
-        aria-label={expanded ? t("sideThread.sidebar.collapse") : t("sideThread.sidebar.expand")}
-        title={t("sideThread.sidebar.count", { count })}
+        aria-label={toggleLabel}
+        title={toggleTitle}
         className="flex shrink-0 items-center gap-0.5 rounded-md px-1 py-0.5 text-[11px] font-medium tabular-nums text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground"
       >
-        {count}
+        {total}
         <ChevronRight
           className={cn("h-3 w-3 transition-transform duration-200", expanded && "rotate-90")}
           aria-hidden
@@ -1631,8 +1714,8 @@ export function ConversationRow({
 
   return (
     <div>
-      <ConversationRowInner {...props} threadToggle={toggle} />
-      {expanded && count > 0 ? (
+      <ConversationRowInner {...props} threadToggle={toggle} processing={processing} />
+      {expanded && threadCount > 0 ? (
         <ul className="mb-1 ml-4 mt-0.5 space-y-0.5 border-l border-sidebar-border pl-2">
           {children === null ? (
             <li className="px-2 py-1 text-[11px] text-muted-foreground">…</li>
@@ -1655,7 +1738,7 @@ export function ConversationRow({
                     className={cn(
                       "flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs transition-colors",
                       active
-                        ? "bg-primary/10 font-semibold text-primary dark:bg-primary/15"
+                        ? "bg-foreground/[0.07] font-medium text-foreground dark:bg-white/[0.09]"
                         : "text-foreground/70 hover:bg-muted/60 hover:text-foreground dark:hover:bg-white/[0.06]",
                     )}
                   >
@@ -1668,8 +1751,23 @@ export function ConversationRow({
           )}
         </ul>
       ) : null}
+      {expanded && branches ? (
+        // Below the threads, indented under the parent's title; each branch
+        // row carries its own corner arrow, so no guide line (that one
+        // belongs to side threads).
+        <div className="ml-3 mt-0.5 space-y-0.5">{branches}</div>
+      ) : null}
     </div>
   );
+}
+
+/** A branch created this recently plays the fork entrance once when it appears. */
+const FRESH_BRANCH_MS = 15_000;
+
+function isFreshBranch(createdAt?: string | null): boolean {
+  if (!createdAt) return false;
+  const created = Date.parse(createdAt.endsWith("Z") || createdAt.includes("+") ? createdAt : `${createdAt}Z`);
+  return Number.isFinite(created) && Date.now() - created < FRESH_BRANCH_MS;
 }
 
 function ConversationRowInner({
@@ -1683,12 +1781,20 @@ function ConversationRowInner({
   onRefresh,
   threadToggle,
   folderCtx,
-}: ConversationRowProps & { threadToggle?: React.ReactNode }) {
+  nestedBranch = false,
+  processing = false,
+}: ConversationRowProps & {
+  threadToggle?: React.ReactNode;
+  /** The chat is running a turn: shows the live beacon + light sweep (globals.css). */
+  processing?: boolean;
+}) {
   const t = useT();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState("");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  /** "Export as PDF" dialog opened from the row menu. */
+  const [exportOpen, setExportOpen] = useState(false);
   /**
    * Bounding rect of the "Cartella" item while its folder submenu is open
    * (null = closed). Opened on hover like the other nested menus (composer "+"
@@ -1704,6 +1810,10 @@ function ConversationRowInner({
 
   const isActive = conv.id === currentId;
   const displayTitle = conv.title?.trim() || conv.id.slice(0, 16);
+  const isBranch = Boolean(conv.forked_from_id);
+  // Read once at mount: a branch just created by editing a message grows out
+  // of its parent; rows loaded later (reload, scroll back) appear still.
+  const [freshBranch] = useState(() => isBranch && isFreshBranch(conv.created_at));
   const isEditing = editingId === conv.id;
   const isConfirmingDelete = confirmDeleteId === conv.id;
 
@@ -1789,7 +1899,7 @@ function ConversationRowInner({
   return (
     <div
       // Drag source for moving the chat into a folder of its scope (or out of it).
-      draggable={Boolean(folderCtx) && !menuOpen}
+      draggable={Boolean(folderCtx) && !menuOpen && !exportOpen}
       onDragStart={(e) => {
         if (!folderCtx) return;
         e.dataTransfer.setData(folderCtx.dragMime, conv.id);
@@ -1797,13 +1907,24 @@ function ConversationRowInner({
         folderCtx.onDragStart(conv.id);
       }}
       onDragEnd={() => folderCtx?.onDragEnd()}
+      data-processing={processing ? "" : undefined}
       className={cn(
-        "group relative flex items-center gap-2 rounded-xl px-2.5 py-1.5 text-xs sm:text-[13px] transition-all duration-200 ease-out",
+        "group relative flex items-center gap-2 rounded-xl px-2.5 py-1.5 text-xs sm:text-[13px] transition-colors duration-200 ease-out",
+        freshBranch && "chat-branch-in",
+        // Selected chat: a quiet neutral tint (no brand-red wash). The brand
+        // colour is kept for the one state that needs attention: processing.
         isActive || menuOpen
-          ? "bg-primary/10 text-primary dark:bg-primary/15 dark:text-primary border border-primary/25 shadow-2xs font-semibold"
+          ? "bg-foreground/[0.07] font-medium text-foreground dark:bg-white/[0.09]"
           : "text-foreground/80 hover:text-foreground hover:bg-muted/60 dark:hover:bg-white/[0.06]",
+        // Own stacking context so the sweep layer (-z-10) paints above the row tint.
+        processing && "isolate",
       )}
     >
+      {processing ? (
+        // Faint band of light crossing the row while the chat works. A separate
+        // clipped layer, so the row itself never clips its options menu.
+        <span aria-hidden className="chat-row-sweep pointer-events-none absolute inset-0 -z-10 overflow-hidden rounded-[inherit]" />
+      ) : null}
       <Link
         href={`/c/${conv.id}`}
         // The row is the drag source: without this the browser would drag the URL.
@@ -1815,8 +1936,24 @@ function ConversationRowInner({
           }
         }}
         className="flex min-w-0 flex-1 items-center gap-2 text-left"
-        title={displayTitle}
+        title={processing ? `${displayTitle} · ${t("sidebar.processing")}` : displayTitle}
       >
+        {isBranch ? (
+          // Fork connector: the branch leaves its parent chat down and to the right.
+          <CornerDownRight
+            className={cn(
+              "h-3.5 w-3.5 shrink-0 text-muted-foreground/70",
+              freshBranch && "chat-branch-arrow",
+            )}
+            aria-label={t("sidebar.branch")}
+          />
+        ) : null}
+        {processing ? (
+          // Live beacon: brand dot with a breathing halo (static under reduced motion).
+          <span className="chat-live-dot" title={t("sidebar.processing")}>
+            <span className="sr-only">{t("sidebar.processing")}</span>
+          </span>
+        ) : null}
         {favorite ? (
           <Pin className="h-3.5 w-3.5 shrink-0 -rotate-45 text-muted-foreground" aria-hidden />
         ) : null}
@@ -1882,7 +2019,7 @@ function ConversationRowInner({
           <div className="absolute right-0 top-full z-50 mt-1 w-52 rounded-2xl border border-border bg-popover p-1.5 text-popover-foreground shadow-2xl animate-in fade-in-0 zoom-in-95 duration-150">
             {/* Pin / unpin ("Fissate" section; stored as `metadata.favorite`).
                 Project chats have no pinned list, so no entry there. */}
-            {folderCtx?.hideFavorite ? null : (
+            {folderCtx?.hideFavorite || nestedBranch ? null : (
               <button
                 type="button"
                 onMouseEnter={closeMoveSub}
@@ -1944,6 +2081,19 @@ function ConversationRowInner({
               onMouseEnter={closeMoveSub}
               onClick={(e) => {
                 e.stopPropagation();
+                setExportOpen(true);
+                closeMenu();
+              }}
+              className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-medium text-muted-foreground hover:bg-primary/10 hover:text-foreground dark:hover:bg-white/10 transition-colors"
+            >
+              <FileDown size={13} className="shrink-0 opacity-80" />
+              <span>{t("chat_export.action")}</span>
+            </button>
+            <button
+              type="button"
+              onMouseEnter={closeMoveSub}
+              onClick={(e) => {
+                e.stopPropagation();
                 setConfirmDeleteId(conv.id);
                 closeMenu();
               }}
@@ -1970,6 +2120,9 @@ function ConversationRowInner({
             />
           ) : null}
         </>
+      ) : null}
+      {exportOpen ? (
+        <ExportChatDialog conversationId={conv.id} title={displayTitle} onClose={() => setExportOpen(false)} />
       ) : null}
     </div>
   );

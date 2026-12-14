@@ -88,8 +88,9 @@ async def _owner(slug: str, auth: ChatAuthIdentity):
 
 
 async def _can_edit(principal, project: Project) -> bool:
-    """Owner or super-admin: same rule as ``can_edit_project_memory``."""
-    return principal.unrestricted or await service.is_owner(principal, project)
+    """Owner, project admin or super-admin: same rule as
+    ``can_edit_project_memory``."""
+    return principal.unrestricted or await service.is_manager(principal, project)
 
 
 def _author_key(auth: ChatAuthIdentity) -> str:

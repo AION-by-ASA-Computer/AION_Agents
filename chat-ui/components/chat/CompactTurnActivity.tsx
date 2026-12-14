@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useMemo, useState, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
@@ -34,6 +34,7 @@ import { sessionDownloadUrl } from "@/lib/api/aion";
 import { SafeErrorBoundary } from "@/components/ui/ErrorBoundary";
 import { CodeGenerationLoader } from "@/components/chat/CodeGenerationLoader";
 import { isScriptLikeTitle } from "@/lib/sse/filePreviewTools";
+import { AgentStepLabel, agentStepLabelPositions } from "@/components/chat/AgentStepLabel";
 
 function webHostLabel(url?: string | null): string {
   if (!url || typeof url !== "string") return "";
@@ -468,6 +469,80 @@ function CompactTurnActivityInner({
     return null;
   }
 
+  /** Render one step of the expanded dropdown (null = not shown). */
+  function renderSegment(seg: TurnSegment): ReactNode {
+    if (seg.kind === "reasoning") {
+      return (
+        <CompactReasoningItem
+          key={seg.id}
+          content={seg.content}
+          open={expandedIds.has(seg.id)}
+          onToggle={() => toggleDetail(seg.id)}
+        />
+      );
+    }
+    if (seg.kind === "status") {
+      return (
+        <div key={seg.id} className="text-[13px] text-muted-foreground">
+          {seg.content}
+        </div>
+      );
+    }
+    if (seg.kind === "generating") {
+      return (
+        <div key={seg.id} className="py-1">
+          <CodeGenerationLoader
+            title={seg.title}
+            isScript={isScriptLikeTitle(seg.title)}
+          />
+        </div>
+      );
+    }
+    if (seg.kind === "text") {
+      return <CompactProcessMarkdown key={seg.id} content={seg.content} />;
+    }
+    if (seg.kind === "artifact") {
+      return (
+        <CompactArtifactItem
+          key={seg.id}
+          title={seg.title || seg.id}
+          language={artifactLanguage(seg.artType, seg.savedPath || "")}
+          code={seg.buffer}
+          savedPath={seg.savedPath}
+          downloadUrl={
+            seg.savedPath && conversationId && token
+              ? sessionDownloadUrl(conversationId, seg.savedPath, token)
+              : undefined
+          }
+          open={expandedIds.has(seg.id)}
+          onToggle={() => toggleDetail(seg.id)}
+        />
+      );
+    }
+    if (seg.kind === "tool") {
+      if (seg.name === "web_search") {
+        return <CompactWebSearchItem key={seg.id} seg={seg} />;
+      }
+      if (seg.name === "web_fetch_page") {
+        return <CompactWebFetchItem key={seg.id} seg={seg} />;
+      }
+      return (
+        <CompactToolItem
+          key={seg.id}
+          tool={seg}
+          open={expandedIds.has(seg.id)}
+          onToggle={() => toggleDetail(seg.id)}
+        />
+      );
+    }
+    return null;
+  }
+
+  // "step N" labels in the expanded dropdown, same as the full tools view:
+  // one muted divider above the first block of each agent step (LLM call).
+  const blocks = visibleSegments.map((seg) => renderSegment(seg));
+  const stepLabels = agentStepLabelPositions(visibleSegments, blocks);
+
   return (
     <div className="mb-2 text-[13px] leading-5">
       <div className="flex items-center gap-2">
@@ -545,72 +620,15 @@ function CompactTurnActivityInner({
       >
         <div className="min-h-0 overflow-hidden">
           <div className="ml-1.5 space-y-2.5 border-l border-border/70 pl-4">
-            {visibleSegments.map((seg) => {
-              if (seg.kind === "reasoning") {
-                return (
-                  <CompactReasoningItem
-                    key={seg.id}
-                    content={seg.content}
-                    open={expandedIds.has(seg.id)}
-                    onToggle={() => toggleDetail(seg.id)}
-                  />
-                );
-              }
-              if (seg.kind === "status") {
-                return (
-                  <div key={seg.id} className="text-[13px] text-muted-foreground">
-                    {seg.content}
-                  </div>
-                );
-              }
-              if (seg.kind === "generating") {
-                return (
-                  <div key={seg.id} className="py-1">
-                    <CodeGenerationLoader
-                      title={seg.title}
-                      isScript={isScriptLikeTitle(seg.title)}
-                    />
-                  </div>
-                );
-              }
-              if (seg.kind === "text") {
-                return <CompactProcessMarkdown key={seg.id} content={seg.content} />;
-              }
-              if (seg.kind === "artifact") {
-                return (
-                  <CompactArtifactItem
-                    key={seg.id}
-                    title={seg.title || seg.id}
-                    language={artifactLanguage(seg.artType, seg.savedPath || "")}
-                    code={seg.buffer}
-                    savedPath={seg.savedPath}
-                    downloadUrl={
-                      seg.savedPath && conversationId && token
-                        ? sessionDownloadUrl(conversationId, seg.savedPath, token)
-                        : undefined
-                    }
-                    open={expandedIds.has(seg.id)}
-                    onToggle={() => toggleDetail(seg.id)}
-                  />
-                );
-              }
-              if (seg.kind === "tool") {
-                if (seg.name === "web_search") {
-                  return <CompactWebSearchItem key={seg.id} seg={seg} />;
-                }
-                if (seg.name === "web_fetch_page") {
-                  return <CompactWebFetchItem key={seg.id} seg={seg} />;
-                }
-                return (
-                  <CompactToolItem
-                    key={seg.id}
-                    tool={seg}
-                    open={expandedIds.has(seg.id)}
-                    onToggle={() => toggleDetail(seg.id)}
-                  />
-                );
-              }
-              return null;
+            {visibleSegments.map((seg, idx) => {
+              const step = stepLabels.get(idx);
+              if (step === undefined) return blocks[idx];
+              return (
+                <Fragment key={`step-${seg.id}`}>
+                  <AgentStepLabel step={step} />
+                  {blocks[idx]}
+                </Fragment>
+              );
             })}
             {showCurrentStepFooter && isOpen ? (
               <div className="pt-0.5">
