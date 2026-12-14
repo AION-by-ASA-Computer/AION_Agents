@@ -7,8 +7,9 @@
  * `/admin/projects*` API (`src/api/admin_projects.py`):
  *
  * - tab "Progetti": every project with owner, members, documents, storage,
- *   chats and last activity; a detail dialog to rename / describe it, add or
- *   remove members, transfer the ownership, moderate the shared project
+ *   chats and last activity; a detail dialog to rename / describe it, add
+ *   members (as member or project admin), promote / demote and remove them,
+ *   transfer the ownership, moderate the shared project
  *   memory (hard delete of a note) and delete the whole project;
  * - tab "Impostazioni": the per-tenant limits (`/admin/project-settings`):
  *   document size / count, storage, pages, members, SOUL.md length and the
@@ -32,6 +33,8 @@ import {
   Loader2,
   MessageSquare,
   Save,
+  ShieldCheck,
+  ShieldOff,
   Trash2,
   UserMinus,
   UserPlus,
@@ -57,7 +60,8 @@ interface UserRef {
 }
 
 interface ProjectMember extends UserRef {
-  role: "owner" | "member";
+  /** One owner; admins co-manage the project in chat-ui; members use it. */
+  role: "owner" | "admin" | "member";
   added_at?: string | null;
 }
 
@@ -172,6 +176,8 @@ export default function ProjectsPage() {
   const [editDescription, setEditDescription] = useState("");
   const [invitable, setInvitable] = useState<UserRef[]>([]);
   const [pickedUser, setPickedUser] = useState("");
+  // Project role given to the user being added (member or co-manager admin).
+  const [pickedRole, setPickedRole] = useState<"member" | "admin">("member");
   const [notes, setNotes] = useState<ProjectNote[] | null>(null);
 
   // Create dialog and confirmations.
@@ -232,6 +238,7 @@ export default function ProjectsPage() {
     setEditName(p.name || p.slug);
     setEditDescription(p.description || "");
     setPickedUser("");
+    setPickedRole("member");
     setInvitable([]);
     setNotes(null);
     void refreshDetail(p.slug);
@@ -324,14 +331,28 @@ export default function ProjectsPage() {
     if (!detail || !pickedUser) return;
     const ok = await write(
       projectUrl(detail.slug, "/members"),
-      { method: "POST", body: JSON.stringify({ user_id: pickedUser }) },
+      { method: "POST", body: JSON.stringify({ user_id: pickedUser, role: pickedRole }) },
       t("admin_projects.member_added"),
       async () => {
         await refreshDetail(detail.slug);
         await fetchInvitable(detail.slug);
       },
     );
-    if (ok) setPickedUser("");
+    if (ok) {
+      setPickedUser("");
+      setPickedRole("member");
+    }
+  };
+
+  /** Promote a member to project admin or demote an admin (never the owner). */
+  const handleSetRole = async (m: ProjectMember, role: "member" | "admin") => {
+    if (!detail) return;
+    await write(
+      projectUrl(detail.slug, `/members/${encodeURIComponent(m.user_id)}`),
+      { method: "PATCH", body: JSON.stringify({ role }) },
+      t("admin_projects.role_changed", { name: userLabel(m) }),
+      () => refreshDetail(detail.slug),
+    );
   };
 
   const handleRemoveMember = async () => {
@@ -616,6 +637,17 @@ export default function ProjectsPage() {
                             disabled={userOptions.length === 0}
                           />
                         </label>
+                        <label className="flex flex-col gap-1.5 sm:w-40">
+                          <span className="text-sm font-medium">{t("admin_projects.member_role")}</span>
+                          <Select
+                            value={pickedRole}
+                            onChange={setPickedRole}
+                            options={[
+                              { value: "member", label: t("admin_projects.role_member") },
+                              { value: "admin", label: t("admin_projects.role_admin") },
+                            ]}
+                          />
+                        </label>
                         <button
                           type="submit"
                           disabled={busy || !pickedUser}
@@ -648,13 +680,35 @@ export default function ProjectsPage() {
                         <span
                           className={cn(
                             "shrink-0 rounded-md px-2 py-0.5 text-xs font-medium",
-                            m.role === "owner" ? "bg-foreground text-background" : "bg-secondary text-muted-foreground",
+                            m.role === "owner"
+                              ? "bg-foreground text-background"
+                              : m.role === "admin"
+                                ? "bg-primary/15 text-primary"
+                                : "bg-secondary text-muted-foreground",
                           )}
                         >
-                          {m.role === "owner" ? t("admin_projects.role_owner") : t("admin_projects.role_member")}
+                          {m.role === "owner"
+                            ? t("admin_projects.role_owner")
+                            : m.role === "admin"
+                              ? t("admin_projects.role_admin")
+                              : t("admin_projects.role_member")}
                         </span>
                         {canWrite && m.role !== "owner" && (
                           <>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handleSetRole(m, m.role === "admin" ? "member" : "admin")}
+                              title={t(m.role === "admin" ? "admin_projects.make_member" : "admin_projects.make_admin")}
+                              aria-label={t(m.role === "admin" ? "admin_projects.make_member" : "admin_projects.make_admin")}
+                              className={cn(ghostBtn, "h-8 w-8 shrink-0 justify-center px-0")}
+                            >
+                              {m.role === "admin" ? (
+                                <ShieldOff className="h-3.5 w-3.5" aria-hidden />
+                              ) : (
+                                <ShieldCheck className="h-3.5 w-3.5" aria-hidden />
+                              )}
+                            </button>
                             <button
                               type="button"
                               onClick={() => setNewOwner(m)}

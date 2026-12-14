@@ -92,6 +92,7 @@ says whether a turn is running.
 | `turn_started` | `user_message_id`, `assistant_message_id` | Always first. |
 | `token` | `content` | Chunk of the answer text. |
 | `reasoning` | `reasoning` | Chunk of model reasoning, when the model exposes it. |
+| `llm_step` | `step` | Start of agent step `step` (1-based LLM call of the agent loop). Reasoning, text and tool calls that follow belong to it; chat-ui shows a "step N" label in the full tools view. |
 | `stream_end` | `finish_reason` | End of one LLM call (`stop`, `length`, `tool_calls`, ...). |
 | `final` | `text` | Final answer of the turn. |
 | `turn_status` | `phase`, `message`, `tool`? | Informational notice (guards, memory tools, truncated output). |

@@ -42,28 +42,53 @@ function segId(prefix: string, n: number): string {
   return `${prefix}_${n}`;
 }
 
-function appendReasoningSegment(segments: TurnSegment[], piece: string): TurnSegment[] {
-  if (!piece) return segments;
-  const last = segments[segments.length - 1];
-  if (last?.kind === "reasoning") {
-    return [
-      ...segments.slice(0, -1),
-      { ...last, content: last.content + piece },
-    ];
-  }
-  return [...segments, { kind: "reasoning", id: segId("reasoning", segments.length), content: piece }];
+/** `{ llmStep }` to spread into a new segment, or nothing before the first step. */
+function stepField(step: number | null | undefined): { llmStep?: number } {
+  return typeof step === "number" ? { llmStep: step } : {};
 }
 
-function appendTextSegment(segments: TurnSegment[], piece: string): TurnSegment[] {
+/**
+ * Append a reasoning piece. Pieces of the same agent step merge into one
+ * segment; a new step (`llm_step`) starts a new one, so the "step N" label of
+ * the full tools view lands on the right block. Mirrors timeline_builder.py.
+ */
+function appendReasoningSegment(
+  segments: TurnSegment[],
+  piece: string,
+  step: number | null = null,
+): TurnSegment[] {
   if (!piece) return segments;
   const last = segments[segments.length - 1];
-  if (last?.kind === "text") {
+  if (last?.kind === "reasoning" && (last.llmStep ?? null) === step) {
     return [
       ...segments.slice(0, -1),
       { ...last, content: last.content + piece },
     ];
   }
-  return [...segments, { kind: "text", id: segId("text", segments.length), content: piece }];
+  return [
+    ...segments,
+    { kind: "reasoning", id: segId("reasoning", segments.length), content: piece, ...stepField(step) },
+  ];
+}
+
+/** Append an answer text piece; same per-step merge rule as reasoning. */
+function appendTextSegment(
+  segments: TurnSegment[],
+  piece: string,
+  step: number | null = null,
+): TurnSegment[] {
+  if (!piece) return segments;
+  const last = segments[segments.length - 1];
+  if (last?.kind === "text" && (last.llmStep ?? null) === step) {
+    return [
+      ...segments.slice(0, -1),
+      { ...last, content: last.content + piece },
+    ];
+  }
+  return [
+    ...segments,
+    { kind: "text", id: segId("text", segments.length), content: piece, ...stepField(step) },
+  ];
 }
 
 const LIVE_STATUS_ID = "live_turn_status";
@@ -153,8 +178,13 @@ function upsertToolSegment(
     const copy = [...segments];
     const prev = copy[idx] as Extract<TurnSegment, { kind: "tool" }>;
     // tool_end/tool_error rebuild the segment from scratch: keep the sub-agent
-    // state gathered from the `subagent_*` events in the meantime.
-    copy[idx] = prev.subagent && !tool.subagent ? { ...tool, subagent: prev.subagent } : tool;
+    // state gathered from the `subagent_*` events in the meantime, and the
+    // agent step of the call that started the tool.
+    let merged = prev.subagent && !tool.subagent ? { ...tool, subagent: prev.subagent } : tool;
+    if (prev.llmStep !== undefined && merged.llmStep === undefined) {
+      merged = { ...merged, llmStep: prev.llmStep };
+    }
+    copy[idx] = merged;
     return copy;
   }
   return [...segments, tool];
@@ -352,6 +382,13 @@ export function reduceChunk(prev: TurnState, chunk: ChatChunk): TurnState {
     return next;
   }
 
+  if (cType === "llm_step") {
+    // New agent step: what follows (reasoning, text, tools) belongs to it.
+    const step = Number((chunk as { step?: unknown }).step);
+    if (Number.isFinite(step) && step > 0) next.llmStep = step;
+    return next;
+  }
+
   if (cType === "token") {
     const piece = coerceTokenPiece(chunk.content);
     next.assistantContent += piece;
@@ -372,10 +409,10 @@ export function reduceChunk(prev: TurnState, chunk: ChatChunk): TurnState {
         next.segments = removeGeneratingSegment(next.segments, LIVE_GENERATING_PLAN_ID);
       }
       if (filtered.display) {
-        next.segments = appendTextSegment(next.segments, filtered.display);
+        next.segments = appendTextSegment(next.segments, filtered.display, next.llmStep);
       }
     } else {
-      next.segments = appendTextSegment(next.segments, piece);
+      next.segments = appendTextSegment(next.segments, piece, next.llmStep);
     }
     return next;
   }
@@ -384,7 +421,7 @@ export function reduceChunk(prev: TurnState, chunk: ChatChunk): TurnState {
     const piece = coerceReasoningPiece(chunk.reasoning);
     next.reasoningCollapsed = false;
     next.reasoning += piece;
-    next.segments = appendReasoningSegment(next.segments, piece);
+    next.segments = appendReasoningSegment(next.segments, piece, next.llmStep);
     return next;
   }
 
@@ -475,6 +512,7 @@ export function reduceChunk(prev: TurnState, chunk: ChatChunk): TurnState {
         input: ev.input,
         status: "running",
         masked: ev.masked,
+        ...stepField(next.llmStep),
       };
       next.segments = upsertToolSegment(next.segments, toolSeg);
       next.toolSteps[id] = { id, name, input: ev.input, status: "running", masked: ev.masked } as any;
@@ -788,7 +826,7 @@ export function reduceChunk(prev: TurnState, chunk: ChatChunk): TurnState {
       const visible = PLAN_TEXT_PARSER_ENABLED
         ? stripPlanBlocksForChatDisplay(text)
         : text;
-      if (visible) next.segments = appendTextSegment(next.segments, visible);
+      if (visible) next.segments = appendTextSegment(next.segments, visible, next.llmStep);
     }
     return next;
   }

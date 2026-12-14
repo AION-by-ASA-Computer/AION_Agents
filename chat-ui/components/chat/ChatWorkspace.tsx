@@ -3006,6 +3006,10 @@ export function ChatWorkspace({
       activeConversationRef.current = newConvId;
       setConversationId(newConvId);
 
+      // The branch is a chat of its own, nested under this one in the sidebar
+      // (named after the edited message): list it right away.
+      void refreshThreads();
+
       // 6. Avvia immediatamente la generazione in streaming della nuova risposta nel nuovo branch!
       void runChatRequest(newText, {
         showUserBubble: false,
@@ -3015,7 +3019,7 @@ export function ChatWorkspace({
     } catch (err) {
       console.error("Error branching conversation on message edit:", err);
     }
-  }, [conversationId, editInput, messages, streaming, userId, token, stopActiveStream, runChatRequest]);
+  }, [conversationId, editInput, messages, streaming, userId, token, stopActiveStream, runChatRequest, refreshThreads]);
 
   const handleNavigateBranch = useCallback(
     async (targetConvId: string) => {
@@ -4391,6 +4395,9 @@ export function ChatWorkspace({
     return () => setDockCloseHandler(null);
   }, [launcher, setDockCloseHandler, closeDock]);
 
+  // Boolean on purpose: the header is re-set only when it flips, not per token.
+  const hasMessages = messages.length > 0;
+
   useLayoutEffect(() => {
     if (launcher) return;
     setHeader(
@@ -4414,11 +4421,13 @@ export function ChatWorkspace({
         usedTools={usedTools}
         skillStatuses={skillStatuses}
         project={chatProject}
+        canExport={hasMessages}
       />,
     );
   }, [
     launcher,
     chatProject,
+    hasMessages,
     setHeader,
     sidebarOpen,
     toggleSidebar,

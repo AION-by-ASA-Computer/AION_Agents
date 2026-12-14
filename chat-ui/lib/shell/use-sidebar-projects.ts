@@ -401,6 +401,8 @@ function toSidebarChats(convs: Awaited<ReturnType<typeof listProjectConversation
       message_count: c.message_count,
       updated_at: c.updated_at,
       folder_id: c.folder_id ?? null,
+      forked_from_id: c.forked_from_id ?? null,
+      created_at: c.created_at ?? null,
       metadata: c.source
         ? { source: c.source, ...(c.cron_job_name ? { cron_job_name: c.cron_job_name } : {}) }
         : undefined,

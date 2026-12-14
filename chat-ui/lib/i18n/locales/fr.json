@@ -391,6 +391,13 @@
     }
   },
   "sidebar": {
+    "branches_expand": "Afficher les branches",
+    "branches_collapse": "Masquer les branches",
+    "branches_count": "Branches : {{count}}",
+    "nested_expand": "Afficher fils et branches",
+    "nested_collapse": "Masquer fils et branches",
+    "nested_count": "Fils : {{threads}} · Branches : {{branches}}",
+    "branch": "Branche",
     "new_conversation": "Nouvelle conversation",
     "refresh": "Actualiser",
     "no_conversations": "Aucune conversation.",
@@ -416,6 +423,7 @@
     "bucket_previous_7_days": "7 derniers jours",
     "bucket_today": "Aujourd'hui",
     "bucket_yesterday": "Hier",
+    "processing": "En cours de traitement",
     "chat_options": "Options de chat",
     "collapse": "Réduire la barre latérale",
     "delete": "Supprimer",
@@ -780,6 +788,21 @@
     "toggle_active": "Active",
     "toggle_error": "Impossible de mettre à jour l'état de l'intégration"
   },
+  "chat_export": {
+    "button": "Exporter le chat",
+    "action": "Exporter en PDF",
+    "title": "Exporter le chat en PDF",
+    "subtitle": "Un document facile à lire, à garder ou à partager.",
+    "always": "Les questions, les réponses et une liste finale des fichiers téléversés et générés sont toujours incluses.",
+    "reasoning": "Inclure le raisonnement",
+    "reasoning_desc": "Comment le modèle est arrivé à chaque réponse.",
+    "tools": "Inclure les appels d'outils",
+    "tools_desc": "Les outils utilisés par l'agent, avec leurs entrées et sorties.",
+    "download": "Télécharger le PDF",
+    "downloading": "Création du PDF…",
+    "error": "Impossible de créer le PDF. Réessayez dans un instant.",
+    "empty": "Ce chat n'a pas encore de messages à exporter."
+  },
   "header": {
     "toggle_sidebar": {
       "hide": "Masquer le panneau gauche",
@@ -819,6 +842,7 @@
       "select": "Niveau de raisonnement"
     },
     "stream_recovery": "L'agent travaille encore sur ce chat côté serveur. Actualisation automatique…",
+    "agent_step_label": "étape {{n}}",
     "agent_status": {
       "thinking": "L'agent réfléchit…",
       "working": "L'agent travaille…",
@@ -1044,7 +1068,8 @@
       "persisted_no_visible_text": "Le tour a enregistré des messages (ex. outils uniquement) sans texte final visible de l'assistant.",
       "reasoning_budget_no_answer": "Le tour s'est arrêté car le raisonnement a dépassé le budget Thinking {{effort}} (~{{max_chars}} caractères / {{max_events}} fragments dans la première étape LLM) avant une réponse visible. Le bloc Raisonnement ne contient que la pensée interne (~{{reasoning_len}} caractères). Essayez : désactivez Thinking dans le menu +, baissez le niveau, envoyez « Continuer », ou ajustez les limites dans Ajustements & paramètres.",
       "reasoning_only_no_answer": "Le modèle n'a produit que du raisonnement interne (~{{reasoning_len}} caractères) sans réponse visible dans le chat (Thinking : {{effort}}). Réessayez avec un message plus court, désactivez Thinking dans le menu +, ou demandez explicitement une réponse finale.",
-      "tools_without_final_answer": "L'agent a exécuté {{tool_calls}} appels d'outils mais n'a pas rédigé de résumé final dans le chat.{{stop_reason}}"
+      "tools_without_final_answer": "L'agent a exécuté {{tool_calls}} appels d'outils mais n'a pas rédigé de résumé final dans le chat.{{stop_reason}}",
+      "step_limit_no_answer": "Limite d'étapes de l'agent atteinte ({{llm_steps}}/{{max_agent_steps}}) après {{tool_calls}} appels d'outils, sans résumé final. Répondez «Continuer» pour poursuivre ou augmentez «Étapes max de l'agent» dans Réglages et paramètres."
     },
     "upload": {
       "button": "Téléverser une pièce jointe",
@@ -1681,7 +1706,7 @@
     "docs_err_storage": "espace du projet plein (max {{limit}} Mo)",
     "docs_err_duplicate": "déjà importé sous « {{name}} »",
     "docs_err_empty": "le fichier est vide",
-    "docs_err_owner": "seul le propriétaire peut gérer les documents",
+    "docs_err_owner": "seul le propriétaire ou un admin peut gérer les documents",
     "title": "Projets",
     "subtitle": "Espaces de travail partagés : instructions, membres et discussions du projet.",
     "new": "Nouveau projet",
@@ -1689,6 +1714,13 @@
     "empty_title": "Aucun projet",
     "empty_body": "Créez un projet pour travailler avec vos collègues sur un même sujet, avec des instructions et une mémoire communes.",
     "role_owner": "Propriétaire",
+    "role_admin": "Admin",
+    "role_member": "Membre",
+    "invite_role": "Rôle",
+    "invite_role_hint_admin": "Les admins gèrent les instructions, les documents, les membres et la mémoire. Seul le propriétaire peut supprimer le projet.",
+    "make_admin": "Nommer admin",
+    "make_member": "Rendre membre",
+    "role_change_failed": "Impossible de changer le rôle.",
     "members_count": "{{count}} membres",
     "new_title": "Nouveau projet",
     "new_subtitle": "Un espace de travail partagé",
@@ -1743,7 +1775,7 @@
     "soul_subtitle": "SOUL.md · l'agent les lit dans chaque discussion du projet",
     "soul_tab_write": "Rédiger",
     "soul_tab_preview": "Aperçu",
-    "soul_readonly": "Seul le propriétaire peut modifier les instructions.",
+    "soul_readonly": "Seul le propriétaire ou un admin peut modifier les instructions.",
     "soul_saved": "Tout est enregistré",
     "soul_unsaved": "Modifications non enregistrées",
     "soul_shortcut": "Ctrl+S pour enregistrer",

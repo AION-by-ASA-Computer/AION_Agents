@@ -192,3 +192,16 @@ def test_project_paths_preserved_without_workspace_prefix():
     )
     assert err is None
     assert args["relative_path"] == "project/SOUL.md"
+
+
+def test_agent_document_paths_preserved_without_workspace_prefix():
+    """Agent knowledge documents are read under the read-only ``agent/`` root:
+    the read path must reach the sandbox unchanged (regression: it was
+    rewritten to ``workspace/agent/...`` and the read failed)."""
+    rel = "agent/derived/docs/catalogo/pages/p0001.txt"
+    assert normalize_workspace_relative_path(rel) == rel
+    args, err = prepare_mcp_tool_arguments(
+        "session_sandbox-sandbox_read_text_file", {"relative_path": rel}
+    )
+    assert err is None
+    assert args["relative_path"] == rel

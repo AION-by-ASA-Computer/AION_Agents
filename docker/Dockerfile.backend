@@ -84,6 +84,10 @@ RUN apt-get update \
     # (scripts/recalc.py). With Writer only, soffice cannot open any .xlsx
     # ("source file could not be loaded") and formulas are left without values.
     libreoffice-calc-nogui \
+    # DejaVu Sans / Mono for the chat PDF export (src/chat_export/pdf.py):
+    # wide Unicode coverage (accents, Greek, Cyrillic, arrows, box drawing)
+    # and a monospace face for code; the export falls back to reportlab's Vera.
+    fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
 
 # Node libraries of the office skills, preinstalled globally so the agent does not

@@ -391,6 +391,13 @@
     }
   },
   "sidebar": {
+    "branches_expand": "Mostrar ramas",
+    "branches_collapse": "Ocultar ramas",
+    "branches_count": "Ramas: {{count}}",
+    "nested_expand": "Mostrar hilos y ramas",
+    "nested_collapse": "Ocultar hilos y ramas",
+    "nested_count": "Hilos: {{threads}} · Ramas: {{branches}}",
+    "branch": "Rama",
     "new_conversation": "Nueva conversación",
     "refresh": "Actualizar",
     "no_conversations": "Sin conversaciones.",
@@ -416,6 +423,7 @@
     "bucket_previous_7_days": "Últimos 7 días",
     "bucket_today": "Hoy",
     "bucket_yesterday": "Ayer",
+    "processing": "Procesando",
     "chat_options": "Opciones de chat",
     "collapse": "Contraer barra lateral",
     "delete": "Eliminar",
@@ -780,6 +788,21 @@
     "toggle_active": "Activa",
     "toggle_error": "No se pudo actualizar el estado de la integración"
   },
+  "chat_export": {
+    "button": "Exportar chat",
+    "action": "Exportar a PDF",
+    "title": "Exportar chat a PDF",
+    "subtitle": "Un documento fácil de leer para guardar o compartir.",
+    "always": "Siempre se incluyen las preguntas, las respuestas y una lista final de los archivos subidos y generados.",
+    "reasoning": "Incluir el razonamiento",
+    "reasoning_desc": "Cómo llegó el modelo a cada respuesta.",
+    "tools": "Incluir las llamadas a herramientas",
+    "tools_desc": "Las herramientas que usó el agente, con su entrada y salida.",
+    "download": "Descargar PDF",
+    "downloading": "Creando el PDF…",
+    "error": "No se pudo crear el PDF. Inténtalo de nuevo en un momento.",
+    "empty": "Este chat aún no tiene mensajes para exportar."
+  },
   "header": {
     "toggle_sidebar": {
       "hide": "Ocultar panel izquierdo",
@@ -819,6 +842,7 @@
       "select": "Nivel de razonamiento"
     },
     "stream_recovery": "El agente sigue trabajando en este chat en el servidor. Actualización automática…",
+    "agent_step_label": "paso {{n}}",
     "agent_status": {
       "thinking": "El agente está pensando…",
       "working": "El agente está trabajando…",
@@ -1044,7 +1068,8 @@
       "persisted_no_visible_text": "El turno guardó mensajes (ej. solo herramientas) sin texto final visible del asistente.",
       "reasoning_budget_no_answer": "El turno se detuvo porque el razonamiento superó el presupuesto Thinking {{effort}} (~{{max_chars}} caracteres / {{max_events}} fragmentos en el primer paso LLM) antes de una respuesta visible. El bloque de Razonamiento solo contiene pensamiento interno (~{{reasoning_len}} caracteres). Prueba: desactiva Thinking desde el menú +, baja el nivel, escribe «Continuar», o ajusta los límites en Ajustes y parámetros.",
       "reasoning_only_no_answer": "El modelo solo produjo razonamiento interno (~{{reasoning_len}} caracteres) sin respuesta visible en el chat (Thinking: {{effort}}). Reintenta con un mensaje más corto, desactiva Thinking desde el menú +, o pide explícitamente una respuesta final.",
-      "tools_without_final_answer": "El agente ejecutó {{tool_calls}} llamadas a herramientas pero no escribió un resumen final en el chat.{{stop_reason}}"
+      "tools_without_final_answer": "El agente ejecutó {{tool_calls}} llamadas a herramientas pero no escribió un resumen final en el chat.{{stop_reason}}",
+      "step_limit_no_answer": "Se alcanzó el límite de pasos del agente ({{llm_steps}}/{{max_agent_steps}}) tras {{tool_calls}} llamadas a herramientas, sin resumen final. Responde «Continuar» para seguir o aumenta «Pasos máximos del agente» en Ajuste y parámetros."
     },
     "upload": {
       "button": "Subir archivo adjunto",
@@ -1681,7 +1706,7 @@
     "docs_err_storage": "espacio del proyecto agotado (máx. {{limit}} MB)",
     "docs_err_duplicate": "ya subido como «{{name}}»",
     "docs_err_empty": "el archivo está vacío",
-    "docs_err_owner": "solo el propietario puede gestionar los documentos",
+    "docs_err_owner": "solo el propietario o un admin puede gestionar los documentos",
     "title": "Proyectos",
     "subtitle": "Espacios de trabajo compartidos: instrucciones, miembros y chats del proyecto.",
     "new": "Nuevo proyecto",
@@ -1689,6 +1714,13 @@
     "empty_title": "Ningún proyecto",
     "empty_body": "Crea un proyecto para trabajar con tus compañeros sobre un mismo tema, con instrucciones y memoria comunes.",
     "role_owner": "Propietario",
+    "role_admin": "Admin",
+    "role_member": "Miembro",
+    "invite_role": "Rol",
+    "invite_role_hint_admin": "Los admins gestionan instrucciones, documentos, miembros y memoria. Solo el propietario puede eliminar el proyecto.",
+    "make_admin": "Hacer admin",
+    "make_member": "Hacer miembro",
+    "role_change_failed": "No se pudo cambiar el rol.",
     "members_count": "{{count}} miembros",
     "new_title": "Nuevo proyecto",
     "new_subtitle": "Un espacio de trabajo compartido",
@@ -1743,7 +1775,7 @@
     "soul_subtitle": "SOUL.md · el agente las lee en cada chat del proyecto",
     "soul_tab_write": "Escribir",
     "soul_tab_preview": "Vista previa",
-    "soul_readonly": "Solo el propietario puede editar las instrucciones.",
+    "soul_readonly": "Solo el propietario o un admin puede editar las instrucciones.",
     "soul_saved": "Todo guardado",
     "soul_unsaved": "Cambios sin guardar",
     "soul_shortcut": "Ctrl+S para guardar",

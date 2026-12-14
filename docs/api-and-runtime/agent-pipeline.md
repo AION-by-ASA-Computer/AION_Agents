@@ -389,6 +389,52 @@ The pipeline applies the clamped snapshot **without rebuilding the cached agent*
 
 Hard caps (server-side, not raisable by the client): max 200 agent steps, 200 tool calls. A YAML profile `max_agent_steps` still wins as an upper bound. `llm_steps` in the turn-outcome warning uses a single bump per LLM completion (stream end and audit share the same counter) compared to the **effective** step cap of that turn.
 
+#### Seeing the steps
+
+The model decides what one step contains: some calls return only reasoning,
+others reasoning plus several tool calls in parallel, others the answer. Before
+every agent LLM call (calls with tools) the telemetry wrapper in `src/main.py`
+queues `llm_call` with `agent_step` (from `max_steps_guard.next_agent_step`),
+and the stream loop forwards it as the `llm_step` SSE event. `TimelineBuilder`
+and the chat-ui reducer stamp `llmStep` on reasoning, text and tool segments
+(reasoning or text of different steps is never merged), and chat-ui shows a
+"step N" label in the full tools view and in the expanded steps dropdown of
+the compact view (`components/chat/AgentStepLabel.tsx`).
+
+#### Reaching the step limit
+
+Both limits count **per question** (per turn), never per chat:
+
+- **Max agent steps** (`max_agent_steps`, "Step massimi agente") counts LLM
+  calls of the agent loop. One step can run several tools in parallel, so a
+  turn with 9 tools can fit in 5 steps while a turn that calls one tool per
+  step uses a step per tool.
+- **Max tool calls** (`max_tool_calls`) counts single tool calls and stops the
+  turn with an explicit error.
+
+Haystack ends its loop silently after the last step, even when that step asked
+for one more tool. `src/runtime/max_steps_guard.py` makes the limit end the
+turn with an answer:
+
+1. Before every agent LLM call, `LiteLLMChatGeneratorWrapper` calls
+   `apply_final_step_guard`. On the last allowed step the request gets
+   `tool_choice="none"` and the `MAX_STEPS_PROMPT` system message, so the
+   model writes what it did, what is missing, and that it hit the limit. The
+   tools are **not** removed: `agent.tools` and the live run inputs keep every
+   tool loaded during the turn (`tool_search`, skills, tool groups), so the
+   next question does not have to load them again. The prompt is added to a
+   copy of the request, not to the saved history.
+2. If the turn still ends on a limit without text (a provider that ignores
+   `tool_choice`, or the tool-call guard), `post_turn.finalize_turn_outcome`
+   makes one extra LLM call without tools. It gets the user's request and the
+   turn's tool calls and results as plain text, and its reply ("this is the
+   point I reached, but I hit the limit: …") becomes the answer instead of the
+   diagnostic warning (outcome code `limit_summary`).
+3. If that call fails as well, the warning `step_limit_no_answer` names the
+   limit (`5/5`) and suggests «Continua» or raising the limit.
+
+`AION_MAX_STEPS_GRACEFUL=0` turns 1 and 2 off.
+
 Optional env defaults (omit to keep LiteLLM-safe built-ins): `AION_TEMPERATURE` (0.7), `AION_TOP_P` (1), `AION_TOP_K`, `AION_PRESENCE_PENALTY`, `AION_FREQUENCY_PENALTY`, `AION_REPETITION_PENALTY`, `AION_SEED`.
 
 ---

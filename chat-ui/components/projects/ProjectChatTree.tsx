@@ -17,7 +17,7 @@
 import { useCallback, useState } from "react";
 import { FolderPlus, MessageSquarePlus, Search } from "lucide-react";
 
-import { ConversationRow, ProjectTreeBody, type RowFolderCtx } from "@/components/layout/ThreadSidebar";
+import { ConversationRow, ProjectTreeBody, type RenderRow } from "@/components/layout/ThreadSidebar";
 import type { ConversationSummary } from "@/lib/api/aion";
 import { useStoredToken, useStoredUserId } from "@/lib/auth/use-stored-auth";
 import { cn } from "@/lib/cn";
@@ -59,21 +59,34 @@ export function ProjectChatTree({
     [q, t],
   );
 
-  /** Same row as the sidebar, wired to the same shell actions. */
-  const renderRow = (c: ConversationSummary, _favorite: boolean, ctx?: RowFolderCtx) => (
-    <ConversationRow
-      key={c.id}
-      conv={c}
-      currentId={actions.currentId}
-      isFavorite={false}
-      onSelectConversation={actions.handleSelectConversation}
-      onDeleteConversation={actions.handleDeleteConversation}
-      onRenameConversation={actions.handleRenameConversation}
-      onRefresh={actions.refreshThreads}
-      userId={userId}
-      folderCtx={ctx}
-    />
-  );
+  /**
+   * Same row as the sidebar, wired to the same shell actions, with the
+   * chat's branches nested below it (`tree` comes from ProjectTreeBody).
+   */
+  const renderRow: RenderRow = (c, _favorite, ctx, tree) => {
+    const branches = tree?.branchesOf(c.id) ?? [];
+    return (
+      <ConversationRow
+        key={c.id}
+        conv={c}
+        currentId={actions.currentId}
+        isFavorite={false}
+        onSelectConversation={actions.handleSelectConversation}
+        onDeleteConversation={actions.handleDeleteConversation}
+        onRenameConversation={actions.handleRenameConversation}
+        onRefresh={actions.refreshThreads}
+        userId={userId}
+        folderCtx={ctx}
+        nestedBranch={tree?.isNested(c) ?? false}
+        // Open the dropdown on its own when the open chat is one of its branches.
+        autoExpand={tree?.holds(c.id, [actions.currentId]) ?? false}
+        branchCount={branches.length}
+        branches={
+          branches.length > 0 ? branches.map((br) => renderRow(br, false, null, tree)) : undefined
+        }
+      />
+    );
+  };
 
   const data = tree.content;
   const chatsCount = data?.chats.length ?? 0;

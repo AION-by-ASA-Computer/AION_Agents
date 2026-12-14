@@ -270,6 +270,11 @@ async def list_conversations_chat_ui(
                 "thread_count": thread_counts.get(r.id, 0),
                 "folder_id": r.folder_id,
                 "project_id": r.project_id,
+                # Branch fields: chat-ui nests a branch (``include_branches``)
+                # under the chat it was forked from, in fork order.
+                "forked_from_id": r.forked_from_id,
+                "root_conversation_id": r.root_conversation_id,
+                "created_at": r.created_at.isoformat() if r.created_at else None,
             }
         )
         if len(data) >= limit:
@@ -497,6 +502,41 @@ async def create_conversation_chat_ui(
         "message_count": 0,
         "metadata": body.metadata or {},
     }
+
+
+@router.get("/conversations/stream-active")
+async def list_active_stream_conversations_chat_ui(
+    user_id: str = Depends(chat_user_id_scope(Scope.CONVERSATIONS_READ)),
+):
+    """Ids of the caller's conversations with a turn running right now.
+
+    Polled by the chat-ui sidebar to animate the rows of chats that are
+    processing (typed in another tab, left while still running, or driven by
+    Telegram / WhatsApp / automations). The source is the in-process
+    ``_background_runs`` registry that ``/v1/chat/stream/reconnect`` follows:
+    the backend runs with a single worker, so it holds every running turn.
+    Must be declared before ``/conversations/{conv_id}`` so the literal path
+    is not taken as a conversation id.
+    """
+    # Lazy import: src.api.v1.chat pulls in the agent stack.
+    from src.api.v1.chat import _background_runs
+
+    running = [cid for cid, run in list(_background_runs.items()) if not run.is_done]
+    if not running:
+        return {"conversation_ids": []}
+
+    tenant = (os.getenv("AION_DEFAULT_TENANT_ID") or "default").strip() or "default"
+    # Keep only the caller's own chats: never reveal other users' activity.
+    async with get_async_session_maker()() as session:
+        rows = await session.execute(
+            select(Conversation.id).where(
+                Conversation.id.in_(running),
+                Conversation.tenant_id == tenant,
+                Conversation.user_id == user_id,
+            )
+        )
+        ids = [r[0] for r in rows.all()]
+    return {"conversation_ids": sorted(ids)}
 
 
 @router.get(
@@ -836,6 +876,138 @@ async def get_conversation_messages_chat_ui(
         return {"messages": data}
 
 
+def _export_filename(title: Optional[str], when: datetime) -> str:
+    """ASCII-safe ``<title>-<YYYY-MM-DD>.pdf`` for the download header."""
+    import re
+    import unicodedata
+
+    base = unicodedata.normalize("NFKD", title or "").encode("ascii", "ignore").decode()
+    base = (
+        re.sub(r"[^A-Za-z0-9._ -]+", "", base)
+        .strip()
+        .replace(" ", "-")[:80]
+        .strip("-.")
+    )
+    return f"{base or 'chat'}-{when.strftime('%Y-%m-%d')}.pdf"
+
+
+@router.get("/conversations/{conv_id}/export.pdf")
+async def export_conversation_pdf_chat_ui(
+    conv_id: str,
+    include_reasoning: bool = Query(False, description="Add the model reasoning"),
+    include_tools: bool = Query(False, description="Add tool calls (input/output)"),
+    lang: str = Query(
+        "en", max_length=16, description="Label language (it, en, de, es, fr)"
+    ),
+    tz: str = Query("UTC", max_length=64, description="IANA zone of the printed dates"),
+    user_id: str = Depends(chat_user_id_scope(Scope.CONVERSATIONS_READ)),
+):
+    """Download the chat as a readable PDF (chat-ui "Export PDF" action).
+
+    By default the PDF holds only the questions and the answers, plus the files
+    the user uploaded and the agent generated (inline and in a closing list);
+    ``include_reasoning`` / ``include_tools`` add the model reasoning and the
+    tool calls. The content is the same history chat-ui shows
+    (``get_conversation_messages_chat_ui``), so hidden/internal rows never
+    leak into the export. Only the owner can export (404 otherwise, as the
+    other conversation routes). Formatting lives in ``src/chat_export/``.
+    """
+    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+    from src.agent_profile import profile_manager
+    from src.branding.service import get_email_branding
+    from src.chat_export import (
+        ExportOptions,
+        PdfBranding,
+        build_chat_export,
+        list_session_files,
+        render_chat_pdf,
+    )
+    from src.projects.sessions import prime_session_root
+    from src.session_workspace import resolve_for_read, session_root
+
+    _require_unified()
+    tenant = (os.getenv("AION_DEFAULT_TENANT_ID") or "default").strip() or "default"
+
+    async with get_async_session_maker()() as session:
+        conv = await session.get(Conversation, conv_id)
+        if not conv or conv.tenant_id != tenant or conv.user_id != user_id:
+            raise HTTPException(404, "Conversation not found")
+        title, profile_slug, created_at = conv.title, conv.profile_slug, conv.created_at
+
+    history = await get_conversation_messages_chat_ui(
+        conv_id, include_plan_internal=False, include_archived=True, user_id=user_id
+    )
+
+    # Project chats keep their files under data/projects/<slug>/sessions/.
+    await prime_session_root(conv_id)
+
+    def resolve_file(storage_key: str) -> Optional[str]:
+        """Path on disk of a chat file, or None when gone / not readable."""
+        try:
+            path = resolve_for_read(conv_id, storage_key, must_exist=True)
+        except (ValueError, FileNotFoundError):
+            return None
+        return str(path) if path.is_file() else None
+
+    profile = profile_manager.get_profile(profile_slug or "")
+    agent_name = (getattr(profile, "name", None) or profile_slug or "AION").strip()
+
+    try:
+        zone = ZoneInfo(tz)
+    except (ZoneInfoNotFoundError, ValueError):
+        zone = timezone.utc
+
+    brand = await get_email_branding(tenant)
+    exported_at = datetime.now(timezone.utc)
+    import asyncio
+
+    # Files on disk (scripts, tool outputs) the history does not record: the
+    # closing list must hold every file the chat-ui files panel shows.
+    try:
+        disk_files = await asyncio.to_thread(list_session_files, session_root(conv_id))
+    except (ValueError, OSError) as exc:
+        logger.warning("chat export: session files not listed for %s: %s", conv_id, exc)
+        disk_files = []
+    doc = build_chat_export(
+        title=title,
+        agent_name=agent_name,
+        created_at=created_at,
+        messages=history["messages"],
+        options=ExportOptions(
+            include_reasoning=include_reasoning, include_tools=include_tools
+        ),
+        exported_at=exported_at,
+        resolve_file=resolve_file,
+        session_files=disk_files,
+    )
+
+    # Layout is CPU-bound (long chats, images): keep the event loop free.
+    pdf = await asyncio.to_thread(
+        render_chat_pdf,
+        doc,
+        branding=PdfBranding(
+            logo_bytes=brand.logo_bytes,
+            custom_logo=brand.custom_logo,
+            accent=brand.button_color,
+        ),
+        lang=lang,
+        tz=zone,
+    )
+
+    from urllib.parse import quote
+
+    filename = _export_filename(title, exported_at.astimezone(zone))
+    return Response(
+        content=pdf,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f"attachment; filename=\"{filename}\"; filename*=UTF-8''{quote(filename)}",
+            "Cache-Control": "no-store",
+        },
+    )
+
+
 @router.get("/conversations/{conv_id}")
 async def get_conversation_chat_ui(
     conv_id: str,
@@ -1079,6 +1251,31 @@ async def delete_turn_chat_ui(
 # ──────────────────────────────────────────────────────────────────────────────
 
 
+def _branch_title(new_content: str, parent_title: Optional[str]) -> Optional[str]:
+    """Title of a new branch: the edited message (same rule as a new chat's
+    first message, ``history_bridge``), or the parent's title when empty."""
+    from src.data.history_bridge import _conversation_title_from_user_message
+
+    return _conversation_title_from_user_message(new_content) or parent_title
+
+
+def _branch_metadata(parent_meta: Optional[str]) -> str:
+    """Parent metadata for a branch, without the pin (``favorite``).
+
+    chat-ui nests a branch under its parent wherever the parent is listed
+    (pinned, folder, recent), so the copied pin would only make the branch
+    show up on its own in "Pinned" once the parent is unpinned.
+    """
+    try:
+        meta = json.loads(parent_meta or "{}")
+    except (TypeError, ValueError):
+        meta = {}
+    if not isinstance(meta, dict):
+        meta = {}
+    meta.pop("favorite", None)
+    return json.dumps(meta, ensure_ascii=False)
+
+
 class ConversationForkBody(BaseModel):
     source_message_id: str
     new_content: str
@@ -1129,12 +1326,19 @@ async def fork_conversation_chat_ui(
             tenant_id=tenant,
             user_id=user_id,
             profile_slug=parent_conv.profile_slug,
-            title=parent_conv.title,
+            # The branch is a chat of its own in the sidebar (nested under the
+            # chat it comes from): it is named after the edited message, the
+            # way a new chat is named after its first message.
+            title=_branch_title(body.new_content, parent_conv.title),
             root_conversation_id=root_id,
             forked_from_id=conv_id,
             forked_at_message_id=source_msg.id,
             fork_seq=source_msg.seq,
-            metadata_json=parent_conv.metadata_json or "{}",
+            # Same project (workspace, memory scope, project page) and same
+            # sidebar folder as the parent, so the branch is listed with it.
+            project_id=parent_conv.project_id,
+            folder_id=parent_conv.folder_id,
+            metadata_json=_branch_metadata(parent_conv.metadata_json),
             tags_json=parent_conv.tags_json or "[]",
         )
         session.add(new_conv)

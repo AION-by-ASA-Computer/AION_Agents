@@ -2215,6 +2215,10 @@ class AgentPipeline:
             reasoning_chars = 0
             reasoning_events = 0
             tool_events = 0
+            # Counter behind tool_events in the legacy inline loop.
+            from src.runtime.stream.tool_event_count import ToolInvocationCounter
+
+            _legacy_tool_invocations = ToolInvocationCounter()
             tool_calls = 0
             stream_events = 0
             control_events = 0
@@ -2590,6 +2594,14 @@ class AgentPipeline:
                                 reasoning_guard_logged = False
                                 reasoning_no_tool_warned = False
                                 _llm_steps_done += 1
+                                # New agent step: chat-ui labels what follows "step N".
+                                if chunk.get("agent_step"):
+                                    yield _track_sse(
+                                        {
+                                            "type": "llm_step",
+                                            "step": int(chunk["agent_step"]),
+                                        }
+                                    )
                                 try:
                                     from src.runtime.turn_compaction import (
                                         try_build_context_budget_event,
@@ -2902,7 +2914,11 @@ class AgentPipeline:
                                 last_progress_at = loop.time()
                                 yield _track_sse(chunk)
                             elif chunk.get("type") == "tool_event":
-                                tool_events += 1
+                                # One unit per tool invocation, not per bus
+                                # event (request_sync/start/end): same rule
+                                # as StreamLoop, see tool_event_count.py.
+                                _legacy_tool_invocations.observe(chunk.get("event"))
+                                tool_events = _legacy_tool_invocations.count
                                 last_progress_at = loop.time()
                                 if (
                                     max_tool_events > 0
@@ -4058,6 +4074,8 @@ class AgentPipeline:
                         reasoning_effort=reasoning_effort,
                         max_reasoning_chars=max_reasoning_chars,
                         max_reasoning_events=max_reasoning_events,
+                        user_request=user_input,
+                        max_tool_calls=max_tool_calls,
                     )
                     if _outcome_chunk:
                         yield _track_sse(_outcome_chunk)

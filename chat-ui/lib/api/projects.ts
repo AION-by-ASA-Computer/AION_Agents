@@ -12,6 +12,12 @@
 import { apiBase } from "@/lib/config";
 import { baseUserHeaders, jsonHeaders, type ChatFolder } from "@/lib/api/aion";
 
+/** Role in a project: one owner, any number of admins (co-managers), members. */
+export type ProjectRole = "owner" | "admin" | "member";
+
+/** Roles an invite or a role change can give (the owner changes only by transfer). */
+export type AssignableProjectRole = "admin" | "member";
+
 export type ProjectOwner = { user_id: string; identifier: string; display_name?: string | null };
 
 export type Project = {
@@ -20,10 +26,12 @@ export type Project = {
   name: string;
   description?: string | null;
   owner: ProjectOwner | null;
-  /** Role of the caller: "owner" or "member". */
-  role: "owner" | "member";
-  /** Owner (or super-admin): may edit the project, SOUL.md and members. */
+  /** Role of the caller: "owner", "admin" (co-manager) or "member". */
+  role: ProjectRole;
+  /** Owner, project admin or super-admin: may edit the project, SOUL.md and members. */
   can_manage: boolean;
+  /** Owner or super-admin: may delete the project or transfer it (not admins). */
+  can_own?: boolean;
   members_count: number;
   has_soul: boolean;
   /** Context documents of the project (phase 3). */
@@ -45,7 +53,7 @@ export type ProjectMember = {
   user_id: string;
   identifier: string;
   display_name?: string | null;
-  role: "owner" | "member";
+  role: ProjectRole;
   is_owner: boolean;
   is_me: boolean;
   added_at?: string | null;
@@ -70,6 +78,9 @@ export type ProjectConversation = {
   source?: string | null;
   /** Name of the automation that created the chat (scheduled runs only). */
   cron_job_name?: string | null;
+  /** Branch of a project chat: the chat it was forked from (nested on the page). */
+  forked_from_id?: string | null;
+  created_at?: string | null;
 };
 
 /** Error of the projects API: HTTP status + backend `detail.code`. */
@@ -222,18 +233,42 @@ export async function listInvitableUsers(
   return check(await fetch(`${one(slug)}/invitable-users`, { headers: baseUserHeaders(userId, token) }));
 }
 
+/** Invite a user (owner / admins) with the given project role (default "member"). */
 export async function addMember(
   userId: string,
   slug: string,
   memberUserId: string,
   token?: string | null,
+  role: AssignableProjectRole = "member",
 ): Promise<void> {
   await announced(
     check(
       await fetch(`${one(slug)}/members`, {
         method: "POST",
         headers: jsonHeaders(userId, token),
-        body: JSON.stringify({ user_id: memberUserId }),
+        body: JSON.stringify({ user_id: memberUserId, role }),
+      }),
+    ),
+  );
+}
+
+/**
+ * Promote a member to project admin or demote an admin (owner / admins).
+ * The owner's role is never changed here (`cannot_change_owner_role`).
+ */
+export async function setMemberRole(
+  userId: string,
+  slug: string,
+  memberUserId: string,
+  role: AssignableProjectRole,
+  token?: string | null,
+): Promise<void> {
+  await announced(
+    check(
+      await fetch(`${one(slug)}/members/${encodeURIComponent(memberUserId)}`, {
+        method: "PATCH",
+        headers: jsonHeaders(userId, token),
+        body: JSON.stringify({ role }),
       }),
     ),
   );

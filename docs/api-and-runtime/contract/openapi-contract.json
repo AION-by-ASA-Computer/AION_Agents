@@ -1724,6 +1724,27 @@
         "title": "SseLlmError",
         "type": "object"
       },
+      "SseLlmStep": {
+        "additionalProperties": true,
+        "description": "Start of agent step ``step`` (one LLM call of the agent loop, 1-based).\n\nReasoning, text and tool calls that follow belong to this step until the\nnext ``llm_step``. chat-ui shows it as a small \"step N\" label in the full\ntools view; the persisted timeline stores it as ``llmStep`` on segments.",
+        "properties": {
+          "step": {
+            "title": "Step",
+            "type": "integer"
+          },
+          "type": {
+            "const": "llm_step",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "step"
+        ],
+        "title": "SseLlmStep",
+        "type": "object"
+      },
       "SseMcpElicitation": {
         "additionalProperties": true,
         "description": "Approval card: show ``message`` (Markdown) and one button per option.",
@@ -4371,6 +4392,7 @@
                           "error": "#/components/schemas/SseError",
                           "final": "#/components/schemas/SseFinal",
                           "llm_error": "#/components/schemas/SseLlmError",
+                          "llm_step": "#/components/schemas/SseLlmStep",
                           "orchestration_plan_pending": "#/components/schemas/SseOrchestrationPlanPending",
                           "pii_messages_to_replace": "#/components/schemas/SsePiiMessagesToReplace",
                           "plan_error": "#/components/schemas/SsePlanError",
@@ -4393,6 +4415,9 @@
                         },
                         {
                           "$ref": "#/components/schemas/SseToken"
+                        },
+                        {
+                          "$ref": "#/components/schemas/SseLlmStep"
                         },
                         {
                           "$ref": "#/components/schemas/SseReasoning"
@@ -4598,6 +4623,7 @@
                           "error": "#/components/schemas/SseError",
                           "final": "#/components/schemas/SseFinal",
                           "llm_error": "#/components/schemas/SseLlmError",
+                          "llm_step": "#/components/schemas/SseLlmStep",
                           "orchestration_plan_pending": "#/components/schemas/SseOrchestrationPlanPending",
                           "pii_messages_to_replace": "#/components/schemas/SsePiiMessagesToReplace",
                           "plan_error": "#/components/schemas/SsePlanError",
@@ -4620,6 +4646,9 @@
                         },
                         {
                           "$ref": "#/components/schemas/SseToken"
+                        },
+                        {
+                          "$ref": "#/components/schemas/SseLlmStep"
                         },
                         {
                           "$ref": "#/components/schemas/SseReasoning"

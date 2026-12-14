@@ -12,7 +12,8 @@ Admins see every project of the tenant, whatever their membership:
   activity per project;
 - ``GET`` / ``PATCH`` / ``DELETE /admin/projects/{slug}``: detail with the
   members, rename / describe, delete with everything it owns (A5);
-- members: ``GET …/invitable-users``, ``POST …/members``,
+- members: ``GET …/invitable-users``, ``POST …/members`` (role ``member`` or
+  ``admin``), ``PATCH …/members/{user_id}`` (change the role),
   ``DELETE …/members/{user_id}``; ownership: ``POST …/owner``;
 - project memory: ``GET …/memory/notes``,
   ``DELETE …/memory/notes/{note_id}`` (moderation of the shared notes);
@@ -28,7 +29,7 @@ HTTP. Errors carry a stable ``code`` like the user API.
 from __future__ import annotations
 
 import os
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -64,6 +65,14 @@ class AdminProjectPatch(BaseModel):
 
 class AdminMemberAdd(BaseModel):
     user_id: str = Field(..., min_length=1, max_length=64)
+    # Role in the project: ``member`` (default) or ``admin`` (co-manager).
+    role: Literal["member", "admin"] = "member"
+
+
+class AdminMemberRole(BaseModel):
+    """Body of the role change: promote to ``admin`` or demote to ``member``."""
+
+    role: Literal["member", "admin"]
 
 
 class AdminOwnerTransfer(BaseModel):
@@ -95,6 +104,8 @@ def _error(exc: service.ProjectError) -> HTTPException:
         "project_members_limit": 409,
         "project_exists": 409,
         "invalid_name": 422,
+        "invalid_role": 422,
+        "member_not_found": 404,
     }.get(exc.code, 400)
     return HTTPException(status, detail={"code": exc.code, **exc.details})
 
@@ -295,11 +306,27 @@ async def add_member(
     body: AdminMemberAdd,
     admin: ChatAuthIdentity = Depends(require_admin_role),
 ) -> Dict[str, Any]:
-    """Add a user as member. The user still needs the chat permission
-    **Progetti** (from a group) to open the project."""
+    """Add a user as ``member`` or ``admin``. The user still needs the chat
+    permission **Progetti** (from a group) to open the project."""
     project = await _project(slug)
     try:
-        await service.add_member(project.id, body.user_id, added_by=admin.user_row_id)
+        await service.add_member(
+            project.id, body.user_id, role=body.role, added_by=admin.user_row_id
+        )
+    except service.ProjectError as exc:
+        raise _error(exc) from exc
+    return await _detail(await _project(slug))
+
+
+@router.patch("/projects/{slug}/members/{user_id}")
+async def set_member_role(
+    slug: str, user_id: str, body: AdminMemberRole
+) -> Dict[str, Any]:
+    """Promote a member to project admin or demote an admin to member.
+    The owner's role is changed only by transferring the ownership."""
+    project = await _project(slug)
+    try:
+        await service.set_member_role(project.id, user_id, body.role)
     except service.ProjectError as exc:
         raise _error(exc) from exc
     return await _detail(await _project(slug))
@@ -321,7 +348,7 @@ async def remove_member(slug: str, user_id: str) -> Dict[str, Any]:
 
 @router.post("/projects/{slug}/owner")
 async def transfer_owner(slug: str, body: AdminOwnerTransfer) -> Dict[str, Any]:
-    """Make another user the owner; the previous owner stays a member."""
+    """Make another user the owner; the previous owner stays as admin."""
     project = await _project(slug)
     try:
         await service.transfer_ownership(project.id, body.user_id)

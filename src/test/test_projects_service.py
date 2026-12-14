@@ -133,9 +133,52 @@ async def test_members_limit_owner_removal_and_transfer(monkeypatch, tmp_path):
     assert exc.value.code == "cannot_remove_owner"
     await service.transfer_ownership(p.id, BRUNO)
     assert (await service.get_project(p.id)).owner_user_id == BRUNO
-    assert await service.member_role(p.id, ANNA) == "member"
+    # The previous owner keeps managing the project as admin.
+    assert await service.member_role(p.id, ANNA) == "admin"
     assert await service.remove_member(p.id, ANNA) is True
     clear_settings_cache()
+
+
+@pytest.mark.anyio
+async def test_admin_role_invite_change_and_permissions(monkeypatch, tmp_path):
+    """Project admins: invited with ``role="admin"`` or promoted later; they
+    manage the project and its memory like the owner, but cannot delete or
+    transfer it (``can_own``). ``owner`` is never assignable and the owner's
+    role cannot be changed; members are listed owner, admins, members."""
+    await _setup(monkeypatch, tmp_path)
+    from src.projects import service
+
+    p = await service.create_project(name="Co", owner_user_id=ANNA)
+    with pytest.raises(service.ProjectError) as exc:
+        await service.add_member(p.id, BRUNO, role="owner")
+    assert exc.value.code == "invalid_role"
+    await service.add_member(p.id, BRUNO, role="admin")
+    await service.add_member(p.id, ADMIN)
+    assert [(m["user_id"], m["role"]) for m in await service.list_members(p.id)] == [
+        (ANNA, "owner"),
+        (BRUNO, "admin"),
+        (ADMIN, "member"),
+    ]
+
+    await _feature_group([ANNA, BRUNO])
+    anna, bruno = await load_principal(ANNA), await load_principal(BRUNO)
+    assert await service.can_manage(bruno, p) and not await service.can_own(bruno, p)
+    assert await service.can_own(anna, p)
+    assert await service.can_edit_project_memory("bruno", p.slug)
+
+    # Demote: no more management rights.
+    await service.set_member_role(p.id, BRUNO, "member")
+    assert not await service.can_manage(await load_principal(BRUNO), p)
+    assert not await service.can_edit_project_memory("bruno", p.slug)
+
+    for uid, role, code in (
+        (ANNA, "member", "cannot_change_owner_role"),
+        (BRUNO, "owner", "invalid_role"),
+        ("row-nobody", "admin", "member_not_found"),
+    ):
+        with pytest.raises(service.ProjectError) as exc:
+            await service.set_member_role(p.id, uid, role)
+        assert exc.value.code == code, (uid, role)
 
 
 @pytest.mark.anyio
@@ -157,6 +200,9 @@ async def test_access_rule_feature_and_membership(monkeypatch, tmp_path):
     assert await service.can_access(anna, p) and await service.can_manage(anna, p)
     assert await service.can_access(bruno, p) and not await service.can_manage(bruno, p)
     assert [x.slug for x in await service.projects_for(bruno)] == ["secret"]
+    # The chat list of a super-admin holds only their own projects: the
+    # tenant-wide list lives in the admin panel.
+    assert await service.projects_for(await load_principal(ADMIN)) == []
 
     await _feature_group([BRUNO], allow=False)
     bruno = await load_principal(BRUNO)

@@ -306,6 +306,13 @@ class LiteLLMChatGeneratorWrapper:
         **kwargs,
     ) -> Dict[str, List[ChatMessage]]:
         messages = _sanitize_messages_for_litellm(messages)
+        # Last agent step of the turn: forbid tools so the model writes the
+        # summary instead of ending the turn on a tool call (max_steps_guard).
+        from src.runtime.max_steps_guard import apply_final_step_guard
+
+        messages, generation_kwargs = apply_final_step_guard(
+            messages, generation_kwargs, tools
+        )
         run_params = {
             "messages": messages,
             "streaming_callback": streaming_callback,
@@ -384,6 +391,14 @@ class LiteLLMChatGeneratorWrapper:
                 continue  # Drop empty messages entirely instead of polluting the history
             else:
                 sanitized_messages.append(m)
+
+        # Last agent step of the turn: forbid tools so the model writes the
+        # summary instead of ending the turn on a tool call (max_steps_guard).
+        from src.runtime.max_steps_guard import apply_final_step_guard
+
+        sanitized_messages, generation_kwargs = apply_final_step_guard(
+            sanitized_messages, generation_kwargs, tools
+        )
 
         run_params = {
             "messages": sanitized_messages,

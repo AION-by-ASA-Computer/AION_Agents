@@ -124,6 +124,12 @@ type ReasoningSegment = {
   kind: "reasoning";
   id: string;
   content: string;
+  /**
+   * Agent step (1-based LLM call of the agent loop) that produced this segment,
+   * from the `llm_step` SSE event. Shown as the "step N" label in the full
+   * tools view; absent on turns recorded before the field existed.
+   */
+  llmStep?: number;
 };
 
 /** One tool call made by a sub-agent, as relayed by `subagent_step` events. */
@@ -171,6 +177,12 @@ type ToolSegment = {
   tokens_out?: number;
   /** Present on `delegate_to_agent` calls once the sub-agent has started. */
   subagent?: SubagentInfo;
+  /**
+   * Agent step (1-based LLM call of the agent loop) that produced this segment,
+   * from the `llm_step` SSE event. Shown as the "step N" label in the full
+   * tools view; absent on turns recorded before the field existed.
+   */
+  llmStep?: number;
 };
 
 type ArtifactSegment = {
@@ -188,6 +200,12 @@ export type TextSegment = {
   kind: "text";
   id: string;
   content: string;
+  /**
+   * Agent step (1-based LLM call of the agent loop) that produced this segment,
+   * from the `llm_step` SSE event. Shown as the "step N" label in the full
+   * tools view; absent on turns recorded before the field existed.
+   */
+  llmStep?: number;
 };
 
 /** Live status line (MemPalace progress, warnings) — never merged into markdown body. */
@@ -320,6 +338,8 @@ export type TurnState = {
   contextCompacting: boolean;
   /** Latest context window saturation snapshot from backend. */
   contextBudget: ContextBudgetState | null;
+  /** Agent step in progress (last `llm_step` event); null before the first. */
+  llmStep: number | null;
 };
 
 export function initialTurnState(): TurnState {
@@ -345,5 +365,6 @@ export function initialTurnState(): TurnState {
     webSourceCards: [],
     contextCompacting: false,
     contextBudget: null,
+    llmStep: null,
   };
 }

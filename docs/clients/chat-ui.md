@@ -136,10 +136,23 @@ Path: `/integrations`. Panel for personal credentials on servers with `credentia
 | Side threads (select a passage → child conversation in the dock) | Yes — see [Side threads](./side-threads.md) |
 | Voice dictation (microphone → text in the composer, Esc cancels) | Yes (`VoiceInputButton`, `hooks/use-voice-dictation.ts`); shown only when `/v1/voice/status` is enabled and the page is HTTPS or `localhost` |
 
+## Conversation branches in the sidebar
+
+Editing an older message forks the chat into a **branch** (`POST /chat-ui/conversations/{id}/fork`): a chat of its own, with the turns before the edited message copied over.
+
+- **Name**: the edited message (same rule as a new chat's first message), not the parent's title.
+- **Place**: the sidebar lists branches (`include_branches=true`) nested under the chat they were forked from (`forked_from_id`), wherever that chat is (pinned, folder, recent, project page), oldest fork first. Each branch row starts with a corner arrow (↳) and behaves like any chat: live dot and light sweep while it answers, rename, export, delete, its own side threads. A branch can be forked again (nested one level deeper).
+- **Follows its parent**: the fork copies the parent's folder and project and drops its pin, so a nested branch has no pin or folder entry and is not draggable. A branch whose parent is not in the list (filtered by search, beyond the list limit) is shown top-level, still with its arrow.
+- **Entrance**: a branch created seconds ago unfolds from its parent while the arrow draws (`.chat-branch-in`, `.chat-branch-arrow` in `app/globals.css`; none under reduced motion).
+- **One dropdown with the side threads**: the parent row has a single toggle whose count is threads + branches, and it opens or closes both together: threads first (small quote rows on a hairline guide), then branches as full rows. It opens on its own while it holds the open chat (a thread, a branch at any depth, or a branch's thread), so a branch just forked is visible at once; a click pins the user's choice until the open chat moves in or out.
+
+Nesting logic: `lib/sidebar/branch-tree.ts`, used by `ThreadSidebar` and the project chat tree (`ProjectTreeBody`). Deleting a root chat deletes its branches; deleting a branch keeps the root.
+
 ## Tool and thinking visualization
 
 - **`localStorage` `aion_chat_tools_view`**: `hidden` | `partial` | `full` (recommended default: `full` for debug).
 - In **`full`**, each step shows **Parameters** (JSON input at `tool_start`) and **Response** (output at `tool_end`).
+- In **`full`**, and in the expanded steps dropdown of the **compact** view, a small muted **step N** label on the right marks where each agent step starts (one LLM call of the agent loop, `llm_step` SSE event). Reasoning, parallel tool calls and text of the same step share one label, so you can see whether the model did several things in one call or needed a new call for each. Segments keep the number as `llmStep`, also in the saved timeline; turns saved before this feature show no label. Information and debugging only.
 - During MCP execution the card remains visible with **Running** badge and spinner (not just at tool end).
 - The reducer keeps `segments[]` in SSE arrival order; no longer the fixed layout reasoning-at-the-top / tool-below.
 

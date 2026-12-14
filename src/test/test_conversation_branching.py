@@ -210,3 +210,53 @@ def test_conversation_fork_and_branch_navigation(monkeypatch, tmp_path):
         assert len(msgs_c_seq1) == 1  # solo il nuovo messaggio forked a seq 1
 
     asyncio.run(run())
+
+
+def test_branch_is_a_sidebar_chat_named_after_the_edited_message(monkeypatch, tmp_path):
+    """A branch is listed as its own chat nested under its parent: it is named
+    after the edited message, stays in the parent's folder and project, does
+    not copy the parent's pin, and the list carries the nesting fields."""
+
+    async def run():
+        await _reset_unified_db(monkeypatch, tmp_path)
+        await _seed_chat_tree()
+
+        from src.data.engine import get_async_session_maker
+        from src.data.models import ChatFolder, Conversation
+
+        # Pin the parent and put it in a folder before forking.
+        async with get_async_session_maker()() as session:
+            session.add(
+                ChatFolder(id="f1", tenant_id="default", user_id="u1", name="Lavoro")
+            )
+            root = await session.get(Conversation, "conv_root")
+            root.folder_id = "f1"
+            root.metadata_json = '{"favorite": true, "profile": "x"}'
+            await session.commit()
+
+        res = await fork_conversation_chat_ui(
+            "conv_root",
+            ConversationForkBody(
+                source_message_id="m-u2", new_content="  Dimmi   il meteo di Torino  "
+            ),
+            user_id="u1",
+        )
+        child_id = res["conversation_id"]
+
+        rows = {
+            c["id"]: c
+            for c in (
+                await list_conversations_chat_ui(user_id="u1", include_branches=True)
+            )["data"]
+        }
+        branch = rows[child_id]
+        assert branch["title"] == "Dimmi il meteo di Torino"
+        assert branch["forked_from_id"] == "conv_root"
+        assert branch["root_conversation_id"] == "conv_root"
+        assert branch["created_at"]
+        assert branch["folder_id"] == "f1"
+        assert "favorite" not in branch["metadata"]
+        assert branch["metadata"]["profile"] == "x"
+        assert rows["conv_root"]["forked_from_id"] is None
+
+    asyncio.run(run())

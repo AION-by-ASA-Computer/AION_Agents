@@ -7,9 +7,12 @@ from phase 2) goes through these functions instead of querying
 
 - membership is keyed by ``users.id`` (``project_members``); only existing,
   active, human users can be invited (service accounts cannot);
-- two roles: ``owner`` (manages the project) and ``member``;
-  ``projects.owner_user_id`` is *the* owner, who cannot be removed (ownership
-  is transferred first);
+- three roles: ``owner``, ``admin`` and ``member``. ``projects.owner_user_id``
+  is *the* owner, who cannot be removed (ownership is transferred first) and
+  is the only one who deletes the project or hands it over. ``admin`` members
+  are co-managers chosen by the owner (or another admin): they edit the
+  project, its documents, members and memory like the owner, so a project is
+  not stuck when its owner is away;
 - access rule, evaluated on every request (§3)::
 
       super-admin  OR  (chat feature "projects"  AND  member or owner)
@@ -29,7 +32,7 @@ import unicodedata
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import case, delete, func, select
 
 from src.data.engine import get_async_session_maker
 from src.data.models import ChatFolder, Project, ProjectMember, User
@@ -37,8 +40,15 @@ from src.data.models import ChatFolder, Project, ProjectMember, User
 logger = logging.getLogger("aion.projects")
 
 ROLE_OWNER = "owner"
+ROLE_ADMIN = "admin"
 ROLE_MEMBER = "member"
-ROLES = (ROLE_OWNER, ROLE_MEMBER)
+ROLES = (ROLE_OWNER, ROLE_ADMIN, ROLE_MEMBER)
+#: Roles that may be given by an invite or a role change. ``owner`` is never
+#: assignable this way: there is one owner, changed only by
+#: :func:`transfer_ownership`.
+ASSIGNABLE_ROLES = (ROLE_ADMIN, ROLE_MEMBER)
+#: Roles that manage the project (``can_manage``).
+MANAGER_ROLES = frozenset({ROLE_OWNER, ROLE_ADMIN})
 
 # Chat feature id that grants creating and joining projects
 # (``src.access.policy.FEATURE_PROJECTS``; repeated as a literal to keep this
@@ -53,7 +63,8 @@ class ProjectError(ValueError):
 
     Codes: ``not_found``, ``forbidden``, ``already_member``,
     ``user_not_found``, ``user_not_invitable``, ``project_members_limit``,
-    ``cannot_remove_owner``, ``project_exists``, ``invalid_name``.
+    ``cannot_remove_owner``, ``cannot_change_owner_role``, ``invalid_role``,
+    ``member_not_found``, ``project_exists``, ``invalid_name``.
     """
 
     def __init__(self, code: str, **details: Any):
@@ -192,14 +203,21 @@ async def member_count(project_id: int) -> int:
 
 
 async def list_members(project_id: int) -> List[Dict[str, Any]]:
-    """Members with their identifier and display name, owners first."""
+    """Members with their identifier and display name: owner first, then
+    admins, then members (alphabetical inside each role)."""
+    # Explicit rank: the role strings do not sort in the wanted order.
+    rank = case(
+        (ProjectMember.role == ROLE_OWNER, 0),
+        (ProjectMember.role == ROLE_ADMIN, 1),
+        else_=2,
+    )
     async with get_async_session_maker()() as session:
         rows = (
             await session.execute(
                 select(ProjectMember, User.identifier, User.display_name)
                 .join(User, User.id == ProjectMember.user_id)
                 .where(ProjectMember.project_id == project_id)
-                .order_by(ProjectMember.role.desc(), User.identifier)
+                .order_by(rank, User.identifier)
             )
         ).all()
     return [
@@ -250,9 +268,26 @@ async def is_owner(principal, project: Project) -> bool:
     return await member_role(project.id, uid) == ROLE_OWNER
 
 
+async def is_manager(principal, project: Project) -> bool:
+    """True if the principal is the owner or an ``admin`` member of the
+    project (role only: super-admin and feature are checked by callers)."""
+    if await is_owner(principal, project):
+        return True
+    return await member_role(project.id, principal.user_row_id) == ROLE_ADMIN
+
+
 async def can_manage(principal, project: Project) -> bool:
     """May the principal edit the project, its documents and members?
-    Owner (with the feature) or super-admin (D1, D4)."""
+    Owner or project admin (with the feature), or super-admin (D1, D4)."""
+    if principal.is_superadmin:
+        return True
+    return _feature_allowed(principal) and await is_manager(principal, project)
+
+
+async def can_own(principal, project: Project) -> bool:
+    """May the principal delete the project or transfer its ownership?
+    Only the owner (with the feature) or a super-admin: project admins manage
+    the project but cannot destroy it or give it away."""
     if principal.is_superadmin:
         return True
     return _feature_allowed(principal) and await is_owner(principal, project)
@@ -265,7 +300,8 @@ async def can_edit_project_memory(
 
     The project memory is shared by every member but written by the agent;
     by hand (chat-ui buttons, ``POST`` / ``DELETE`` notes, the agent's
-    ``memory_forget``) only the project **owner** may add or remove notes.
+    ``memory_forget``) only the project **owner** or a project **admin** may
+    add or remove notes.
     Super-admins and the anonymous single-user mode (no ``users`` row) count
     as owners, like everywhere in the access layer. ``user_key`` is the chat
     identifier or the ``users.id``. Unknown project -> False.
@@ -278,26 +314,32 @@ async def can_edit_project_memory(
     project = await get_project(slug=slug, tenant_id=tenant_id) if slug else None
     if project is None:
         return False
-    return await is_owner(principal, project)
+    return await is_manager(principal, project)
 
 
 async def projects_for(principal, tenant_id: Optional[str] = None) -> List[Project]:
-    """Non-archived projects the principal may enter (all for super-admins)."""
+    """Non-archived projects the principal owns or is a member of.
+
+    Used by the chat-ui list (sidebar, ``/projects`` page). Super-admins too
+    see only their own projects here: the whole tenant list belongs to the
+    admin panel (``/admin/projects``), not to the chat. They skip the feature
+    check and keep entering any project by link (``can_access``).
+    """
     tenant = _tenant(tenant_id)
+    if not principal.user_row_id:
+        return []
+    if not principal.is_superadmin and not _feature_allowed(principal):
+        return []
     async with get_async_session_maker()() as session:
-        q = select(Project).where(
-            Project.tenant_id == tenant, Project.archived_at.is_(None)
+        member_ids = select(ProjectMember.project_id).where(
+            ProjectMember.user_id == principal.user_row_id
         )
-        if not principal.is_superadmin:
-            if not _feature_allowed(principal) or not principal.user_row_id:
-                return []
-            member_ids = select(ProjectMember.project_id).where(
-                ProjectMember.user_id == principal.user_row_id
-            )
-            q = q.where(
-                (Project.owner_user_id == principal.user_row_id)
-                | Project.id.in_(member_ids)
-            )
+        q = select(Project).where(
+            Project.tenant_id == tenant,
+            Project.archived_at.is_(None),
+            (Project.owner_user_id == principal.user_row_id)
+            | Project.id.in_(member_ids),
+        )
         return list((await session.execute(q.order_by(Project.slug))).scalars().all())
 
 
@@ -364,8 +406,13 @@ async def add_member(
     """Add a user to a project (immediately, no acceptance step: D6).
 
     Checks the invitee (``validate_invitee``) and the per-project members
-    limit (``project_settings.max_members``). Returns the member row as a dict.
+    limit (``project_settings.max_members``). ``role`` is ``member`` or
+    ``admin`` (``invalid_role`` otherwise; the owner is set only by
+    ``create_project`` / ``transfer_ownership``). Returns the member row as a
+    dict.
     """
+    if role not in ASSIGNABLE_ROLES:
+        raise ProjectError("invalid_role")
     project = await get_project(project_id)
     if project is None:
         raise ProjectError("not_found")
@@ -404,7 +451,7 @@ async def add_member(
         row = ProjectMember(
             project_id=project_id,
             user_id=user_row_id,
-            role=role if role in ROLES else ROLE_MEMBER,
+            role=role,
             added_by=added_by,
         )
         session.add(row)
@@ -446,9 +493,58 @@ async def remove_member(project_id: int, user_row_id: str) -> bool:
     return removed
 
 
+async def set_member_role(
+    project_id: int, user_row_id: str, role: str
+) -> Dict[str, Any]:
+    """Promote a member to ``admin`` or demote an admin to ``member``.
+
+    The owner's role never changes here (``cannot_change_owner_role``:
+    transfer the ownership instead); ``owner`` is not an assignable role
+    (``invalid_role``). Raises ``member_not_found`` when the user is not a
+    member. Returns the updated member row as a dict.
+    """
+    if role not in ASSIGNABLE_ROLES:
+        raise ProjectError("invalid_role")
+    project = await get_project(project_id)
+    if project is None:
+        raise ProjectError("not_found")
+    if project.owner_user_id and project.owner_user_id == user_row_id:
+        raise ProjectError("cannot_change_owner_role")
+    async with get_async_session_maker()() as session:
+        row = (
+            (
+                await session.execute(
+                    select(ProjectMember).where(
+                        ProjectMember.project_id == project_id,
+                        ProjectMember.user_id == user_row_id,
+                    )
+                )
+            )
+            .scalars()
+            .first()
+        )
+        if row is None:
+            raise ProjectError("member_not_found")
+        # A stray ``owner`` row that is not ``projects.owner_user_id`` (legacy
+        # data) is treated like the owner: never demoted from here.
+        if row.role == ROLE_OWNER:
+            raise ProjectError("cannot_change_owner_role")
+        row.role = role
+        await session.commit()
+        await session.refresh(row)
+        return {
+            "user_id": row.user_id,
+            "role": row.role,
+            "added_by": row.added_by,
+            "added_at": row.added_at,
+        }
+
+
 async def transfer_ownership(project_id: int, new_owner_user_id: str) -> None:
-    """Make ``new_owner_user_id`` the owner; the previous owner stays as a
-    member. The new owner must be invitable (joined as member if needed)."""
+    """Make ``new_owner_user_id`` the owner; the previous owner stays as an
+    ``admin`` (they managed the project until now, so they keep managing it;
+    the new owner can demote them). The new owner must be invitable (joined
+    if needed)."""
     project = await get_project(project_id)
     if project is None:
         raise ProjectError("not_found")
@@ -465,7 +561,7 @@ async def transfer_ownership(project_id: int, new_owner_user_id: str) -> None:
             ).scalars()
         }
         if previous and previous in members:
-            members[previous].role = ROLE_MEMBER
+            members[previous].role = ROLE_ADMIN
         if new_owner_user_id in members:
             members[new_owner_user_id].role = ROLE_OWNER
         else:

@@ -2,18 +2,20 @@
 
 /**
  * "Membri" of a project workspace (PLAN_projects.md phase 2), shown in the
- * "Membri" tab of the project side panel. Everyone sees the members; the
- * owner invites (`InviteMembersMenu`) and removes; a member can leave. Every
- * write is re-checked by the backend (`403 project_owner_only`).
+ * "Membri" tab of the project side panel. Everyone sees the members and their
+ * role (owner, admin, member); the owner and the project admins invite
+ * (`InviteMembersMenu`, with the role), promote / demote and remove; a member
+ * can leave. Every write is re-checked by the backend (`403 project_owner_only`).
  */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Crown, LogOut, UserMinus, Users } from "lucide-react";
+import { Crown, LogOut, ShieldCheck, ShieldOff, UserMinus, Users } from "lucide-react";
 
 import { ModalShell } from "@/components/my-profiles/ModalShell";
 import {
   listMembers,
   removeMember,
+  setMemberRole,
   type Project,
   type ProjectMember,
 } from "@/lib/api/projects";
@@ -30,8 +32,9 @@ import {
 } from "./project-ui";
 
 /**
- * Members of the project: list for everyone; multi-invite and remove for the
- * owner (`project.can_manage`); members can leave.
+ * Members of the project: list for everyone; multi-invite, role change and
+ * remove for the managers (owner and admins, `project.can_manage`); members
+ * can leave.
  *
  * `variant="panel"`: no card frame, for the "Membri" tab of the project side
  * panel (`ProjectSidePanel`).
@@ -86,6 +89,18 @@ export function MembersSection({
     }
   };
 
+  // Promote to admin / demote to member (never the owner, never oneself:
+  // an admin steps down by leaving or by asking another manager).
+  const changeRole = async (memberId: string, role: "admin" | "member") => {
+    setError(null);
+    try {
+      await setMemberRole(userId, project.slug, memberId, role, token);
+      await refresh();
+    } catch {
+      setError(t("projects_ws.role_change_failed"));
+    }
+  };
+
   const leave = async () => {
     const me = members?.find((m) => m.is_me);
     if (!me) return;
@@ -100,20 +115,15 @@ export function MembersSection({
     }
   };
 
-  // Owner first, then the others alphabetically.
-  const sorted = useMemo(
-    () =>
-      [...(members ?? [])].sort((a, b) =>
-        a.is_owner !== b.is_owner
-          ? a.is_owner
-            ? -1
-            : 1
-          : (a.display_name || a.identifier).localeCompare(
-              b.display_name || b.identifier,
-            ),
-      ),
-    [members],
-  );
+  // Owner first, then admins, then members; alphabetical inside each group.
+  const sorted = useMemo(() => {
+    const rank = (m: ProjectMember) => (m.is_owner ? 0 : m.role === "admin" ? 1 : 2);
+    return [...(members ?? [])].sort(
+      (a, b) =>
+        rank(a) - rank(b) ||
+        (a.display_name || a.identifier).localeCompare(b.display_name || b.identifier),
+    );
+  }, [members]);
   const me = members?.find((m) => m.is_me);
 
   return (
@@ -163,20 +173,53 @@ export function MembersSection({
                     <Crown className="h-3 w-3" aria-hidden />
                     {t("projects_ws.role_owner")}
                   </span>
-                ) : project.can_manage && !m.is_me ? (
-                  <button
-                    type="button"
-                    className={cn(
-                      iconBtn,
-                      "h-8 w-8 opacity-100 hover:text-destructive sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100",
-                    )}
-                    title={t("projects_ws.remove_member")}
-                    aria-label={`${t("projects_ws.remove_member")}: ${name}`}
-                    onClick={() => void remove(m.user_id)}
-                  >
-                    <UserMinus className="h-4 w-4" aria-hidden />
-                  </button>
-                ) : null}
+                ) : (
+                  <>
+                    {m.role === "admin" ? (
+                      <span
+                        title={t("projects_ws.role_admin")}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-semibold text-primary"
+                      >
+                        <ShieldCheck className="h-3 w-3" aria-hidden />
+                        {t("projects_ws.role_admin")}
+                      </span>
+                    ) : null}
+                    {project.can_manage && !m.is_me ? (
+                      <div className="flex shrink-0 items-center opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
+                        {m.role === "admin" ? (
+                          <button
+                            type="button"
+                            className={cn(iconBtn, "h-8 w-8")}
+                            title={t("projects_ws.make_member")}
+                            aria-label={`${t("projects_ws.make_member")}: ${name}`}
+                            onClick={() => void changeRole(m.user_id, "member")}
+                          >
+                            <ShieldOff className="h-4 w-4" aria-hidden />
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className={cn(iconBtn, "h-8 w-8")}
+                            title={t("projects_ws.make_admin")}
+                            aria-label={`${t("projects_ws.make_admin")}: ${name}`}
+                            onClick={() => void changeRole(m.user_id, "admin")}
+                          >
+                            <ShieldCheck className="h-4 w-4" aria-hidden />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className={cn(iconBtn, "h-8 w-8 hover:text-destructive")}
+                          title={t("projects_ws.remove_member")}
+                          aria-label={`${t("projects_ws.remove_member")}: ${name}`}
+                          onClick={() => void remove(m.user_id)}
+                        >
+                          <UserMinus className="h-4 w-4" aria-hidden />
+                        </button>
+                      </div>
+                    ) : null}
+                  </>
+                )}
               </li>
             );
           })}
