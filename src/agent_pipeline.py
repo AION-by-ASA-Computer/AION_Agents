@@ -27,6 +27,7 @@ from haystack.dataclasses import ChatMessage, FileContent, ImageContent
 from .haystack_chat import chat_message_text
 from .main import set_event_loop
 from .runtime.tool_events import tool_event_bus
+from .runtime.timeline_builder import ELICITATION_EVENT_TYPES, SUBAGENT_EVENT_TYPES
 from .runtime.redis_client import (
     redis_clear_stream_active,
     redis_consume_stream_cancel,
@@ -1068,10 +1069,20 @@ class AgentPipeline:
     async def _pre_compact_transcript(
         self, transcript: str, *, head_count: int
     ) -> None:
+        # The chat's project (``conversations.project_id``, bound when the
+        # agent was built): without it the flush saved project facts as
+        # personal notes. Classic chats have none (projects phase 4).
+        from src.session_workspace import session_project_slug
+
+        try:
+            _flush_project = session_project_slug(self.session_id)
+        except ValueError:
+            _flush_project = None
         await ltm_orchestrator.precompact_flush(
             self.session_id,
             self.user_id,
             transcript,
+            active_project=_flush_project,
             # Lets the flush honour the profile's mnemos group.
             profile_slug=self.profile_name,
         )
@@ -1308,7 +1319,6 @@ class AgentPipeline:
         message_source: str = "user_input",
         web_search_enabled: Optional[bool] = None,
         web_search_restrict_hosts: Optional[List[str]] = None,
-        sql_query_project: Optional[str] = None,
         plan_id: Optional[str] = None,
         plan_execution_task_id: Optional[str] = None,
         tools_view: Optional[str] = None,
@@ -1317,6 +1327,13 @@ class AgentPipeline:
         runtime: Optional[Dict[str, Any]] = None,
     ) -> AsyncGenerator[Dict[str, Any], None]:
         logger.info(">>> [0] ENTERING run_stream for session %s", self.session_id)
+        if reasoning_effort is None:
+            # Callers that set no level (automations, A2A, slash commands...)
+            # get the profile's default ("Modelli LLM"); without one it stays
+            # None and the system default applies downstream as before.
+            from src.runtime.profile_llm import profile_llm_defaults
+
+            reasoning_effort = profile_llm_defaults(self.profile_name).reasoning
         self._llm_provider_name = (metadata or {}).get("llm_provider_name")
         self._turn_runtime_settings = dict(runtime or {})
         _prev_max_agent_steps = getattr(self.agent, "max_agent_steps", None)
@@ -1354,6 +1371,7 @@ class AgentPipeline:
         _skip_plan_turn_early = (message_source or "").strip() in (
             "internal_trigger",
             "scheduled_trigger",
+            "subagent",
         )
         plan_controller = None
         if effective_agent_mode == "plan" and not _skip_plan_turn_early:
@@ -1479,9 +1497,12 @@ class AgentPipeline:
                 yield _track_sse(plan_controller.sse_phase("clarifying"))
 
             _msg_src = (message_source or "user_input").strip()
+            # ``subagent``: the delegated task is the first (and only) user
+            # message of a sub-agent conversation, so it must be visible in the
+            # read-only transcript like a normal user message.
             user_role = (
                 "user"
-                if _msg_src in ("user_input", "scheduled_trigger")
+                if _msg_src in ("user_input", "scheduled_trigger", "subagent")
                 else "internal"
             )
             _merged_meta = {}
@@ -1543,76 +1564,18 @@ class AgentPipeline:
                 self.agent_mode,
                 message_source,
             )
-            import os as _os_qm
-
             from src.runtime.sql_query_memory_context import (
                 clear_sql_qm_turn_context,
             )
 
-            conv_proj: Optional[str] = None
-            _qm_project = (
-                sql_query_project
-                or _os_qm.getenv("AION_SQL_QM_DEFAULT_PROJECT")
-                or "default"
-            ).strip()
-            if not sql_query_project:
-                try:
-                    from src.memory.sql_query_memory.conversation_project import (
-                        get_conversation_sql_project,
-                    )
+            # Project of the turn: only ``conversations.project_id`` counts
+            # (phase 4 of PLAN_projects_phases.md). The legacy per-chat
+            # ``sql_query_project`` slug no longer selects memory or SQL
+            # queries; project access is re-checked by the chat endpoints
+            # (``project_for_turn``) before every turn.
+            from src.projects.sessions import prime_session_root
 
-                    conv_proj = await get_conversation_sql_project(self.session_id)
-                    if conv_proj:
-                        from src.runtime.sql_query_project_resolve import (
-                            resolve_sql_query_project,
-                        )
-
-                        _qm_project = resolve_sql_query_project(
-                            request_project=None,
-                            conversation_project=conv_proj,
-                        )
-                except Exception:
-                    pass
-            from src.agent_profile import profile_manager as _pm_qm
-
-            _prof_row = _pm_qm.get_profile(self.profile_name)
-            _qm_profile_slug = (
-                _prof_row.slug
-                if _prof_row
-                else self.profile_name.replace(" ", "_").lower()
-            )
-            try:
-                from src.runtime.query_memory_hooks import (
-                    profile_has_memory_capability_by_slug,
-                )
-                from src.runtime.sql_query_project_scope import (
-                    verify_user_project_access,
-                )
-
-                _explicit_sql_project = bool((sql_query_project or "").strip())
-                if (
-                    _explicit_sql_project or conv_proj
-                ) and profile_has_memory_capability_by_slug(_qm_profile_slug):
-                    from src.runtime.project_access_delegation import (
-                        project_user,
-                    )
-
-                    _acc_err = await verify_user_project_access(
-                        project_slug=_qm_project,
-                        tenant_id=(
-                            _os_qm.getenv("AION_DEFAULT_TENANT_ID") or "default"
-                        ).strip()
-                        or "default",
-                        user_id=project_user(
-                            self.session_id, self.user_id, _qm_project
-                        ),
-                        profile_slug=_qm_profile_slug,
-                    )
-                    if _acc_err:
-                        yield {"type": "error", "content": _acc_err}
-                        return
-            except Exception as acc_exc:
-                logger.debug("project access gate skipped: %s", acc_exc)
+            _qm_project: Optional[str] = await prime_session_root(self.session_id)
             # #region agent log
             _agent_debug_log(
                 "H3",
@@ -1722,7 +1685,7 @@ class AgentPipeline:
                 turn_attachments=turn_attachments,
                 message_source=message_source,
                 effective_agent_mode=effective_agent_mode,
-                sql_query_project=sql_query_project,
+                project_slug=_qm_project,
                 plan_execution_task_id=plan_execution_task_id,
                 user_message_id=user_message_id,
                 assistant_message_id=assistant_message_id,
@@ -1735,7 +1698,7 @@ class AgentPipeline:
             messages: List[ChatMessage] = _turn_ctx.messages
             augmented_user = _turn_ctx.augmented_user
             _prompt_inject_layers = _turn_ctx.prompt_inject_layers
-            _qm_project = _turn_ctx.qm_project
+            _qm_project = _turn_ctx.project_slug
             _qm_profile_slug = _turn_ctx.qm_profile_slug
             turn_context_stats = _turn_ctx.context_stats
             # 3. Signal stream active (agent hasn't started yet)
@@ -1892,7 +1855,7 @@ class AgentPipeline:
                         "message_source": message_source,
                         "user_message_id": user_message_id,
                         "assistant_message_id": assistant_message_id,
-                        "sql_query_project": _qm_project,
+                        "project": _qm_project,
                         "reasoning_effort": reasoning_effort,
                     },
                     generation_kwargs=gen_kw,
@@ -2252,6 +2215,10 @@ class AgentPipeline:
             reasoning_chars = 0
             reasoning_events = 0
             tool_events = 0
+            # Counter behind tool_events in the legacy inline loop.
+            from src.runtime.stream.tool_event_count import ToolInvocationCounter
+
+            _legacy_tool_invocations = ToolInvocationCounter()
             tool_calls = 0
             stream_events = 0
             control_events = 0
@@ -2627,6 +2594,14 @@ class AgentPipeline:
                                 reasoning_guard_logged = False
                                 reasoning_no_tool_warned = False
                                 _llm_steps_done += 1
+                                # New agent step: chat-ui labels what follows "step N".
+                                if chunk.get("agent_step"):
+                                    yield _track_sse(
+                                        {
+                                            "type": "llm_step",
+                                            "step": int(chunk["agent_step"]),
+                                        }
+                                    )
                                 try:
                                     from src.runtime.turn_compaction import (
                                         try_build_context_budget_event,
@@ -2922,8 +2897,28 @@ class AgentPipeline:
                                 # Display-only chart event (see StreamLoop):
                                 # forward immediately, not counted as a tool event.
                                 yield _track_sse(chunk)
+                            elif chunk.get("type") == "tool_event" and (
+                                (chunk.get("event") or {}).get("type")
+                                in SUBAGENT_EVENT_TYPES
+                            ):
+                                # Sub-agent progress (see StreamLoop): display
+                                # only, but it proves the turn is alive.
+                                last_progress_at = loop.time()
+                                yield _track_sse(chunk)
+                            elif chunk.get("type") == "tool_event" and (
+                                (chunk.get("event") or {}).get("type")
+                                in ELICITATION_EVENT_TYPES
+                            ):
+                                # MCP approval card (see StreamLoop): display
+                                # only, not an extra tool event.
+                                last_progress_at = loop.time()
+                                yield _track_sse(chunk)
                             elif chunk.get("type") == "tool_event":
-                                tool_events += 1
+                                # One unit per tool invocation, not per bus
+                                # event (request_sync/start/end): same rule
+                                # as StreamLoop, see tool_event_count.py.
+                                _legacy_tool_invocations.observe(chunk.get("event"))
+                                tool_events = _legacy_tool_invocations.count
                                 last_progress_at = loop.time()
                                 if (
                                     max_tool_events > 0
@@ -3198,7 +3193,6 @@ class AgentPipeline:
                                                     "output": evt.get("output")
                                                     or evt.get("error"),
                                                     "user_input": user_input,
-                                                    "sql_query_project": _qm_project,
                                                 },
                                             ),
                                         )
@@ -4080,6 +4074,8 @@ class AgentPipeline:
                         reasoning_effort=reasoning_effort,
                         max_reasoning_chars=max_reasoning_chars,
                         max_reasoning_events=max_reasoning_events,
+                        user_request=user_input,
+                        max_tool_calls=max_tool_calls,
                     )
                     if _outcome_chunk:
                         yield _track_sse(_outcome_chunk)
@@ -4110,36 +4106,41 @@ class AgentPipeline:
                     await persist_pending_turn_records(
                         assistant_message_id if assistant_message_persisted else None
                     )
-                try:
-                    loop.create_task(
-                        ltm_orchestrator.extract_and_persist(
-                            self.session_id,
-                            self.user_id,
-                            user_input,
-                            final_text,
-                            mode="turn",
-                            active_project=_qm_project,
-                            profile_slug=self.profile_name,
-                            user_message_id=user_message_id,
-                            assistant_message_id=assistant_message_id,
-                        )
-                    )
+                # Sub-agent turns never feed long-term memory nor skill
+                # distillation: the task text is written by the parent agent
+                # (not the user) and the result already flows back into the
+                # parent turn, which runs these steps itself.
+                if _msg_src != "subagent":
                     try:
-                        from .learning.skill_distiller import skill_distiller
-
                         loop.create_task(
-                            skill_distiller.maybe_distill(
+                            ltm_orchestrator.extract_and_persist(
                                 self.session_id,
-                                self.profile_name,
+                                self.user_id,
                                 user_input,
                                 final_text,
-                                tool_calls_log,
+                                mode="turn",
+                                active_project=_qm_project,
+                                profile_slug=self.profile_name,
+                                user_message_id=user_message_id,
+                                assistant_message_id=assistant_message_id,
                             )
                         )
-                    except Exception:
-                        pass
-                except Exception as post_err:
-                    logger.error("Failed post-turn tasks: %s", post_err)
+                        try:
+                            from .learning.skill_distiller import skill_distiller
+
+                            loop.create_task(
+                                skill_distiller.maybe_distill(
+                                    self.session_id,
+                                    self.profile_name,
+                                    user_input,
+                                    final_text,
+                                    tool_calls_log,
+                                )
+                            )
+                        except Exception:
+                            pass
+                    except Exception as post_err:
+                        logger.error("Failed post-turn tasks: %s", post_err)
 
             # Calculate duration
             _turn_duration = time.monotonic() - _turn_start_time
@@ -4265,7 +4266,6 @@ class AgentPipeline:
         message_source: str = "user_input",
         web_search_enabled: Optional[bool] = None,
         web_search_restrict_hosts: Optional[List[str]] = None,
-        sql_query_project: Optional[str] = None,
         plan_id: Optional[str] = None,
         plan_execution_task_id: Optional[str] = None,
         tools_view: Optional[str] = None,
@@ -4285,7 +4285,6 @@ class AgentPipeline:
             message_source=message_source,
             web_search_enabled=web_search_enabled,
             web_search_restrict_hosts=web_search_restrict_hosts,
-            sql_query_project=sql_query_project,
             plan_id=plan_id,
             plan_execution_task_id=plan_execution_task_id,
             tools_view=tools_view,

@@ -52,7 +52,10 @@ def _update(**extra) -> ProfileUpdate:
 
 
 def _saved(pm: ap.ProfileManager) -> dict:
-    return yaml.safe_load((pm.write_path / "sre.yaml").read_text(encoding="utf-8"))
+    # Saves go to the agent folder layout: <dir>/<slug>/<slug>.yaml.
+    return yaml.safe_load(
+        (pm.write_path / "sre" / "sre.yaml").read_text(encoding="utf-8")
+    )
 
 
 def test_save_keeps_unmanaged_keys(pm: ap.ProfileManager) -> None:
@@ -78,7 +81,7 @@ def test_get_and_export_include_agent_fields(pm: ap.ProfileManager) -> None:
     assert out["max_agent_steps"] == 12
     assert out["agent"] == {"max_steps": 12}
 
-    (pm.write_path / "sre.yaml").unlink()
+    (pm.write_path / "sre.yaml").unlink()  # fixture file (flat layout)
     exported = yaml.safe_load(asyncio.run(admin.export_profile_yaml("sre")).body)
     assert exported["max_agent_steps"] == 12
     assert "agent" not in exported
@@ -120,7 +123,8 @@ def test_profile_yaml_path_rejects_unsafe_slugs(
 def test_profile_yaml_path_stays_inside_profiles_dir(pm: ap.ProfileManager) -> None:
     """A valid slug resolves to a file directly inside the profiles directory."""
     path = pm.profile_yaml_path("sre", for_write=True)
-    assert path.parent == pm.write_path.resolve()
+    # Agent folder layout: <write_path>/<slug>/<slug>.yaml.
+    assert path.parent == pm.write_path.resolve() / "sre"
     assert path.name == "sre.yaml"
 
 
@@ -141,7 +145,7 @@ def test_save_with_traversal_slug_writes_inside_profiles_dir(
         )
     )
     assert out["slug"] == "escaped"
-    assert (pm.write_path / "escaped.yaml").is_file()
+    assert (pm.write_path / "escaped" / "escaped.yaml").is_file()
     assert not (tmp_path.parent / "escaped.yaml").exists()
 
 
@@ -182,3 +186,51 @@ def test_save_rejects_name_without_usable_characters(pm: ap.ProfileManager) -> N
         )
     assert exc.value.status_code == 400
     assert sorted(x.name for x in pm.write_path.iterdir()) == before
+
+
+# --- "Modelli LLM": YAML ``llm`` block (src/runtime/profile_llm.py) ---
+
+
+def _known_providers(monkeypatch: pytest.MonkeyPatch, *slugs: str) -> None:
+    """Stub the DB check of provider slugs used by save_profile."""
+    import src.runtime.llm_provider_lookup as lookup
+
+    async def _exists(slug: str) -> bool:
+        return slug in slugs
+
+    monkeypatch.setattr(lookup, "provider_slug_exists", _exists)
+
+
+def test_save_writes_partial_and_clears_llm_block(
+    pm: ap.ProfileManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The LLM defaults are written as ``llm: {provider, reasoning}``; a body
+    without the fields keeps them; null fields clear them (key removed)."""
+    _known_providers(monkeypatch, "fast")
+    asyncio.run(admin.save_profile(_update(llm_provider="fast", reasoning_level="max")))
+    assert _saved(pm)["llm"] == {"provider": "fast", "reasoning": "max"}
+    assert pm.get_profile("sre").llm_provider == "fast"
+    out = asyncio.run(admin.get_profile("sre"))
+    assert (out["llm_provider"], out["reasoning_level"]) == ("fast", "max")
+
+    asyncio.run(admin.save_profile(_update()))
+    assert _saved(pm)["llm"] == {"provider": "fast", "reasoning": "max"}
+
+    asyncio.run(admin.save_profile(_update(llm_provider=None)))
+    assert _saved(pm)["llm"] == {"reasoning": "max"}
+    asyncio.run(admin.save_profile(_update(reasoning_level=None)))
+    assert "llm" not in _saved(pm)
+
+
+def test_save_rejects_unknown_provider_or_level(
+    pm: ap.ProfileManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Unknown provider slug or reasoning level → 400, nothing written."""
+    from fastapi import HTTPException
+
+    _known_providers(monkeypatch, "fast")
+    for bad in (_update(llm_provider="ghost"), _update(reasoning_level="turbo")):
+        with pytest.raises(HTTPException) as exc:
+            asyncio.run(admin.save_profile(bad))
+        assert exc.value.status_code == 400
+    assert not (pm.write_path / "sre" / "sre.yaml").exists() or "llm" not in _saved(pm)

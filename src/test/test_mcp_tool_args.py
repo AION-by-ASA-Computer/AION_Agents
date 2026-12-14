@@ -168,3 +168,40 @@ def test_download_attachment_normalizes_custom_save_path():
         args["save_path"].endswith("uploads/report.pdf")
         or args["save_path"] == "uploads/report.pdf"
     )
+
+
+def test_project_paths_preserved_without_workspace_prefix():
+    assert (
+        normalize_workspace_relative_path("project/derived/docs/spec/pages/p0001.txt")
+        == "project/derived/docs/spec/pages/p0001.txt"
+    )
+    for tool_name in (
+        "sandbox_read_text_file",
+        "session_sandbox-sandbox_read_text_file",
+    ):
+        args, err = prepare_mcp_tool_arguments(
+            tool_name,
+            {"relative_path": "project/derived/docs/spec/pages/p0001.txt"},
+        )
+        assert err is None
+        assert args["relative_path"] == "project/derived/docs/spec/pages/p0001.txt"
+
+    args, err = prepare_mcp_tool_arguments(
+        "sandbox_write_workspace_file",
+        {"relative_path": "project/SOUL.md", "content": "nope"},
+    )
+    assert err is None
+    assert args["relative_path"] == "project/SOUL.md"
+
+
+def test_agent_document_paths_preserved_without_workspace_prefix():
+    """Agent knowledge documents are read under the read-only ``agent/`` root:
+    the read path must reach the sandbox unchanged (regression: it was
+    rewritten to ``workspace/agent/...`` and the read failed)."""
+    rel = "agent/derived/docs/catalogo/pages/p0001.txt"
+    assert normalize_workspace_relative_path(rel) == rel
+    args, err = prepare_mcp_tool_arguments(
+        "session_sandbox-sandbox_read_text_file", {"relative_path": rel}
+    )
+    assert err is None
+    assert args["relative_path"] == rel

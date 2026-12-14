@@ -29,6 +29,9 @@ const POLL_MS = 3000;
 function errorMessage(err: unknown, t: TFn): string {
   if (err instanceof TelegramApiError) {
     switch (err.code) {
+      case "feature_not_allowed":
+        // Telegram chat feature not allowed by the user's groups.
+        return t("features.not_allowed");
       case "telegram_disabled":
         return t("settings.telegram.disabled");
       case "telegram_unavailable":
@@ -499,7 +502,6 @@ function TelegramBots({
                 <span className="mt-0.5 block truncate text-xs text-muted-foreground">
                   {[
                     b.profile_name ? t("settings.telegram.bot_profile", { profile: b.profile_name }) : null,
-                    b.project_slug ? t("settings.telegram.bot_project", { project: b.project_slug }) : null,
                   ]
                     .filter(Boolean)
                     .join(" · ")}

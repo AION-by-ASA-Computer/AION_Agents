@@ -41,6 +41,14 @@ function formatNextRunAt(isoUtc: string, tz?: string | null): string {
   }
 }
 
+/** `pause_reason` codes with their own message (`src/runtime/cron_db.py`). */
+const KNOWN_PAUSE_REASONS = new Set(["project_access_lost", "schedules_not_allowed"]);
+
+/**
+ * Card of one scheduled job (personal page and project panel). A job paused
+ * by the system (`pause_reason`) shows why, e.g. after its creator left the
+ * project it runs in.
+ */
 export function ScheduleJobCard({
   job,
   onEdit,
@@ -143,7 +151,7 @@ export function ScheduleJobCard({
                     className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs font-medium text-foreground hover:bg-muted dark:hover:bg-zinc-800 transition cursor-pointer"
                   >
                     <Play className="h-3.5 w-3.5 text-muted-foreground" />
-                    <span>{t("schedulesPage.run_now") || "Esegui ora"}</span>
+                    <span>{t("schedulesPage.run_now")}</span>
                   </button>
 
                   <button
@@ -157,12 +165,12 @@ export function ScheduleJobCard({
                     {job.enabled ? (
                       <>
                         <PauseCircle className="h-3.5 w-3.5 text-amber-500" />
-                        <span>{t("schedulesPage.pause") || "Metti in pausa"}</span>
+                        <span>{t("schedulesPage.pause")}</span>
                       </>
                     ) : (
                       <>
                         <Play className="h-3.5 w-3.5 text-emerald-500 fill-current" />
-                        <span>{t("schedulesPage.resume") || "Attiva automazione"}</span>
+                        <span>{t("schedulesPage.resume")}</span>
                       </>
                     )}
                   </button>
@@ -176,7 +184,7 @@ export function ScheduleJobCard({
                     className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs font-medium text-foreground hover:bg-muted dark:hover:bg-zinc-800 transition cursor-pointer"
                   >
                     <Pencil className="h-3.5 w-3.5 text-muted-foreground" />
-                    <span>{t("schedulesPage.edit") || "Modifica"}</span>
+                    <span>{t("schedulesPage.edit")}</span>
                   </button>
 
                   <div className="my-1 h-px bg-border/60 dark:bg-white/10" />
@@ -190,13 +198,24 @@ export function ScheduleJobCard({
                     className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs font-medium text-destructive hover:bg-destructive/10 transition cursor-pointer"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
-                    <span>{t("schedulesPage.delete") || "Elimina"}</span>
+                    <span>{t("schedulesPage.delete")}</span>
                   </button>
                 </div>
               </>
             ) : null}
           </div>
         </div>
+
+        {/* Automatic pause: tell the user why the job stopped (projects phase 5). */}
+        {!job.enabled && job.pause_reason ? (
+          <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+            {t(
+              KNOWN_PAUSE_REASONS.has(job.pause_reason)
+                ? `schedulesPage.pause_reason.${job.pause_reason}`
+                : "schedulesPage.pause_reason.other",
+            )}
+          </p>
+        ) : null}
 
         {/* Informazioni Automazione (Badge unificati con lo stesso colore e stile sobrio) */}
         <div className="flex flex-wrap items-center gap-2 pt-0.5 text-xs">

@@ -17,7 +17,6 @@ bundles:
       - sql_memory_save
       - sql_memory_update
       - sql_memory_delete
-      - sql_memory_list_projects
       - sql_memory_list_saved
   mnemos:
     description: "LTM Mnemos — recall, note, forget (in-process)."

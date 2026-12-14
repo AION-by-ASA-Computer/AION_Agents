@@ -1,10 +1,10 @@
 {
   "admin_nav": {
     "dashboard": "Overview",
-    "profiles": "Profiles",
+    "profiles": "Agents",
     "skills": "Skills",
     "hub": "MCP Hub",
-    "memory": "Memory",
+    "projects": "Projects",
     "schedules": "Scheduled jobs",
     "metrics": "Metrics",
     "feedback": "Feedback",
@@ -25,7 +25,6 @@
     "version_unknown": "Version unknown",
     "groups": {
       "agents": "Agents",
-      "operations": "Operations",
       "observability": "Observability",
       "access": "Access",
       "platform": "Platform"
@@ -34,14 +33,18 @@
     "theme_dark": "Switch to dark theme",
     "whatsapp": "WhatsApp",
     "telegram": "Telegram",
-    "service_accounts": "Service accounts"
+    "service_accounts": "Service accounts",
+    "extensions": "Extensions",
+    "no_access_title": "You do not have access to this section",
+    "no_access_body": "Ask an administrator to grant you the permission for this section of the panel.",
+    "read_only": "Read only: you can view this section but not change it."
   },
   "admin_dashboard": {
     "title": "Overview",
     "greeting_morning": "Good morning, {{name}}",
     "greeting_afternoon": "Good afternoon, {{name}}",
     "greeting_evening": "Good evening, {{name}}",
-    "summary": "{{profiles}} profiles · {{mcp}} MCP servers · {{users}} users",
+    "summary": "{{profiles}} agents · {{mcp}} MCP servers · {{users}} users",
     "updated_at": "Updated {{time}}",
     "refresh": "Refresh",
     "status": {
@@ -49,7 +52,8 @@
       "warn": "Needs a look",
       "error": "Not working",
       "checking": "Checking…",
-      "idle": "Not configured"
+      "idle": "Not configured",
+      "unchecked": "Not checked"
     },
     "command": {
       "label": "Search admin pages",
@@ -58,13 +62,13 @@
       "empty": "No page matches. Try “model”, “MCP” or “2FA”.",
       "quick_models": "Configure models",
       "quick_mcp": "Install an MCP server",
-      "quick_profiles": "Edit agent profiles",
+      "quick_profiles": "Edit agents",
       "quick_users": "Manage users",
       "keywords": {
         "profiles": "agent persona prompt soul profile",
         "skills": "skill capability markdown distill",
         "hub": "mcp server tool connector install marketplace",
-        "memory": "ltm stm memory mempalace project query",
+        "projects": "projects workspace members team shared memory",
         "schedules": "cron job schedule automation",
         "metrics": "tokens turns prometheus grafana usage",
         "feedback": "feedback ratings thumbs approval satisfaction",
@@ -110,14 +114,14 @@
     },
     "map": {
       "title": "How the agent answers",
-      "subtitle": "Who asks, which profile answers, the model that runs it and what it works with. Open any step to configure it.",
+      "subtitle": "Who asks, which agent answers, the model that runs it and what it works with. Open any step to configure it.",
       "col_callers": "Who asks",
-      "col_agent": "Profile",
+      "col_agent": "Agent",
       "col_tools": "What it uses",
       "col_services": "Services",
       "col_model": "Model",
       "legend_uses": "Request path",
-      "legend_contains": "Included in the profile"
+      "legend_contains": "Included in the agent"
     },
     "nodes": {
       "users": "Users",
@@ -125,7 +129,7 @@
       "jobs": "Scheduled jobs",
       "jobs_enabled": "{{count}} enabled",
       "jobs_failed": "{{count}} failed",
-      "profiles": "Profiles",
+      "profiles": "Agents",
       "profiles_used": "{{count}} used in 24 h",
       "skills": "Skills",
       "skills_detail": "Shared registry",
@@ -137,8 +141,8 @@
       "mcp_detail": "Installed tools",
       "mcp_ok": "No failed calls in 24 h",
       "mcp_errors": "{{count}} failed calls in 24 h",
-      "memory": "Memory projects",
-      "memory_detail": "Query memory",
+      "memory": "Projects",
+      "memory_detail": "Shared workspaces",
       "embeddings": "Embeddings",
       "embeddings_default": "Default model",
       "redis": "Redis",
@@ -174,7 +178,7 @@
       "feedback_detail": "Ratings left in chat",
       "positive": "Positive",
       "negative": "Negative",
-      "feedback_by_profile": "By profile",
+      "feedback_by_profile": "By agent",
       "feedback_by_model": "By model",
       "open_feedback": "Details"
     }
@@ -183,19 +187,19 @@
     "badge": "Agent Studio",
     "title": "Agent & Capabilities Studio",
     "subtitle": "Create, customize, and extend your AI agent identities with skill protocols and MCP integrations.",
-    "tab_profiles": "Agent Profiles",
+    "tab_profiles": "Agents",
     "tab_skills": "Skill Registry",
     "copilot": {
       "title": "AI Studio Co-Pilot",
-      "placeholder_profile": "Ask AI to refine this profile (e.g. 'Format as JSON', 'Add Mnemos memory and web search')...",
+      "placeholder_profile": "Ask AI to refine this agent (e.g. 'Format as JSON', 'Add Mnemos memory and web search')...",
       "placeholder_skill": "Ask AI to improve this protocol (e.g. 'Add parameter validation', 'Simplify steps')...",
       "apply": "Apply",
       "applying": "Applying..."
     },
     "wizard": {
-      "open_profile": "Generate Profile with AI",
+      "open_profile": "Generate Agent with AI",
       "open_skill": "Create Skill with AI",
-      "modal_title_profile": "AI Agent Profile Generator",
+      "modal_title_profile": "AI Agent Generator",
       "modal_title_skill": "AI Skill Protocol Generator",
       "modal_desc_profile": "Describe your desired agent in natural language: AI will draft instructions, attach skills, and wire MCP servers.",
       "modal_desc_skill": "Describe the goal and workflows for this skill: AI will generate the structured Markdown protocol.",
@@ -205,8 +209,8 @@
       "generating": "Generating..."
     },
     "profiles": {
-      "search_placeholder": "Search profiles by name or description...",
-      "new_btn": "New Profile",
+      "search_placeholder": "Search agents by name or description...",
+      "new_btn": "New Agent",
       "import_btn": "Import YAML",
       "export_all": "Export All",
       "export_current": "Export",
@@ -228,7 +232,7 @@
       "critical_skill": "Critical Skill (Always Active)",
       "critical_skill_title": "Mark as critical skill or toggle priority",
       "edit_in_registry": "Edit in Registry",
-      "no_profiles_found": "No profiles found",
+      "no_profiles_found": "No agents found",
       "no_skills_found": "No skills found matching your search",
       "no_mcps_found": "No MCP servers found matching your search"
     },
@@ -247,40 +251,42 @@
       "no_skills_found": "No skills found in registry"
     },
     "toast": {
-      "profile_saved": "Profile saved successfully!",
-      "profile_deleted": "Profile deleted successfully!",
+      "profile_saved": "Agent saved successfully!",
+      "profile_deleted": "Agent deleted successfully!",
       "skill_saved": "Skill saved successfully!",
       "skill_deleted": "Skill deleted successfully!",
-      "duplicate_warn": "Warning: a profile with this name already exists. Saving will overwrite it.",
-      "import_success": "YAML profile loaded into editor. Review and save to confirm."
+      "duplicate_warn": "Warning: an agent with this name already exists. Saving will overwrite it.",
+      "import_success": "YAML agent loaded into editor. Review and save to confirm."
     }
   },
   "admin_profiles": {
-    "title": "Profiles",
-    "subtitle": "Each profile is an agent identity: its instructions, skills and tools.",
-    "new": "New profile",
+    "title": "Agents",
+    "subtitle": "Each agent combines a profile (its instructions), skills and tools.",
+    "new": "New agent",
     "import": "Import YAML",
     "export_all": "Export all",
     "ai_create": "Create with AI",
-    "loading": "Loading profiles…",
+    "loading": "Loading agents…",
     "list": {
-      "search": "Search profiles",
-      "aria": "Profiles",
-      "empty_search": "No profile matches your search.",
-      "draft": "New profile",
+      "search": "Search agents",
+      "aria": "Agents",
+      "empty_search": "No agent matches your search.",
+      "draft": "New agent",
       "unsaved": "Unsaved",
       "meta_skills_one": "{{count}} skill",
       "meta_skills_other": "{{count}} skills",
       "meta_tools_one": "{{count}} tool",
       "meta_tools_other": "{{count}} tools",
-      "back": "All profiles"
+      "meta_subagents_one": "{{count}} sub-agent",
+      "meta_subagents_other": "{{count}} sub-agents",
+      "back": "All agents"
     },
     "empty": {
-      "title": "No profiles yet",
+      "title": "No agents yet",
       "body": "Create the first agent identity, import one from a YAML file, or describe it and let AI draft it."
     },
     "pick": {
-      "title": "Select a profile",
+      "title": "Select an agent",
       "body": "Pick one from the list to edit it, or start a new one."
     },
     "editor": {
@@ -288,10 +294,11 @@
       "name_placeholder": "e.g. support_agent",
       "description": "Description",
       "description_placeholder": "What this agent is for",
-      "tabs_aria": "Profile sections",
+      "tabs_aria": "Agent sections",
       "tab_instructions": "Instructions",
       "tab_skills": "Skills",
       "tab_tools": "Tools",
+      "tab_subagents": "Sub-agents",
       "instructions_placeholder": "You are an expert assistant that…",
       "save": "Save",
       "saving": "Saving…",
@@ -300,8 +307,10 @@
       "state_draft": "Not saved yet",
       "revert": "Revert",
       "export": "Export YAML",
-      "delete": "Delete profile",
-      "discard_draft": "Discard draft"
+      "delete": "Delete agent",
+      "discard_draft": "Discard draft",
+      "tab_llm": "LLM models",
+      "tab_documents": "Documents"
     },
     "ai": {
       "toggle": "Refine with AI",
@@ -341,8 +350,19 @@
       "filter_all": "All",
       "filter_attached": "Attached"
     },
+    "subagents": {
+      "title": "Sub-agents",
+      "hint": "The agent can delegate a self-contained task to these agents with the delegate_to_agent tool. Each sub-agent runs in its own read-only conversation and cannot delegate further. Users only reach the agents they are allowed to use.",
+      "no_description": "No description: add one, the agent uses it to choose whom to delegate to.",
+      "missing": "Missing",
+      "missing_hint": "This agent no longer exists: remove it before saving.",
+      "search": "Search agents",
+      "filter_aria": "Filter sub-agents",
+      "none": "No agent matches the search.",
+      "no_profiles": "There are no other agents yet: create one to use it as a sub-agent."
+    },
     "wizard": {
-      "title": "Create a profile with AI",
+      "title": "Create an agent with AI",
       "body": "Describe the agent you want. AI picks matching skills and MCP servers and drafts the instructions, which you can review before saving.",
       "placeholder": "e.g. A customer-support agent that reads our internal docs and answers Jira tickets…",
       "hint": "Instructions are generated in English.",
@@ -351,7 +371,7 @@
       "generating": "Generating…"
     },
     "delete": {
-      "title": "Delete this profile?",
+      "title": "Delete this agent?",
       "body": "{{name}} will be permanently removed. This cannot be undone.",
       "confirm_label": "Type {{name}} to confirm",
       "cancel": "Cancel",
@@ -360,28 +380,85 @@
     },
     "toast": {
       "backend_error": "Could not reach the backend: {{error}}",
-      "load_error": "Could not load the profile: {{error}}",
-      "name_required": "Give the profile a name before saving.",
-      "saved": "Profile saved.",
-      "saved_without_mcp": "Profile saved. Removed MCP servers that need setup: {{servers}}.",
-      "deleted": "Profile deleted.",
+      "load_error": "Could not load the agent: {{error}}",
+      "name_required": "Give the agent a name before saving.",
+      "saved": "Agent saved.",
+      "saved_without_mcp": "Agent saved. Removed MCP servers that need setup: {{servers}}.",
+      "deleted": "Agent deleted.",
       "delete_error": "Delete failed: {{error}}",
       "save_error": "Save failed: {{error}}",
       "mcp_needs_oauth": "This MCP server needs OAuth credentials in MCP Hub before it can be attached.",
       "export_error": "Export failed: {{error}}",
-      "import_duplicate": "A profile named “{{name}}” already exists. Saving will overwrite it.",
+      "import_duplicate": "An agent named “{{name}}” already exists. Saving will overwrite it.",
       "imported": "YAML loaded. Review it and save to confirm.",
       "import_error": "Import failed: {{error}}",
       "generated": "Draft “{{name}}” created. Review it and save.",
       "generate_error": "AI generation failed: {{error}}",
       "refined": "Changes applied. Review them and save.",
-      "refine_error": "AI refinement failed: {{error}}"
+      "refine_error": "AI refinement failed: {{error}}",
+      "resource_not_allowed": "You can add only items you may use yourself. Not allowed: {{items}}",
+      "resource_not_manageable": "You cannot edit this agent: it is not among the ones you manage."
     },
     "leave": {
       "title": "Discard unsaved changes?",
-      "body": "Your edits to this profile haven't been saved and will be lost.",
+      "body": "Your edits to this agent haven't been saved and will be lost.",
       "stay": "Keep editing",
       "discard": "Discard changes"
+    },
+    "llm": {
+      "summary": "New chats with this agent start with",
+      "summary_default_model": "{{name}} (default)",
+      "summary_reasoning": "Reasoning: {{level}}",
+      "provider_label": "Base model",
+      "provider_hint": "The model that answers in this agent's chats. Users can change it in each chat.",
+      "provider_default": "System default",
+      "provider_default_desc": "The default model configured in settings",
+      "provider_default_desc_named": "Follows the default model in settings, currently {{name}}",
+      "provider_unavailable_desc": "Model disabled or removed: chats use the default",
+      "badge_system_default": "Default",
+      "badge_unavailable": "Unavailable",
+      "no_providers": "No model enabled in settings: the server configuration is used.",
+      "reasoning_label": "Reasoning level",
+      "reasoning_hint": "How much the model thinks before answering. More reasoning gives more accurate but slower answers.",
+      "reasoning_default": "Default",
+      "reasoning_default_desc": "Medium reasoning, the standard behaviour",
+      "reasoning_off": "Off",
+      "reasoning_off_desc": "Answers right away, no reasoning",
+      "reasoning_min": "Minimum",
+      "reasoning_min_desc": "Light reasoning, fast answers",
+      "reasoning_medium": "Medium",
+      "reasoning_medium_desc": "Balance between speed and quality",
+      "reasoning_max": "Maximum",
+      "reasoning_max_desc": "Deep reasoning, for complex tasks",
+      "channels_note": "On WhatsApp and Telegram, the level set on the channel page wins when present."
+    },
+    "documents": {
+      "intro": "Company documents that give the agent knowledge: every chat using this agent can read them, whoever the user, if they may use it. The text is extracted into pages automatically.",
+      "limits": "{{count}} of {{max}} documents · {{used}} of {{storage}} MB · max {{size}} MB per file · types: {{types}}",
+      "upload": "Upload documents",
+      "uploading": "Uploading {{name}}…",
+      "loading": "Loading…",
+      "empty": "No documents.",
+      "empty_drop": "No documents. Drop files here or click Upload documents.",
+      "processing": "analysing…",
+      "progress": "page {{done}} of {{total}}",
+      "failed": "text extraction failed",
+      "pages": "Pages: {{count}}",
+      "parts": "Parts: {{count}}",
+      "retry": "Retry extraction",
+      "download": "Download",
+      "delete": "Delete",
+      "cancel": "Cancel",
+      "delete_title": "Delete this document?",
+      "delete_body": "{{name}} and its extracted text will be removed: the agent will no longer read it.",
+      "save_first": "Save the agent before uploading documents.",
+      "err_type": "file type not allowed",
+      "err_size": "file too large (max {{limit}} MB)",
+      "err_count": "document limit reached ({{limit}})",
+      "err_storage": "storage full (max {{limit}} MB)",
+      "err_duplicate": "document already uploaded",
+      "err_empty": "empty file",
+      "err_forbidden": "you cannot edit this agent"
     }
   },
   "admin_skills": {
@@ -420,7 +497,7 @@
       "saving": "Saving…",
       "name": "Name",
       "name_placeholder": "e.g. kubernetes_docs",
-      "name_hint": "Saving renames the skill and updates the profiles that use it.",
+      "name_hint": "Saving renames the skill and updates the agents that use it.",
       "description": "Description",
       "description_placeholder": "What this skill is for and when to use it",
       "tags": "Tags",
@@ -454,8 +531,8 @@
     },
     "blocked": {
       "title": "Skill in use",
-      "body": "{{name}} can't be deleted because these profiles use it:",
-      "hint": "Remove it from those profiles first, then delete it.",
+      "body": "{{name}} can't be deleted because these agents use it:",
+      "hint": "Remove it from those agents first, then delete it.",
       "close": "Got it"
     },
     "leave": {
@@ -471,7 +548,7 @@
       "saved": "Skill saved.",
       "deleted": "Skill deleted.",
       "delete_error": "Delete failed: {{error}}",
-      "check_error": "Could not check which profiles use this skill: {{error}}",
+      "check_error": "Could not check which agents use this skill: {{error}}",
       "save_error": "Save failed: {{error}}",
       "export_error": "Export failed: {{error}}",
       "import_duplicate": "A skill named “{{name}}” already exists. Saving will overwrite it.",
@@ -481,7 +558,7 @@
       "generate_error": "AI generation failed: {{error}}",
       "refined": "Changes applied. Review them and save.",
       "refine_error": "AI refinement failed: {{error}}",
-      "renamed": "Skill renamed to “{{name}}”. Updated profiles: {{profiles}}."
+      "renamed": "Skill renamed to “{{name}}”. Updated agents: {{profiles}}."
     },
     "import": "Import .md"
   },
@@ -725,7 +802,7 @@
     },
     "delete": {
       "title": "Uninstall this server?",
-      "body": "{{name}} will be removed and the credentials users saved for it deleted. Profiles can no longer use it.",
+      "body": "{{name}} will be removed and the credentials users saved for it deleted. Agents can no longer use it.",
       "confirm_label": "Type {{name}} to confirm",
       "cancel": "Cancel",
       "confirm": "Uninstall",
@@ -733,8 +810,8 @@
     },
     "blocked": {
       "title": "Server in use",
-      "body": "{{name}} can't be uninstalled because these profiles use it:",
-      "hint": "Remove it from those profiles first, then uninstall it.",
+      "body": "{{name}} can't be uninstalled because these agents use it:",
+      "hint": "Remove it from those agents first, then uninstall it.",
       "close": "Got it"
     },
     "advisor": {
@@ -771,7 +848,7 @@
       "probe_note": "Connection OK: {{note}}",
       "probe_ok": "Connection OK: {{count}} tools found ({{tools}})",
       "probe_error": "Test failed: {{error}}",
-      "profiles_failed": "Could not check profiles: {{error}}",
+      "profiles_failed": "Could not check agents: {{error}}",
       "removed": "{{name}} uninstalled. User credentials were deleted.",
       "remove_failed": "Could not uninstall: {{error}}",
       "catalog_installed": "{{id}} installed as {{slug}}.",
@@ -892,124 +969,187 @@
       "cancel": "Cancel",
       "install": "Install remote server",
       "installing": "Installing…"
+    },
+    "preinstalled": {
+      "subtitle": "{{name}} is already installed: enter the credentials of your OAuth app and choose who can use it.",
+      "status_configured": "Configured",
+      "status_todo": "Needs setup",
+      "guide_title": "Setup guide",
+      "guide_intro": "It takes about 10 minutes and an administrator account of your company's cloud. The steps work for any organization: where you see “Your choice” you decide what to add.",
+      "open_console": "Open the console",
+      "official_docs": "Vendor's official documentation",
+      "your_choice": "Your choice:",
+      "copy": "Copy",
+      "copied": "Copied",
+      "google": {
+        "s1_title": "Create or pick a Google Cloud project",
+        "s1_body": "Sign in to Google Cloud with a company account and create a dedicated project (e.g. “AION”) or use an existing one.",
+        "s2_title": "Enable the APIs",
+        "s2_body": "In the project, open each of these pages and click “Enable”:",
+        "s3_title": "Set up the consent screen",
+        "s3_body": "In Google Auth Platform → Branding enter the app name (e.g. “AION”), support email and developer contact.",
+        "s3_audience": "In Audience choose “Internal” if you use Google Workspace (company accounts only), “External” for personal Gmail accounts: in Testing mode add the test users' emails.",
+        "audience_link": "Open Audience",
+        "s4_title": "Add the permissions (scopes)",
+        "s4_body": "In Data access click “Add or remove scopes”, paste these scopes in “Manually add scopes” and save.",
+        "s4_custom": "you can add more scopes to let the agent do other actions. Every scope you add in Google must also be added to “Permissions” below, otherwise AION will not request it.",
+        "s5_title": "Create the OAuth client",
+        "s5_body": "In Clients click “Create client”, choose “Web application” and paste this address in “Authorized redirect URIs”. “JavaScript origins” are not needed.",
+        "s6_title": "Paste Client ID and Client secret",
+        "s6_body": "Google shows the Client ID and Client secret right after creating the client: copy them into the fields below and click Save.",
+        "s7_title": "Make it available to users",
+        "s7_body": "Choose below who can use it. Each user connects their own account from chat → My integrations → Connect. When the agent reads or sends emails, an approval request appears in the chat.",
+        "redirect_note": "The screenshot shows the sample SSO sign-in address: for Gmail paste the redirect URI above."
+      },
+      "creds_title": "OAuth app credentials",
+      "redirect": "Redirect URI to register in the client",
+      "client_id": "Client ID",
+      "client_id_ph": "E.g. 123456789-abc.apps.googleusercontent.com",
+      "client_secret": "Client secret",
+      "client_secret_ph": "Paste the Client secret",
+      "client_secret_saved_ph": "Saved: leave empty to keep it",
+      "scopes_title": "Permissions (scopes)",
+      "scopes_hint": "Scopes with the lock are needed by the connector's tools and are always requested. Add here the extra scopes you enabled in the console.",
+      "scope_required": "Required scope",
+      "scope_add": "Add",
+      "scope_ph": "https://www.googleapis.com/auth/…",
+      "scope_remove": "Remove {{scope}}",
+      "scopes_reconnect": "After changing the permissions, users already connected must disconnect and reconnect their account.",
+      "availability": "Who can use it",
+      "enable_without_client": "Enter Client ID and Client secret: without them users cannot connect.",
+      "cancel": "Cancel",
+      "save": "Save",
+      "saving": "Saving…",
+      "microsoft": {
+        "open_entra": "Open App registrations",
+        "s1_title": "Register the app in Microsoft Entra",
+        "s1_body": "Sign in to the Microsoft Entra admin center, open **App registrations** and select **New registration**. The name is up to you (e.g. \"AION Microsoft 365\").",
+        "s1_warn": "Use **App registrations**, not **Enterprise applications**: the settings in this guide are only there.",
+        "s2_title": "Choose who can sign in",
+        "s2_body": "Under **Supported account types** pick the option that matches the **Account type** selected below. For \"{{kind}}\" pick {{entra}}.",
+        "entra_organizations": "a multitenant option (**Any Entra ID tenant**)",
+        "entra_single": "**Single tenant only**",
+        "entra_consumers": "an option that includes **personal Microsoft accounts**",
+        "s2_existing": "App already registered? Change the type in **Authentication → Supported accounts** and select **Save**.",
+        "s2_manifest": "If Entra answers \"Property api.requestedAccessTokenVersion is invalid\", open **Manifest**, set \"requestedAccessTokenVersion\": 2 in the \"api\" block, save and repeat the change.",
+        "s3_title": "Add the redirect URI",
+        "s3_body": "Under **Redirect URI** pick the **Web** platform, paste this address and select **Register**. For an existing app: **Authentication → Add a redirect URI**.",
+        "s4_title": "Create the client secret",
+        "s4_body": "In **Certificates & secrets → Client secrets** select **New client secret** and copy the **Value** column right away (not \"Secret ID\"): Entra never shows it again. When it expires, create a new secret and paste it here.",
+        "s5_title": "Add the permissions",
+        "s5_body": "In **API permissions** select **Add a permission → Microsoft Graph → Delegated permissions** and tick:",
+        "s5_custom": "you can add other delegated Microsoft Graph permissions. Add them to \"Permissions\" below as well, with the https://graph.microsoft.com/ prefix (e.g. https://graph.microsoft.com/People.Read), otherwise AION will not request them.",
+        "s6_title": "Grant admin consent",
+        "s6_body": "Work accounts only: in **API permissions** select **Grant admin consent** (an administrator is required). Without it many organizations ask every user for admin approval. Personal accounts do not need it: each user approves at first sign-in.",
+        "s7_title": "Paste Client ID and secret",
+        "s7_body": "In **Overview** copy the **Application (client) ID** and paste it below with the secret, then choose who can use it and select Save. Each user connects their own account from chat → My integrations → Connect.",
+        "alt_register": "Microsoft Entra Register an application page",
+        "cap_register": "New registration: supported account types (2) and Web redirect URI (3).",
+        "alt_accounts": "Supported accounts tab of a registered app",
+        "cap_accounts": "Existing app: Authentication → Supported accounts.",
+        "alt_secret": "Certificates & secrets page with the Add a client secret panel",
+        "cap_secret": "New client secret: copy the Value column as soon as it is created.",
+        "shots_note": "The screenshots show the Italian Entra interface: some labels may read slightly differently.",
+        "account_title": "Account type",
+        "account_hint": "Which Microsoft accounts can connect. It must match the \"Supported account types\" of the Entra app.",
+        "kind_organizations": "Work",
+        "kind_organizations_hint": "Work or school accounts of any organization.",
+        "kind_single": "My organization only",
+        "kind_single_hint": "Only accounts of one Entra directory.",
+        "kind_consumers": "Personal",
+        "kind_consumers_hint": "Outlook.com, Hotmail and Live.",
+        "tenant_label": "Directory (tenant) ID or domain",
+        "tenant_ph": "E.g. contoso.onmicrosoft.com",
+        "tenant_hint": "In Entra: Overview → Directory (tenant) ID.",
+        "tenant_missing": "Enter the organization's directory ID or domain.",
+        "client_id_ph": "E.g. 00000000-0000-0000-0000-000000000000",
+        "scope_ph": "https://graph.microsoft.com/…",
+        "alt_permissions": "API permissions page with the Request API permissions panel",
+        "cap_permissions": "API permissions: Add a permission → Microsoft Graph → Delegated permissions (5) and Grant admin consent (6)."
+      }
     }
   },
-  "admin_memory": {
-    "title": "Memory Projects",
-    "subtitle": "Manage query memory contexts and control per-project member access for isolated SQL results.",
+  "admin_projects": {
+    "title": "Projects",
+    "subtitle": "Shared workspaces: owner, members, documents and project memory. Projects are optional: nobody joins one automatically.",
     "new_project": "New project",
-    "active_projects_aria": "Active projects",
-    "loading": "Loading projects…",
-    "no_profile": "No profile",
-    "service_account": "Service account",
-    "common": {
-      "cancel": "Cancel",
-      "close": "Close",
-      "system": "system"
-    },
-    "empty": {
-      "title": "No projects yet",
-      "description": "Create a Memory Project to start isolating SQL query contexts per team or workflow."
-    },
-    "table": {
-      "project": "Project",
-      "profile": "Profile",
-      "scope": "Scope",
-      "members": "Members",
-      "created": "Created",
-      "actions": "Actions"
-    },
-    "actions": {
-      "view_details": "View details & members",
-      "delete_project": "Delete project"
-    },
-    "roles": {
-      "member": "Member",
-      "member_desc": "Can use the project's memory",
-      "owner": "Owner",
-      "owner_desc": "Can also manage the project"
-    },
-    "scopes": {
-      "inherit": "Inherit",
-      "inherit_desc": "Use the tenant default",
-      "shared": "Shared",
-      "shared_desc": "Everyone shares the same results",
-      "per_user": "Per user",
-      "per_user_desc": "Results are isolated per user"
-    },
-    "fields": {
-      "slug": "Project Slug",
-      "slug_placeholder": "e.g. asset_manager, internal_chatbot",
-      "display_name": "Display Name",
-      "display_name_placeholder": "e.g. Asset Manager",
-      "description": "Description",
-      "description_placeholder": "Describe this project's purpose",
-      "optional": "· optional",
-      "linked_profile": "Linked Profile",
-      "scope_mode": "Scope Mode"
-    },
-    "create": {
-      "title": "New Memory Project",
-      "subtitle": "Create a project to isolate SQL query memory for a specific team or context.",
-      "creating": "Creating…",
-      "submit": "Create Project"
-    },
-    "details": {
-      "edit_title": "Edit project",
-      "sections_aria": "Project sections",
-      "tab_overview": "Overview",
-      "tab_members": "Members",
-      "save_changes": "Save changes",
-      "no_description": "No description.",
-      "source_db": "Source database",
-      "not_configured": "Not configured",
-      "source_db_missing_hint": "No Postgres connection was found when this project was created.",
-      "source_db_hint": "Queries learned here are kept separate from other databases.",
-      "none": "None",
-      "created_by": "Created by",
-      "edit_details": "Edit details"
-    },
-    "members": {
-      "add_member": "Add a member",
-      "no_users": "No users available",
-      "all_members": "All users are already members",
-      "select_user": "Select a user…",
-      "role_aria": "Role",
-      "add": "Add",
-      "empty_title": "No members yet",
-      "empty_description": "Only the people you add here can use this project's memory.",
-      "added_by": "Added by {{user}} · {{date}}",
-      "revoke_aria": "Revoke access for {{user}}",
-      "revoke_title": "Revoke access"
+    "tab_projects": "Projects",
+    "tab_settings": "Settings",
+    "loading": "Loading…",
+    "load_error": "Unable to load the projects: {{error}}",
+    "empty_title": "No projects",
+    "empty_body": "Users with the Projects permission create them from the chat; you can also create one here.",
+    "col_project": "Project",
+    "col_owner": "Owner",
+    "col_members": "Members",
+    "col_documents": "Documents",
+    "col_storage": "Storage",
+    "col_chats": "Chats",
+    "col_activity": "Last activity",
+    "col_actions": "Actions",
+    "open": "Open details",
+    "delete_project": "Delete project",
+    "close": "Close",
+    "tab_overview": "Overview",
+    "tab_members": "Members",
+    "tab_memory": "Memory",
+    "name": "Name",
+    "description": "Description",
+    "cancel": "Cancel",
+    "save": "Save",
+    "edit": "Edit",
+    "create": "Create",
+    "confirm": "Confirm",
+    "remove": "Remove",
+    "add": "Add",
+    "no_description": "No description.",
+    "created_at": "Created",
+    "add_member": "Add a member",
+    "pick_user": "Choose a user…",
+    "no_invitable": "Every user is already a member",
+    "feature_hint": "To open the project the member also needs the “Projects” chat permission from a group.",
+    "role_owner": "Owner",
+    "role_member": "Member",
+    "role_admin": "Admin",
+    "member_role": "Role",
+    "make_admin": "Make admin",
+    "make_member": "Make member",
+    "role_changed": "{{name}}'s role updated",
+    "make_owner": "Make owner",
+    "remove_member": "Remove member",
+    "remove_member_body": "{{name}} will lose access to the project and their automations of the project will be paused.",
+    "make_owner_body": "{{name}} will become the owner; the current owner stays a member.",
+    "memory_hint": "Notes of the shared project memory. Deleting one is permanent (moderation).",
+    "memory_empty": "No notes in the project memory.",
+    "delete_note": "Delete note",
+    "create_hint": "A shared workspace. You will be its owner and can add the members right after.",
+    "created": "Project “{{name}}” created.",
+    "updated": "Project updated.",
+    "deleted": "Project “{{name}}” deleted.",
+    "member_added": "Member added.",
+    "member_removed": "{{name}} removed from the project.",
+    "owner_changed": "{{name}} is the new owner.",
+    "note_deleted": "Note deleted.",
+    "limits_hint": "Limits for every project. Lowering them never touches existing documents or members: only new uploads and invitations are refused.",
+    "limits_saved": "Limits saved.",
+    "limits_invalid": "Invalid value: {{field}}",
+    "limit": {
+      "max_document_mb": "Maximum size per document (MB)",
+      "max_documents": "Documents per project",
+      "max_storage_mb": "Storage per project (MB)",
+      "max_pages": "Extracted pages per project",
+      "max_members": "Members per project",
+      "max_soul_chars": "Maximum SOUL.md length (characters)",
+      "allowed_types": "Allowed document types",
+      "allowed_types_hint": "Comma-separated extensions (pdf, docx…). Empty = default types."
     },
     "delete": {
-      "title": "Delete this memory project?",
-      "body": "{{name}} will be permanently deleted, with all its members and cached queries. This cannot be undone.",
+      "title": "Delete this project?",
+      "body": "{{name}} will be deleted with every member's chats, its documents, memory and automations. This cannot be undone.",
       "confirm_label": "Type {{name}} to confirm",
       "cancel": "Cancel",
       "confirm": "Delete",
       "deleting": "Deleting…"
-    },
-    "revoke": {
-      "title": "Revoke Access",
-      "body": "Remove {{user}} from project {{project}}. They will lose access to this project's SQL query memory.",
-      "revoking": "Revoking…",
-      "submit": "Revoke Access"
-    },
-    "toast": {
-      "fetch_http_error": "Projects: HTTP error {{status}}",
-      "list_updated": "Project list updated.",
-      "load_error": "Unable to load projects: {{error}}",
-      "slug_name_required": "Project slug and name are required.",
-      "http_error": "HTTP error {{status}}",
-      "project_created": "Project \"{{name}}\" created successfully.",
-      "project_updated": "Project \"{{name}}\" updated successfully.",
-      "delete_failed": "Deletion failed: HTTP error {{status}}",
-      "project_deleted": "Project \"{{name}}\" permanently deleted.",
-      "user_required": "User identifier is required.",
-      "member_added": "User \"{{user}}\" added to the project.",
-      "revoke_failed": "Revocation failed: HTTP error {{status}}",
-      "member_revoked": "Access revoked for user \"{{user}}\"."
     }
   },
   "admin_schedules": {
@@ -1030,7 +1170,7 @@
       "toggle_failed": "Couldn't change the scheduler."
     },
     "list": {
-      "search": "Search name, user, profile or prompt",
+      "search": "Search name, user, agent or prompt",
       "status_aria": "Filter by status",
       "status_all": "All",
       "status_on": "Active",
@@ -1040,7 +1180,7 @@
       "count_filtered": "{{shown}} of {{total}}",
       "col_job": "Job",
       "col_user": "User",
-      "col_profile": "Profile",
+      "col_profile": "Agent",
       "col_next": "Next run",
       "col_last": "Last run",
       "col_actions": "Actions",
@@ -1051,7 +1191,10 @@
       "none_body": "Jobs created from the chat show up here, with their schedule and run history.",
       "paused": "Paused",
       "session_fixed": "Fixed session",
-      "session_new": "New session each run"
+      "session_new": "New session each run",
+      "col_project": "Project",
+      "personal": "Personal",
+      "auto_paused": "Paused automatically: the creator lost access to the project or the permission"
     },
     "status": {
       "success": "Succeeded",
@@ -1082,11 +1225,8 @@
       "cron_hint": "Five fields: minute, hour, day, month, weekday.",
       "timezone": "Timezone",
       "prompt": "Prompt",
-      "profile": "Profile",
+      "profile": "Agent",
       "session_mode": "Session",
-      "sql_project": "SQL query project",
-      "sql_none": "None",
-      "sql_empty": "No SQL projects yet. Create one in Memory.",
       "enabled": "Active",
       "enabled_hint": "Fires on schedule while on.",
       "cancel": "Cancel",
@@ -1159,9 +1299,9 @@
     },
     "filter": {
       "all_users": "All users",
-      "all_profiles": "All profiles",
+      "all_profiles": "All agents",
       "user": "User",
-      "profile": "Profile",
+      "profile": "Agent",
       "range": "Time range"
     },
     "summary": {
@@ -1183,10 +1323,10 @@
       "duration": "Avg turn time",
       "p95": "P95",
       "last_turn": "Last turn",
-      "duration_hint": "Mean response time across profiles"
+      "duration_hint": "Mean response time across agents"
     },
     "col": {
-      "profile": "Profile",
+      "profile": "Agent",
       "user": "User",
       "tokens": "Tokens",
       "mix": "In · Out · Reasoning",
@@ -1200,16 +1340,16 @@
       "errors": "Errors"
     },
     "profiles": {
-      "title": "By profile",
+      "title": "By agent",
       "count": "{{n}}",
-      "empty": "No profile activity. Range: {{range}}."
+      "empty": "No agent activity. Range: {{range}}."
     },
     "users": {
       "title": "By user",
       "count": "{{n}}",
       "empty": "No user activity. Range: {{range}}.",
-      "profiles_n": "Profiles: {{n}}",
-      "no_breakdown": "No profile breakdown recorded for this user.",
+      "profiles_n": "Agents: {{n}}",
+      "no_breakdown": "No agent breakdown recorded for this user.",
       "share": "{{n}}% of this user's turns",
       "profile_stats": "{{turns}} turns · {{tokens}} tokens · {{calls}} tool calls",
       "no_tools": "No tool calls",
@@ -1235,7 +1375,7 @@
       "count": "{{n}}",
       "none": "No MCP errors",
       "none_detail": "Every tool call in this range completed.",
-      "profile": "Profile: {{profile}}",
+      "profile": "Agent: {{profile}}",
       "limit_label": "Errors shown",
       "limit_n": "Last {{n}}",
       "limit_all": "All ({{n}})"
@@ -1286,9 +1426,9 @@
   },
   "admin_diagnostics": {
     "title": "Smoke tests",
-    "subtitle": "Run the end-to-end scenarios against a profile and inspect every step: reasoning, tool calls, deliverables and the scored report.",
-    "profile_label": "Profile under test",
-    "profile_loading": "Loading profiles…",
+    "subtitle": "Run the end-to-end scenarios against an agent and inspect every step: reasoning, tool calls, deliverables and the scored report.",
+    "profile_label": "Agent under test",
+    "profile_loading": "Loading agents…",
     "run": "Run suite",
     "stop": "Stop",
     "scenarios": {
@@ -1383,7 +1523,7 @@
       "tab_files": "Files",
       "tab_timeline": "Timeline",
       "tab_reasoning": "Reasoning",
-      "meta_profile": "Profile",
+      "meta_profile": "Agent",
       "meta_duration": "Duration",
       "meta_tools": "Tools",
       "report_file": "Report file",
@@ -1482,6 +1622,7 @@
       "aria": "Users sections",
       "accounts": "Accounts",
       "signin": "Sign-in",
+      "groups": "Groups",
       "migration": "Migration"
     },
     "cols": {
@@ -1490,7 +1631,8 @@
       "security": "Security",
       "actions": "Actions",
       "access": "Sign-in",
-      "migration": "Migration"
+      "migration": "Migration",
+      "groups": "Groups"
     },
     "empty": {
       "title": "No users yet",
@@ -1508,16 +1650,21 @@
       "link_expires": "Expires {{date}}",
       "link_invite": "Invite pending",
       "link_reset": "Reset pending",
-      "temp_password": "Temporary password"
+      "temp_password": "Temporary password",
+      "admin_hint": "Full access to everything, belongs to no group.",
+      "personal_rules_one": "1 personal",
+      "personal_rules_other": "{{count}} personal",
+      "personal_rules_hint": "Personal permissions: they always apply, even against the groups."
     },
     "row": {
-      "profiles": "Profile access for {{name}}",
+      "profiles": "Agent access for {{name}}",
       "reset": "Reset 2FA for {{name}}",
       "edit": "Edit {{name}}",
       "delete": "Delete {{name}}",
       "send_reset": "Send {{name}} a password reset link",
       "resend_invite": "Resend the invite to {{name}}",
-      "issue_temp": "Generate a temporary password for {{name}}"
+      "issue_temp": "Generate a temporary password for {{name}}",
+      "access": "Access of {{name}}"
     },
     "form": {
       "title_new": "New user",
@@ -1540,18 +1687,14 @@
       "password_sso": "Signs in with {{provider}}: the password is managed by the identity provider.",
       "role": "Role",
       "role_user": "User",
-      "role_user_hint": "Uses the chat with the assigned profiles.",
+      "role_user_hint": "Uses the chat with the assigned agents.",
       "api_keys": {
         "title": "API keys",
-        "description": "Users create and revoke their own keys from the chat settings.",
-        "enable": "Can create API keys",
-        "enable_description": "Lets this user generate personal keys to call the API.",
+        "description": "Limits of the personal keys. Creating them needs the “API keys” permission (Authorizations → Chat).",
         "max_keys": "Maximum active keys",
         "max_days": "Maximum lifetime (days)",
         "range_hint": "From {{min}} to {{max}}",
         "range_error": "Enter a whole number from {{min}} to {{max}}",
-        "revoke_warning": "Saving will immediately revoke this user's active API keys ({{count}}).",
-        "revoke_warning_none": "Saving will stop this user from creating API keys and immediately revoke any existing key.",
         "badge": "API key {{active}}/{{max}}",
         "badge_title": "{{active}} active API keys out of {{max}} allowed"
       },
@@ -1573,19 +1716,11 @@
       "issue_temp": "Generate temporary password",
       "temp_hint": "Without SMTP a temporary password is generated, shown only once, and replaces the current one right away. The user must change it at first sign-in.",
       "temp_note": "The email server isn't configured: a temporary password will be generated, shown only once, for you to give the user. At first sign-in they must choose a new one.",
-      "create_with_temp": "Create and generate password"
-    },
-    "profiles": {
-      "title": "Profile access",
-      "body": "Choose which profiles {{name}} can use.",
-      "hint": "With nothing selected, the user can use every profile.",
-      "clear": "Clear selection",
-      "selected": "{{count}} selected",
-      "all": "All profiles",
-      "none": "No profiles exist yet.",
-      "cancel": "Cancel",
-      "save": "Save",
-      "saving": "Saving…"
+      "create_with_temp": "Create and generate password",
+      "groups": "Groups",
+      "groups_hint": "Optional. The user gets the permissions of the chosen groups.",
+      "groups_hint_default": "The default group is already selected. You can remove it or add others.",
+      "promote_clears": "Becoming an administrator removes the user from every group and clears their personal permissions."
     },
     "delete": {
       "title": "Delete this user?",
@@ -1613,10 +1748,8 @@
     "toast": {
       "updated": "User updated.",
       "deleted": "User deleted.",
-      "profiles_saved": "Profile access updated.",
       "reset": "2FA reset.",
       "load_failed": "Couldn't load users: {{error}}",
-      "profiles_load_failed": "Couldn't load this user's profiles: {{error}}",
       "save_failed": "Couldn't save the user: {{error}}",
       "delete_failed": "Couldn't delete the user: {{error}}",
       "reset_failed": "Couldn't reset 2FA: {{error}}",
@@ -1626,7 +1759,8 @@
       "invite_failed": "User created, but the invite to {{email}} wasn't sent: {{error}}. You can resend it from the list.",
       "link_failed": "Couldn't send the link: {{error}}",
       "link_sent_reset": "Reset link sent to {{email}}.",
-      "link_sent_invite": "Invite sent to {{email}}."
+      "link_sent_invite": "Invite sent to {{email}}.",
+      "access_saved": "Access updated."
     },
     "filter": {
       "aria": "Filter by {{col}}",
@@ -1732,7 +1866,9 @@
       "alt1": "Microsoft Entra: Register an application form",
       "alt2": "Microsoft Entra: Add a client secret panel",
       "btn_save_verify": "Save and verify with my account",
-      "btn_default": "Set as default"
+      "btn_default": "Set as default",
+      "zoom": "Enlarge: {{name}}",
+      "zoom_close": "Close"
     },
     "sso_guide_google": {
       "title": "How to set up Google sign-in",
@@ -1844,6 +1980,22 @@
       "body": "{{name}}'s current password will stop working right away and a temporary password will be generated for you to hand over. At first sign-in they must choose a new one.",
       "cancel": "Cancel",
       "confirm": "Generate temporary password"
+    },
+    "groups_aria": "User's groups",
+    "wizard": {
+      "step_info": "Details",
+      "name": "Name",
+      "next": "Next",
+      "back": "Back",
+      "admin_no_group": "Administrators belong to no group: they have access to everything.",
+      "default_group_note": "The user will join the default group “{{name}}”. Choosing groups or personal permissions needs the Groups permission.",
+      "step_groups": "Groups",
+      "step_rules": "Permissions",
+      "step_access": "Access",
+      "no_default_note": "The user will join no group and can do nothing until someone with the Groups permission assigns groups or permissions.",
+      "rules_hint": "Optional. A personal permission always applies, even against the groups. Leave “Inherit” to follow the groups.",
+      "rules_count_one": "1 personal permission",
+      "rules_count_other": "{{count}} personal permissions"
     }
   },
   "admin_security": {
@@ -1934,7 +2086,8 @@
       "retention": "Retention",
       "smtp": "Email (SMTP)",
       "mcp": "MCPs",
-      "smb": "File server"
+      "smb": "File server",
+      "branding": "Brand"
     },
     "page": {
       "title": "Settings",
@@ -1969,14 +2122,14 @@
     },
     "models": {
       "title": "Models",
-      "description": "LLM providers available to profiles. The default one answers when a profile does not pick its own.",
+      "description": "LLM providers available to agents. The default one answers when an agent does not pick its own.",
       "add": "Add provider",
       "add_first": "Add the first provider",
       "loading": "Loading providers…",
       "load_error": "Providers could not be loaded.",
       "retry": "Try again",
       "empty_title": "No providers yet",
-      "empty_body": "Connect a model endpoint so profiles have something to answer with.",
+      "empty_body": "Connect a model endpoint so agents have something to answer with.",
       "default_badge": "Default",
       "no_url": "Provider default endpoint",
       "active": "Active",
@@ -2023,7 +2176,7 @@
       "context_window": "Context window: {{n}} tokens",
       "display_name": "Display name",
       "slug": "Slug",
-      "slug_hint": "Identifier used by profiles. Cannot change later.",
+      "slug_hint": "Identifier used by agents. Cannot change later.",
       "timeout": "Timeout (s)",
       "max_tokens": "Max response tokens",
       "thinking": "Thinking budget (tokens)",
@@ -2033,7 +2186,7 @@
       "make_default_hint": "Replaces the current default provider.",
       "delete_dialog": {
         "title": "Delete this provider?",
-        "body": "{{name}} will be removed for good. Profiles that use it will fall back to the default.",
+        "body": "{{name}} will be removed for good. Agents that use it will fall back to the default.",
         "confirm_label": "Type {{name}} to confirm",
         "cancel": "Cancel",
         "confirm": "Delete",
@@ -2243,7 +2396,7 @@
       "limits": "Restrictions",
       "limits_hint": "Control where the agent may search and which pages it may open.",
       "enforce": "Apply the global allowlist",
-      "enforce_hint": "Profiles cannot search outside the hosts listed below.",
+      "enforce_hint": "Agents cannot search outside the hosts listed below.",
       "opt_in": "Require client opt-in",
       "opt_in_hint": "Web search runs only when the chat client asks for it.",
       "hosts": "Allowed hosts",
@@ -2588,6 +2741,58 @@
         "confirm": "Remove",
         "deleting": "Removing…"
       }
+    },
+    "branding": {
+      "title": "Brand",
+      "description": "Your company logo, favicon and primary colour in the chat, the admin panel and the emails sent to users.",
+      "loading": "Loading brand settings…",
+      "load_failed": "Could not load the brand settings.",
+      "powered_by_note": "With a custom logo, \"Powered by AION\" (link to aion-asa.com) is always shown under it and in the email footer. It cannot be turned off.",
+      "logo": "Logo",
+      "logo_hint": "Shown on login pages, sidebars and emails. Upload a version for the dark theme if the light one is hard to see on dark backgrounds.",
+      "logo_light": "Light theme logo",
+      "logo_dark": "Dark theme logo",
+      "optional": "Optional",
+      "logo_dark_fallback": "Using the light logo",
+      "logo_formats": "PNG, JPEG, WebP or SVG, up to 1 MB. A wide logo with a transparent background works best.",
+      "favicon": "Favicon",
+      "favicon_hint": "Browser tab icon for the chat and the admin panel.",
+      "favicon_formats": "PNG, ICO or SVG, up to 256 KB. Square, at least 32×32.",
+      "email_svg_note": "Emails only embed PNG or JPEG logos: with this format they keep the default header. Upload a PNG/JPEG light logo to show it in emails too.",
+      "no_image": "No image",
+      "upload": "Upload",
+      "replace": "Replace",
+      "remove": "Remove",
+      "uploaded": "Image saved.",
+      "removed": "Image removed.",
+      "colors": "Primary colour",
+      "colors_hint": "Used for buttons, links, focus rings and highlights. Empty = AION default red.",
+      "color_light": "Light theme",
+      "color_dark": "Dark theme",
+      "color_default": "AION default",
+      "color_dark_fallback": "Same as the light theme",
+      "low_contrast": "Low contrast with the page background: buttons and links may be hard to see.",
+      "preview": "Preview",
+      "preview_button": "Button",
+      "preview_link": "Link",
+      "theme_light": "Light",
+      "theme_dark": "Dark",
+      "reset_colors": "Restore AION colours",
+      "unsaved": "Unsaved changes",
+      "save": "Save colours",
+      "saving": "Saving…",
+      "saved": "Colours saved.",
+      "err_save": "Could not save the brand settings.",
+      "err_upload": "Could not upload the image.",
+      "err_network": "Network error: try again.",
+      "errors": {
+        "invalid_color": "Use a hex colour like #1d4ed8.",
+        "empty_file": "The file is empty.",
+        "too_large": "The file is too large (max {{max}}).",
+        "unsupported_type": "Unsupported format.",
+        "unsafe_svg": "This SVG contains scripts or external content and cannot be used.",
+        "invalid_kind": "Unknown image type."
+      }
     }
   },
   "admin_feedback": {
@@ -2606,12 +2811,12 @@
     "total": "{{count}} ratings in the {{window}}",
     "empty_title": "No ratings in the {{window}}",
     "empty_detail": "Users rate answers with the thumbs buttons under each reply in chat. Counts appear here as soon as someone does.",
-    "by_profile": "By profile",
+    "by_profile": "By agent",
     "by_model": "By model",
     "count": "{{n}} rated",
     "empty_table": "No ratings in the {{window}}.",
     "col": {
-      "profile": "Profile",
+      "profile": "Agent",
       "model": "Model",
       "split": "Positive vs negative",
       "positive": "Positive",
@@ -2619,8 +2824,8 @@
       "approval": "Approval"
     },
     "few_ratings": "Fewer than {{n}} ratings: too few to judge",
-    "footnote": "Approval is colored only from {{n}} ratings up. To act on a weak profile, adjust its prompt or model.",
-    "open_profiles": "Open profiles"
+    "footnote": "Approval is colored only from {{n}} ratings up. To act on a weak agent, adjust its prompt or model.",
+    "open_profiles": "Open agents"
   },
   "restart_overlay": {
     "title": "Restarting the API",
@@ -2725,8 +2930,8 @@
       "not_stored": "Not set yet.",
       "show": "Show",
       "hide": "Hide",
-      "profile": "Default agent profile",
-      "profile_hint": "Profile used for WhatsApp conversations.",
+      "profile": "Default agent",
+      "profile_hint": "Agent used for WhatsApp conversations.",
       "profile_none": "System default",
       "thinking": "Default thinking level",
       "thinking_hint": "Reasoning effort for WhatsApp replies. Higher levels are slower: replies may hit the WhatsApp turn timeout.",
@@ -2878,8 +3083,8 @@
       "proxy_hint": "Optional: HTTP(S) or SOCKS5, e.g. a corporate proxy.",
       "assistants": "Personal assistants",
       "assistants_hint": "Created by users with /newbot on the manager bot.",
-      "default_profile": "Suggested profile",
-      "default_profile_hint": "Slug of the profile shown first when creating one.",
+      "default_profile": "Suggested agent",
+      "default_profile_hint": "Slug of the agent shown first when creating one.",
       "max_bots": "Assistants per user",
       "max_running": "Max assistants listening",
       "max_running_hint": "Safety limit for the whole installation.",
@@ -2914,17 +3119,14 @@
       "rich_hint": "Real tables, code and collapsible sections in Telegram's new format; falls back to HTML when unavailable.",
       "reasoning": "Show reasoning",
       "reasoning_hint": "The model's reasoning in a collapsible section (rich messages only).",
-      "allowed_profiles": "Profiles allowed on Telegram",
-      "allowed_profiles_hint": "Only the checked profiles can be chosen for Telegram assistants; the others are hidden and refused. None checked = none allowed, and new profiles must be enabled here.",
-      "allowed_projects": "Projects allowed on Telegram",
-      "allowed_projects_hint": "Only the checked projects can be used on Telegram; assistants can always work without a project. None checked = none allowed.",
+      "allowed_profiles": "Agents allowed on Telegram",
+      "allowed_profiles_hint": "Only the checked agents can be chosen for Telegram assistants; the others are hidden and refused. None checked = none allowed, and new agents must be enabled here.",
       "allowed_count": "{{count}} selected",
       "select_all": "Select all",
       "select_none": "Clear",
-      "no_profiles": "No profiles available.",
-      "no_projects": "No projects available (SQL QueryMemory is off or has no projects).",
-      "none_allowed": "No profile is allowed: Telegram assistants cannot be created or used until you check at least one.",
-      "default_not_allowed": "The suggested profile is not among the allowed ones, so it will never be offered when creating assistants.",
+      "no_profiles": "No agents available.",
+      "none_allowed": "No agent is allowed: Telegram assistants cannot be created or used until you check at least one.",
+      "default_not_allowed": "The suggested agent is not among the allowed ones, so it will never be offered when creating assistants.",
       "v_number": "{{key}} must be a positive integer.",
       "v_non_negative": "{{key}} must be an integer greater than or equal to 0.",
       "v_proxy": "The Telegram proxy must start with http://, https:// or socks5://.",
@@ -2955,7 +3157,7 @@
     "load_failed": "Data unavailable. Is the backend reachable?",
     "retry": "Retry",
     "refresh": "Refresh",
-    "search": "Search by name, owner, profile or project",
+    "search": "Search by name, owner or agent",
     "show_deleted": "Show deleted",
     "empty": "No assistants yet. Users create them with /newbot on the manager bot.",
     "no_match": "No assistant matches the search.",
@@ -2972,9 +3174,7 @@
     },
     "listening": "listening",
     "owner": "Owner: {{owner}}",
-    "profile": "Profile: {{profile}}",
-    "project": "Project: {{project}}",
-    "none": "none",
+    "profile": "Agent: {{profile}}",
     "last_activity": "last used {{when}}",
     "never_used": "never used",
     "pending_owner": "Transferred on Telegram to {{owner}}: confirm with “Reassign”.",
@@ -3027,7 +3227,7 @@
       "bot_created": "Assistant created",
       "bot_provisioned": "Assistant set up",
       "bot_provision_failed": "Setup failed",
-      "bot_profile_changed": "Profile changed",
+      "bot_profile_changed": "Agent changed",
       "bot_project_changed": "Project changed",
       "bot_mode_changed": "Mode changed",
       "bot_suspended": "Suspended by owner",
@@ -3142,7 +3342,6 @@
     },
     "row": {
       "keys": "API keys of {{name}}",
-      "profiles": "Profile access for {{name}}",
       "edit": "Edit {{name}}",
       "delete": "Delete {{name}}",
       "enable": "Enable {{name}}",
@@ -3163,9 +3362,6 @@
       "optional": "Optional",
       "display_name": "Name",
       "display_name_placeholder": "Nightly report",
-      "slug": "Identifier",
-      "slug_hint": "Lowercase letters, digits, dots, dashes and underscores (2-61 characters). It can't be changed later.",
-      "slug_invalid": "Use 2-61 lowercase letters, digits, \".\", \"-\" or \"_\", starting with a letter or digit.",
       "description": "Description",
       "description_placeholder": "What uses this account and who owns it",
       "description_hint": "Helps other admins know what the account is for.",
@@ -3181,7 +3377,8 @@
       "cancel": "Cancel",
       "save": "Save",
       "create": "Create",
-      "saving": "Saving…"
+      "saving": "Saving…",
+      "access_note": "Service accounts can use every chat feature and never the admin panel. They have no groups and no permissions."
     },
     "keys": {
       "title": "API keys · {{name}}",
@@ -3231,25 +3428,16 @@
       "conversations_read": "Read conversations",
       "conversations_write": "Manage conversations",
       "files_read": "Read files",
-      "files_write": "Upload files"
+      "files_write": "Upload files",
+      "tools_web": "Use web search and fetch",
+      "connections_read": "Read data connections",
+      "connections_call": "Call data connection tools",
+      "extensions_read": "Read shared settings"
     },
     "errors": {
-      "user_exists": "{{identifier}} already exists. Choose another identifier.",
       "invalid_scopes": "One or more scopes aren't allowed for this account.",
       "invalid_expiration": "The expiry must be between 1 and {{days}} days.",
       "api_key_quota_exceeded": "This account already has {{max}} active keys."
-    },
-    "profiles": {
-      "title": "Profile access",
-      "body": "Choose which profiles {{name}} can use.",
-      "hint": "With nothing selected, the account can use every profile.",
-      "clear": "Clear selection",
-      "selected": "{{count}} selected",
-      "all": "All profiles",
-      "none": "No profiles exist yet.",
-      "cancel": "Cancel",
-      "save": "Save",
-      "saving": "Saving…"
     },
     "delete": {
       "title": "Delete this service account?",
@@ -3263,8 +3451,6 @@
       "load_failed": "Couldn't load the service accounts: {{error}}",
       "save_failed": "Couldn't save: {{error}}",
       "delete_failed": "Couldn't delete: {{error}}",
-      "profiles_load_failed": "Couldn't load profile access: {{error}}",
-      "profiles_saved": "Profile access saved",
       "created": "Service account created. Now create an API key for it.",
       "updated": "Service account updated",
       "deleted": "Service account deleted",
@@ -3274,6 +3460,387 @@
       "key_create_failed": "Couldn't create the key: {{error}}",
       "key_revoked": "Key \"{{name}}\" revoked",
       "key_revoke_failed": "Couldn't revoke the key: {{error}}"
+    }
+  },
+  "admin_groups": {
+    "title": "Groups",
+    "subtitle": "Every user gets permissions from their groups: for each agent, skill, MCP, tool or authorization a group allows, denies or says nothing. Between groups deny wins; a user's personal permission always applies.",
+    "add": "New group",
+    "loading": "Loading groups…",
+    "error": "Could not load the groups.",
+    "retry": "Retry",
+    "search": "Search groups",
+    "count_one": "{{count}} group",
+    "count_other": "{{count}} groups",
+    "count_filtered": "{{shown}} of {{total}}",
+    "members_count_one": "{{count}} member",
+    "members_count_other": "{{count}} members",
+    "cols": {
+      "group": "Group",
+      "members": "Members",
+      "actions": "Actions"
+    },
+    "row": {
+      "members": "Members of {{name}}",
+      "rules": "Access rules of {{name}}",
+      "edit": "Edit {{name}}",
+      "delete": "Delete {{name}}"
+    },
+    "empty": {
+      "title": "No groups",
+      "body": "Groups give users their permissions: without a group that allows something, a user can use nothing.",
+      "search": "No group matches the search.",
+      "clear_filters": "Clear search"
+    },
+    "form": {
+      "create_title": "New group",
+      "edit_title": "Edit group",
+      "name": "Name",
+      "name_placeholder": "E.g. Sales team",
+      "description": "Description",
+      "cancel": "Cancel",
+      "save": "Save",
+      "saving": "Saving…",
+      "members_can_edit": "Members can edit this group",
+      "members_can_edit_hint": "When off, members holding the Groups permission can see the group but cannot change its permissions, members or name.",
+      "is_default": "Default group",
+      "is_default_hint": "New users and people signing in with SSO for the first time join this group. Only one group can be the default.",
+      "is_default_replaces": "Saving makes “{{name}}” no longer the default group."
+    },
+    "members": {
+      "title": "Members of {{name}}",
+      "body": "Members get the group's permissions. Super-admins are never in groups.",
+      "search": "Search users",
+      "service": "Service account",
+      "empty": "No account found.",
+      "selected": "{{count}} selected",
+      "cancel": "Cancel",
+      "save": "Save members",
+      "saving": "Saving…",
+      "close": "Close"
+    },
+    "rules": {
+      "title": "Access rules of {{name}}",
+      "cancel": "Cancel",
+      "save": "Save rules",
+      "saving": "Saving…",
+      "close": "Close",
+      "changes_one": "{{count}} unsaved change",
+      "changes_other": "{{count}} unsaved changes",
+      "no_changes": "No changes"
+    },
+    "types": {
+      "profile": {
+        "tab": "Agents",
+        "title": "Agents"
+      },
+      "skill": {
+        "tab": "Skills",
+        "title": "Skills"
+      },
+      "mcp_server": {
+        "tab": "MCP",
+        "title": "MCP servers"
+      },
+      "native_tool_group": {
+        "tab": "Native tools",
+        "title": "Native tools"
+      },
+      "admin_section": {
+        "tab": "Authorizations",
+        "title": "Admin panel"
+      },
+      "chat_feature": {
+        "tab": "Authorizations",
+        "title": "Chat"
+      }
+    },
+    "access": {
+      "title": "Access of {{name}}",
+      "loading": "Loading…",
+      "load_failed": "Could not load the user's access.",
+      "groups": "Groups",
+      "close": "Close",
+      "save": "Save",
+      "saving": "Saving…",
+      "superadmin": "Super-admin: full access. Belongs to no group and has no personal permissions.",
+      "unsaved": "Unsaved changes",
+      "allowed_by": "Allowed by {{groups}}",
+      "denied_by": "Denied by {{groups}}",
+      "service_account": "Service account: can use every chat feature and never the admin panel. Has no groups and no personal permissions.",
+      "no_groups": "No group: only the personal permissions apply.",
+      "permissions": "Personal permissions",
+      "permissions_hint": "A personal permission always applies, even against the groups. With “Inherit” the groups decide.",
+      "groups_unsaved": "(groups changed, not saved yet)",
+      "groups_none": "No group allows it",
+      "override": "Overrides groups",
+      "override_hint": "The personal permission reverses what the groups decide.",
+      "personal": "Personal",
+      "personal_hint": "Personal permission: it applies even if the groups change."
+    },
+    "delete": {
+      "title": "Delete the group?",
+      "body": "Members immediately lose the rules of group {{name}}.",
+      "confirm_label": "Type {{name}} to confirm",
+      "cancel": "Cancel",
+      "confirm": "Delete",
+      "deleting": "Deleting…"
+    },
+    "toast": {
+      "load_failed": "Loading failed: {{error}}",
+      "save_failed": "Saving failed: {{error}}",
+      "delete_failed": "Deleting failed: {{error}}",
+      "created": "Group created.",
+      "updated": "Group updated.",
+      "deleted": "Group deleted.",
+      "members_saved": "Members updated.",
+      "rules_saved": "Rules updated."
+    },
+    "state": {
+      "deny": "Denied",
+      "none": "None",
+      "allow": "Allowed",
+      "inherit": "Inherit"
+    },
+    "editor": {
+      "tabs_aria": "Resource types",
+      "search": "Search",
+      "only_set": "Only set",
+      "bulk_aria": "Actions on visible rows",
+      "allow_all": "Allow all",
+      "deny_all": "Deny all",
+      "clear": "Reset",
+      "shown": "{{shown}} of {{total}}",
+      "empty": "No items.",
+      "no_match": "No results.",
+      "deny_wins": "Denied overrides Allowed from any other group of the user.",
+      "allowed_count": "{{count}} allowed",
+      "denied_count": "{{count}} denied"
+    },
+    "picker": {
+      "no_groups": "There are no groups.",
+      "none": "No group",
+      "search": "Search groups",
+      "no_match": "No group found"
+    },
+    "user_groups": {
+      "title": "Groups of {{name}}",
+      "cancel": "Cancel",
+      "save": "Save",
+      "saving": "Saving…"
+    },
+    "errors": {
+      "superadmin_no_groups": "Super-admins cannot be in a group.",
+      "group_not_found": "One of the chosen groups no longer exists. Reload the page.",
+      "groups_permission_required": "Assigning groups and personal permissions needs the Groups permission.",
+      "service_account_no_rules": "Service accounts have no groups and no personal permissions.",
+      "self": "You cannot change your own permissions.",
+      "superadmin_target": "A super-admin's permissions cannot be changed."
+    },
+    "conflicts": {
+      "subtitle": "Some users belong to several groups: one allows the permission and another denies it. Denied always wins, so these users cannot use it. To fix it, remove the deny from the group that sets it, or move the users.",
+      "col_permission": "Permission",
+      "col_allowed": "Allowed by",
+      "col_denied": "Denied by (wins)",
+      "col_users": "Affected users"
+    },
+    "own_locked": "Your group",
+    "own_locked_hint": "You belong to this group and its members cannot edit it.",
+    "authz": {
+      "intro": "Same resource, two panels: \"Admin panel\" enables managing it in the administration panel, \"Chat\" lets the user use it in the chat.",
+      "common_pages": "Overview and Security are visible to anyone with at least one admin panel permission.",
+      "col_resource": "Resource",
+      "col_admin": "Admin panel",
+      "col_chat": "Chat",
+      "not_available": "No such permission",
+      "bulk_aria": "Actions on the {{column}} column",
+      "sections": {
+        "agents": "Agents",
+        "channels": "Channels",
+        "users": "Users",
+        "platform": "Platform",
+        "other": "Other"
+      },
+      "profiles": {
+        "name": "Agents",
+        "admin": "Creates agents and edits only those allowed in the Agents tab (plus the ones they created).",
+        "chat": "Creates and edits their own custom agents in the chat."
+      },
+      "skills": {
+        "name": "Skills",
+        "admin": "Creates skills and edits only those allowed in the Skills tab (plus the ones they created)."
+      },
+      "mcp": {
+        "name": "MCP",
+        "admin": "MCP Hub: configures only the servers allowed in the MCP tab. Installing or removing servers stays with super-admins."
+      },
+      "projects": {
+        "name": "Projects",
+        "admin": "Projects page: sees and manages every project, its members and limits.",
+        "chat": "Creates projects and takes part in the ones they are invited to."
+      },
+      "schedules": {
+        "name": "Scheduled jobs",
+        "admin": "Scheduled jobs page: sees, creates and edits every job.",
+        "chat": "Creates their own jobs and automations from the chat."
+      },
+      "whatsapp": {
+        "name": "WhatsApp",
+        "admin": "WhatsApp page: channel configuration and linked numbers.",
+        "chat": "Links their own WhatsApp number."
+      },
+      "telegram": {
+        "name": "Telegram",
+        "admin": "Telegram page: channel configuration, bots and quotas.",
+        "chat": "Creates and links their own Telegram bots."
+      },
+      "accounts": {
+        "name": "Accounts",
+        "admin": "Accounts tab of the Users page: creates, edits and deletes users."
+      },
+      "groups": {
+        "name": "Groups",
+        "admin": "Groups tab: groups, members and permissions, and assigning users to groups."
+      },
+      "signin": {
+        "name": "Sign-in",
+        "admin": "Sign-in tab: login mode, SSO, 2FA, new accounts and migration."
+      },
+      "service_accounts": {
+        "name": "Service accounts",
+        "admin": "Service accounts page and their API keys."
+      },
+      "settings": {
+        "name": "Settings",
+        "admin": "Settings page: models, memory, web, voice, sandbox, SMTP, file server. Applies to the whole platform."
+      },
+      "observability": {
+        "name": "Observability",
+        "admin": "Metrics, feedback, diagnostics and system status."
+      },
+      "api_keys": {
+        "name": "API keys",
+        "chat": "Create personal API keys from the chat settings."
+      }
+    },
+    "default_badge": "Default",
+    "default_hint": "Default group: new accounts join it automatically.",
+    "overrides": {
+      "subtitle": "Personal permissions that reverse what the user's groups say. The personal permission always applies. To remove it, open the user and choose «Inherit».",
+      "col_permission": "Permission",
+      "col_user": "User",
+      "open_user": "Open {{name}}'s access"
+    },
+    "review": {
+      "button": "Review permissions",
+      "button_hint": "Conflicts between groups and personal exceptions",
+      "all_clear": "No conflicts or exceptions",
+      "conflicts_count": "{{count}} conflicts between groups",
+      "overrides_count": "{{count}} personal exceptions",
+      "title": "Review permissions",
+      "description": "Where a user's permissions do not follow the plain group rule. Not necessarily mistakes, but worth checking.",
+      "close": "Close",
+      "tab_conflicts": "Conflicts between groups",
+      "tab_overrides": "Personal exceptions",
+      "none_conflicts": "No conflicts: no user has a permission allowed by one group and denied by another.",
+      "none_overrides": "No exceptions: no personal permission reverses the groups.",
+      "search": "Search by permission, user or group",
+      "shown": "{{shown}} of {{total}}",
+      "no_match": "No results for this search.",
+      "col_exception": "Exception",
+      "personal_allow": "Allowed personally",
+      "personal_deny": "Denied personally",
+      "instead_of": "instead of"
+    }
+  },
+  "admin_extensions": {
+    "title": "Extensions",
+    "subtitle": "External apps registered in AION Agents. Pair an app with a one-time code: it receives its own service-account key, shown once, with no manual copying.",
+    "register": "Register extension",
+    "loading": "Loading",
+    "enabled": "Enabled",
+    "account": "Service account",
+    "permissions": "Permissions",
+    "no_scopes": "Identity only (no scopes)",
+    "not_paired": "Not paired yet",
+    "visible_to": "Visible to",
+    "paired_at": "Paired",
+    "pending_code": "Pairing code open until {{when}} ({{used}}/{{max}} attempts used).",
+    "close": "Close",
+    "cancel": "Cancel",
+    "copy": "Copy",
+    "copied": "Copied",
+    "status": {
+      "pending": "Pending",
+      "active": "Active",
+      "disabled": "Disabled"
+    },
+    "visibility": {
+      "admins": "Admins only",
+      "all": "All users"
+    },
+    "empty": {
+      "title": "No extensions yet",
+      "body": "Register an app, then generate a pairing code and enter it in the app to connect it."
+    },
+    "actions": {
+      "pair": "Generate pairing code",
+      "rotate": "Rotate key",
+      "revoke": "Revoke key",
+      "edit": "Edit",
+      "delete": "Delete"
+    },
+    "form": {
+      "create": "Register extension",
+      "edit": "Edit extension",
+      "slug": "Identifier",
+      "slug_hint": "Lowercase letters, digits and dashes. Names the service account svc-ext-<identifier>; cannot be changed later.",
+      "name": "Name",
+      "url": "URL",
+      "icon": "Icon (name or emoji)",
+      "scopes_hint": "Permissions of the extension key. Leave all unchecked to grant identity only.",
+      "submit": "Register",
+      "save": "Save"
+    },
+    "confirm": {
+      "rotate": {
+        "title": "Rotate the key of {{name}}?",
+        "body": "A new key is issued and shown once; the current one stops working immediately.",
+        "cta": "Rotate"
+      },
+      "revoke": {
+        "title": "Revoke the key of {{name}}?",
+        "body": "The extension loses access at once and returns to Pending. Generate a new pairing code to reconnect it.",
+        "cta": "Revoke"
+      },
+      "delete": {
+        "title": "Delete {{name}}?",
+        "body": "The extension is removed from the registry and its service account and keys are deleted.",
+        "cta": "Delete"
+      }
+    },
+    "reveal": {
+      "code": {
+        "title": "Pairing code for {{name}}",
+        "body": "Enter this one-time code in the extension. It is shown only now, is valid for a short time and works once."
+      },
+      "key": {
+        "title": "New key for {{name}}",
+        "body": "Store it in the extension now. It is shown only once and cannot be recovered."
+      },
+      "expires": "Expires {{when}}.",
+      "done": "Done"
+    },
+    "toast": {
+      "created": "Extension registered",
+      "updated": "Extension updated",
+      "enabled": "Extension enabled",
+      "disabled": "Extension disabled",
+      "revoked": "Key revoked",
+      "deleted": "Extension deleted"
+    },
+    "errors": {
+      "load_failed": "Could not load extensions."
     }
   }
 }

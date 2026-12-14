@@ -100,6 +100,11 @@ def _container_user_args(runtime: str = "") -> List[str]:
 
 
 SANDBOX_FS_POLICY_CONTAINER_PATH = "/etc/aion/fs_policy.yaml"
+# Read-only mount point of the project context folder in project chats.
+SANDBOX_PROJECT_CONTAINER_PATH = "/project"
+# Read-only mount point of the agent knowledge documents (``agent/``): only
+# ``docs/`` and ``derived/`` of the agent folder are mounted under it.
+SANDBOX_AGENT_CONTAINER_PATH = "/agent"
 
 
 def build_container_run_argv(
@@ -109,9 +114,26 @@ def build_container_run_argv(
     session_id: str,
     session_host_path: Path,
     extra_env: Optional[Dict[str, str]] = None,
+    project_host_path: Optional[Path] = None,
+    project_slug: Optional[str] = None,
+    agent_host_path: Optional[Path] = None,
 ) -> List[str]:
     """
     Return argv for ``runtime run -i ... image`` (stdio-attached MCP worker).
+
+    ``project_host_path`` (project chats): the project's **context** folder
+    (``data/projects/<slug>/context/``), mounted **read-only** at ``/project``
+    so the sandbox reads ``SOUL.md``, ``docs/`` and ``derived/`` without being
+    able to change them; the worker finds it through ``AION_PROJECT_ROOT``
+    (``PLAN_projects.md`` §5). Never pass the project root: inside the
+    container no guard filters paths, and the root's ``sessions/`` holds the
+    other members' chats. Only the session folder stays writable.
+
+    ``agent_host_path`` (chats of an agent with knowledge documents): the
+    agent folder ``config/profiles/<slug>/``. Only its ``docs/`` and
+    ``derived/`` are mounted, read-only, at ``/agent/docs`` and
+    ``/agent/derived`` (never the profile YAML); the worker finds them
+    through ``AION_AGENT_ROOT=/agent``.
     """
     from .container_paths import (
         SANDBOX_FS_POLICY_CONTAINER_PATH,
@@ -145,6 +167,23 @@ def build_container_run_argv(
         "-v",
         mount,
     ]
+
+    if project_host_path is not None:
+        project_mount = (
+            f"{project_host_path.resolve()}:{SANDBOX_PROJECT_CONTAINER_PATH}:ro"
+            f"{_selinux_mount_suffix()}"
+        )
+        argv.extend(["-v", project_mount])
+
+    if agent_host_path is not None:
+        from src.session_workspace import AGENT_READABLE
+
+        for sub in sorted(AGENT_READABLE):
+            agent_mount = (
+                f"{(agent_host_path / sub).resolve()}:"
+                f"{SANDBOX_AGENT_CONTAINER_PATH}/{sub}:ro{_selinux_mount_suffix()}"
+            )
+            argv.extend(["-v", agent_mount])
 
     policy_host = resolve_fs_policy_host_mount()
     if policy_host is not None:
@@ -196,6 +235,12 @@ def build_container_run_argv(
     }
     if policy_host is not None:
         env["AION_FS_POLICY_PATH"] = SANDBOX_FS_POLICY_CONTAINER_PATH
+    if project_host_path is not None:
+        env["AION_PROJECT_ROOT"] = SANDBOX_PROJECT_CONTAINER_PATH
+        if project_slug:
+            env["AION_PROJECT_SLUG"] = project_slug
+    if agent_host_path is not None:
+        env["AION_AGENT_ROOT"] = SANDBOX_AGENT_CONTAINER_PATH
     if extra_env:
         for key, val in extra_env.items():
             if key.startswith("AION_CURRENT_"):

@@ -134,52 +134,36 @@ def test_admin_cannot_set_passwords():
 
 @pytest.mark.anyio
 async def test_api_key_policy_fields(monkeypatch, tmp_path):
+    """The user form only carries the API key limits: whether keys may be
+    created is the ``api_keys`` chat feature (groups / personal rules)."""
     sm = await _setup(monkeypatch, tmp_path)
     from pydantic import ValidationError
-
-    from src.api.admin import UserCreate, UserUpdate, create_user, update_user
     from sqlalchemy import select
 
-    from src.data import api_keys as api_keys_db
+    from src.api.admin import UserCreate, UserUpdate, create_user
     from src.data.models import User
 
+    assert "can_create_api_keys" not in UserCreate.model_fields
+    assert "can_create_api_keys" not in UserUpdate.model_fields
     res = await create_user(
         UserCreate(
             identifier="mario",
             email="mario@x.io",
-            can_create_api_keys=True,
             max_api_keys=3,
             api_key_max_ttl_days=10,
         ),
         request=None,
         auth=_auth(),
     )
+    assert res["status"] == "success"
     async with sm() as session:
         u = (
             await session.execute(select(User).where(User.identifier == "mario"))
         ).scalar_one()
-        assert (u.can_create_api_keys, u.max_api_keys, u.api_key_max_ttl_days) == (
-            True,
-            3,
-            10,
-        )
-        row, _ = await api_keys_db.create_user_key(
-            session, u, name="k", scopes=["chat"], ttl_days=5
-        )
-        await session.commit()
-        uid, key_id = u.id, row.id
-    assert res["status"] == "success"
+        assert (u.max_api_keys, u.api_key_max_ttl_days) == (3, 10)
 
     with pytest.raises(ValidationError):
         UserUpdate(max_api_keys=0)
-
-    # Disabilitare la funzione revoca subito le chiavi attive.
-    await update_user(uid, UserUpdate(can_create_api_keys=False), auth=_auth())
-    from src.data.models import ApiKey
-
-    async with sm() as session:
-        assert (await session.get(ApiKey, key_id)).revoked_at is not None
-        assert await api_keys_db.count_active(session, uid) == 0
 
 
 async def _set_login_mode(sm, mode: str) -> None:

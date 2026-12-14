@@ -7,9 +7,13 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Any, Optional, Iterator
 
+from .runtime import profile_layout
+
 logger = logging.getLogger("aion.agent_profile")
 
-# A profile slug is the YAML file stem. The loader skips any file whose stem does
+# A profile slug is the YAML file stem (and the name of the agent folder,
+# ``config/profiles/<slug>/<slug>.yaml``, see src/runtime/profile_layout.py).
+# The loader skips any file whose stem does
 # not match this pattern (see _iter_profile_yaml_files), so it is also the only
 # shape a slug may take when the admin API writes a profile to disk.
 _PROFILE_STEM_RE = re.compile(r"^[a-z0-9_]+$")
@@ -112,9 +116,9 @@ def profiles_template_path() -> Path:
 
 
 def _iter_profile_yaml_files(directory: Path) -> Iterator[Path]:
-    if not directory.is_dir():
-        return
-    for file in sorted(directory.glob("*.yaml")):
+    """Profile YAML files of ``directory``: ``<slug>/<slug>.yaml`` (agent folder)
+    or legacy flat ``<slug>.yaml``; the folder copy wins for the same slug."""
+    for _slug, file in profile_layout.iter_profile_files(directory):
         stem_low = file.stem.lower()
         if stem_low.endswith("_old") or " copy" in stem_low:
             logger.warning("Skipping non-canonical profile file: %s", file.name)
@@ -152,15 +156,17 @@ def migrate_profiles_to_write_dir(*, dry_run: bool = False) -> int:
     if not dry_run:
         write_dir.mkdir(parents=True, exist_ok=True)
     for src in _iter_profile_yaml_files(std_dir):
-        dest = write_dir / src.name
-        if dest.is_file():
+        slug = src.stem.lower()
+        if profile_layout.existing_yaml_path(write_dir, slug):
             continue
+        dest = profile_layout.nested_yaml_path(write_dir, slug)
         template = template_dir / src.name
         if template.is_file() and not _yaml_files_differ(src, template):
             continue
         if dry_run:
             copied += 1
             continue
+        dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, dest)
         logger.info("Migrated profile overlay: %s -> %s", src, dest)
         copied += 1
@@ -197,6 +203,9 @@ class AgentProfile:
         critical_skills: Optional[List[str]] = None,
         native_tool_groups: Optional[List[str]] = None,
         max_agent_steps: Optional[int] = None,
+        subagents: Optional[List[str]] = None,
+        llm_provider: Optional[str] = None,
+        reasoning_level: Optional[str] = None,
     ):
         self.name = name
         self.description = description
@@ -207,10 +216,40 @@ class AgentProfile:
         self.slug = slug or name.replace(" ", "_").lower()
         self.critical_skills = critical_skills
         self.max_agent_steps = max_agent_steps
+        # Profile slugs this profile may delegate to (``delegate_to_agent``).
+        self.subagents = list(subagents or [])
+        # LLM defaults of the profile (provider slug, off|min|medium|max):
+        # applied by chat-ui on selection and as fallback by the backend when a
+        # turn specifies nothing (src/runtime/profile_llm.py). None = system default.
+        self.llm_provider = llm_provider
+        self.reasoning_level = reasoning_level
+
+    def _system_skill_names(self) -> List[str]:
+        """Runtime-managed skills this profile gets, derived from its other keys.
+
+        Today only ``delegation``: added when the profile has sub-agents (it
+        drives the ``delegate_to_agent`` tool) and the skill file is installed.
+        Admins never list it themselves; see ``SYSTEM_SKILLS`` in
+        ``src/runtime/profile_schema.py``.
+        """
+        from .runtime.profile_schema import DELEGATION_SKILL
+
+        if self.subagents and skill_registry.skill_exists(DELEGATION_SKILL):
+            return [DELEGATION_SKILL]
+        return []
 
     def resolved_skills(self) -> List[str]:
-        """Expands glob/wildcard patterns (e.g. 'sql_*') against available skills in the registry."""
+        """Skills active for this profile: glob patterns (e.g. 'sql_*') expanded
+        against the registry, plus the runtime-managed system skills.
+
+        System skills listed (or matched by a glob) in the profile are skipped
+        and only re-added by ``_system_skill_names``, so e.g. ``delegation`` is
+        active exactly when the profile has sub-agents. Used by the system
+        prompt and by the ``skill_view`` profile gate.
+        """
         import fnmatch
+
+        from .runtime.profile_schema import is_system_skill
 
         all_names = skill_registry.get_all_names()
         out: List[str] = []
@@ -218,13 +257,17 @@ class AgentProfile:
         for item in self.skills or []:
             if "*" in item or "?" in item:
                 for match in sorted(fnmatch.filter(all_names, item)):
-                    if match not in seen:
+                    if match not in seen and not is_system_skill(match):
                         seen.add(match)
                         out.append(match)
             else:
-                if item not in seen:
+                if item not in seen and not is_system_skill(item):
                     seen.add(item)
                     out.append(item)
+        for name in self._system_skill_names():
+            if name not in seen:
+                seen.add(name)
+                out.append(name)
         return out
 
     def _resolved_critical_skill_names(self) -> frozenset:
@@ -241,7 +284,11 @@ class AgentProfile:
                 else:
                     base_set.add(item)
             base = frozenset(base_set)
-        return ALWAYS_CRITICAL_SKILL_NAMES | base
+        # System skills (e.g. ``delegation``) are always inlined in full: they
+        # are short and the model must see them to use the feature at all.
+        return (
+            ALWAYS_CRITICAL_SKILL_NAMES | base | frozenset(self._system_skill_names())
+        )
 
     def generate_system_prompt(
         self,
@@ -401,9 +448,47 @@ class ProfileManager:
         self.base_path = self.write_path
         self._profiles: Dict[str, AgentProfile] = {}
         self._by_slug: Dict[str, AgentProfile] = {}
+        # Private profiles of end users (DB table ``user_profiles``), kept in
+        # memory so every ``get_profile(slug)`` call site works for them too.
+        # Filled by ``src.access.private_profiles``; never touched by
+        # ``load_all`` (file reloads) and never listed by ``list_profiles``
+        # (global catalogue). Ownership is enforced by ``src.access.policy``.
+        self._private: Dict[str, AgentProfile] = {}
+        self._private_owner: Dict[str, str] = {}
         self._dir_mtime: float = 0.0
+        if profiles_dir is None:
+            # Runtime dirs only (tests pass their own dir and keep flat files):
+            # move legacy flat ``<slug>.yaml`` into the per-agent folder layout.
+            for directory in self._profile_dirs():
+                profile_layout.migrate_flat_profiles(directory)
         migrate_profiles_to_write_dir()
         self.load_all()
+
+    # --- private profiles overlay (access control, Phase 3) -------------------
+
+    def replace_private_profiles(self, entries: List[tuple]) -> None:
+        """Replace the whole overlay with ``[(AgentProfile, owner_user_id)]``."""
+        self._private = {p.slug: p for p, _ in entries}
+        self._private_owner = {p.slug: owner for p, owner in entries}
+
+    def put_private_profile(self, profile: AgentProfile, owner_user_id: str) -> None:
+        """Add or replace one private profile (after a create / update)."""
+        self._private[profile.slug] = profile
+        self._private_owner[profile.slug] = owner_user_id
+
+    def drop_private_profile(self, slug: str) -> None:
+        """Forget a deleted private profile."""
+        self._private.pop(slug, None)
+        self._private_owner.pop(slug, None)
+
+    def drop_private_profiles_of(self, owner_user_id: str) -> None:
+        """Forget every private profile of a deleted user."""
+        for slug in [s for s, o in self._private_owner.items() if o == owner_user_id]:
+            self.drop_private_profile(slug)
+
+    def private_profile_owner(self, slug: str) -> Optional[str]:
+        """``users.id`` of the owner, ``None`` when ``slug`` is not private."""
+        return self._private_owner.get((slug or "").strip().lower())
 
     def _profile_dirs(self) -> List[Path]:
         if self.write_path.resolve() == self.std_path.resolve():
@@ -411,8 +496,10 @@ class ProfileManager:
         return [self.std_path, self.write_path]
 
     @staticmethod
-    def _contained_yaml_path(directory: Path, slug: str) -> Path:
-        """Return ``<directory>/<slug>.yaml`` after checking it cannot escape ``directory``.
+    def _contained_yaml_path(directory: Path, slug: str, *, flat: bool = False) -> Path:
+        """Return ``<directory>/<slug>/<slug>.yaml`` (agent folder layout) or, with
+        ``flat``, the legacy ``<directory>/<slug>.yaml``, after checking it cannot
+        escape ``directory``.
 
         Two independent checks (defence in depth against path traversal, CodeQL
         ``py/path-injection``): the slug must be a canonical stem, and the
@@ -425,7 +512,8 @@ class ProfileManager:
         if not isinstance(slug, str) or not _PROFILE_STEM_RE.match(slug):
             raise InvalidProfileSlugError(f"Invalid profile slug: {slug!r}")
         base = os.path.realpath(directory)
-        candidate = os.path.realpath(os.path.join(base, f"{slug}.yaml"))
+        parts = [f"{slug}.yaml"] if flat else [slug, f"{slug}.yaml"]
+        candidate = os.path.realpath(os.path.join(base, *parts))
         if not candidate.startswith(base + os.sep):
             raise InvalidProfileSlugError(f"Invalid profile slug: {slug!r}")
         return Path(candidate)
@@ -433,17 +521,37 @@ class ProfileManager:
     def profile_yaml_path(self, slug: str, *, for_write: bool = False) -> Path:
         """Path of the YAML file backing profile ``slug``.
 
-        ``for_write`` returns the location in the writable overlay; otherwise the
-        overlay copy wins when present, falling back to the std directory.
+        ``for_write`` returns the location in the writable overlay, always in
+        the agent folder layout (a legacy flat file of that slug is moved into
+        the folder first, so there is never a stale second copy). Otherwise the
+        overlay copy wins when present, falling back to the std directory; in
+        each directory the folder copy wins over a flat file.
 
         Raises:
             InvalidProfileSlugError: ``slug`` is not a safe file stem (see
                 :meth:`_contained_yaml_path`). Admin endpoints map it to HTTP 400.
         """
         overlay = self._contained_yaml_path(self.write_path, slug)
-        if for_write or overlay.is_file():
+        if for_write:
+            if not overlay.is_file():
+                profile_layout.migrate_one(self.write_path, slug)
             return overlay
+        for directory in (self.write_path, self.std_path):
+            for flat in (False, True):
+                path = self._contained_yaml_path(directory, slug, flat=flat)
+                if path.is_file():
+                    return path
         return self._contained_yaml_path(self.std_path, slug)
+
+    def agent_folder(self, slug: str) -> Path:
+        """Folder of agent ``slug`` in the writable dir (YAML, documents, SOUL).
+
+        Raises:
+            InvalidProfileSlugError: ``slug`` is not a safe file stem.
+        """
+        if not isinstance(slug, str) or not _PROFILE_STEM_RE.match(slug):
+            raise InvalidProfileSlugError(f"Invalid profile slug: {slug!r}")
+        return profile_layout.agent_folder(self.write_path, slug)
 
     def _compute_dir_mtime(self) -> float:
         mtimes: List[float] = []
@@ -454,7 +562,9 @@ class ProfileManager:
                 mtimes.append(directory.stat().st_mtime)
             except OSError:
                 continue
-            for file in directory.glob("*.yaml"):
+            # Folder layout: a save rewrites <slug>/<slug>.yaml, which changes
+            # neither the parent dir mtime nor the set of top-level entries.
+            for _slug, file in profile_layout.iter_profile_files(directory):
                 try:
                     mtimes.append(file.stat().st_mtime)
                 except OSError:
@@ -491,6 +601,9 @@ class ProfileManager:
             critical_skills=schema.critical_skills,
             native_tool_groups=schema.native_tool_groups,
             max_agent_steps=schema.max_agent_steps,
+            subagents=schema.subagents,
+            llm_provider=schema.llm_provider,
+            reasoning_level=schema.reasoning_level,
         )
 
     def load_all(self):
@@ -528,6 +641,7 @@ class ProfileManager:
                 stem_low,
                 skill_exists=skill_registry.skill_exists,
                 server_exists=mcp_manager.server_exists,
+                profile_exists=lambda s: s in files_by_slug,
             )
             report.merge(ref_report)
         return report
@@ -538,6 +652,8 @@ class ProfileManager:
         key = name.strip().lower()
         if key in self._by_slug:
             return self._by_slug[key]
+        if key in self._private:
+            return self._private[key]
         if _legacy_name_lookup_enabled():
             if name in self._profiles:
                 return self._profiles[name]
@@ -569,17 +685,25 @@ class ProfileManager:
         if not p:
             return False
         removed = False
-        write_file = self.write_path / f"{p.slug}.yaml"
-        std_file = self.std_path / f"{p.slug}.yaml"
-        if write_file.is_file():
-            write_file.unlink()
-            removed = True
-        if std_file.is_file() and std_file.resolve() != write_file.resolve():
-            try:
-                std_file.unlink()
-                removed = True
-            except OSError as exc:
-                logger.warning("Could not delete std profile %s: %s", std_file, exc)
+        # Every copy of the YAML (folder + legacy flat, overlay + std dir). The
+        # agent folder itself is removed only when empty: its documents are
+        # deleted by src/agent_documents.py, called by the admin endpoint.
+        seen: set = set()
+        for directory in self._profile_dirs():
+            for flat in (False, True):
+                path = self._contained_yaml_path(directory, p.slug, flat=flat)
+                key = os.path.normcase(str(path))
+                if key in seen or not path.is_file():
+                    continue
+                seen.add(key)
+                try:
+                    path.unlink()
+                    removed = True
+                except OSError as exc:
+                    logger.warning("Could not delete profile file %s: %s", path, exc)
+            profile_layout.remove_empty_folder(
+                profile_layout.agent_folder(directory, p.slug)
+            )
         self.load_all()
         return removed
 
@@ -595,6 +719,10 @@ class ProfileManager:
                     getattr(p, "native_tool_groups", None) or []
                 ),
                 "critical_skills": list(getattr(p, "critical_skills", None) or []),
+                "subagents": list(getattr(p, "subagents", None) or []),
+                # LLM defaults chat-ui applies when the profile is selected.
+                "llm_provider": getattr(p, "llm_provider", None),
+                "reasoning_level": getattr(p, "reasoning_level", None),
             }
             for p in self._profiles.values()
         ]

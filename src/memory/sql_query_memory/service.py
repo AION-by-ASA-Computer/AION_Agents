@@ -1,4 +1,13 @@
-"""SQL QueryMemory: persistent validated SELECT cache with hybrid retrieval."""
+"""SQL QueryMemory: persistent validated SELECT cache with hybrid retrieval.
+
+Saved queries are **personal** (phase 4 of ``PLAN_projects_phases.md``):
+keyed by owner + database, the same in classic and project chats; see the
+"Saved queries" section below.
+
+The legacy project APIs that lived here (``/v1/query-memory/projects*``,
+``/admin/query-memory/projects*``, auto-joined ``default`` project) were
+removed in phase 6: projects are workspaces managed by ``src/projects/``.
+"""
 
 from __future__ import annotations
 
@@ -8,16 +17,11 @@ import os
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from sqlalchemy import delete, func, select, update
-from sqlalchemy.orm import selectinload
+from sqlalchemy import delete, or_, select, update
 
 from src.data.engine import get_async_session_maker
-from src.data.models import (
-    CachedSqlQuery,
-    SqlQueryProject,
-    SqlQueryProjectMember,
-    TenantQueryMemorySettings,
-)
+from src.data.models import CachedSqlQuery, TenantQueryMemorySettings
+from src.projects import service as project_svc
 from src.identity import sanitize_user_id
 
 from .embedding import (
@@ -32,22 +36,8 @@ from .fingerprint import (
     normalize_request_text,
     sql_fingerprint,
 )
-from .models import (
-    SqlProjectMemberOut,
-    SqlProjectOut,
-    SqlQueryHit,
-    TenantSqlQmSettingsOut,
-    AdminProjectMemberOut,
-    AdminProjectOut,
-)
-from .scope import (
-    ScopeContext,
-    datasource_key_from_env,
-    default_tenant_id,
-    effective_scope,
-    env_default_scope,
-    user_scope_key,
-)
+from .models import SqlQueryHit, TenantSqlQmSettingsOut
+from .scope import default_tenant_id, env_default_scope
 
 logger = logging.getLogger(__name__)
 
@@ -76,8 +66,27 @@ def sql_query_memory_enabled() -> bool:
 
 
 class SqlQueryMemoryService:
-    def __init__(self) -> None:
-        self.session_maker = get_async_session_maker()
+    # Explicit override (tests patch it); ``None`` = the current factory.
+    _session_maker_override = None
+
+    @property
+    def session_maker(self):
+        """Current session factory, read on every use: the module-level
+        singleton must follow engine re-inits (tests, DB switch) instead of
+        keeping the factory that existed at import time."""
+        return self._session_maker_override or get_async_session_maker()
+
+    @session_maker.setter
+    def session_maker(self, value) -> None:
+        # ``patch.object`` restores the attribute by assigning the value it
+        # read (the current factory): treat that as "no override" so the
+        # singleton keeps following engine re-inits afterwards.
+        current = get_async_session_maker()
+        self._session_maker_override = None if value is current else value
+
+    @session_maker.deleter
+    def session_maker(self) -> None:
+        self._session_maker_override = None
 
     async def get_tenant_settings(
         self, tenant_id: Optional[str] = None
@@ -121,738 +130,128 @@ class SqlQueryMemoryService:
             await session.commit()
         return await self.get_tenant_settings(tid)
 
-    async def ensure_project(
-        self,
-        *,
-        project_slug: str,
-        tenant_id: Optional[str] = None,
-        profile_slug: Optional[str] = None,
-        display_name: Optional[str] = None,
-        created_by: Optional[str] = None,
-    ) -> SqlQueryProject:
-        tid = tenant_id or default_tenant_id()
-        slug = (project_slug or "default").strip().lower()
-        ds = datasource_key_from_env(profile_slug)
-        async with self.session_maker() as session:
-            q = select(SqlQueryProject).where(
-                SqlQueryProject.tenant_id == tid,
-                SqlQueryProject.slug == slug,
-            )
-            row = (await session.execute(q)).scalars().first()
-            if row:
-                return row
-            row = SqlQueryProject(
-                tenant_id=tid,
-                slug=slug,
-                display_name=display_name or slug.replace("_", " ").title(),
-                datasource_key=ds,
-                profile_slug=profile_slug,
-                scope_mode="inherit",
-                created_by=created_by,
-            )
-            session.add(row)
-            await session.commit()
-            await session.refresh(row)
-            return row
+    # --- identities ----------------------------------------------------------
 
-    async def get_project_by_slug(
-        self, project_slug: str, tenant_id: Optional[str] = None
-    ) -> Optional[SqlQueryProject]:
-        tid = tenant_id or default_tenant_id()
-        async with self.session_maker() as session:
-            q = select(SqlQueryProject).where(
-                SqlQueryProject.tenant_id == tid,
-                SqlQueryProject.slug == project_slug.strip().lower(),
-            )
-            return (await session.execute(q)).scalars().first()
-
-    async def _member_count(self, session, project_id: int) -> int:
-        q = (
-            select(func.count())
-            .select_from(SqlQueryProjectMember)
-            .where(SqlQueryProjectMember.project_id == project_id)
-        )
-        return int((await session.execute(q)).scalar() or 0)
-
-    async def _user_role_on_project(
-        self, session, project_id: int, user_id: str
+    async def _row_id(
+        self, user_id: Optional[str], tenant_id: Optional[str] = None
     ) -> Optional[str]:
-        uid = sanitize_user_id(user_id)
-        q = select(SqlQueryProjectMember).where(
-            SqlQueryProjectMember.project_id == project_id,
-            SqlQueryProjectMember.user_identifier == uid,
-        )
-        row = (await session.execute(q)).scalars().first()
-        return row.role if row else None
+        """``users.id`` of a chat identifier (``None`` when no user matches):
+        stored as ``cached_sql_queries.owner_user_id`` next to the identifier."""
+        return await project_svc.resolve_user(user_id, tenant_id)
 
-    async def _bootstrap_owner_if_needed(
-        self, session, project: SqlQueryProject, user_id: str
-    ) -> None:
-        if await self._member_count(session, project.id) > 0:
-            return
-        owner = sanitize_user_id(project.created_by or user_id)
-        session.add(
-            SqlQueryProjectMember(
-                project_id=project.id,
-                user_identifier=owner,
-                role="owner",
-                invited_by=owner,
-            )
-        )
-        await session.flush()
-
-    async def _can_access_project(
-        self, session, project: SqlQueryProject, user_id: str
-    ) -> tuple[bool, Optional[str]]:
-        uid = sanitize_user_id(user_id)
-        role = await self._user_role_on_project(session, project.id, uid)
-        if role:
-            return True, role
-        if project.slug == "default":
-            # Auto-register as member so they are explicitly in the default project
-            try:
-                session.add(
-                    SqlQueryProjectMember(
-                        project_id=project.id,
-                        user_identifier=uid,
-                        role="member",
-                        invited_by="system",
-                    )
-                )
-                await session.flush()
-            except Exception:
-                pass
-            return True, "member"
-        mc = await self._member_count(session, project.id)
-        if mc == 0:
-            if project.created_by in (None, "", uid):
-                await self._bootstrap_owner_if_needed(session, project, uid)
-                return True, "owner"
-            return (
-                project.created_by == uid,
-                "owner" if project.created_by == uid else None,
-            )
-        return False, None
-
-    async def check_user_project_access(
-        self,
-        *,
-        project_slug: str,
-        tenant_id: Optional[str] = None,
-        user_id: str = "default",
-    ) -> Optional[str]:
-        """Return error message if user cannot access project; None if OK."""
-        tid = tenant_id or default_tenant_id()
-        slug = (project_slug or "").strip().lower()
-        if not slug:
-            return "No SQL QueryMemory project selected."
-        project = await self.get_project_by_slug(slug, tenant_id=tid)
-        if not project:
-            return f"SQL QueryMemory project '{slug}' does not exist."
-        async with self.session_maker() as session:
-            ok, _role = await self._can_access_project(session, project, user_id)
-            if not ok:
-                return (
-                    f"Access denied to SQL QueryMemory project '{slug}'. "
-                    "Ask a project owner to invite you or select another project in chat-ui."
-                )
-        return None
-
-    async def _resolve_project_for_user(
-        self,
-        *,
-        project_slug: str,
-        tenant_id: Optional[str] = None,
-        user_id: str = "default",
-        profile_slug: Optional[str] = None,
-        allow_create: bool = False,
-    ) -> Optional[SqlQueryProject]:
-        tid = tenant_id or default_tenant_id()
-        slug = (project_slug or "").strip().lower()
-        if not slug:
-            return None
-        project = await self.get_project_by_slug(slug, tenant_id=tid)
-        if not project:
-            if not allow_create:
-                return None
-            project = await self.ensure_project(
-                project_slug=slug,
-                tenant_id=tid,
-                profile_slug=profile_slug,
-                created_by=user_id,
-            )
-        async with self.session_maker() as session:
-            ok, _role = await self._can_access_project(session, project, user_id)
-            if not ok:
-                return None
-        return project
-
-    async def get_active_project_for_user(
-        self,
-        *,
-        project_slug: str,
-        tenant_id: Optional[str] = None,
-        user_id: str = "default",
-    ) -> Optional[SqlProjectOut]:
-        tid = tenant_id or default_tenant_id()
-        project = await self._resolve_project_for_user(
-            project_slug=project_slug,
-            tenant_id=tid,
-            user_id=user_id,
-            allow_create=False,
-        )
-        if not project:
-            return None
-        async with self.session_maker() as session:
-            ok, role = await self._can_access_project(session, project, user_id)
-            if not ok:
-                return None
-            return SqlProjectOut(
-                id=project.id,
-                slug=project.slug,
-                display_name=project.display_name,
-                description=project.description,
-                datasource_key=project.datasource_key,
-                profile_slug=project.profile_slug,
-                scope_mode=project.scope_mode,
-                role=role,
-            )
-
-    async def list_projects(
-        self,
-        *,
-        tenant_id: Optional[str] = None,
-        profile_slug: Optional[str] = None,
-        user_id: str = "default",
-    ) -> List[SqlProjectOut]:
-        """
-        List projects the user can access (membership / owner).
-
-        ``profile_slug`` is used only to sort matching projects first — it does not
-        hide projects bound to another profile (e.g. Asset Manager ``aion_am``).
-        """
-        tid = tenant_id or default_tenant_id()
-        uid = sanitize_user_id(user_id)
-        async with self.session_maker() as session:
-            q = select(SqlQueryProject).where(SqlQueryProject.tenant_id == tid)
-            rows = (
-                (await session.execute(q.order_by(SqlQueryProject.slug)))
-                .scalars()
-                .all()
-            )
-            out: List[SqlProjectOut] = []
-            for r in rows:
-                ok, role = await self._can_access_project(session, r, uid)
-                if not ok:
-                    continue
-                out.append(
-                    SqlProjectOut(
-                        id=r.id,
-                        slug=r.slug,
-                        display_name=r.display_name,
-                        description=r.description,
-                        datasource_key=r.datasource_key,
-                        profile_slug=r.profile_slug,
-                        scope_mode=r.scope_mode,
-                        role=role,
-                    )
-                )
-            await session.commit()
-            if profile_slug:
-                ps = profile_slug.strip().lower()
-
-                def _sort_key(p: SqlProjectOut) -> tuple:
-                    if (p.profile_slug or "").lower() == ps:
-                        return (0, p.slug)
-                    if p.profile_slug is None:
-                        return (1, p.slug)
-                    return (2, p.slug)
-
-                out.sort(key=_sort_key)
-            return out
-
-    async def admin_list_projects_with_members(
-        self,
-        *,
-        tenant_id: Optional[str] = None,
-    ) -> List[AdminProjectOut]:
-        tid = tenant_id or default_tenant_id()
-        async with self.session_maker() as session:
-            q = (
-                select(SqlQueryProject)
-                .where(SqlQueryProject.tenant_id == tid)
-                .options(selectinload(SqlQueryProject.members))
-            )
-            rows = (
-                (await session.execute(q.order_by(SqlQueryProject.slug)))
-                .scalars()
-                .all()
-            )
-            out: List[AdminProjectOut] = []
-            for r in rows:
-                members_list = [
-                    AdminProjectMemberOut(
-                        user_identifier=m.user_identifier,
-                        role=m.role,
-                        invited_by=m.invited_by,
-                        created_at=m.created_at,
-                    )
-                    for m in r.members
-                ]
-                out.append(
-                    AdminProjectOut(
-                        id=r.id,
-                        tenant_id=r.tenant_id,
-                        slug=r.slug,
-                        display_name=r.display_name,
-                        description=r.description,
-                        datasource_key=r.datasource_key,
-                        profile_slug=r.profile_slug,
-                        scope_mode=r.scope_mode,
-                        created_by=r.created_by,
-                        created_at=r.created_at,
-                        members=members_list,
-                    )
-                )
-            return out
-
-    async def admin_update_project(
-        self,
-        *,
-        slug: str,
-        tenant_id: Optional[str] = None,
-        display_name: Optional[str] = None,
-        description: Optional[str] = None,
-        profile_slug: Optional[str] = None,
-        scope_mode: Optional[str] = None,
-    ) -> AdminProjectOut:
-        tid = tenant_id or default_tenant_id()
-        project = await self.get_project_by_slug(slug, tenant_id=tid)
-        if not project:
-            raise ValueError("not_found")
-        ds = datasource_key_from_env(profile_slug) if profile_slug is not None else None
-        async with self.session_maker() as session:
-            row = await session.get(SqlQueryProject, project.id)
-            if not row:
-                raise ValueError("not_found")
-            if display_name is not None and display_name.strip():
-                row.display_name = display_name.strip()
-            if description is not None:
-                row.description = description.strip() or None
-            if profile_slug is not None:
-                row.profile_slug = profile_slug.strip() or None
-                if ds is not None:
-                    row.datasource_key = ds
-            if scope_mode is not None:
-                row.scope_mode = (
-                    scope_mode
-                    if scope_mode in ("inherit", "shared", "per_user")
-                    else "inherit"
-                )
-            await session.commit()
-
-            # Fetch with eager loaded members
-            q = (
-                select(SqlQueryProject)
-                .where(SqlQueryProject.id == row.id)
-                .options(selectinload(SqlQueryProject.members))
-            )
-            updated_row = (await session.execute(q)).scalars().first()
-
-            members_list = [
-                AdminProjectMemberOut(
-                    user_identifier=m.user_identifier,
-                    role=m.role,
-                    invited_by=m.invited_by,
-                    created_at=m.created_at,
-                )
-                for m in updated_row.members
-            ]
-            return AdminProjectOut(
-                id=updated_row.id,
-                tenant_id=updated_row.tenant_id,
-                slug=updated_row.slug,
-                display_name=updated_row.display_name,
-                description=updated_row.description,
-                datasource_key=updated_row.datasource_key,
-                profile_slug=updated_row.profile_slug,
-                scope_mode=updated_row.scope_mode,
-                created_by=updated_row.created_by,
-                created_at=updated_row.created_at,
-                members=members_list,
-            )
-
-    async def admin_add_project_member(
-        self,
-        *,
-        slug: str,
-        member_identifier: str,
-        tenant_id: Optional[str] = None,
-        role: str = "member",
-    ) -> AdminProjectMemberOut:
-        tid = tenant_id or default_tenant_id()
-        project = await self.get_project_by_slug(slug, tenant_id=tid)
-        if not project:
-            raise ValueError("not_found")
-        new_uid = sanitize_user_id(member_identifier)
-        async with self.session_maker() as session:
-            existing = await self._user_role_on_project(session, project.id, new_uid)
-            if existing:
-                raise ValueError("already_member")
-            row = SqlQueryProjectMember(
-                project_id=project.id,
-                user_identifier=new_uid,
-                role=role if role in ("owner", "member") else "member",
-                invited_by="admin",
-            )
-            session.add(row)
-            await session.commit()
-            await session.refresh(row)
-            return AdminProjectMemberOut(
-                user_identifier=row.user_identifier,
-                role=row.role,
-                invited_by=row.invited_by,
-                created_at=row.created_at,
-            )
-
-    async def admin_remove_project_member(
-        self,
-        *,
-        slug: str,
-        member_identifier: str,
-        tenant_id: Optional[str] = None,
-    ) -> bool:
-        tid = tenant_id or default_tenant_id()
-        project = await self.get_project_by_slug(slug, tenant_id=tid)
-        if not project:
-            raise ValueError("not_found")
-        target = sanitize_user_id(member_identifier)
-        async with self.session_maker() as session:
-            res = await session.execute(
-                delete(SqlQueryProjectMember).where(
-                    SqlQueryProjectMember.project_id == project.id,
-                    SqlQueryProjectMember.user_identifier == target,
-                )
-            )
-            await session.commit()
-            return res.rowcount > 0
-
-    async def delete_project(self, slug: str, tenant_id: Optional[str] = None) -> bool:
-        tid = tenant_id or default_tenant_id()
-        project = await self.get_project_by_slug(slug, tenant_id=tid)
-        if not project:
-            return False
-        async with self.session_maker() as session:
-            await session.execute(
-                delete(SqlQueryProject).where(
-                    SqlQueryProject.tenant_id == tid,
-                    SqlQueryProject.slug == slug.strip().lower(),
-                )
-            )
-            await session.commit()
-            return True
-
-    async def create_project(
-        self,
-        *,
-        slug: str,
-        display_name: str,
-        tenant_id: Optional[str] = None,
-        description: Optional[str] = None,
-        profile_slug: Optional[str] = None,
-        scope_mode: str = "inherit",
-        created_by: Optional[str] = None,
-    ) -> SqlProjectOut:
-        tid = tenant_id or default_tenant_id()
-        norm_slug = (slug or "").strip().lower()
-        if await self.get_project_by_slug(norm_slug, tenant_id=tid):
-            raise ValueError("project_exists")
-        creator = sanitize_user_id(created_by or "default")
-        ds = datasource_key_from_env(profile_slug)
-        async with self.session_maker() as session:
-            row = SqlQueryProject(
-                tenant_id=tid,
-                slug=norm_slug,
-                display_name=display_name.strip(),
-                description=description,
-                datasource_key=ds,
-                profile_slug=profile_slug,
-                scope_mode=scope_mode
-                if scope_mode in ("inherit", "shared", "per_user")
-                else "inherit",
-                created_by=creator,
-            )
-            session.add(row)
-            await session.flush()
-            session.add(
-                SqlQueryProjectMember(
-                    project_id=row.id,
-                    user_identifier=creator,
-                    role="owner",
-                    invited_by=creator,
-                )
-            )
-            await session.commit()
-            await session.refresh(row)
-            return SqlProjectOut(
-                id=row.id,
-                slug=row.slug,
-                display_name=row.display_name,
-                description=row.description,
-                datasource_key=row.datasource_key,
-                profile_slug=row.profile_slug,
-                scope_mode=row.scope_mode,
-                role="owner",
-            )
-
-    async def update_project(
-        self,
-        *,
-        slug: str,
-        tenant_id: Optional[str] = None,
-        user_id: str,
-        display_name: Optional[str] = None,
-        description: Optional[str] = None,
-    ) -> SqlProjectOut:
-        tid = tenant_id or default_tenant_id()
-        project = await self.get_project_by_slug(slug, tenant_id=tid)
-        if not project:
-            raise ValueError("not_found")
-        async with self.session_maker() as session:
-            row = await session.get(SqlQueryProject, project.id)
-            if not row:
-                raise ValueError("not_found")
-            ok, role = await self._can_access_project(session, row, user_id)
-            if not ok or role not in ("owner", "member"):
-                raise ValueError("forbidden")
-            if display_name is not None and display_name.strip():
-                row.display_name = display_name.strip()
-            if description is not None:
-                row.description = description.strip() or None
-            await session.commit()
-            await session.refresh(row)
-            return SqlProjectOut(
-                id=row.id,
-                slug=row.slug,
-                display_name=row.display_name,
-                description=row.description,
-                datasource_key=row.datasource_key,
-                profile_slug=row.profile_slug,
-                scope_mode=row.scope_mode,
-                role=role,
-            )
-
-    async def list_project_members(
-        self, *, slug: str, tenant_id: Optional[str] = None, user_id: str
-    ) -> List[SqlProjectMemberOut]:
-        tid = tenant_id or default_tenant_id()
-        project = await self.get_project_by_slug(slug, tenant_id=tid)
-        if not project:
-            raise ValueError("not_found")
-        async with self.session_maker() as session:
-            ok, _role = await self._can_access_project(session, project, user_id)
-            if not ok:
-                raise ValueError("forbidden")
-            q = select(SqlQueryProjectMember).where(
-                SqlQueryProjectMember.project_id == project.id
-            )
-            rows = (
-                (await session.execute(q.order_by(SqlQueryProjectMember.role)))
-                .scalars()
-                .all()
-            )
-            return [
-                SqlProjectMemberOut(
-                    user_identifier=m.user_identifier,
-                    role=m.role,
-                    invited_by=m.invited_by,
-                )
-                for m in rows
-            ]
-
-    async def add_project_member(
-        self,
-        *,
-        slug: str,
-        member_identifier: str,
-        tenant_id: Optional[str] = None,
-        invited_by: str,
-        role: str = "member",
-    ) -> SqlProjectMemberOut:
-        tid = tenant_id or default_tenant_id()
-        project = await self.get_project_by_slug(slug, tenant_id=tid)
-        if not project:
-            raise ValueError("not_found")
-        inviter = sanitize_user_id(invited_by)
-        new_uid = sanitize_user_id(member_identifier)
-        async with self.session_maker() as session:
-            ok, actor_role = await self._can_access_project(session, project, inviter)
-            if not ok or actor_role != "owner":
-                raise ValueError("forbidden")
-            existing = await self._user_role_on_project(session, project.id, new_uid)
-            if existing:
-                raise ValueError("already_member")
-            row = SqlQueryProjectMember(
-                project_id=project.id,
-                user_identifier=new_uid,
-                role=role if role in ("owner", "member") else "member",
-                invited_by=inviter,
-            )
-            session.add(row)
-            await session.commit()
-            return SqlProjectMemberOut(
-                user_identifier=row.user_identifier,
-                role=row.role,
-                invited_by=row.invited_by,
-            )
-
-    async def remove_project_member(
-        self,
-        *,
-        slug: str,
-        member_identifier: str,
-        tenant_id: Optional[str] = None,
-        actor_user_id: str,
-    ) -> bool:
-        tid = tenant_id or default_tenant_id()
-        project = await self.get_project_by_slug(slug, tenant_id=tid)
-        if not project:
-            raise ValueError("not_found")
-        actor = sanitize_user_id(actor_user_id)
-        target = sanitize_user_id(member_identifier)
-        async with self.session_maker() as session:
-            ok, actor_role = await self._can_access_project(session, project, actor)
-            if not ok or actor_role != "owner":
-                raise ValueError("forbidden")
-            if target == actor:
-                raise ValueError("cannot_remove_self")
-            res = await session.execute(
-                delete(SqlQueryProjectMember).where(
-                    SqlQueryProjectMember.project_id == project.id,
-                    SqlQueryProjectMember.user_identifier == target,
-                )
-            )
-            await session.commit()
-            return res.rowcount > 0
-
-    def _scope_for_project(
-        self, project: SqlQueryProject, tenant_settings: TenantSqlQmSettingsOut
-    ) -> str:
-        return effective_scope(project.scope_mode, tenant_settings.sql_default_scope)
-
-    async def _visible_scope_keys(
-        self, ctx: ScopeContext, project: SqlQueryProject
-    ) -> List[str]:
-        settings = await self.get_tenant_settings(ctx.tenant_id)
-        scope = effective_scope(project.scope_mode, settings.sql_default_scope)
-        if scope == "shared":
-            return [user_scope_key("shared", "")]
-        return [user_scope_key("per_user", ctx.user_id)]
-
-    async def _validate_entry_for_user(
-        self,
-        session,
-        row: Optional[CachedSqlQuery],
-        *,
-        tenant_id: str,
-        user_id: str,
-        profile_slug: Optional[str] = None,
-        project_slug: Optional[str] = None,
-    ) -> tuple[Optional[CachedSqlQuery], Optional[SqlQueryProject], str]:
-        """Return (row, project, error_code). error_code is empty when OK."""
-        if not row:
-            return None, None, "not_found"
-        project = await session.get(SqlQueryProject, row.project_id)
-        if not project:
-            return row, None, "not_found"
-        ok, _ = await self._can_access_project(session, project, user_id)
-        if not ok:
-            return row, project, "forbidden"
-        bound = (project_slug or "").strip().lower()
-        if bound and project.slug != bound:
-            return row, project, "wrong_project"
-        ctx = ScopeContext(
-            tenant_id=tenant_id,
-            user_id=sanitize_user_id(user_id),
-            profile_slug=profile_slug,
-            project_scope_mode=project.scope_mode or "inherit",
-        )
-        scope_keys = await self._visible_scope_keys(ctx, project)
-        if row.user_scope_key not in scope_keys:
-            return row, project, "forbidden"
-        return row, project, ""
+    # ------------------------------------------------------------------
+    # Saved queries: personal, keyed by user + database (projects phase 4).
+    #
+    # ``user_scope_key`` holds the sanitised chat identifier of the owner
+    # (the same key Mnemos uses for ``user:<id>``, so it also works without
+    # login); ``owner_user_id`` adds the ``users.id`` when the identity has a
+    # row. The search is the same in classic and project chats and only
+    # returns the queries of who is asking.
+    # ``database_key`` (``<server>:<host>/<db>``, see ``database_key.py``)
+    # separates the same question asked on two databases; NULL = unknown
+    # database (rows migrated from the old model), visible on every database
+    # until the query is saved again.
+    # ------------------------------------------------------------------
 
     @staticmethod
-    def format_mutation_error(
-        code: str,
-        *,
-        entry_id: int,
-        project_slug: Optional[str] = None,
-        entry_project: Optional[str] = None,
+    def _owner_key(user_id: Optional[str]) -> str:
+        """Owner key stored in ``user_scope_key`` (sanitised identifier)."""
+        return sanitize_user_id(user_id or "default")
+
+    @staticmethod
+    def _owned_filter(tenant_id: str, owner: str, database_keys=None) -> list:
+        """WHERE clauses: rows of ``owner`` in the tenant, optionally limited
+        to ``database_keys`` (plus rows with an unknown database)."""
+        clauses = [
+            CachedSqlQuery.tenant_id == tenant_id,
+            CachedSqlQuery.user_scope_key == owner,
+        ]
+        if database_keys is not None:
+            keys = [k for k in database_keys if k]
+            clauses.append(
+                or_(
+                    CachedSqlQuery.database_key.in_(keys),
+                    CachedSqlQuery.database_key.is_(None),
+                )
+                if keys
+                else CachedSqlQuery.database_key.is_(None)
+            )
+        return clauses
+
+    @staticmethod
+    def _validate_owned(
+        row: Optional[CachedSqlQuery], *, tenant_id: str, owner: str
     ) -> str:
+        """Error code for a mutation on ``row`` by ``owner`` ("" = allowed).
+
+        Rows of other users answer ``not_found`` (not ``forbidden``) so ids
+        of someone else's queries are not disclosed.
+        """
+        if row is None or row.tenant_id != tenant_id or row.user_scope_key != owner:
+            return "not_found"
+        return ""
+
+    @staticmethod
+    def format_mutation_error(code: str, *, entry_id: int) -> str:
+        """Readable message for the agent / API for a mutation error code."""
         if code == "not_found":
-            return f"SQL query id={entry_id} not found."
-        if code == "forbidden":
-            return f"SQL query id={entry_id} exists but you do not have permission to modify it."
-        if code == "wrong_project":
-            active = (project_slug or "").strip() or "?"
-            other = (entry_project or "").strip() or "?"
             return (
-                f"SQL query id={entry_id} belongs to project '{other}', not the active project "
-                f"'{active}'. Use sql_memory_list_saved to list ids in the active project, "
-                f"or sql_memory_save to store a corrected query."
+                f"SQL query id={entry_id} not found among your saved queries. "
+                "Use sql_memory_list_saved to list valid ids."
             )
         if code == "no_fields":
             return f"SQL query id={entry_id}: nothing to update (provide sql, request, or is_verified)."
         return f"SQL query id={entry_id}: mutation failed ({code or 'unknown'})."
 
-    async def resolve_mutation_error_message(
-        self,
-        code: str,
-        *,
-        entry_id: int,
-        project_slug: Optional[str] = None,
-    ) -> str:
-        entry_project = None
-        if code == "wrong_project":
-            async with self.session_maker() as session:
-                row = await session.get(CachedSqlQuery, entry_id)
-                if row:
-                    proj = await session.get(SqlQueryProject, row.project_id)
-                    entry_project = proj.slug if proj else None
-        return self.format_mutation_error(
-            code,
-            entry_id=entry_id,
-            project_slug=project_slug,
-            entry_project=entry_project,
+    @staticmethod
+    def _hit_from_row(row: CachedSqlQuery, score: float) -> SqlQueryHit:
+        """Search hit DTO from a row (tables / metadata decoded from JSON)."""
+        tables = None
+        meta = None
+        if row.tables_used_json:
+            try:
+                tables = json.loads(row.tables_used_json)
+            except json.JSONDecodeError:
+                tables = None
+        if row.metadata_json:
+            try:
+                meta = json.loads(row.metadata_json)
+            except json.JSONDecodeError:
+                meta = None
+        return SqlQueryHit(
+            id=row.id,
+            user_request=row.user_request,
+            sql_text=row.sql_text,
+            is_verified=bool(row.is_verified),
+            success_count=row.success_count,
+            score=score,
+            database_key=row.database_key,
+            tables_used=tables if isinstance(tables, list) else None,
+            metadata=meta,
         )
 
     async def search(
         self,
         *,
         request_text: str,
-        project_slug: str,
         tenant_id: Optional[str] = None,
         user_id: str = "default",
-        profile_slug: Optional[str] = None,
+        database_keys: Optional[List[str]] = None,
         sql_draft: Optional[str] = None,
         limit: int = 5,
         verified_only: bool = False,
     ) -> List[SqlQueryHit]:
+        """Hybrid search among the caller's own saved queries.
+
+        ``database_keys``: databases reachable from the active profile
+        (``None`` = do not filter by database). Scoring: exact intent /
+        request / fingerprint match first, then embeddings and substring
+        heuristics; results above ``AION_SQL_QM_SEARCH_THRESHOLD``.
+        """
         if not sql_query_memory_enabled():
             return []
         tid = tenant_id or default_tenant_id()
-        project = await self._resolve_project_for_user(
-            project_slug=project_slug,
-            tenant_id=tid,
-            user_id=user_id,
-            profile_slug=profile_slug,
-            allow_create=False,
-        )
-        if not project:
-            return []
-        ctx = ScopeContext(tid, user_id, profile_slug, project.scope_mode)
-        scope_keys = await self._visible_scope_keys(ctx, project)
+        owner = self._owner_key(user_id)
         norm_req = normalize_request_text(request_text)
         norm_intent = normalize_request_intent(request_text)
         fp = sql_fingerprint(sql_draft) if sql_draft else None
@@ -864,8 +263,7 @@ class SqlQueryMemoryService:
 
         async with self.session_maker() as session:
             q = select(CachedSqlQuery).where(
-                CachedSqlQuery.project_id == project.id,
-                CachedSqlQuery.user_scope_key.in_(scope_keys),
+                *self._owned_filter(tid, owner, database_keys)
             )
             if verified_only:
                 q = q.where(CachedSqlQuery.is_verified == 1)
@@ -913,31 +311,7 @@ class SqlQueryMemoryService:
                         score = max(score, 0.72)
 
             if score >= threshold or score >= 1.0:
-                tables = None
-                if cand.tables_used_json:
-                    try:
-                        tables = json.loads(cand.tables_used_json)
-                    except json.JSONDecodeError:
-                        tables = None
-                meta = None
-                if cand.metadata_json:
-                    try:
-                        meta = json.loads(cand.metadata_json)
-                    except json.JSONDecodeError:
-                        meta = None
-                hits.append(
-                    SqlQueryHit(
-                        id=cand.id,
-                        user_request=cand.user_request,
-                        sql_text=cand.sql_text,
-                        is_verified=bool(cand.is_verified),
-                        success_count=cand.success_count,
-                        score=score,
-                        project_slug=project.slug,
-                        tables_used=tables if isinstance(tables, list) else None,
-                        metadata=meta,
-                    )
-                )
+                hits.append(self._hit_from_row(cand, score))
 
         hits.sort(
             key=lambda h: (h.is_verified, h.success_count, h.score),
@@ -950,29 +324,25 @@ class SqlQueryMemoryService:
         *,
         request_text: str,
         sql_text: str,
-        project_slug: str,
         tenant_id: Optional[str] = None,
         user_id: str = "default",
-        profile_slug: Optional[str] = None,
+        database_key: Optional[str] = None,
         is_verified: bool = False,
         tables_used: Optional[List[str]] = None,
         metadata: Optional[Dict[str, Any]] = None,
     ) -> int:
+        """Save (or refresh) a personal query of ``user_id`` on ``database_key``.
+
+        Dedup is semantic: a very similar query of the same user on the same
+        database (score >= ``AION_SQL_QM_DEDUP_THRESHOLD``) is updated and its
+        ``success_count`` bumped; a merely similar one (>= review threshold)
+        is inserted with ``needs_review``. Returns the row id (-1 = disabled).
+        """
         if not sql_query_memory_enabled():
             return -1
         tid = tenant_id or default_tenant_id()
-        project = await self._resolve_project_for_user(
-            project_slug=project_slug,
-            tenant_id=tid,
-            user_id=user_id,
-            profile_slug=profile_slug,
-            allow_create=False,
-        )
-        if not project:
-            return -1
-        settings = await self.get_tenant_settings(tid)
-        scope = effective_scope(project.scope_mode, settings.sql_default_scope)
-        usk = user_scope_key(scope, user_id)
+        owner = self._owner_key(user_id)
+        db_key = (database_key or "").strip() or None
 
         intent_template, parameterized_sql, auto_meta = build_save_metadata(
             request_text=request_text,
@@ -993,10 +363,11 @@ class SqlQueryMemoryService:
         dedup_threshold = _env_float("AION_SQL_QM_DEDUP_THRESHOLD", 0.90)
         similar = await self.search(
             request_text=store_request,
-            project_slug=project_slug,
             tenant_id=tid,
-            user_id=user_id,
-            profile_slug=profile_slug,
+            user_id=owner,
+            # Same database only (plus rows of unknown database, which the
+            # update below then pins to this database).
+            database_keys=[db_key] if db_key else None,
             sql_draft=store_sql,
             limit=3,
             verified_only=False,
@@ -1012,6 +383,8 @@ class SqlQueryMemoryService:
                     row.embedding_sql = emb_sql
                     row.sql_fingerprint = fp
                     row.tables_used_json = tables_json or row.tables_used_json
+                    if db_key:
+                        row.database_key = db_key
                     if merged_meta:
                         row.metadata_json = meta_json
                     row.success_count += 1
@@ -1028,12 +401,14 @@ class SqlQueryMemoryService:
             merged_meta["needs_review"] = True
             meta_json = json.dumps(merged_meta)
 
+        owner_row_id = await self._row_id(owner, tid)
         async with self.session_maker() as session:
             row = CachedSqlQuery(
-                project_id=project.id,
                 tenant_id=tid,
-                user_id=user_id if scope == "per_user" else None,
-                user_scope_key=usk,
+                user_id=owner,
+                user_scope_key=owner,
+                owner_user_id=owner_row_id,
+                database_key=db_key,
                 user_request=request_text.strip(),
                 sql_text=store_sql,
                 sql_fingerprint=fp,
@@ -1054,23 +429,16 @@ class SqlQueryMemoryService:
         *,
         user_id: str = "default",
         tenant_id: Optional[str] = None,
-        profile_slug: Optional[str] = None,
-        project_slug: Optional[str] = None,
     ) -> tuple[bool, str]:
+        """Count a successful reuse of an own query; auto-verify after N uses."""
         tid = tenant_id or default_tenant_id()
+        owner = self._owner_key(user_id)
         auto_thr = _env_int("AION_SQL_QM_AUTO_VERIFY_THRESHOLD", 3)
         if auto_thr <= 0:
             auto_thr = _env_int("AION_AUTO_VERIFY_THRESHOLD", 3)
         async with self.session_maker() as session:
             row = await session.get(CachedSqlQuery, entry_id)
-            row, _project, err = await self._validate_entry_for_user(
-                session,
-                row,
-                tenant_id=tid,
-                user_id=user_id,
-                profile_slug=profile_slug,
-                project_slug=project_slug,
-            )
+            err = self._validate_owned(row, tenant_id=tid, owner=owner)
             if err:
                 return False, err
             row.success_count += 1
@@ -1080,15 +448,24 @@ class SqlQueryMemoryService:
             await session.commit()
             return True, ""
 
-    async def touch_used(self, entry_id: int) -> bool:
+    async def touch_used(
+        self,
+        entry_id: int,
+        *,
+        user_id: str = "default",
+        tenant_id: Optional[str] = None,
+    ) -> bool:
+        """Mark an own query as used now (chat-ui "use" button)."""
+        tid = tenant_id or default_tenant_id()
+        owner = self._owner_key(user_id)
         async with self.session_maker() as session:
-            await session.execute(
+            res = await session.execute(
                 update(CachedSqlQuery)
-                .where(CachedSqlQuery.id == entry_id)
+                .where(CachedSqlQuery.id == entry_id, *self._owned_filter(tid, owner))
                 .values(last_used_at=datetime.now(timezone.utc))
             )
             await session.commit()
-            return True
+            return bool(res.rowcount)
 
     async def delete_entry(
         self,
@@ -1096,20 +473,18 @@ class SqlQueryMemoryService:
         *,
         user_id: str = "default",
         tenant_id: Optional[str] = None,
-        profile_slug: Optional[str] = None,
-        project_slug: Optional[str] = None,
+        admin: bool = False,
     ) -> tuple[bool, str]:
+        """Delete an own query (``admin=True``: any query of the tenant)."""
         tid = tenant_id or default_tenant_id()
         async with self.session_maker() as session:
             row = await session.get(CachedSqlQuery, entry_id)
-            row, project, err = await self._validate_entry_for_user(
-                session,
-                row,
-                tenant_id=tid,
-                user_id=user_id,
-                profile_slug=profile_slug,
-                project_slug=project_slug,
-            )
+            if admin:
+                err = "" if row is not None and row.tenant_id == tid else "not_found"
+            else:
+                err = self._validate_owned(
+                    row, tenant_id=tid, owner=self._owner_key(user_id)
+                )
             if err:
                 return False, err
             await session.execute(
@@ -1127,22 +502,20 @@ class SqlQueryMemoryService:
         is_verified: Optional[bool] = None,
         user_id: str = "default",
         tenant_id: Optional[str] = None,
-        profile_slug: Optional[str] = None,
-        project_slug: Optional[str] = None,
+        admin: bool = False,
     ) -> tuple[bool, str]:
+        """Edit an own query (``admin=True``: any query of the tenant)."""
         tid = tenant_id or default_tenant_id()
         if user_request is None and sql_text is None and is_verified is None:
             return False, "no_fields"
         async with self.session_maker() as session:
             row = await session.get(CachedSqlQuery, entry_id)
-            row, project, err = await self._validate_entry_for_user(
-                session,
-                row,
-                tenant_id=tid,
-                user_id=user_id,
-                profile_slug=profile_slug,
-                project_slug=project_slug,
-            )
+            if admin:
+                err = "" if row is not None and row.tenant_id == tid else "not_found"
+            else:
+                err = self._validate_owned(
+                    row, tenant_id=tid, owner=self._owner_key(user_id)
+                )
             if err:
                 return False, err
             if user_request:
@@ -1158,35 +531,39 @@ class SqlQueryMemoryService:
             await session.commit()
             return True, ""
 
+    @staticmethod
+    def _row_out(r: CachedSqlQuery) -> Dict[str, Any]:
+        """API / tool shape of a saved query."""
+        return {
+            "id": r.id,
+            "user_request": r.user_request,
+            "sql_text": r.sql_text,
+            "is_verified": bool(r.is_verified),
+            "success_count": r.success_count,
+            "failure_count": r.failure_count,
+            "database_key": r.database_key,
+            "last_used_at": r.last_used_at.isoformat() if r.last_used_at else None,
+            "updated_at": r.updated_at.isoformat() if r.updated_at else None,
+        }
+
     async def list_queries(
         self,
         *,
-        project_slug: str,
         tenant_id: Optional[str] = None,
         user_id: str = "default",
         q: Optional[str] = None,
         verified_only: bool = False,
+        database_keys: Optional[List[str]] = None,
         limit: int = 50,
     ) -> List[Dict[str, Any]]:
+        """The caller's saved queries, newest first (text filter ``q``)."""
         tid = tenant_id or default_tenant_id()
-        project = await self.get_project_by_slug(project_slug, tenant_id=tid)
-        if not project:
-            return []
-        async with self.session_maker() as session:
-            ok, _ = await self._can_access_project(session, project, user_id)
-            if not ok:
-                return []
-        ctx = ScopeContext(tid, user_id, None, project.scope_mode)
-        scope_keys = await self._visible_scope_keys(ctx, project)
+        owner = self._owner_key(user_id)
         async with self.session_maker() as session:
             stmt = (
                 select(CachedSqlQuery)
-                .where(
-                    CachedSqlQuery.project_id == project.id,
-                    CachedSqlQuery.user_scope_key.in_(scope_keys),
-                )
+                .where(*self._owned_filter(tid, owner, database_keys))
                 .order_by(CachedSqlQuery.updated_at.desc())
-                .limit(limit)
             )
             if verified_only:
                 stmt = stmt.where(CachedSqlQuery.is_verified == 1)
@@ -1196,58 +573,81 @@ class SqlQueryMemoryService:
         for r in rows:
             if qn and qn not in r.user_request.lower() and qn not in r.sql_text.lower():
                 continue
-            out.append(
-                {
-                    "id": r.id,
-                    "user_request": r.user_request,
-                    "sql_text": r.sql_text,
-                    "is_verified": bool(r.is_verified),
-                    "success_count": r.success_count,
-                    "failure_count": r.failure_count,
-                    "last_used_at": r.last_used_at.isoformat()
-                    if r.last_used_at
-                    else None,
-                    "project_slug": project.slug,
-                }
-            )
+            out.append(self._row_out(r))
+            if len(out) >= limit:
+                break
         return out
 
-    def format_list_results_markdown(
-        self, rows: List[Dict[str, Any]], *, project_slug: str
-    ) -> str:
+    async def admin_list_queries(
+        self,
+        *,
+        tenant_id: Optional[str] = None,
+        owner: Optional[str] = None,
+        q: Optional[str] = None,
+        limit: int = 100,
+    ) -> List[Dict[str, Any]]:
+        """Every saved query of the tenant (super-admin debug route), with owner."""
+        tid = tenant_id or default_tenant_id()
+        async with self.session_maker() as session:
+            stmt = (
+                select(CachedSqlQuery)
+                .where(CachedSqlQuery.tenant_id == tid)
+                .order_by(CachedSqlQuery.updated_at.desc())
+            )
+            if owner:
+                stmt = stmt.where(
+                    CachedSqlQuery.user_scope_key == self._owner_key(owner)
+                )
+            rows = (await session.execute(stmt)).scalars().all()
+        out: List[Dict[str, Any]] = []
+        qn = (q or "").strip().lower()
+        for r in rows:
+            if qn and qn not in r.user_request.lower() and qn not in r.sql_text.lower():
+                continue
+            out.append({**self._row_out(r), "owner": r.user_scope_key})
+            if len(out) >= limit:
+                break
+        return out
+
+    @staticmethod
+    def format_list_results_markdown(rows: List[Dict[str, Any]]) -> str:
+        """Tool output for ``sql_memory_list_saved``."""
         if not rows:
             return (
-                f"No saved SQL queries in project '{project_slug}'. "
-                "Use sql_memory_save / save_successful_sql after a successful SELECT."
+                "You have no saved SQL queries for the databases of this profile. "
+                "Use sql_memory_save after a successful SELECT."
             )
-        lines = [
-            f"Saved SQL queries in project '{project_slug}' ({len(rows)} shown):\n",
-        ]
+        lines = [f"Your saved SQL queries ({len(rows)} shown):\n"]
         for r in rows:
             status = "verified" if r.get("is_verified") else "draft"
+            db = r.get("database_key") or "unknown database"
             lines.append(
-                f"- ID {r['id']} [{status}, successes={r.get('success_count', 0)}] "
+                f"- ID {r['id']} [{status}, successes={r.get('success_count', 0)}, db={db}] "
                 f'"{r.get("user_request", "")}"\n'
                 f"  SQL: {r.get('sql_text', '')}"
             )
         return "\n".join(lines)
 
-    def format_search_results_markdown(self, hits: List[SqlQueryHit]) -> str:
+    @staticmethod
+    def format_search_results_markdown(hits: List[SqlQueryHit]) -> str:
+        """Tool output for ``sql_memory_search`` (database shown per hit)."""
         if not hits:
             return (
-                "No similar SQL queries found in QueryMemory. "
-                "Run a new query or call save_successful_sql / sql_memory_save after success."
+                "No similar SQL queries found in your QueryMemory. "
+                "Run a new query, then sql_memory_save after success."
             )
         lines = [
-            "SQL queries found in QueryMemory (by relevance). "
+            "SQL queries found in your QueryMemory (by relevance). "
             "Check whether any match the request:\n",
         ]
         for h in hits:
             status = "verified" if h.is_verified else "suggested"
-            lines.append(f"- ID: {h.id} [{status}] (score: {h.score:.2f})")
+            db = h.database_key or "unknown database"
+            lines.append(f"- ID: {h.id} [{status}] (score: {h.score:.2f}, db: {db})")
             lines.append(f'  Request: "{h.user_request}"')
             lines.append(f"  SQL: {h.sql_text}\n")
         return "\n".join(lines)
 
 
+# Process-wide singleton used by the API, the native tools and the hooks.
 sql_query_memory = SqlQueryMemoryService()

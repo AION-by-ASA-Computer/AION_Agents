@@ -168,8 +168,16 @@ def _build_user_warning(
             f"Riprova con un messaggio più breve, disattiva Thinking dal menu **+**, "
             f"o chiedi esplicitamente una risposta finale."
         )
-    if code == "tools_without_final_answer":
-        if stop_reason == "reasoning_budget":
+    if code in ("tools_without_final_answer", "step_limit_no_answer"):
+        if code == "step_limit_no_answer":
+            # Last resort: the limit summary call (max_steps_guard) failed too.
+            base = (
+                f"Raggiunto il limite di step agente ({llm_steps}/{max_agent_steps}) "
+                f"dopo {tool_calls_count} chiamate tool, senza un riepilogo finale. "
+                f"Scrivi «Continua» per proseguire o alza «Step massimi agente» "
+                f"in Tuning e parametri."
+            )
+        elif stop_reason == "reasoning_budget":
             base = (
                 f"Il turno è stato interrotto dal guard-rail sul reasoning (Thinking **{effort}**)"
                 f"{limits}. L'agente ha eseguito {tool_calls_count} chiamate tool ma non ha "
@@ -306,6 +314,16 @@ def classify_turn_outcome(
         code = "pii_review_created"
     elif final_len == 0 and pii_replacements_intercepts > 0:
         code = "pii_replacements_applied"
+    elif (
+        final_len == 0
+        and tool_calls_count > 0
+        and stop_reason in ("completed", "")
+        and max_agent_steps
+        and llm_steps >= int(max_agent_steps)
+    ):
+        # The Haystack loop used every allowed step and the last one still
+        # called a tool (the limit summary of max_steps_guard failed too).
+        code = "step_limit_no_answer"
     elif final_len == 0 and tool_calls_count > 0:
         code = "tools_without_final_answer"
         if stop_reason == "reasoning_budget":
@@ -337,6 +355,8 @@ def classify_turn_outcome(
         "reasoning_len": reasoning_len,
         "stop_reason": stop_reason or None,
         "tool_calls": tool_calls_count,
+        "llm_steps": llm_steps,
+        "max_agent_steps": max_agent_steps,
     }
 
     warning: Optional[str] = None

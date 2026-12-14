@@ -1,10 +1,10 @@
 {
   "admin_nav": {
     "dashboard": "Übersicht",
-    "profiles": "Profile",
+    "profiles": "Agenten",
     "skills": "Skills",
     "hub": "MCP Hub",
-    "memory": "Gedächtnis",
+    "projects": "Projekte",
     "schedules": "Geplante Jobs",
     "metrics": "Metriken",
     "feedback": "Feedback",
@@ -25,7 +25,6 @@
     "version_unknown": "Version unbekannt",
     "groups": {
       "agents": "Agenten",
-      "operations": "Betrieb",
       "observability": "Beobachtbarkeit",
       "access": "Zugriff",
       "platform": "Plattform"
@@ -34,14 +33,18 @@
     "theme_dark": "Zum dunklen Design wechseln",
     "whatsapp": "WhatsApp",
     "telegram": "Telegram",
-    "service_accounts": "Dienstkonten"
+    "service_accounts": "Dienstkonten",
+    "extensions": "Erweiterungen",
+    "no_access_title": "Kein Zugriff auf diesen Bereich",
+    "no_access_body": "Bitten Sie einen Administrator um die Berechtigung für diesen Bereich des Panels.",
+    "read_only": "Nur Lesen: Sie können diesen Bereich ansehen, aber nicht ändern."
   },
   "admin_dashboard": {
     "title": "Übersicht",
     "greeting_morning": "Guten Morgen, {{name}}",
     "greeting_afternoon": "Guten Tag, {{name}}",
     "greeting_evening": "Guten Abend, {{name}}",
-    "summary": "{{profiles}} Profile · {{mcp}} MCP-Server · {{users}} Benutzer",
+    "summary": "{{profiles}} Agenten · {{mcp}} MCP-Server · {{users}} Benutzer",
     "updated_at": "Aktualisiert um {{time}}",
     "refresh": "Aktualisieren",
     "status": {
@@ -49,7 +52,8 @@
       "warn": "Prüfen",
       "error": "Gestört",
       "checking": "Wird geprüft…",
-      "idle": "Nicht konfiguriert"
+      "idle": "Nicht konfiguriert",
+      "unchecked": "Nicht geprüft"
     },
     "command": {
       "label": "Admin-Seiten durchsuchen",
@@ -58,13 +62,13 @@
       "empty": "Keine passende Seite. Versuchen Sie „Modell“, „MCP“ oder „2FA“.",
       "quick_models": "Modelle konfigurieren",
       "quick_mcp": "MCP-Server installieren",
-      "quick_profiles": "Agentenprofile bearbeiten",
+      "quick_profiles": "Agenten bearbeiten",
       "quick_users": "Benutzer verwalten",
       "keywords": {
         "profiles": "agent persona prompt soul profil",
         "skills": "skill fähigkeit markdown",
         "hub": "mcp server werkzeug connector installieren",
-        "memory": "ltm stm gedächtnis mempalace projekt",
+        "projects": "projekte arbeitsbereich mitglieder team gemeinsamer speicher",
         "schedules": "cron job zeitplan automatisierung",
         "metrics": "tokens prometheus grafana nutzung",
         "feedback": "feedback bewertungen daumen zustimmung zufriedenheit",
@@ -110,14 +114,14 @@
     },
     "map": {
       "title": "Wie der Agent antwortet",
-      "subtitle": "Wer fragt, welches Profil antwortet, welches Modell es ausführt und womit es arbeitet. Öffne einen Schritt, um ihn zu konfigurieren.",
+      "subtitle": "Wer fragt, welcher Agent antwortet, welches Modell ihn ausführt und womit er arbeitet. Öffne einen Schritt, um ihn zu konfigurieren.",
       "col_callers": "Wer fragt",
-      "col_agent": "Profil",
+      "col_agent": "Agent",
       "col_tools": "Was es nutzt",
       "col_services": "Dienste",
       "col_model": "Modell",
       "legend_uses": "Anfrageweg",
-      "legend_contains": "Im Profil enthalten"
+      "legend_contains": "Im Agenten enthalten"
     },
     "nodes": {
       "users": "Benutzer",
@@ -125,7 +129,7 @@
       "jobs": "Geplante Jobs",
       "jobs_enabled": "{{count}} aktiv",
       "jobs_failed": "{{count}} fehlgeschlagen",
-      "profiles": "Profile",
+      "profiles": "Agenten",
       "profiles_used": "{{count}} genutzt in 24 h",
       "skills": "Skills",
       "skills_detail": "Gemeinsames Register",
@@ -137,8 +141,8 @@
       "mcp_detail": "Installierte Tools",
       "mcp_ok": "Keine Fehler in 24 h",
       "mcp_errors": "{{count}} Fehler in 24 h",
-      "memory": "Gedächtnisprojekte",
-      "memory_detail": "Abfragegedächtnis",
+      "memory": "Projekte",
+      "memory_detail": "Gemeinsame Arbeitsbereiche",
       "embeddings": "Embeddings",
       "embeddings_default": "Standardmodell",
       "redis": "Redis",
@@ -174,7 +178,7 @@
       "feedback_detail": "Bewertungen aus dem Chat",
       "positive": "Positiv",
       "negative": "Negativ",
-      "feedback_by_profile": "Nach Profil",
+      "feedback_by_profile": "Nach Agent",
       "feedback_by_model": "Nach Modell",
       "open_feedback": "Details"
     }
@@ -183,19 +187,19 @@
     "badge": "Agent Studio",
     "title": "Agenten- & Fähigkeiten-Studio",
     "subtitle": "Erstellen, passen Sie an und erweitern Sie Ihre KI-Agentenidentitäten mit Skill-Protokollen und MCP-Integrationen.",
-    "tab_profiles": "Agentenprofile",
+    "tab_profiles": "Agenten",
     "tab_skills": "Skill-Register",
     "copilot": {
       "title": "KI-Studio Co-Pilot",
-      "placeholder_profile": "Bitten Sie die KI, dieses Profil zu verfeinern (z. B. 'Als JSON formatieren', 'Mnemos-Gedächtnis und Websuche hinzufügen')...",
+      "placeholder_profile": "Bitten Sie die KI, diesen Agenten zu verfeinern (z. B. 'Als JSON formatieren', 'Mnemos-Gedächtnis und Websuche hinzufügen')...",
       "placeholder_skill": "Bitten Sie die KI, dieses Protokoll zu verbessern (z. B. 'Parameterüberprüfung hinzufügen', 'Schritte vereinfachen')...",
       "apply": "Anwenden",
       "applying": "Wird angewendet..."
     },
     "wizard": {
-      "open_profile": "Profil mit KI generieren",
+      "open_profile": "Agent mit KI generieren",
       "open_skill": "Skill mit KI erstellen",
-      "modal_title_profile": "Geführter Generator für Agentenprofile",
+      "modal_title_profile": "Geführter Generator für Agenten",
       "modal_title_skill": "Geführter Generator für Skill-Protokolle",
       "modal_desc_profile": "Beschreiben Sie Ihren gewünschten Agenten in natürlicher Sprache: Die KI erstellt Anweisungen, weist Skills zu und verknüpft MCP-Server.",
       "modal_desc_skill": "Beschreiben Sie das Ziel und die Workflows der Skill: Die KI generiert das strukturierte Markdown-Protokoll.",
@@ -205,8 +209,8 @@
       "generating": "Wird generiert..."
     },
     "profiles": {
-      "search_placeholder": "Profile nach Name oder Beschreibung suchen...",
-      "new_btn": "Neues Profil",
+      "search_placeholder": "Agenten nach Name oder Beschreibung suchen...",
+      "new_btn": "Neuer Agent",
       "import_btn": "YAML importieren",
       "export_all": "Alle exportieren",
       "export_current": "Exportieren",
@@ -228,7 +232,7 @@
       "critical_skill": "Kritische Skill (Immer Aktiv)",
       "critical_skill_title": "Als kritische Skill markieren oder Priorität umschalten",
       "edit_in_registry": "Im Register bearbeiten",
-      "no_profiles_found": "Keine Profile gefunden",
+      "no_profiles_found": "Keine Agenten gefunden",
       "no_skills_found": "Keine passenden Skills gefunden",
       "no_mcps_found": "Keine passenden MCP-Server gefunden"
     },
@@ -247,51 +251,54 @@
       "no_skills_found": "Keine Skills im Register gefunden"
     },
     "toast": {
-      "profile_saved": "Profil erfolgreich gespeichert!",
-      "profile_deleted": "Profil erfolgreich gelöscht!",
+      "profile_saved": "Agent erfolgreich gespeichert!",
+      "profile_deleted": "Agent erfolgreich gelöscht!",
       "skill_saved": "Skill erfolgreich gespeichert!",
       "skill_deleted": "Skill erfolgreich gelöscht!",
-      "duplicate_warn": "Warnung: Ein Profil mit diesem Namen existiert bereits. Speichern überschreibt es.",
-      "import_success": "YAML-Profil in den Editor geladen. Überprüfen und speichern zur Bestätigung."
+      "duplicate_warn": "Warnung: Ein Agent mit diesem Namen existiert bereits. Speichern überschreibt ihn.",
+      "import_success": "YAML-Agent in den Editor geladen. Überprüfen und speichern zur Bestätigung."
     }
   },
   "admin_profiles": {
-    "title": "Profile",
-    "subtitle": "Jedes Profil ist eine Agenten-Identität: Anweisungen, Skills und Werkzeuge.",
-    "new": "Neues Profil",
+    "title": "Agenten",
+    "subtitle": "Jeder Agent vereint ein Profil (seine Anweisungen), Skills und Werkzeuge.",
+    "new": "Neuer Agent",
     "import": "YAML importieren",
     "export_all": "Alle exportieren",
     "ai_create": "Mit KI erstellen",
-    "loading": "Profile werden geladen…",
+    "loading": "Agenten werden geladen…",
     "list": {
-      "search": "Profile suchen",
-      "aria": "Profile",
-      "empty_search": "Kein Profil passt zur Suche.",
-      "draft": "Neues Profil",
+      "search": "Agenten suchen",
+      "aria": "Agenten",
+      "empty_search": "Kein Agent passt zur Suche.",
+      "draft": "Neuer Agent",
       "unsaved": "Ungespeichert",
       "meta_skills_one": "{{count}} Skill",
       "meta_skills_other": "{{count}} Skills",
       "meta_tools_one": "{{count}} Werkzeug",
       "meta_tools_other": "{{count}} Werkzeuge",
-      "back": "Alle Profile"
+      "meta_subagents_one": "{{count}} Sub-Agent",
+      "meta_subagents_other": "{{count}} Sub-Agents",
+      "back": "Alle Agenten"
     },
     "empty": {
-      "title": "Noch keine Profile",
+      "title": "Noch keine Agenten",
       "body": "Erstellen Sie die erste Agenten-Identität, importieren Sie sie aus einer YAML-Datei oder beschreiben Sie sie und lassen Sie die KI einen Entwurf erstellen."
     },
     "pick": {
-      "title": "Profil auswählen",
-      "body": "Wählen Sie ein Profil aus der Liste oder legen Sie ein neues an."
+      "title": "Agent auswählen",
+      "body": "Wählen Sie einen Agenten aus der Liste oder legen Sie einen neuen an."
     },
     "editor": {
       "name": "Name",
       "name_placeholder": "z. B. support_agent",
       "description": "Beschreibung",
       "description_placeholder": "Wofür dieser Agent da ist",
-      "tabs_aria": "Profilbereiche",
+      "tabs_aria": "Agentenbereiche",
       "tab_instructions": "Anweisungen",
       "tab_skills": "Skills",
       "tab_tools": "Werkzeuge",
+      "tab_subagents": "Sub-Agenten",
       "instructions_placeholder": "Du bist ein erfahrener Assistent, der…",
       "save": "Speichern",
       "saving": "Speichern…",
@@ -300,8 +307,10 @@
       "state_draft": "Noch nicht gespeichert",
       "revert": "Zurücksetzen",
       "export": "YAML exportieren",
-      "delete": "Profil löschen",
-      "discard_draft": "Entwurf verwerfen"
+      "delete": "Agent löschen",
+      "discard_draft": "Entwurf verwerfen",
+      "tab_llm": "LLM-Modelle",
+      "tab_documents": "Dokumente"
     },
     "ai": {
       "toggle": "Mit KI verfeinern",
@@ -341,8 +350,19 @@
       "filter_all": "Alle",
       "filter_attached": "Zugewiesen"
     },
+    "subagents": {
+      "title": "Sub-Agents",
+      "hint": "Der Agent kann diesen Agenten mit dem Tool delegate_to_agent eine eigenständige Aufgabe übertragen. Jeder Sub-Agent arbeitet in einer eigenen schreibgeschützten Unterhaltung und kann nicht weiter delegieren. Benutzer erreichen nur die Agenten, die sie verwenden dürfen.",
+      "no_description": "Keine Beschreibung: Fügen Sie eine hinzu, der Agent wählt damit aus, an wen er delegiert.",
+      "missing": "Fehlt",
+      "missing_hint": "Dieser Agent existiert nicht mehr: Entfernen Sie ihn vor dem Speichern.",
+      "search": "Agenten suchen",
+      "filter_aria": "Sub-Agenten filtern",
+      "none": "Kein Agent entspricht der Suche.",
+      "no_profiles": "Es gibt noch keine anderen Agenten: Lege einen an, um ihn als Sub-Agent zu verwenden."
+    },
     "wizard": {
-      "title": "Profil mit KI erstellen",
+      "title": "Agent mit KI erstellen",
       "body": "Beschreiben Sie den gewünschten Agenten. Die KI wählt passende Skills und MCP-Server und entwirft die Anweisungen, die Sie vor dem Speichern prüfen können.",
       "placeholder": "z. B. Ein Kundensupport-Agent, der unsere interne Dokumentation liest und Jira-Tickets beantwortet…",
       "hint": "Die Anweisungen werden auf Englisch erzeugt.",
@@ -351,7 +371,7 @@
       "generating": "Wird erzeugt…"
     },
     "delete": {
-      "title": "Dieses Profil löschen?",
+      "title": "Diesen Agenten löschen?",
       "body": "{{name}} wird endgültig entfernt. Das lässt sich nicht rückgängig machen.",
       "confirm_label": "Zur Bestätigung {{name}} eingeben",
       "cancel": "Abbrechen",
@@ -360,28 +380,85 @@
     },
     "toast": {
       "backend_error": "Backend nicht erreichbar: {{error}}",
-      "load_error": "Profil konnte nicht geladen werden: {{error}}",
-      "name_required": "Geben Sie dem Profil vor dem Speichern einen Namen.",
-      "saved": "Profil gespeichert.",
-      "saved_without_mcp": "Profil gespeichert. MCP-Server mit fehlender Einrichtung entfernt: {{servers}}.",
-      "deleted": "Profil gelöscht.",
+      "load_error": "Agent konnte nicht geladen werden: {{error}}",
+      "name_required": "Geben Sie dem Agenten vor dem Speichern einen Namen.",
+      "saved": "Agent gespeichert.",
+      "saved_without_mcp": "Agent gespeichert. MCP-Server mit fehlender Einrichtung entfernt: {{servers}}.",
+      "deleted": "Agent gelöscht.",
       "delete_error": "Löschen fehlgeschlagen: {{error}}",
       "save_error": "Speichern fehlgeschlagen: {{error}}",
       "mcp_needs_oauth": "Dieser MCP-Server braucht zuerst OAuth-Zugangsdaten im MCP Hub, bevor er zugewiesen werden kann.",
       "export_error": "Export fehlgeschlagen: {{error}}",
-      "import_duplicate": "Ein Profil namens „{{name}}“ existiert bereits. Speichern überschreibt es.",
+      "import_duplicate": "Ein Agent namens „{{name}}“ existiert bereits. Speichern überschreibt ihn.",
       "imported": "YAML geladen. Prüfen und zum Bestätigen speichern.",
       "import_error": "Import fehlgeschlagen: {{error}}",
       "generated": "Entwurf „{{name}}“ erstellt. Prüfen und speichern.",
       "generate_error": "KI-Erzeugung fehlgeschlagen: {{error}}",
       "refined": "Änderungen angewendet. Prüfen und speichern.",
-      "refine_error": "KI-Verfeinerung fehlgeschlagen: {{error}}"
+      "refine_error": "KI-Verfeinerung fehlgeschlagen: {{error}}",
+      "resource_not_allowed": "Sie können nur Elemente hinzufügen, die Sie selbst nutzen dürfen. Nicht erlaubt: {{items}}",
+      "resource_not_manageable": "Sie können diesen Agenten nicht bearbeiten: Er gehört nicht zu den von Ihnen verwalteten."
     },
     "leave": {
       "title": "Ungespeicherte Änderungen verwerfen?",
-      "body": "Ihre Änderungen an diesem Profil wurden nicht gespeichert und gehen verloren.",
+      "body": "Ihre Änderungen an diesem Agenten wurden nicht gespeichert und gehen verloren.",
       "stay": "Weiter bearbeiten",
       "discard": "Änderungen verwerfen"
+    },
+    "llm": {
+      "summary": "Neue Chats mit diesem Agenten starten mit",
+      "summary_default_model": "{{name}} (Standard)",
+      "summary_reasoning": "Denkstufe: {{level}}",
+      "provider_label": "Basismodell",
+      "provider_hint": "Das Modell, das in den Chats dieses Agenten antwortet. Nutzer können es in jedem Chat ändern.",
+      "provider_default": "Systemstandard",
+      "provider_default_desc": "Das in den Einstellungen konfigurierte Standardmodell",
+      "provider_default_desc_named": "Folgt dem Standardmodell der Einstellungen, derzeit {{name}}",
+      "provider_unavailable_desc": "Modell deaktiviert oder entfernt: Chats nutzen den Standard",
+      "badge_system_default": "Standard",
+      "badge_unavailable": "Nicht verfügbar",
+      "no_providers": "Kein Modell in den Einstellungen aktiv: die Serverkonfiguration wird verwendet.",
+      "reasoning_label": "Denkstufe",
+      "reasoning_hint": "Wie viel das Modell vor der Antwort nachdenkt. Mehr Denken gibt genauere, aber langsamere Antworten.",
+      "reasoning_default": "Standard",
+      "reasoning_default_desc": "Mittleres Denken, das Standardverhalten",
+      "reasoning_off": "Aus",
+      "reasoning_off_desc": "Antwortet sofort, ohne nachzudenken",
+      "reasoning_min": "Minimal",
+      "reasoning_min_desc": "Denkt wenig, schnelle Antworten",
+      "reasoning_medium": "Mittel",
+      "reasoning_medium_desc": "Gleichgewicht zwischen Tempo und Qualität",
+      "reasoning_max": "Maximal",
+      "reasoning_max_desc": "Denkt gründlich, für komplexe Aufgaben",
+      "channels_note": "Bei WhatsApp und Telegram gilt die auf der Kanalseite gesetzte Stufe, falls vorhanden."
+    },
+    "documents": {
+      "intro": "Unternehmensdokumente, die dem Agenten Wissen geben: Jeder Chat mit diesem Agenten kann sie lesen, unabhängig vom Benutzer, sofern er den Agenten verwenden darf. Der Text wird automatisch in Seiten extrahiert.",
+      "limits": "{{count}} von {{max}} Dokumenten · {{used}} von {{storage}} MB · max. {{size}} MB pro Datei · Typen: {{types}}",
+      "upload": "Dokumente hochladen",
+      "uploading": "{{name}} wird hochgeladen…",
+      "loading": "Wird geladen…",
+      "empty": "Keine Dokumente.",
+      "empty_drop": "Keine Dokumente. Dateien hierher ziehen oder auf Dokumente hochladen klicken.",
+      "processing": "wird analysiert…",
+      "progress": "Seite {{done}} von {{total}}",
+      "failed": "Textextraktion fehlgeschlagen",
+      "pages": "Seiten: {{count}}",
+      "parts": "Teile: {{count}}",
+      "retry": "Extraktion wiederholen",
+      "download": "Herunterladen",
+      "delete": "Löschen",
+      "cancel": "Abbrechen",
+      "delete_title": "Dokument löschen?",
+      "delete_body": "{{name}} und der extrahierte Text werden entfernt: Der Agent kann es nicht mehr lesen.",
+      "save_first": "Speichere den Agenten, bevor du Dokumente hochlädst.",
+      "err_type": "Dateityp nicht erlaubt",
+      "err_size": "Datei zu groß (max. {{limit}} MB)",
+      "err_count": "Dokumentlimit erreicht ({{limit}})",
+      "err_storage": "Speicher voll (max. {{limit}} MB)",
+      "err_duplicate": "Dokument bereits hochgeladen",
+      "err_empty": "leere Datei",
+      "err_forbidden": "du kannst diesen Agenten nicht bearbeiten"
     }
   },
   "admin_skills": {
@@ -420,7 +497,7 @@
       "saving": "Speichern…",
       "name": "Name",
       "name_placeholder": "z. B. kubernetes_docs",
-      "name_hint": "Beim Speichern wird die Skill umbenannt und die Profile, die sie verwenden, werden angepasst.",
+      "name_hint": "Beim Speichern wird die Skill umbenannt und die Agenten, die sie verwenden, werden angepasst.",
       "description": "Beschreibung",
       "description_placeholder": "Wofür diese Skill gedacht ist und wann sie genutzt wird",
       "tags": "Tags",
@@ -454,8 +531,8 @@
     },
     "blocked": {
       "title": "Skill in Verwendung",
-      "body": "{{name}} kann nicht gelöscht werden, weil diese Profile sie verwenden:",
-      "hint": "Entferne sie zuerst aus diesen Profilen und lösche sie dann.",
+      "body": "{{name}} kann nicht gelöscht werden, weil diese Agenten sie verwenden:",
+      "hint": "Entferne sie zuerst aus diesen Agenten und lösche sie dann.",
       "close": "Verstanden"
     },
     "leave": {
@@ -471,7 +548,7 @@
       "saved": "Skill gespeichert.",
       "deleted": "Skill gelöscht.",
       "delete_error": "Löschen fehlgeschlagen: {{error}}",
-      "check_error": "Verwendende Profile konnten nicht geprüft werden: {{error}}",
+      "check_error": "Verwendende Agenten konnten nicht geprüft werden: {{error}}",
       "save_error": "Speichern fehlgeschlagen: {{error}}",
       "export_error": "Export fehlgeschlagen: {{error}}",
       "import_duplicate": "Eine Skill namens „{{name}}“ existiert bereits. Beim Speichern wird sie überschrieben.",
@@ -481,7 +558,7 @@
       "generate_error": "KI-Erzeugung fehlgeschlagen: {{error}}",
       "refined": "Änderungen angewendet. Prüfen und speichern.",
       "refine_error": "KI-Überarbeitung fehlgeschlagen: {{error}}",
-      "renamed": "Skill in „{{name}}“ umbenannt. Angepasste Profile: {{profiles}}."
+      "renamed": "Skill in „{{name}}“ umbenannt. Angepasste Agenten: {{profiles}}."
     },
     "import": ".md importieren"
   },
@@ -725,7 +802,7 @@
     },
     "delete": {
       "title": "Diesen Server deinstallieren?",
-      "body": "{{name}} wird entfernt und die dafür gespeicherten Zugangsdaten der Nutzer werden gelöscht. Profile können ihn nicht mehr verwenden.",
+      "body": "{{name}} wird entfernt und die dafür gespeicherten Zugangsdaten der Nutzer werden gelöscht. Agenten können ihn nicht mehr verwenden.",
       "confirm_label": "Zur Bestätigung {{name}} eingeben",
       "cancel": "Abbrechen",
       "confirm": "Deinstallieren",
@@ -733,8 +810,8 @@
     },
     "blocked": {
       "title": "Server in Verwendung",
-      "body": "{{name}} kann nicht deinstalliert werden, weil diese Profile ihn nutzen:",
-      "hint": "Entfernen Sie ihn zuerst aus diesen Profilen und deinstallieren Sie ihn dann.",
+      "body": "{{name}} kann nicht deinstalliert werden, weil diese Agenten ihn nutzen:",
+      "hint": "Entfernen Sie ihn zuerst aus diesen Agenten und deinstallieren Sie ihn dann.",
       "close": "Verstanden"
     },
     "advisor": {
@@ -771,7 +848,7 @@
       "probe_note": "Verbindung OK: {{note}}",
       "probe_ok": "Verbindung OK: {{count}} Tools gefunden ({{tools}})",
       "probe_error": "Test fehlgeschlagen: {{error}}",
-      "profiles_failed": "Profile konnten nicht geprüft werden: {{error}}",
+      "profiles_failed": "Agenten konnten nicht geprüft werden: {{error}}",
       "removed": "{{name}} deinstalliert. Die Zugangsdaten der Nutzer wurden gelöscht.",
       "remove_failed": "Deinstallation nicht möglich: {{error}}",
       "catalog_installed": "{{id}} als {{slug}} installiert.",
@@ -799,7 +876,8 @@
         "hide": "Wert verbergen",
         "remove": "Variable entfernen",
         "secret_tag": "Verschlüsseltes Geheimnis",
-        "dynamic_tag": "Variable pro Nutzer"
+        "dynamic_tag": "Variable pro Nutzer",
+        "secret_replace_ph": "Neuer Wert (leer lassen, um ihn beizubehalten)"
       },
       "schema": {
         "title": "Von Nutzern abgefragte Felder",
@@ -891,124 +969,187 @@
       "cancel": "Abbrechen",
       "install": "Remote-Server installieren",
       "installing": "Installiere…"
+    },
+    "preinstalled": {
+      "subtitle": "{{name}} ist bereits installiert: Gib die Zugangsdaten deiner OAuth-App ein und wähle, wer es nutzen darf.",
+      "status_configured": "Konfiguriert",
+      "status_todo": "Einrichtung nötig",
+      "guide_title": "Einrichtungsanleitung",
+      "guide_intro": "Dauert etwa 10 Minuten und erfordert ein Administratorkonto der Cloud deines Unternehmens. Die Schritte gelten für jede Organisation: Bei „Deine Wahl“ entscheidest du, was du hinzufügst.",
+      "open_console": "Konsole öffnen",
+      "official_docs": "Offizielle Dokumentation des Anbieters",
+      "your_choice": "Deine Wahl:",
+      "copy": "Kopieren",
+      "copied": "Kopiert",
+      "google": {
+        "s1_title": "Google-Cloud-Projekt erstellen oder auswählen",
+        "s1_body": "Melde dich mit einem Firmenkonto bei Google Cloud an und erstelle ein eigenes Projekt (z. B. „AION“) oder nutze ein vorhandenes.",
+        "s2_title": "APIs aktivieren",
+        "s2_body": "Öffne im Projekt jede dieser Seiten und klicke auf „Aktivieren“:",
+        "s3_title": "Zustimmungsbildschirm einrichten",
+        "s3_body": "Gib unter Google Auth Platform → Branding den App-Namen (z. B. „AION“), die Support-E-Mail und den Entwicklerkontakt ein.",
+        "s3_audience": "Wähle unter Zielgruppe „Intern“, wenn ihr Google Workspace nutzt (nur Firmenkonten), „Extern“ für private Gmail-Konten: Im Testmodus die E-Mails der Testnutzer hinzufügen.",
+        "audience_link": "Zielgruppe öffnen",
+        "s4_title": "Berechtigungen (Bereiche) hinzufügen",
+        "s4_body": "Klicke unter Datenzugriff auf „Bereiche hinzufügen oder entfernen“, füge diese Bereiche unter „Bereiche manuell hinzufügen“ ein und speichere.",
+        "s4_custom": "Du kannst weitere Bereiche hinzufügen, damit der Agent andere Aktionen ausführen kann. Jeder in Google hinzugefügte Bereich muss auch unten unter „Berechtigungen“ eingetragen werden, sonst fordert AION ihn nicht an.",
+        "s5_title": "OAuth-Client erstellen",
+        "s5_body": "Klicke unter Clients auf „Client erstellen“, wähle „Webanwendung“ und füge diese Adresse unter „Autorisierte Weiterleitungs-URIs“ ein. „JavaScript-Quellen“ werden nicht benötigt.",
+        "s6_title": "Client-ID und Clientschlüssel einfügen",
+        "s6_body": "Google zeigt Client-ID und Clientschlüssel direkt nach dem Erstellen an: Kopiere sie in die Felder unten und klicke auf Speichern.",
+        "s7_title": "Für Nutzer verfügbar machen",
+        "s7_body": "Wähle unten, wer es nutzen darf. Jeder Nutzer verbindet sein eigenes Konto im Chat → Meine Integrationen → Verbinden. Wenn der Agent E-Mails liest oder sendet, erscheint im Chat eine Freigabeanfrage.",
+        "redirect_note": "Der Screenshot zeigt die Beispieladresse der SSO-Anmeldung: Für Gmail füge die Umleitungs-URI oben ein."
+      },
+      "creds_title": "Zugangsdaten der OAuth-App",
+      "redirect": "Im Client zu registrierende Weiterleitungs-URI",
+      "client_id": "Client-ID",
+      "client_id_ph": "Z. B. 123456789-abc.apps.googleusercontent.com",
+      "client_secret": "Clientschlüssel",
+      "client_secret_ph": "Clientschlüssel einfügen",
+      "client_secret_saved_ph": "Gespeichert: leer lassen, um ihn zu behalten",
+      "scopes_title": "Berechtigungen (Bereiche)",
+      "scopes_hint": "Bereiche mit Schloss brauchen die Tools des Connectors und werden immer angefordert. Füge hier die zusätzlichen Bereiche hinzu, die du in der Konsole aktiviert hast.",
+      "scope_required": "Erforderlicher Bereich",
+      "scope_add": "Hinzufügen",
+      "scope_ph": "https://www.googleapis.com/auth/…",
+      "scope_remove": "{{scope}} entfernen",
+      "scopes_reconnect": "Nach einer Änderung der Berechtigungen müssen bereits verbundene Nutzer ihr Konto trennen und neu verbinden.",
+      "availability": "Wer es nutzen darf",
+      "enable_without_client": "Gib Client-ID und Clientschlüssel ein: Ohne sie können sich Nutzer nicht verbinden.",
+      "cancel": "Abbrechen",
+      "save": "Speichern",
+      "saving": "Wird gespeichert…",
+      "microsoft": {
+        "open_entra": "App-Registrierungen öffnen",
+        "s1_title": "App in Microsoft Entra registrieren",
+        "s1_body": "Melde dich im Microsoft Entra Admin Center an, öffne **App-Registrierungen** und wähle **Neue Registrierung**. Den Namen wählst du selbst (z. B. „AION Microsoft 365“).",
+        "s1_warn": "Verwende **App-Registrierungen**, nicht **Unternehmensanwendungen**: Die Einstellungen dieser Anleitung gibt es nur dort.",
+        "s2_title": "Festlegen, wer sich anmelden kann",
+        "s2_body": "Wähle unter **Unterstützte Kontotypen** die Option, die zum unten gewählten **Kontotyp** passt. Für „{{kind}}“ wähle {{entra}}.",
+        "entra_organizations": "eine mehrinstanzenfähige Option (**Beliebiger Entra ID-Mandant**)",
+        "entra_single": "**Nur ein Mandant**",
+        "entra_consumers": "eine Option mit **persönlichen Microsoft-Konten**",
+        "s2_existing": "App bereits registriert? Ändere den Typ unter **Authentication → Supported accounts** und wähle **Speichern**.",
+        "s2_manifest": "Wenn Entra „Property api.requestedAccessTokenVersion is invalid“ meldet, öffne **Manifest**, setze \"requestedAccessTokenVersion\": 2 im Block \"api\", speichere und wiederhole die Änderung.",
+        "s3_title": "Umleitungs-URI hinzufügen",
+        "s3_body": "Wähle unter **Umleitungs-URI** die Plattform **Web**, füge diese Adresse ein und wähle **Registrieren**. Bei einer bestehenden App: **Authentication → Umleitungs-URI hinzufügen**.",
+        "s4_title": "Geheimen Clientschlüssel erstellen",
+        "s4_body": "Wähle unter **Zertifikate & Geheimnisse → Geheime Clientschlüssel** **Neuer geheimer Clientschlüssel** und kopiere sofort die Spalte **Wert** (nicht „Geheimnis-ID“): Entra zeigt sie nie wieder an. Erstelle nach Ablauf einen neuen Schlüssel und füge ihn hier ein.",
+        "s5_title": "Berechtigungen hinzufügen",
+        "s5_body": "Wähle unter **API-Berechtigungen** **Berechtigung hinzufügen → Microsoft Graph → Delegierte Berechtigungen** und markiere:",
+        "s5_custom": "du kannst weitere delegierte Microsoft Graph-Berechtigungen hinzufügen. Trage sie auch unten unter „Berechtigungen“ mit dem Präfix https://graph.microsoft.com/ ein (z. B. https://graph.microsoft.com/People.Read), sonst fordert AION sie nicht an.",
+        "s6_title": "Administratorzustimmung erteilen",
+        "s6_body": "Nur für Geschäftskonten: Wähle unter **API-Berechtigungen** **Administratorzustimmung erteilen** (ein Administrator ist nötig). Ohne sie verlangen viele Organisationen für jeden Benutzer die Freigabe eines Admins. Persönliche Konten brauchen das nicht: Jeder stimmt bei der ersten Anmeldung selbst zu.",
+        "s7_title": "Client-ID und Schlüssel einfügen",
+        "s7_body": "Kopiere unter **Übersicht** die **Anwendungs-ID (Client)**, füge sie unten mit dem Schlüssel ein, wähle, wer sie nutzen darf, und speichere. Jeder Benutzer verbindet sein eigenes Konto im Chat → Meine Integrationen → Verbinden.",
+        "alt_register": "Seite „Anwendung registrieren“ in Microsoft Entra",
+        "cap_register": "Neue Registrierung: unterstützte Kontotypen (2) und Web-Umleitungs-URI (3).",
+        "alt_accounts": "Registerkarte Supported accounts einer registrierten App",
+        "cap_accounts": "Bestehende App: Authentication → Supported accounts.",
+        "alt_secret": "Seite Zertifikate & Geheimnisse mit dem Bereich zum Hinzufügen eines Clientschlüssels",
+        "cap_secret": "Neuer geheimer Clientschlüssel: Spalte Wert direkt nach dem Erstellen kopieren.",
+        "shots_note": "Die Screenshots zeigen die italienische Entra-Oberfläche: Einige Bezeichnungen können leicht abweichen.",
+        "account_title": "Kontotyp",
+        "account_hint": "Welche Microsoft-Konten sich verbinden können. Muss zu den „Unterstützten Kontotypen“ der Entra-App passen.",
+        "kind_organizations": "Geschäftlich",
+        "kind_organizations_hint": "Geschäfts- oder Schulkonten beliebiger Organisationen.",
+        "kind_single": "Nur meine Organisation",
+        "kind_single_hint": "Nur Konten eines Entra-Verzeichnisses.",
+        "kind_consumers": "Persönlich",
+        "kind_consumers_hint": "Outlook.com, Hotmail und Live.",
+        "tenant_label": "Verzeichnis-ID (Mandant) oder Domäne",
+        "tenant_ph": "Z. B. contoso.onmicrosoft.com",
+        "tenant_hint": "In Entra: Übersicht → Verzeichnis-ID (Mandant).",
+        "tenant_missing": "Gib die Verzeichnis-ID oder Domäne der Organisation ein.",
+        "client_id_ph": "Z. B. 00000000-0000-0000-0000-000000000000",
+        "scope_ph": "https://graph.microsoft.com/…",
+        "alt_permissions": "Seite API-Berechtigungen mit dem Bereich API-Berechtigungen anfordern",
+        "cap_permissions": "API-Berechtigungen: Berechtigung hinzufügen → Microsoft Graph → Delegierte Berechtigungen (5) und Administratorzustimmung erteilen (6)."
+      }
     }
   },
-  "admin_memory": {
-    "title": "Memory-Projekte",
-    "subtitle": "Verwalten Sie Abfragespeicher-Kontexte und steuern Sie den Mitgliederzugriff pro Projekt für isolierte SQL-Ergebnisse.",
+  "admin_projects": {
+    "title": "Projekte",
+    "subtitle": "Gemeinsame Arbeitsbereiche: Eigentümer, Mitglieder, Dokumente und Projektgedächtnis. Projekte sind optional: niemand tritt automatisch bei.",
     "new_project": "Neues Projekt",
-    "active_projects_aria": "Aktive Projekte",
-    "loading": "Projekte werden geladen…",
-    "no_profile": "Kein Profil",
-    "service_account": "Dienstkonto",
-    "common": {
-      "cancel": "Abbrechen",
-      "close": "Schließen",
-      "system": "System"
-    },
-    "empty": {
-      "title": "Noch keine Projekte",
-      "description": "Erstellen Sie ein Memory-Projekt, um SQL-Abfragekontexte nach Team oder Workflow zu isolieren."
-    },
-    "table": {
-      "project": "Projekt",
-      "profile": "Profil",
-      "scope": "Bereich",
-      "members": "Mitglieder",
-      "created": "Erstellt",
-      "actions": "Aktionen"
-    },
-    "actions": {
-      "view_details": "Details & Mitglieder anzeigen",
-      "delete_project": "Projekt löschen"
-    },
-    "roles": {
-      "member": "Mitglied",
-      "member_desc": "Kann den Projektspeicher verwenden",
-      "owner": "Eigentümer",
-      "owner_desc": "Kann das Projekt auch verwalten"
-    },
-    "scopes": {
-      "inherit": "Erben",
-      "inherit_desc": "Mandanten-Standard verwenden",
-      "shared": "Geteilt",
-      "shared_desc": "Alle teilen sich dieselben Ergebnisse",
-      "per_user": "Pro Benutzer",
-      "per_user_desc": "Ergebnisse sind pro Benutzer isoliert"
-    },
-    "fields": {
-      "slug": "Projekt-Slug",
-      "slug_placeholder": "z. B. asset_manager, interner_chatbot",
-      "display_name": "Anzeigename",
-      "display_name_placeholder": "z. B. Asset Manager",
-      "description": "Beschreibung",
-      "description_placeholder": "Beschreiben Sie den Zweck dieses Projekts",
-      "optional": "· optional",
-      "linked_profile": "Verknüpftes Profil",
-      "scope_mode": "Bereichsmodus"
-    },
-    "create": {
-      "title": "Neues Memory-Projekt",
-      "subtitle": "Erstellen Sie ein Projekt, um den SQL-Abfragespeicher für ein bestimmtes Team oder einen Kontext zu isolieren.",
-      "creating": "Wird erstellt…",
-      "submit": "Projekt erstellen"
-    },
-    "details": {
-      "edit_title": "Projekt bearbeiten",
-      "sections_aria": "Projektbereiche",
-      "tab_overview": "Übersicht",
-      "tab_members": "Mitglieder",
-      "save_changes": "Änderungen speichern",
-      "no_description": "Keine Beschreibung.",
-      "source_db": "Quelldatenbank",
-      "not_configured": "Nicht konfiguriert",
-      "source_db_missing_hint": "Bei der Erstellung dieses Projekts wurde keine Postgres-Verbindung gefunden.",
-      "source_db_hint": "Hier gelernte Abfragen werden getrennt von anderen Datenbanken gespeichert.",
-      "none": "Keine",
-      "created_by": "Erstellt von",
-      "edit_details": "Details bearbeiten"
-    },
-    "members": {
-      "add_member": "Mitglied hinzufügen",
-      "no_users": "Keine Benutzer verfügbar",
-      "all_members": "Alle Benutzer sind bereits Mitglieder",
-      "select_user": "Benutzer auswählen…",
-      "role_aria": "Rolle",
-      "add": "Hinzufügen",
-      "empty_title": "Noch keine Mitglieder",
-      "empty_description": "Nur die hier hinzugefügten Personen können den Speicher dieses Projekts nutzen.",
-      "added_by": "Hinzugefügt von {{user}} · {{date}}",
-      "revoke_aria": "Zugriff für {{user}} widerrufen",
-      "revoke_title": "Zugriff widerrufen"
+    "tab_projects": "Projekte",
+    "tab_settings": "Einstellungen",
+    "loading": "Wird geladen…",
+    "load_error": "Projekte konnten nicht geladen werden: {{error}}",
+    "empty_title": "Keine Projekte",
+    "empty_body": "Benutzer mit der Berechtigung Projekte erstellen sie im Chat; du kannst hier auch eines erstellen.",
+    "col_project": "Projekt",
+    "col_owner": "Eigentümer",
+    "col_members": "Mitglieder",
+    "col_documents": "Dokumente",
+    "col_storage": "Speicher",
+    "col_chats": "Chats",
+    "col_activity": "Letzte Aktivität",
+    "col_actions": "Aktionen",
+    "open": "Details öffnen",
+    "delete_project": "Projekt löschen",
+    "close": "Schließen",
+    "tab_overview": "Übersicht",
+    "tab_members": "Mitglieder",
+    "tab_memory": "Gedächtnis",
+    "name": "Name",
+    "description": "Beschreibung",
+    "cancel": "Abbrechen",
+    "save": "Speichern",
+    "edit": "Bearbeiten",
+    "create": "Erstellen",
+    "confirm": "Bestätigen",
+    "remove": "Entfernen",
+    "add": "Hinzufügen",
+    "no_description": "Keine Beschreibung.",
+    "created_at": "Erstellt am",
+    "add_member": "Mitglied hinzufügen",
+    "pick_user": "Benutzer wählen…",
+    "no_invitable": "Alle Benutzer sind bereits Mitglieder",
+    "feature_hint": "Um das Projekt zu öffnen, braucht das Mitglied auch die Chat-Berechtigung „Projekte“ aus einer Gruppe.",
+    "role_owner": "Eigentümer",
+    "role_member": "Mitglied",
+    "role_admin": "Admin",
+    "member_role": "Rolle",
+    "make_admin": "Zum Admin machen",
+    "make_member": "Zum Mitglied machen",
+    "role_changed": "Rolle von {{name}} aktualisiert",
+    "make_owner": "Zum Eigentümer machen",
+    "remove_member": "Mitglied entfernen",
+    "remove_member_body": "{{name}} verliert den Zugriff auf das Projekt; die Automatisierungen dieses Projekts werden pausiert.",
+    "make_owner_body": "{{name}} wird Eigentümer; der bisherige Eigentümer bleibt Mitglied.",
+    "memory_hint": "Notizen des gemeinsamen Projektgedächtnisses. Löschen ist endgültig (Moderation).",
+    "memory_empty": "Keine Notizen im Projektgedächtnis.",
+    "delete_note": "Notiz löschen",
+    "create_hint": "Ein gemeinsamer Arbeitsbereich. Du wirst Eigentümer und kannst danach die Mitglieder hinzufügen.",
+    "created": "Projekt „{{name}}“ erstellt.",
+    "updated": "Projekt aktualisiert.",
+    "deleted": "Projekt „{{name}}“ gelöscht.",
+    "member_added": "Mitglied hinzugefügt.",
+    "member_removed": "{{name}} aus dem Projekt entfernt.",
+    "owner_changed": "{{name}} ist der neue Eigentümer.",
+    "note_deleted": "Notiz gelöscht.",
+    "limits_hint": "Grenzen für alle Projekte. Ein Senken ändert nichts an bestehenden Dokumenten oder Mitgliedern: nur neue Uploads und Einladungen werden abgelehnt.",
+    "limits_saved": "Grenzen gespeichert.",
+    "limits_invalid": "Ungültiger Wert: {{field}}",
+    "limit": {
+      "max_document_mb": "Maximale Größe pro Dokument (MB)",
+      "max_documents": "Dokumente pro Projekt",
+      "max_storage_mb": "Speicher pro Projekt (MB)",
+      "max_pages": "Extrahierte Seiten pro Projekt",
+      "max_members": "Mitglieder pro Projekt",
+      "max_soul_chars": "Maximale Länge von SOUL.md (Zeichen)",
+      "allowed_types": "Erlaubte Dokumenttypen",
+      "allowed_types_hint": "Kommagetrennte Endungen (pdf, docx…). Leer = Standardtypen."
     },
     "delete": {
-      "title": "Dieses Memory-Projekt löschen?",
-      "body": "{{name}} wird dauerhaft gelöscht, einschließlich aller Mitglieder und zwischengespeicherten Abfragen. Dies kann nicht rückgängig gemacht werden.",
-      "confirm_label": "Geben Sie {{name}} zur Bestätigung ein",
+      "title": "Projekt löschen?",
+      "body": "{{name}} wird mit den Chats aller Mitglieder, Dokumenten, Gedächtnis und Automatisierungen gelöscht. Dies kann nicht rückgängig gemacht werden.",
+      "confirm_label": "Gib {{name}} zur Bestätigung ein",
       "cancel": "Abbrechen",
       "confirm": "Löschen",
       "deleting": "Wird gelöscht…"
-    },
-    "revoke": {
-      "title": "Zugriff widerrufen",
-      "body": "{{user}} aus dem Projekt {{project}} entfernen. Der Zugriff auf den SQL-Abfragespeicher dieses Projekts geht verloren.",
-      "revoking": "Wird widerrufen…",
-      "submit": "Zugriff widerrufen"
-    },
-    "toast": {
-      "fetch_http_error": "Projekte: HTTP-Fehler {{status}}",
-      "list_updated": "Projektliste aktualisiert.",
-      "load_error": "Projekte konnten nicht geladen werden: {{error}}",
-      "slug_name_required": "Projekt-Slug und Name sind erforderlich.",
-      "http_error": "HTTP-Fehler {{status}}",
-      "project_created": "Projekt \"{{name}}\" erfolgreich erstellt.",
-      "project_updated": "Projekt \"{{name}}\" erfolgreich aktualisiert.",
-      "delete_failed": "Löschen fehlgeschlagen: HTTP-Fehler {{status}}",
-      "project_deleted": "Projekt \"{{name}}\" dauerhaft gelöscht.",
-      "user_required": "Benutzerkennung ist erforderlich.",
-      "member_added": "Benutzer \"{{user}}\" zum Projekt hinzugefügt.",
-      "revoke_failed": "Widerruf fehlgeschlagen: HTTP-Fehler {{status}}",
-      "member_revoked": "Zugriff für Benutzer \"{{user}}\" widerrufen."
     }
   },
   "admin_schedules": {
@@ -1029,7 +1170,7 @@
       "toggle_failed": "Scheduler konnte nicht geändert werden."
     },
     "list": {
-      "search": "Name, Benutzer, Profil oder Prompt suchen",
+      "search": "Name, Benutzer, Agent oder Prompt suchen",
       "status_aria": "Nach Status filtern",
       "status_all": "Alle",
       "status_on": "Aktiv",
@@ -1039,7 +1180,7 @@
       "count_filtered": "{{shown}} von {{total}}",
       "col_job": "Job",
       "col_user": "Benutzer",
-      "col_profile": "Profil",
+      "col_profile": "Agent",
       "col_next": "Nächster Lauf",
       "col_last": "Letzter Lauf",
       "col_actions": "Aktionen",
@@ -1050,7 +1191,10 @@
       "none_body": "Im Chat erstellte Jobs erscheinen hier mit Zeitplan und Laufverlauf.",
       "paused": "Pausiert",
       "session_fixed": "Feste Sitzung",
-      "session_new": "Neue Sitzung pro Lauf"
+      "session_new": "Neue Sitzung pro Lauf",
+      "col_project": "Projekt",
+      "personal": "Persönlich",
+      "auto_paused": "Automatisch pausiert: Der Ersteller hat keinen Zugriff mehr auf das Projekt oder die Berechtigung"
     },
     "status": {
       "success": "Erfolgreich",
@@ -1081,11 +1225,8 @@
       "cron_hint": "Fünf Felder: Minute, Stunde, Tag, Monat, Wochentag.",
       "timezone": "Zeitzone",
       "prompt": "Prompt",
-      "profile": "Profil",
+      "profile": "Agent",
       "session_mode": "Sitzung",
-      "sql_project": "SQL-Abfrageprojekt",
-      "sql_none": "Keines",
-      "sql_empty": "Noch keine SQL-Projekte. Lege eines unter Memory an.",
       "enabled": "Aktiv",
       "enabled_hint": "Startet nach Zeitplan, solange aktiv.",
       "cancel": "Abbrechen",
@@ -1158,9 +1299,9 @@
     },
     "filter": {
       "all_users": "Alle Benutzer",
-      "all_profiles": "Alle Profile",
+      "all_profiles": "Alle Agenten",
       "user": "Benutzer",
-      "profile": "Profil",
+      "profile": "Agent",
       "range": "Zeitraum"
     },
     "summary": {
@@ -1182,10 +1323,10 @@
       "duration": "Ø Turn-Dauer",
       "p95": "P95",
       "last_turn": "Letzter Turn",
-      "duration_hint": "Mittlere Antwortzeit über alle Profile"
+      "duration_hint": "Mittlere Antwortzeit über alle Agenten"
     },
     "col": {
-      "profile": "Profil",
+      "profile": "Agent",
       "user": "Benutzer",
       "tokens": "Token",
       "mix": "In · Out · Reasoning",
@@ -1199,16 +1340,16 @@
       "errors": "Fehler"
     },
     "profiles": {
-      "title": "Nach Profil",
+      "title": "Nach Agent",
       "count": "{{n}}",
-      "empty": "Keine Profilaktivität. Zeitraum: {{range}}."
+      "empty": "Keine Agentenaktivität. Zeitraum: {{range}}."
     },
     "users": {
       "title": "Nach Benutzer",
       "count": "{{n}}",
       "empty": "Keine Benutzeraktivität. Zeitraum: {{range}}.",
-      "profiles_n": "Profile: {{n}}",
-      "no_breakdown": "Für diesen Benutzer wurde keine Profilaufschlüsselung erfasst.",
+      "profiles_n": "Agenten: {{n}}",
+      "no_breakdown": "Für diesen Benutzer wurde keine Aufschlüsselung nach Agent erfasst.",
       "share": "{{n}} % der Turns dieses Benutzers",
       "profile_stats": "{{turns}} Turns · {{tokens}} Token · {{calls}} Tool-Aufrufe",
       "no_tools": "Keine Tool-Aufrufe",
@@ -1234,7 +1375,7 @@
       "count": "{{n}}",
       "none": "Keine MCP-Fehler",
       "none_detail": "Alle Tool-Aufrufe in diesem Zeitraum waren erfolgreich.",
-      "profile": "Profil: {{profile}}",
+      "profile": "Agent: {{profile}}",
       "limit_label": "Angezeigte Fehler",
       "limit_n": "Letzte {{n}}",
       "limit_all": "Alle ({{n}})"
@@ -1285,9 +1426,9 @@
   },
   "admin_diagnostics": {
     "title": "Smoke-Tests",
-    "subtitle": "Führe die End-to-End-Szenarien gegen ein Profil aus und prüfe jeden Schritt: Reasoning, Tool-Aufrufe, Ergebnisse und den bewerteten Bericht.",
-    "profile_label": "Zu testendes Profil",
-    "profile_loading": "Profile werden geladen…",
+    "subtitle": "Führe die End-to-End-Szenarien gegen einen Agenten aus und prüfe jeden Schritt: Reasoning, Tool-Aufrufe, Ergebnisse und den bewerteten Bericht.",
+    "profile_label": "Zu testender Agent",
+    "profile_loading": "Agenten werden geladen…",
     "run": "Suite starten",
     "stop": "Stopp",
     "scenarios": {
@@ -1382,7 +1523,7 @@
       "tab_files": "Dateien",
       "tab_timeline": "Zeitverlauf",
       "tab_reasoning": "Reasoning",
-      "meta_profile": "Profil",
+      "meta_profile": "Agent",
       "meta_duration": "Dauer",
       "meta_tools": "Tools",
       "report_file": "Berichtsdatei",
@@ -1481,6 +1622,7 @@
       "aria": "Benutzerbereiche",
       "accounts": "Konten",
       "signin": "Anmeldung",
+      "groups": "Gruppen",
       "migration": "Migration"
     },
     "cols": {
@@ -1489,7 +1631,8 @@
       "security": "Sicherheit",
       "actions": "Aktionen",
       "access": "Anmeldung",
-      "migration": "Migration"
+      "migration": "Migration",
+      "groups": "Gruppen"
     },
     "empty": {
       "title": "Noch keine Benutzer",
@@ -1507,16 +1650,21 @@
       "link_expires": "Läuft ab am {{date}}",
       "link_invite": "Einladung ausstehend",
       "link_reset": "Zurücksetzen ausstehend",
-      "temp_password": "Temporäres Passwort"
+      "temp_password": "Temporäres Passwort",
+      "admin_hint": "Vollzugriff auf alles, gehört zu keiner Gruppe.",
+      "personal_rules_one": "1 persönlich",
+      "personal_rules_other": "{{count}} persönlich",
+      "personal_rules_hint": "Persönliche Berechtigungen: gelten immer, auch gegen die Gruppen."
     },
     "row": {
-      "profiles": "Profilzugriff für {{name}}",
+      "profiles": "Agentenzugriff für {{name}}",
       "reset": "2FA für {{name}} zurücksetzen",
       "edit": "{{name}} bearbeiten",
       "delete": "{{name}} löschen",
       "send_reset": "{{name}} einen Link zum Zurücksetzen des Passworts senden",
       "resend_invite": "Einladung an {{name}} erneut senden",
-      "issue_temp": "Temporäres Passwort für {{name}} erzeugen"
+      "issue_temp": "Temporäres Passwort für {{name}} erzeugen",
+      "access": "Zugriff von {{name}}"
     },
     "form": {
       "title_new": "Neuer Benutzer",
@@ -1539,18 +1687,14 @@
       "password_sso": "Meldet sich mit {{provider}} an: Das Passwort wird vom Identitätsanbieter verwaltet.",
       "role": "Rolle",
       "role_user": "Benutzer",
-      "role_user_hint": "Nutzt den Chat mit den zugewiesenen Profilen.",
+      "role_user_hint": "Nutzt den Chat mit den zugewiesenen Agenten.",
       "api_keys": {
         "title": "API-Schlüssel",
-        "description": "Benutzer erstellen und widerrufen ihre eigenen Schlüssel in den Chat-Einstellungen.",
-        "enable": "Darf API-Schlüssel erstellen",
-        "enable_description": "Erlaubt diesem Benutzer, persönliche Schlüssel für API-Aufrufe zu erzeugen.",
+        "description": "Grenzen der persönlichen Schlüssel. Zum Erstellen ist die Berechtigung „API-Schlüssel“ nötig (Autorisierungen → Chat).",
         "max_keys": "Maximale Anzahl aktiver Schlüssel",
         "max_days": "Maximale Gültigkeit (Tage)",
         "range_hint": "Von {{min}} bis {{max}}",
         "range_error": "Gib eine ganze Zahl von {{min}} bis {{max}} ein",
-        "revoke_warning": "Beim Speichern werden die aktiven API-Schlüssel dieses Benutzers ({{count}}) sofort widerrufen.",
-        "revoke_warning_none": "Beim Speichern verliert der Benutzer das Recht, API-Schlüssel zu erstellen; vorhandene Schlüssel werden sofort widerrufen.",
         "badge": "API-Schlüssel {{active}}/{{max}}",
         "badge_title": "{{active}} von {{max}} erlaubten API-Schlüsseln aktiv"
       },
@@ -1572,19 +1716,11 @@
       "issue_temp": "Temporäres Passwort erzeugen",
       "temp_hint": "Ohne SMTP wird ein temporäres Passwort erzeugt, nur einmal angezeigt, das das aktuelle sofort ersetzt. Die Person muss es bei der ersten Anmeldung ändern.",
       "temp_note": "Der E-Mail-Server ist nicht konfiguriert: Es wird ein temporäres Passwort erzeugt und nur einmal angezeigt, das du der Person mitteilst. Bei der ersten Anmeldung muss sie ein neues wählen.",
-      "create_with_temp": "Erstellen und Passwort erzeugen"
-    },
-    "profiles": {
-      "title": "Profilzugriff",
-      "body": "Wählen Sie, welche Profile {{name}} verwenden darf.",
-      "hint": "Ohne Auswahl darf der Benutzer alle Profile verwenden.",
-      "clear": "Auswahl aufheben",
-      "selected": "{{count}} ausgewählt",
-      "all": "Alle Profile",
-      "none": "Es gibt noch keine Profile.",
-      "cancel": "Abbrechen",
-      "save": "Speichern",
-      "saving": "Wird gespeichert…"
+      "create_with_temp": "Erstellen und Passwort erzeugen",
+      "groups": "Gruppen",
+      "groups_hint": "Optional. Der Benutzer erhält die Berechtigungen der gewählten Gruppen.",
+      "groups_hint_default": "Die Standardgruppe ist bereits ausgewählt. Du kannst sie entfernen oder weitere hinzufügen.",
+      "promote_clears": "Als Administrator verlässt der Benutzer alle Gruppen und verliert seine persönlichen Berechtigungen."
     },
     "delete": {
       "title": "Diesen Benutzer löschen?",
@@ -1612,10 +1748,8 @@
     "toast": {
       "updated": "Benutzer aktualisiert.",
       "deleted": "Benutzer gelöscht.",
-      "profiles_saved": "Profilzugriff aktualisiert.",
       "reset": "2FA zurückgesetzt.",
       "load_failed": "Benutzer konnten nicht geladen werden: {{error}}",
-      "profiles_load_failed": "Profile des Benutzers konnten nicht geladen werden: {{error}}",
       "save_failed": "Benutzer konnte nicht gespeichert werden: {{error}}",
       "delete_failed": "Benutzer konnte nicht gelöscht werden: {{error}}",
       "reset_failed": "2FA konnte nicht zurückgesetzt werden: {{error}}",
@@ -1625,7 +1759,8 @@
       "invite_failed": "Benutzer erstellt, aber die Einladung an {{email}} wurde nicht gesendet: {{error}}. Sie können sie in der Liste erneut senden.",
       "link_failed": "Link konnte nicht gesendet werden: {{error}}",
       "link_sent_reset": "Link zum Zurücksetzen an {{email}} gesendet.",
-      "link_sent_invite": "Einladung an {{email}} gesendet."
+      "link_sent_invite": "Einladung an {{email}} gesendet.",
+      "access_saved": "Zugriff aktualisiert."
     },
     "filter": {
       "aria": "Nach {{col}} filtern",
@@ -1731,7 +1866,9 @@
       "alt1": "Microsoft Entra: Formular „Anwendung registrieren“",
       "alt2": "Microsoft Entra: Bereich „Clientgeheimnis hinzufügen“",
       "btn_save_verify": "Speichern und mit meinem Konto prüfen",
-      "btn_default": "Als Standard festlegen"
+      "btn_default": "Als Standard festlegen",
+      "zoom": "Vergrößern: {{name}}",
+      "zoom_close": "Schließen"
     },
     "sso_guide_google": {
       "title": "So richten Sie die Anmeldung mit Google ein",
@@ -1843,6 +1980,22 @@
       "body": "Das aktuelle Passwort von {{name}} funktioniert sofort nicht mehr, und es wird ein temporäres Passwort zum Weitergeben erzeugt. Bei der ersten Anmeldung muss ein neues gewählt werden.",
       "cancel": "Abbrechen",
       "confirm": "Temporäres Passwort erzeugen"
+    },
+    "groups_aria": "Gruppen des Benutzers",
+    "wizard": {
+      "step_info": "Daten",
+      "name": "Name",
+      "next": "Weiter",
+      "back": "Zurück",
+      "admin_no_group": "Administratoren gehören zu keiner Gruppe: Sie haben Zugriff auf alles.",
+      "default_group_note": "Der Benutzer tritt der Standardgruppe „{{name}}“ bei. Für Gruppen oder persönliche Berechtigungen ist die Berechtigung Gruppen nötig.",
+      "step_groups": "Gruppen",
+      "step_rules": "Berechtigungen",
+      "step_access": "Zugriff",
+      "no_default_note": "Der Benutzer tritt keiner Gruppe bei und kann nichts tun, bis jemand mit der Berechtigung Gruppen ihm Gruppen oder Berechtigungen zuweist.",
+      "rules_hint": "Optional. Eine persönliche Berechtigung gilt immer, auch gegen die Gruppen. „Erben“ lassen, um den Gruppen zu folgen.",
+      "rules_count_one": "1 persönliche Berechtigung",
+      "rules_count_other": "{{count}} persönliche Berechtigungen"
     }
   },
   "admin_security": {
@@ -1933,7 +2086,8 @@
       "retention": "Aufbewahrung",
       "smtp": "E-Mail (SMTP)",
       "mcp": "MCPs",
-      "smb": "Dateiserver"
+      "smb": "Dateiserver",
+      "branding": "Marke"
     },
     "page": {
       "title": "Einstellungen",
@@ -1968,14 +2122,14 @@
     },
     "models": {
       "title": "Modelle",
-      "description": "LLM-Anbieter, die Profilen zur Verfügung stehen. Der Standardanbieter antwortet, wenn ein Profil keinen eigenen wählt.",
+      "description": "LLM-Anbieter, die Agenten zur Verfügung stehen. Der Standardanbieter antwortet, wenn ein Agent keinen eigenen wählt.",
       "add": "Anbieter hinzufügen",
       "add_first": "Ersten Anbieter hinzufügen",
       "loading": "Anbieter werden geladen …",
       "load_error": "Anbieter konnten nicht geladen werden.",
       "retry": "Erneut versuchen",
       "empty_title": "Noch keine Anbieter",
-      "empty_body": "Verbinden Sie einen Modell-Endpunkt, damit Profile antworten können.",
+      "empty_body": "Verbinden Sie einen Modell-Endpunkt, damit Agenten antworten können.",
       "default_badge": "Standard",
       "no_url": "Standard-Endpunkt des Anbieters",
       "active": "Aktiv",
@@ -2022,7 +2176,7 @@
       "context_window": "Kontextfenster: {{n}} Tokens",
       "display_name": "Anzeigename",
       "slug": "Slug",
-      "slug_hint": "Von Profilen verwendete Kennung. Später nicht änderbar.",
+      "slug_hint": "Von Agenten verwendete Kennung. Später nicht änderbar.",
       "timeout": "Timeout (s)",
       "max_tokens": "Max. Antwort-Tokens",
       "thinking": "Denkbudget (Tokens)",
@@ -2032,7 +2186,7 @@
       "make_default_hint": "Ersetzt den aktuellen Standardanbieter.",
       "delete_dialog": {
         "title": "Diesen Anbieter löschen?",
-        "body": "{{name}} wird endgültig entfernt. Profile, die ihn nutzen, wechseln zum Standard.",
+        "body": "{{name}} wird endgültig entfernt. Agenten, die ihn nutzen, wechseln zum Standard.",
         "confirm_label": "Geben Sie {{name}} zur Bestätigung ein",
         "cancel": "Abbrechen",
         "confirm": "Löschen",
@@ -2242,7 +2396,7 @@
       "limits": "Einschränkungen",
       "limits_hint": "Legt fest, wo der Agent suchen und welche Seiten er öffnen darf.",
       "enforce": "Globale Allowlist anwenden",
-      "enforce_hint": "Profile können nicht außerhalb der unten genannten Hosts suchen.",
+      "enforce_hint": "Agenten können nicht außerhalb der unten genannten Hosts suchen.",
       "opt_in": "Opt-in des Clients verlangen",
       "opt_in_hint": "Websuche läuft nur, wenn der Chat-Client sie anfordert.",
       "hosts": "Erlaubte Hosts",
@@ -2587,6 +2741,58 @@
         "confirm": "Entfernen",
         "deleting": "Wird entfernt…"
       }
+    },
+    "branding": {
+      "title": "Marke",
+      "description": "Logo, Favicon und Primärfarbe Ihres Unternehmens im Chat, im Admin-Bereich und in den E-Mails an Benutzer.",
+      "loading": "Markeneinstellungen werden geladen…",
+      "load_failed": "Die Markeneinstellungen konnten nicht geladen werden.",
+      "powered_by_note": "Bei einem eigenen Logo wird darunter und in der E-Mail-Fußzeile immer „Powered by AION“ (Link zu aion-asa.com) angezeigt. Das lässt sich nicht abschalten.",
+      "logo": "Logo",
+      "logo_hint": "Wird auf Anmeldeseiten, in Seitenleisten und in E-Mails angezeigt. Laden Sie eine Version für das dunkle Design hoch, wenn die helle auf dunklem Hintergrund schlecht lesbar ist.",
+      "logo_light": "Logo helles Design",
+      "logo_dark": "Logo dunkles Design",
+      "optional": "Optional",
+      "logo_dark_fallback": "Helles Logo wird verwendet",
+      "logo_formats": "PNG, JPEG, WebP oder SVG, bis 1 MB. Am besten ein Querformat-Logo mit transparentem Hintergrund.",
+      "favicon": "Favicon",
+      "favicon_hint": "Symbol im Browser-Tab für Chat und Admin-Bereich.",
+      "favicon_formats": "PNG, ICO oder SVG, bis 256 KB. Quadratisch, mindestens 32×32.",
+      "email_svg_note": "E-Mails betten nur PNG- oder JPEG-Logos ein: mit diesem Format behalten sie die Standard-Kopfzeile. Laden Sie ein helles PNG/JPEG-Logo hoch, um es auch in E-Mails zu zeigen.",
+      "no_image": "Kein Bild",
+      "upload": "Hochladen",
+      "replace": "Ersetzen",
+      "remove": "Entfernen",
+      "uploaded": "Bild gespeichert.",
+      "removed": "Bild entfernt.",
+      "colors": "Primärfarbe",
+      "colors_hint": "Für Schaltflächen, Links, Fokusrahmen und Hervorhebungen. Leer = AION-Standardrot.",
+      "color_light": "Helles Design",
+      "color_dark": "Dunkles Design",
+      "color_default": "AION-Standard",
+      "color_dark_fallback": "Wie das helle Design",
+      "low_contrast": "Geringer Kontrast zum Seitenhintergrund: Schaltflächen und Links sind eventuell schlecht sichtbar.",
+      "preview": "Vorschau",
+      "preview_button": "Schaltfläche",
+      "preview_link": "Link",
+      "theme_light": "Hell",
+      "theme_dark": "Dunkel",
+      "reset_colors": "AION-Farben wiederherstellen",
+      "unsaved": "Ungespeicherte Änderungen",
+      "save": "Farben speichern",
+      "saving": "Wird gespeichert…",
+      "saved": "Farben gespeichert.",
+      "err_save": "Die Markeneinstellungen konnten nicht gespeichert werden.",
+      "err_upload": "Das Bild konnte nicht hochgeladen werden.",
+      "err_network": "Netzwerkfehler: bitte erneut versuchen.",
+      "errors": {
+        "invalid_color": "Verwenden Sie eine Hex-Farbe wie #1d4ed8.",
+        "empty_file": "Die Datei ist leer.",
+        "too_large": "Die Datei ist zu groß (max. {{max}}).",
+        "unsupported_type": "Nicht unterstütztes Format.",
+        "unsafe_svg": "Dieses SVG enthält Skripte oder externe Inhalte und kann nicht verwendet werden.",
+        "invalid_kind": "Unbekannter Bildtyp."
+      }
     }
   },
   "admin_feedback": {
@@ -2605,12 +2811,12 @@
     "total": "{{count}} Bewertungen in den {{window}}",
     "empty_title": "Keine Bewertungen in den {{window}}",
     "empty_detail": "Nutzer bewerten Antworten mit den Daumen-Schaltflächen unter jeder Antwort im Chat. Sobald das passiert, erscheinen die Zahlen hier.",
-    "by_profile": "Nach Profil",
+    "by_profile": "Nach Agent",
     "by_model": "Nach Modell",
     "count": "{{n}} bewertet",
     "empty_table": "Keine Bewertungen in den {{window}}.",
     "col": {
-      "profile": "Profil",
+      "profile": "Agent",
       "model": "Modell",
       "split": "Positiv gegenüber negativ",
       "positive": "Positiv",
@@ -2618,8 +2824,8 @@
       "approval": "Zustimmung"
     },
     "few_ratings": "Weniger als {{n}} Bewertungen: zu wenige für eine Aussage",
-    "footnote": "Die Zustimmung wird erst ab {{n}} Bewertungen farbig markiert. Um ein schwaches Profil zu verbessern, passen Sie Prompt oder Modell an.",
-    "open_profiles": "Profile öffnen"
+    "footnote": "Die Zustimmung wird erst ab {{n}} Bewertungen farbig markiert. Um einen schwachen Agenten zu verbessern, passen Sie Prompt oder Modell an.",
+    "open_profiles": "Agenten öffnen"
   },
   "restart_overlay": {
     "title": "API wird neu gestartet",
@@ -2724,8 +2930,8 @@
       "not_stored": "Noch nicht festgelegt.",
       "show": "Anzeigen",
       "hide": "Ausblenden",
-      "profile": "Standard-Agentenprofil",
-      "profile_hint": "Profil für WhatsApp-Unterhaltungen.",
+      "profile": "Standardagent",
+      "profile_hint": "Agent für WhatsApp-Unterhaltungen.",
       "profile_none": "Systemstandard",
       "thinking": "Standard-Denkstufe",
       "thinking_hint": "Denkaufwand für WhatsApp-Antworten. Höhere Stufen sind langsamer: Antworten können das Zeitlimit für WhatsApp-Durchläufe erreichen.",
@@ -2877,8 +3083,8 @@
       "proxy_hint": "Optional: HTTP(S) oder SOCKS5, z. B. Firmen-Proxy.",
       "assistants": "Persönliche Assistenten",
       "assistants_hint": "Von Nutzern mit /newbot im Verwaltungsbot erstellt.",
-      "default_profile": "Vorgeschlagenes Profil",
-      "default_profile_hint": "Slug des Profils, das beim Erstellen zuerst angezeigt wird.",
+      "default_profile": "Vorgeschlagener Agent",
+      "default_profile_hint": "Slug des Agenten, der beim Erstellen zuerst angezeigt wird.",
       "max_bots": "Assistenten pro Nutzer",
       "max_running": "Max. Assistenten im Empfang",
       "max_running_hint": "Sicherheitsgrenze für die gesamte Installation.",
@@ -2913,17 +3119,14 @@
       "rich_hint": "Echte Tabellen, Code und einklappbare Abschnitte im neuen Telegram-Format; sonst HTML.",
       "reasoning": "Begründung anzeigen",
       "reasoning_hint": "Die Überlegungen des Modells in einem einklappbaren Abschnitt (nur bei Rich-Nachrichten).",
-      "allowed_profiles": "Auf Telegram erlaubte Profile",
-      "allowed_profiles_hint": "Nur die markierten Profile können für Telegram-Assistenten gewählt werden; die anderen werden ausgeblendet und abgelehnt. Keines markiert = keines erlaubt, neue Profile müssen hier freigegeben werden.",
-      "allowed_projects": "Auf Telegram erlaubte Projekte",
-      "allowed_projects_hint": "Nur die markierten Projekte können auf Telegram verwendet werden; Assistenten können immer ohne Projekt arbeiten. Keines markiert = keines erlaubt.",
+      "allowed_profiles": "Auf Telegram erlaubte Agenten",
+      "allowed_profiles_hint": "Nur die markierten Agenten können für Telegram-Assistenten gewählt werden; die anderen werden ausgeblendet und abgelehnt. Keiner markiert = keiner erlaubt, neue Agenten müssen hier freigegeben werden.",
       "allowed_count": "{{count}} ausgewählt",
       "select_all": "Alle auswählen",
       "select_none": "Leeren",
-      "no_profiles": "Keine Profile verfügbar.",
-      "no_projects": "Keine Projekte verfügbar (SQL QueryMemory ist aus oder hat keine Projekte).",
-      "none_allowed": "Kein Profil ist erlaubt: Telegram-Assistenten können erst erstellt oder genutzt werden, wenn mindestens eines markiert ist.",
-      "default_not_allowed": "Das vorgeschlagene Profil gehört nicht zu den erlaubten und wird daher beim Erstellen von Assistenten nie angeboten.",
+      "no_profiles": "Keine Agenten verfügbar.",
+      "none_allowed": "Kein Agent ist erlaubt: Telegram-Assistenten können erst erstellt oder genutzt werden, wenn mindestens einer markiert ist.",
+      "default_not_allowed": "Der vorgeschlagene Agent gehört nicht zu den erlaubten und wird daher beim Erstellen von Assistenten nie angeboten.",
       "v_number": "{{key}} muss eine positive ganze Zahl sein.",
       "v_non_negative": "{{key}} muss eine ganze Zahl größer oder gleich 0 sein.",
       "v_proxy": "Der Telegram-Proxy muss mit http://, https:// oder socks5:// beginnen.",
@@ -2954,7 +3157,7 @@
     "load_failed": "Daten nicht verfügbar. Ist das Backend erreichbar?",
     "retry": "Erneut versuchen",
     "refresh": "Aktualisieren",
-    "search": "Nach Name, Eigentümer, Profil oder Projekt suchen",
+    "search": "Nach Name, Eigentümer oder Agent suchen",
     "show_deleted": "Gelöschte anzeigen",
     "empty": "Noch keine Assistenten. Nutzer erstellen sie mit /newbot im Verwaltungsbot.",
     "no_match": "Kein Assistent entspricht der Suche.",
@@ -2971,9 +3174,7 @@
     },
     "listening": "empfangsbereit",
     "owner": "Eigentümer: {{owner}}",
-    "profile": "Profil: {{profile}}",
-    "project": "Projekt: {{project}}",
-    "none": "keins",
+    "profile": "Agent: {{profile}}",
     "last_activity": "zuletzt genutzt {{when}}",
     "never_used": "nie genutzt",
     "pending_owner": "In Telegram an {{owner}} übertragen: mit „Neu zuweisen“ bestätigen.",
@@ -3026,7 +3227,7 @@
       "bot_created": "Assistent erstellt",
       "bot_provisioned": "Assistent eingerichtet",
       "bot_provision_failed": "Einrichtung fehlgeschlagen",
-      "bot_profile_changed": "Profil geändert",
+      "bot_profile_changed": "Agent geändert",
       "bot_project_changed": "Projekt geändert",
       "bot_mode_changed": "Modus geändert",
       "bot_suspended": "Vom Eigentümer pausiert",
@@ -3141,7 +3342,6 @@
     },
     "row": {
       "keys": "API-Schlüssel von {{name}}",
-      "profiles": "Profilzugriff für {{name}}",
       "edit": "{{name}} bearbeiten",
       "delete": "{{name}} löschen",
       "enable": "{{name}} aktivieren",
@@ -3162,9 +3362,6 @@
       "optional": "Optional",
       "display_name": "Name",
       "display_name_placeholder": "Nächtlicher Bericht",
-      "slug": "Kennung",
-      "slug_hint": "Kleinbuchstaben, Ziffern, Punkte, Binde- und Unterstriche (2-61 Zeichen). Kann später nicht geändert werden.",
-      "slug_invalid": "Verwende 2-61 Kleinbuchstaben, Ziffern, „.“, „-“ oder „_“, beginnend mit einem Buchstaben oder einer Ziffer.",
       "description": "Beschreibung",
       "description_placeholder": "Was dieses Konto verwendet und wer dafür verantwortlich ist",
       "description_hint": "Hilft anderen Admins zu verstehen, wofür das Konto da ist.",
@@ -3180,7 +3377,8 @@
       "cancel": "Abbrechen",
       "save": "Speichern",
       "create": "Erstellen",
-      "saving": "Wird gespeichert…"
+      "saving": "Wird gespeichert…",
+      "access_note": "Dienstkonten können alle Chat-Funktionen nutzen und nie das Admin-Panel. Sie haben keine Gruppen und keine Berechtigungen."
     },
     "keys": {
       "title": "API-Schlüssel · {{name}}",
@@ -3230,25 +3428,16 @@
       "conversations_read": "Unterhaltungen lesen",
       "conversations_write": "Unterhaltungen verwalten",
       "files_read": "Dateien lesen",
-      "files_write": "Dateien hochladen"
+      "files_write": "Dateien hochladen",
+      "tools_web": "Websuche und Abruf nutzen",
+      "connections_read": "Datenverbindungen lesen",
+      "connections_call": "Werkzeuge von Datenverbindungen aufrufen",
+      "extensions_read": "Gemeinsame Einstellungen lesen"
     },
     "errors": {
-      "user_exists": "{{identifier}} existiert bereits. Wähle eine andere Kennung.",
       "invalid_scopes": "Eine oder mehrere Berechtigungen sind für dieses Konto nicht erlaubt.",
       "invalid_expiration": "Die Laufzeit muss zwischen 1 und {{days}} Tagen liegen.",
       "api_key_quota_exceeded": "Dieses Konto hat bereits {{max}} aktive Schlüssel."
-    },
-    "profiles": {
-      "title": "Profilzugriff",
-      "body": "Wähle, welche Profile {{name}} verwenden darf.",
-      "hint": "Ohne Auswahl kann das Konto alle Profile verwenden.",
-      "clear": "Auswahl aufheben",
-      "selected": "{{count}} ausgewählt",
-      "all": "Alle Profile",
-      "none": "Es gibt noch keine Profile.",
-      "cancel": "Abbrechen",
-      "save": "Speichern",
-      "saving": "Wird gespeichert…"
     },
     "delete": {
       "title": "Dieses Dienstkonto löschen?",
@@ -3262,8 +3451,6 @@
       "load_failed": "Dienstkonten konnten nicht geladen werden: {{error}}",
       "save_failed": "Speichern fehlgeschlagen: {{error}}",
       "delete_failed": "Löschen fehlgeschlagen: {{error}}",
-      "profiles_load_failed": "Profilzugriff konnte nicht geladen werden: {{error}}",
-      "profiles_saved": "Profilzugriff gespeichert",
       "created": "Dienstkonto erstellt. Erstelle jetzt einen API-Schlüssel.",
       "updated": "Dienstkonto aktualisiert",
       "deleted": "Dienstkonto gelöscht",
@@ -3273,6 +3460,387 @@
       "key_create_failed": "Schlüssel konnte nicht erstellt werden: {{error}}",
       "key_revoked": "Schlüssel „{{name}}“ widerrufen",
       "key_revoke_failed": "Schlüssel konnte nicht widerrufen werden: {{error}}"
+    }
+  },
+  "admin_groups": {
+    "title": "Gruppen",
+    "subtitle": "Jeder Benutzer erhält Berechtigungen über seine Gruppen: für jeden Agenten, jeden Skill, MCP, jedes Tool oder jede Autorisierung erlaubt, verbietet oder ignoriert eine Gruppe es. Zwischen Gruppen gewinnt das Verbot; eine persönliche Berechtigung gilt immer.",
+    "add": "Neue Gruppe",
+    "loading": "Gruppen werden geladen…",
+    "error": "Die Gruppen konnten nicht geladen werden.",
+    "retry": "Erneut versuchen",
+    "search": "Gruppen suchen",
+    "count_one": "{{count}} Gruppe",
+    "count_other": "{{count}} Gruppen",
+    "count_filtered": "{{shown}} von {{total}}",
+    "members_count_one": "{{count}} Mitglied",
+    "members_count_other": "{{count}} Mitglieder",
+    "cols": {
+      "group": "Gruppe",
+      "members": "Mitglieder",
+      "actions": "Aktionen"
+    },
+    "row": {
+      "members": "Mitglieder von {{name}}",
+      "rules": "Zugriffsregeln von {{name}}",
+      "edit": "{{name}} bearbeiten",
+      "delete": "{{name}} löschen"
+    },
+    "empty": {
+      "title": "Keine Gruppen",
+      "body": "Gruppen geben Benutzern ihre Berechtigungen: Ohne eine Gruppe, die etwas erlaubt, kann ein Benutzer nichts verwenden.",
+      "search": "Keine Gruppe entspricht der Suche.",
+      "clear_filters": "Suche löschen"
+    },
+    "form": {
+      "create_title": "Neue Gruppe",
+      "edit_title": "Gruppe bearbeiten",
+      "name": "Name",
+      "name_placeholder": "z. B. Vertriebsteam",
+      "description": "Beschreibung",
+      "cancel": "Abbrechen",
+      "save": "Speichern",
+      "saving": "Wird gespeichert…",
+      "members_can_edit": "Mitglieder dürfen diese Gruppe bearbeiten",
+      "members_can_edit_hint": "Wenn aus, sehen Mitglieder mit der Berechtigung Gruppen die Gruppe, können aber Berechtigungen, Mitglieder und Namen nicht ändern.",
+      "is_default": "Standardgruppe",
+      "is_default_hint": "Neue Benutzer und Personen, die sich zum ersten Mal per SSO anmelden, treten dieser Gruppe bei. Es kann nur eine Standardgruppe geben.",
+      "is_default_replaces": "Beim Speichern ist „{{name}}“ nicht mehr die Standardgruppe."
+    },
+    "members": {
+      "title": "Mitglieder von {{name}}",
+      "body": "Mitglieder erhalten die Berechtigungen der Gruppe. Super-Admins sind nie in Gruppen.",
+      "search": "Benutzer suchen",
+      "service": "Dienstkonto",
+      "empty": "Kein Konto gefunden.",
+      "selected": "{{count}} ausgewählt",
+      "cancel": "Abbrechen",
+      "save": "Mitglieder speichern",
+      "saving": "Wird gespeichert…",
+      "close": "Schließen"
+    },
+    "rules": {
+      "title": "Zugriffsregeln von {{name}}",
+      "cancel": "Abbrechen",
+      "save": "Regeln speichern",
+      "saving": "Wird gespeichert…",
+      "close": "Schließen",
+      "changes_one": "{{count}} ungespeicherte Änderung",
+      "changes_other": "{{count}} ungespeicherte Änderungen",
+      "no_changes": "Keine Änderungen"
+    },
+    "types": {
+      "profile": {
+        "tab": "Agenten",
+        "title": "Agenten"
+      },
+      "skill": {
+        "tab": "Skills",
+        "title": "Skills"
+      },
+      "mcp_server": {
+        "tab": "MCP",
+        "title": "MCP-Server"
+      },
+      "native_tool_group": {
+        "tab": "Native Tools",
+        "title": "Native Tools"
+      },
+      "admin_section": {
+        "tab": "Autorisierungen",
+        "title": "Admin-Panel"
+      },
+      "chat_feature": {
+        "tab": "Autorisierungen",
+        "title": "Chat"
+      }
+    },
+    "access": {
+      "title": "Zugriff von {{name}}",
+      "loading": "Wird geladen…",
+      "load_failed": "Der Zugriff des Benutzers konnte nicht geladen werden.",
+      "groups": "Gruppen",
+      "close": "Schließen",
+      "save": "Speichern",
+      "saving": "Wird gespeichert…",
+      "superadmin": "Super-Admin: voller Zugriff. Gehört keiner Gruppe an und hat keine persönlichen Berechtigungen.",
+      "unsaved": "Ungespeicherte Änderungen",
+      "allowed_by": "Erlaubt durch {{groups}}",
+      "denied_by": "Verboten durch {{groups}}",
+      "service_account": "Dienstkonto: kann alle Chat-Funktionen nutzen, nie das Admin-Panel. Hat keine Gruppen und keine persönlichen Berechtigungen.",
+      "no_groups": "Keine Gruppe: nur die persönlichen Berechtigungen gelten.",
+      "permissions": "Persönliche Berechtigungen",
+      "permissions_hint": "Eine persönliche Berechtigung gilt immer, auch gegen die Gruppen. Mit „Erben“ entscheiden die Gruppen.",
+      "groups_unsaved": "(Gruppen geändert, noch nicht gespeichert)",
+      "groups_none": "Keine Gruppe erlaubt es",
+      "override": "Überschreibt Gruppen",
+      "override_hint": "Die persönliche Berechtigung kehrt die Entscheidung der Gruppen um.",
+      "personal": "Persönlich",
+      "personal_hint": "Persönliche Berechtigung: gilt auch, wenn sich die Gruppen ändern."
+    },
+    "delete": {
+      "title": "Gruppe löschen?",
+      "body": "Die Mitglieder verlieren sofort die Regeln der Gruppe {{name}}.",
+      "confirm_label": "Gib {{name}} zur Bestätigung ein",
+      "cancel": "Abbrechen",
+      "confirm": "Löschen",
+      "deleting": "Wird gelöscht…"
+    },
+    "toast": {
+      "load_failed": "Laden fehlgeschlagen: {{error}}",
+      "save_failed": "Speichern fehlgeschlagen: {{error}}",
+      "delete_failed": "Löschen fehlgeschlagen: {{error}}",
+      "created": "Gruppe erstellt.",
+      "updated": "Gruppe aktualisiert.",
+      "deleted": "Gruppe gelöscht.",
+      "members_saved": "Mitglieder aktualisiert.",
+      "rules_saved": "Regeln aktualisiert."
+    },
+    "state": {
+      "deny": "Verboten",
+      "none": "Keine",
+      "allow": "Erlaubt",
+      "inherit": "Erben"
+    },
+    "editor": {
+      "tabs_aria": "Ressourcentypen",
+      "search": "Suchen",
+      "only_set": "Nur gesetzte",
+      "bulk_aria": "Aktionen für sichtbare Zeilen",
+      "allow_all": "Alle erlauben",
+      "deny_all": "Alle verbieten",
+      "clear": "Zurücksetzen",
+      "shown": "{{shown}} von {{total}}",
+      "empty": "Keine Einträge.",
+      "no_match": "Keine Ergebnisse.",
+      "deny_wins": "Verboten hat Vorrang vor Erlaubt aus jeder anderen Gruppe des Benutzers.",
+      "allowed_count": "{{count}} erlaubt",
+      "denied_count": "{{count}} verboten"
+    },
+    "picker": {
+      "no_groups": "Es gibt keine Gruppen.",
+      "none": "Keine Gruppe",
+      "search": "Gruppen suchen",
+      "no_match": "Keine Gruppe gefunden"
+    },
+    "user_groups": {
+      "title": "Gruppen von {{name}}",
+      "cancel": "Abbrechen",
+      "save": "Speichern",
+      "saving": "Speichern…"
+    },
+    "errors": {
+      "superadmin_no_groups": "Super-Admins können nicht in einer Gruppe sein.",
+      "group_not_found": "Eine der gewählten Gruppen existiert nicht mehr. Lade die Seite neu.",
+      "groups_permission_required": "Für Gruppen und persönliche Berechtigungen ist die Berechtigung Gruppen nötig.",
+      "service_account_no_rules": "Dienstkonten haben keine Gruppen und keine persönlichen Berechtigungen.",
+      "self": "Du kannst deine eigenen Berechtigungen nicht ändern.",
+      "superadmin_target": "Die Berechtigungen eines Super-Admins können nicht geändert werden."
+    },
+    "conflicts": {
+      "subtitle": "Einige Benutzer sind in mehreren Gruppen: Eine erlaubt die Berechtigung, eine andere verbietet sie. Verboten hat immer Vorrang, daher können diese Benutzer sie nicht nutzen. Zur Lösung das Verbot in der verbietenden Gruppe entfernen oder die Benutzer verschieben.",
+      "col_permission": "Berechtigung",
+      "col_allowed": "Erlaubt von",
+      "col_denied": "Verboten von (gilt)",
+      "col_users": "Betroffene Benutzer"
+    },
+    "own_locked": "Deine Gruppe",
+    "own_locked_hint": "Du gehörst zu dieser Gruppe und ihre Mitglieder dürfen sie nicht bearbeiten.",
+    "authz": {
+      "intro": "Gleiche Ressource, zwei Oberflächen: „Admin-Panel“ erlaubt die Verwaltung im Administrationspanel, „Chat“ erlaubt dem Benutzer die Nutzung im Chat.",
+      "common_pages": "Übersicht und Sicherheit sind für alle mit mindestens einer Berechtigung im Admin-Bereich sichtbar.",
+      "col_resource": "Ressource",
+      "col_admin": "Admin-Panel",
+      "col_chat": "Chat",
+      "not_available": "Keine solche Berechtigung",
+      "bulk_aria": "Aktionen für die Spalte {{column}}",
+      "sections": {
+        "agents": "Agenten",
+        "channels": "Kanäle",
+        "users": "Benutzer",
+        "platform": "Plattform",
+        "other": "Sonstiges"
+      },
+      "profiles": {
+        "name": "Agenten",
+        "admin": "Erstellt Agenten und bearbeitet nur die im Tab Agenten erlaubten (plus selbst erstellte).",
+        "chat": "Erstellt und bearbeitet eigene benutzerdefinierte Agenten im Chat."
+      },
+      "skills": {
+        "name": "Skills",
+        "admin": "Erstellt Skills und bearbeitet nur die im Tab Skills erlaubten (plus selbst erstellte)."
+      },
+      "mcp": {
+        "name": "MCP",
+        "admin": "MCP Hub: konfiguriert nur die im Tab MCP erlaubten Server. Server installieren oder entfernen bleibt Super-Admins vorbehalten."
+      },
+      "projects": {
+        "name": "Projekte",
+        "admin": "Seite Projekte: sieht und verwaltet alle Projekte, ihre Mitglieder und Limits.",
+        "chat": "Erstellt Projekte und nimmt an denen teil, zu denen er eingeladen wird."
+      },
+      "schedules": {
+        "name": "Geplante Jobs",
+        "admin": "Seite Geplante Jobs: sieht, erstellt und bearbeitet alle Jobs.",
+        "chat": "Erstellt eigene Jobs und Automatisierungen aus dem Chat."
+      },
+      "whatsapp": {
+        "name": "WhatsApp",
+        "admin": "Seite WhatsApp: Kanalkonfiguration und verknüpfte Nummern.",
+        "chat": "Verknüpft die eigene WhatsApp-Nummer."
+      },
+      "telegram": {
+        "name": "Telegram",
+        "admin": "Seite Telegram: Kanalkonfiguration, Bots und Kontingente.",
+        "chat": "Erstellt und verknüpft eigene Telegram-Bots."
+      },
+      "accounts": {
+        "name": "Konten",
+        "admin": "Tab Konten der Benutzerseite: erstellt, bearbeitet und löscht Benutzer."
+      },
+      "groups": {
+        "name": "Gruppen",
+        "admin": "Tab Gruppen: Gruppen, Mitglieder und Berechtigungen sowie Zuordnung von Benutzern zu Gruppen."
+      },
+      "signin": {
+        "name": "Anmeldung",
+        "admin": "Tab Anmeldung: Anmeldemodus, SSO, 2FA, neue Konten und Migration."
+      },
+      "service_accounts": {
+        "name": "Dienstkonten",
+        "admin": "Seite Dienstkonten und deren API-Schlüssel."
+      },
+      "settings": {
+        "name": "Einstellungen",
+        "admin": "Seite Einstellungen: Modelle, Speicher, Web, Sprache, Sandbox, SMTP, Dateiserver. Gilt für die gesamte Plattform."
+      },
+      "observability": {
+        "name": "Beobachtbarkeit",
+        "admin": "Metriken, Feedback, Diagnose und Systemstatus."
+      },
+      "api_keys": {
+        "name": "API-Schlüssel",
+        "chat": "Persönliche API-Schlüssel in den Chat-Einstellungen erstellen."
+      }
+    },
+    "default_badge": "Standard",
+    "default_hint": "Standardgruppe: neue Konten treten ihr automatisch bei.",
+    "overrides": {
+      "subtitle": "Persönliche Berechtigungen, die die Gruppen des Benutzers umkehren. Die persönliche Berechtigung gilt immer. Zum Entfernen den Benutzer öffnen und «Erben» wählen.",
+      "col_permission": "Berechtigung",
+      "col_user": "Benutzer",
+      "open_user": "Zugriff von {{name}} öffnen"
+    },
+    "review": {
+      "button": "Berechtigungen prüfen",
+      "button_hint": "Konflikte zwischen Gruppen und persönliche Ausnahmen",
+      "all_clear": "Keine Konflikte oder Ausnahmen",
+      "conflicts_count": "{{count}} Konflikte zwischen Gruppen",
+      "overrides_count": "{{count}} persönliche Ausnahmen",
+      "title": "Berechtigungen prüfen",
+      "description": "Wo die Berechtigungen eines Benutzers nicht der einfachen Gruppenregel folgen. Nicht unbedingt Fehler, aber prüfenswert.",
+      "close": "Schließen",
+      "tab_conflicts": "Konflikte zwischen Gruppen",
+      "tab_overrides": "Persönliche Ausnahmen",
+      "none_conflicts": "Keine Konflikte: kein Benutzer hat eine Berechtigung, die eine Gruppe erlaubt und eine andere verbietet.",
+      "none_overrides": "Keine Ausnahmen: keine persönliche Berechtigung kehrt die Gruppen um.",
+      "search": "Nach Berechtigung, Benutzer oder Gruppe suchen",
+      "shown": "{{shown}} von {{total}}",
+      "no_match": "Keine Ergebnisse für diese Suche.",
+      "col_exception": "Ausnahme",
+      "personal_allow": "Persönlich erlaubt",
+      "personal_deny": "Persönlich verboten",
+      "instead_of": "statt"
+    }
+  },
+  "admin_extensions": {
+    "title": "Extensions",
+    "subtitle": "External apps registered in AION Agents. Pair an app with a one-time code: it receives its own service-account key, shown once, with no manual copying.",
+    "register": "Register extension",
+    "loading": "Loading",
+    "enabled": "Enabled",
+    "account": "Service account",
+    "permissions": "Permissions",
+    "no_scopes": "Identity only (no scopes)",
+    "not_paired": "Not paired yet",
+    "visible_to": "Visible to",
+    "paired_at": "Paired",
+    "pending_code": "Pairing code open until {{when}} ({{used}}/{{max}} attempts used).",
+    "close": "Close",
+    "cancel": "Cancel",
+    "copy": "Copy",
+    "copied": "Copied",
+    "status": {
+      "pending": "Pending",
+      "active": "Active",
+      "disabled": "Disabled"
+    },
+    "visibility": {
+      "admins": "Admins only",
+      "all": "All users"
+    },
+    "empty": {
+      "title": "No extensions yet",
+      "body": "Register an app, then generate a pairing code and enter it in the app to connect it."
+    },
+    "actions": {
+      "pair": "Generate pairing code",
+      "rotate": "Rotate key",
+      "revoke": "Revoke key",
+      "edit": "Edit",
+      "delete": "Delete"
+    },
+    "form": {
+      "create": "Register extension",
+      "edit": "Edit extension",
+      "slug": "Identifier",
+      "slug_hint": "Lowercase letters, digits and dashes. Names the service account svc-ext-<identifier>; cannot be changed later.",
+      "name": "Name",
+      "url": "URL",
+      "icon": "Icon (name or emoji)",
+      "scopes_hint": "Permissions of the extension key. Leave all unchecked to grant identity only.",
+      "submit": "Register",
+      "save": "Save"
+    },
+    "confirm": {
+      "rotate": {
+        "title": "Rotate the key of {{name}}?",
+        "body": "A new key is issued and shown once; the current one stops working immediately.",
+        "cta": "Rotate"
+      },
+      "revoke": {
+        "title": "Revoke the key of {{name}}?",
+        "body": "The extension loses access at once and returns to Pending. Generate a new pairing code to reconnect it.",
+        "cta": "Revoke"
+      },
+      "delete": {
+        "title": "Delete {{name}}?",
+        "body": "The extension is removed from the registry and its service account and keys are deleted.",
+        "cta": "Delete"
+      }
+    },
+    "reveal": {
+      "code": {
+        "title": "Pairing code for {{name}}",
+        "body": "Enter this one-time code in the extension. It is shown only now, is valid for a short time and works once."
+      },
+      "key": {
+        "title": "New key for {{name}}",
+        "body": "Store it in the extension now. It is shown only once and cannot be recovered."
+      },
+      "expires": "Expires {{when}}.",
+      "done": "Done"
+    },
+    "toast": {
+      "created": "Extension registered",
+      "updated": "Extension updated",
+      "enabled": "Extension enabled",
+      "disabled": "Extension disabled",
+      "revoked": "Key revoked",
+      "deleted": "Extension deleted"
+    },
+    "errors": {
+      "load_failed": "Could not load extensions."
     }
   }
 }

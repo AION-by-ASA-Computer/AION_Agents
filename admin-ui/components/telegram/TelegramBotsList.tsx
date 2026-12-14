@@ -2,7 +2,7 @@
 
 /**
  * "Assistants" section of the admin Telegram page: every bot created from the manager
- * bot, with owner, profile/project, state and the admin actions (suspend, resume,
+ * bot, with owner, profile, state and the admin actions (suspend, resume,
  * reassign after an ownership transfer, delete). Backed by `/admin/telegram/bots*`.
  */
 
@@ -15,6 +15,7 @@ import { fullWhen, shortWhen, toMs } from "@/lib/datetime";
 import { DeleteDialog } from "@/components/ui/ConfirmDialogs";
 import { SearchField } from "@/components/ui/SearchField";
 import { ghostBtn, outlineBtn } from "@/components/ui/classes";
+import { useCanWrite } from "@/lib/auth/admin-access";
 import { EmptyList, Loading, k, readJson, userLabel, type Notify, type T, type UserRef } from "./shared";
 
 type AdminBot = {
@@ -26,7 +27,6 @@ type AdminBot = {
   status: "provisioning" | "active" | "suspended" | "error" | "deleted";
   last_error: string | null;
   profile_slug: string | null;
-  project_slug: string | null;
   owner: UserRef;
   pending_owner: { tg_user_id: number; linked_user: UserRef | null } | null;
   running: boolean;
@@ -56,6 +56,8 @@ export function TelegramBotsList({ t, notify, rev }: { t: T; notify: Notify; rev
   const [showDeleted, setShowDeleted] = useState(false);
   const [busy, setBusy] = useState<number | null>(null);
   const [deleting, setDeleting] = useState<AdminBot | null>(null);
+  // Suspend / resume / reassign / delete need the "telegram" permission: hidden for read-only users.
+  const canWrite = useCanWrite("telegram");
 
   const load = useCallback(async () => {
     try {
@@ -99,7 +101,7 @@ export function TelegramBotsList({ t, notify, rev }: { t: T; notify: Notify; rev
     if (!bots) return [];
     if (!q) return bots;
     return bots.filter((b) =>
-      [b.username, b.name, b.owner.identifier, b.owner.display_name, b.profile_slug, b.project_slug]
+      [b.username, b.name, b.owner.identifier, b.owner.display_name, b.profile_slug]
         .filter(Boolean)
         .some((v) => String(v).toLowerCase().includes(q)),
     );
@@ -163,8 +165,6 @@ export function TelegramBotsList({ t, notify, rev }: { t: T; notify: Notify; rev
                   {" · "}
                   {t(`${k}.profile`, { profile: b.profile_slug || "—" })}
                   {" · "}
-                  {t(`${k}.project`, { project: b.project_slug || t(`${k}.none`) })}
-                  {" · "}
                   {b.last_activity_at
                     ? t(`${k}.last_activity`, { when: shortWhen(toMs(b.last_activity_at)) })
                     : t(`${k}.never_used`)}
@@ -182,7 +182,7 @@ export function TelegramBotsList({ t, notify, rev }: { t: T; notify: Notify; rev
                   </p>
                 )}
               </div>
-              {b.status !== "deleted" && (
+              {canWrite && b.status !== "deleted" && (
                 <div className="flex flex-wrap gap-2">
                   {/* Reassign only confirms a transfer done on Telegram, and needs the new owner linked to AION. */}
                   {b.pending_owner && (

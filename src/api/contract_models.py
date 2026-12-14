@@ -224,3 +224,7 @@ class ProfileSummary(_Open):
     mcp_servers: List[Any] = Field(default_factory=list)
     native_tool_groups: List[Any] = Field(default_factory=list)
     critical_skills: List[Any] = Field(default_factory=list)
+    # "Modelli LLM" defaults the client applies when the profile is selected:
+    # provider slug and reasoning level (off|min|medium|max); null = system default.
+    llm_provider: Optional[str] = None
+    reasoning_level: Optional[str] = None

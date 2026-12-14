@@ -8,7 +8,7 @@ from ..identity import sanitize_user_id
 from ..session_workspace import normalize_session_id
 from .auth.scopes import Scope
 from .auth_login import ChatAuthIdentity, require_chat_scope
-from .profile_access import enforce_profile_access
+from .profile_access import enforce_auth_profile_access
 from .ownership import claim_conversation_for_write, effective_user_id
 import uuid
 
@@ -57,7 +57,7 @@ async def invoke_agent(
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
 
-    profile_name = await enforce_profile_access(auth.user_row_id, profile_name)
+    profile_name = await enforce_auth_profile_access(auth, profile_name)
 
     if auth.via == "anonymous":
         user_id = sanitize_user_id(f"a2a_{x_aion_origin or 'external'}")

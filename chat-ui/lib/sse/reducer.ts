@@ -1,4 +1,11 @@
-import type { ChartPayload, ChatChunk, TurnSegment, TurnState } from "./types";
+import type {
+  ChartPayload,
+  ChatChunk,
+  SubagentInfo,
+  SubagentStep,
+  TurnSegment,
+  TurnState,
+} from "./types";
 import { feedPlanAwareDisplay, stripPlanBlocksForChatDisplay } from "./planDisplay";
 import {
   generatingTitleForFileTool,
@@ -35,28 +42,53 @@ function segId(prefix: string, n: number): string {
   return `${prefix}_${n}`;
 }
 
-function appendReasoningSegment(segments: TurnSegment[], piece: string): TurnSegment[] {
-  if (!piece) return segments;
-  const last = segments[segments.length - 1];
-  if (last?.kind === "reasoning") {
-    return [
-      ...segments.slice(0, -1),
-      { ...last, content: last.content + piece },
-    ];
-  }
-  return [...segments, { kind: "reasoning", id: segId("reasoning", segments.length), content: piece }];
+/** `{ llmStep }` to spread into a new segment, or nothing before the first step. */
+function stepField(step: number | null | undefined): { llmStep?: number } {
+  return typeof step === "number" ? { llmStep: step } : {};
 }
 
-function appendTextSegment(segments: TurnSegment[], piece: string): TurnSegment[] {
+/**
+ * Append a reasoning piece. Pieces of the same agent step merge into one
+ * segment; a new step (`llm_step`) starts a new one, so the "step N" label of
+ * the full tools view lands on the right block. Mirrors timeline_builder.py.
+ */
+function appendReasoningSegment(
+  segments: TurnSegment[],
+  piece: string,
+  step: number | null = null,
+): TurnSegment[] {
   if (!piece) return segments;
   const last = segments[segments.length - 1];
-  if (last?.kind === "text") {
+  if (last?.kind === "reasoning" && (last.llmStep ?? null) === step) {
     return [
       ...segments.slice(0, -1),
       { ...last, content: last.content + piece },
     ];
   }
-  return [...segments, { kind: "text", id: segId("text", segments.length), content: piece }];
+  return [
+    ...segments,
+    { kind: "reasoning", id: segId("reasoning", segments.length), content: piece, ...stepField(step) },
+  ];
+}
+
+/** Append an answer text piece; same per-step merge rule as reasoning. */
+function appendTextSegment(
+  segments: TurnSegment[],
+  piece: string,
+  step: number | null = null,
+): TurnSegment[] {
+  if (!piece) return segments;
+  const last = segments[segments.length - 1];
+  if (last?.kind === "text" && (last.llmStep ?? null) === step) {
+    return [
+      ...segments.slice(0, -1),
+      { ...last, content: last.content + piece },
+    ];
+  }
+  return [
+    ...segments,
+    { kind: "text", id: segId("text", segments.length), content: piece, ...stepField(step) },
+  ];
 }
 
 const LIVE_STATUS_ID = "live_turn_status";
@@ -144,10 +176,136 @@ function upsertToolSegment(
   const idx = segments.findIndex((s) => s.kind === "tool" && s.id === tool.id);
   if (idx >= 0) {
     const copy = [...segments];
-    copy[idx] = tool;
+    const prev = copy[idx] as Extract<TurnSegment, { kind: "tool" }>;
+    // tool_end/tool_error rebuild the segment from scratch: keep the sub-agent
+    // state gathered from the `subagent_*` events in the meantime, and the
+    // agent step of the call that started the tool.
+    let merged = prev.subagent && !tool.subagent ? { ...tool, subagent: prev.subagent } : tool;
+    if (prev.llmStep !== undefined && merged.llmStep === undefined) {
+      merged = { ...merged, llmStep: prev.llmStep };
+    }
+    copy[idx] = merged;
     return copy;
   }
   return [...segments, tool];
+}
+
+/** Sub-agent event types relayed on the parent stream (see sse_schema.py). */
+const SUBAGENT_EVENT_TYPES = new Set(["subagent_start", "subagent_step", "subagent_end"]);
+
+/**
+ * Add or update the approval card of an MCP form elicitation.
+ * `mcp_elicitation` appends a pending card (once per id); `mcp_elicitation_resolved`
+ * records how it ended, so the buttons disappear even if another tab answered.
+ */
+function applyElicitationEvent(
+  segments: TurnSegment[],
+  ev: Record<string, unknown>,
+): TurnSegment[] {
+  const id = String(ev.id || "");
+  if (!id) return segments;
+  const idx = segments.findIndex((s) => s.kind === "elicitation" && s.id === id);
+  if (String(ev.type) === "mcp_elicitation") {
+    // Keep an existing card, unless it was restored from history (no options)
+    // and the live stream replays it: then the fresh event makes it answerable.
+    const existing = idx >= 0 ? segments[idx] : null;
+    if (existing && (existing.kind !== "elicitation" || existing.options.length > 0)) return segments;
+    const rawOptions = Array.isArray(ev.options) ? ev.options : [];
+    const options = rawOptions
+      .map((o) => o as { value?: unknown; label?: unknown })
+      .filter((o) => typeof o.value === "string")
+      .map((o) => ({ value: String(o.value), label: String(o.label ?? o.value) }));
+    const fresh: TurnSegment = {
+      kind: "elicitation",
+      id,
+        server: String(ev.server || ""),
+        toolName: String(ev.tool_name || ""),
+        title: typeof ev.title === "string" ? ev.title : undefined,
+        message: typeof ev.message === "string" ? ev.message : undefined,
+      options,
+      status: "pending",
+      expiresAt: typeof ev.expires_at === "number" ? ev.expires_at : undefined,
+    };
+    if (idx >= 0) {
+      const copy = [...segments];
+      copy[idx] = fresh;
+      return copy;
+    }
+    return [...segments, fresh];
+  }
+  if (idx < 0) return segments;
+  const seg = segments[idx];
+  if (seg.kind !== "elicitation") return segments;
+  const status = String(ev.status || "");
+  const copy = [...segments];
+  copy[idx] = {
+    ...seg,
+    status: status === "answered" || status === "declined" ? status : "expired",
+    choice: typeof ev.choice === "string" ? ev.choice : null,
+    choiceLabel: typeof ev.choice_label === "string" ? ev.choice_label : null,
+  };
+  return copy;
+}
+
+/** Same cap as SUBAGENT_MAX_STEPS in src/runtime/timeline_builder.py. */
+const SUBAGENT_MAX_STEPS = 40;
+
+/**
+ * Merge one `subagent_*` event into the `delegate_to_agent` tool segment whose
+ * id is the event's `parent_tool_call_id`. Events for an unknown segment are
+ * dropped: the tool_start that creates it is always emitted first.
+ */
+function applySubagentEvent(
+  segments: TurnSegment[],
+  ev: Record<string, unknown>,
+): TurnSegment[] {
+  const parentId = typeof ev.parent_tool_call_id === "string" ? ev.parent_tool_call_id : "";
+  const idx = segments.findIndex((s) => s.kind === "tool" && s.id === parentId);
+  if (!parentId || idx < 0) return segments;
+  const seg = segments[idx] as Extract<TurnSegment, { kind: "tool" }>;
+  const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
+  const cur: SubagentInfo = seg.subagent
+    ? { ...seg.subagent, steps: [...seg.subagent.steps] }
+    : { status: "running", steps: [], stepCount: 0 };
+  cur.runId = str(ev.run_id) ?? cur.runId;
+  cur.conversationId = str(ev.child_conversation_id) ?? cur.conversationId;
+  cur.profile = str(ev.profile) ?? cur.profile;
+
+  const et = String(ev.type);
+  if (et === "subagent_start") {
+    cur.profileName = str(ev.profile_name) ?? cur.profileName;
+    cur.task = str(ev.task) ?? cur.task;
+    cur.status = "running";
+  } else if (et === "subagent_step") {
+    const raw = (ev.step || {}) as Record<string, unknown>;
+    const step: SubagentStep = {
+      id: String(raw.id || `step_${cur.stepCount}`),
+      name: String(raw.name || "tool"),
+      status: raw.status === "error" ? "error" : raw.status === "done" ? "done" : "running",
+    };
+    const at = cur.steps.findIndex((s) => s.id === step.id);
+    if (at >= 0) {
+      cur.steps[at] = step;
+    } else {
+      cur.steps.push(step);
+      cur.stepCount += 1;
+      if (cur.steps.length > SUBAGENT_MAX_STEPS) cur.steps.shift();
+    }
+  } else if (et === "subagent_end") {
+    const status = String(ev.status || "done");
+    cur.status = (
+      ["done", "error", "cancelled", "timeout", "denied"].includes(status) ? status : "done"
+    ) as SubagentInfo["status"];
+    if (typeof ev.steps === "number") cur.stepCount = Math.max(cur.stepCount, ev.steps);
+    cur.error = typeof ev.error === "string" ? ev.error : null;
+    cur.resultPreview = typeof ev.result_preview === "string" ? ev.result_preview : null;
+    cur.files = Array.isArray(ev.files) ? ev.files.map(String) : [];
+    // Child tools still marked running when the run ended never will finish.
+    cur.steps = cur.steps.map((s) => (s.status === "running" ? { ...s, status: "done" } : s));
+  }
+  const copy = [...segments];
+  copy[idx] = { ...seg, subagent: cur };
+  return copy;
 }
 
 function applyStreamError(
@@ -224,6 +382,13 @@ export function reduceChunk(prev: TurnState, chunk: ChatChunk): TurnState {
     return next;
   }
 
+  if (cType === "llm_step") {
+    // New agent step: what follows (reasoning, text, tools) belongs to it.
+    const step = Number((chunk as { step?: unknown }).step);
+    if (Number.isFinite(step) && step > 0) next.llmStep = step;
+    return next;
+  }
+
   if (cType === "token") {
     const piece = coerceTokenPiece(chunk.content);
     next.assistantContent += piece;
@@ -244,10 +409,10 @@ export function reduceChunk(prev: TurnState, chunk: ChatChunk): TurnState {
         next.segments = removeGeneratingSegment(next.segments, LIVE_GENERATING_PLAN_ID);
       }
       if (filtered.display) {
-        next.segments = appendTextSegment(next.segments, filtered.display);
+        next.segments = appendTextSegment(next.segments, filtered.display, next.llmStep);
       }
     } else {
-      next.segments = appendTextSegment(next.segments, piece);
+      next.segments = appendTextSegment(next.segments, piece, next.llmStep);
     }
     return next;
   }
@@ -256,7 +421,7 @@ export function reduceChunk(prev: TurnState, chunk: ChatChunk): TurnState {
     const piece = coerceReasoningPiece(chunk.reasoning);
     next.reasoningCollapsed = false;
     next.reasoning += piece;
-    next.segments = appendReasoningSegment(next.segments, piece);
+    next.segments = appendReasoningSegment(next.segments, piece, next.llmStep);
     return next;
   }
 
@@ -288,6 +453,16 @@ export function reduceChunk(prev: TurnState, chunk: ChatChunk): TurnState {
           },
         ];
       }
+      return next;
+    }
+
+    if (SUBAGENT_EVENT_TYPES.has(et)) {
+      next.segments = applySubagentEvent(next.segments, ev);
+      return next;
+    }
+
+    if (et === "mcp_elicitation" || et === "mcp_elicitation_resolved") {
+      next.segments = applyElicitationEvent(next.segments, ev);
       return next;
     }
 
@@ -337,6 +512,7 @@ export function reduceChunk(prev: TurnState, chunk: ChatChunk): TurnState {
         input: ev.input,
         status: "running",
         masked: ev.masked,
+        ...stepField(next.llmStep),
       };
       next.segments = upsertToolSegment(next.segments, toolSeg);
       next.toolSteps[id] = { id, name, input: ev.input, status: "running", masked: ev.masked } as any;
@@ -650,7 +826,7 @@ export function reduceChunk(prev: TurnState, chunk: ChatChunk): TurnState {
       const visible = PLAN_TEXT_PARSER_ENABLED
         ? stripPlanBlocksForChatDisplay(text)
         : text;
-      if (visible) next.segments = appendTextSegment(next.segments, visible);
+      if (visible) next.segments = appendTextSegment(next.segments, visible, next.llmStep);
     }
     return next;
   }
@@ -800,6 +976,11 @@ export function segmentsForPersist(segments: TurnSegment[]): TurnSegment[] {
         return {
           ...seg,
           status: seg.status === "running" ? "done" : seg.status,
+          // A sub-agent still running when the turn is persisted was cut off
+          // (stop/abort): never store a card that spins forever on reload.
+          ...(seg.subagent?.status === "running"
+            ? { subagent: { ...seg.subagent, status: "cancelled" as const } }
+            : {}),
         };
       }
       // Chart segments keep their payload here: these segments also feed the

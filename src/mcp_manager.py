@@ -30,6 +30,18 @@ from src.observability import metrics
 logger = logging.getLogger(__name__)
 
 
+# Strong references to fire-and-forget tasks: asyncio keeps only weak ones,
+# so an unreferenced task may be garbage-collected before it finishes.
+_BACKGROUND_TASKS: "set[asyncio.Task[Any]]" = set()
+
+
+def _spawn_background(coro: Any) -> None:
+    """Run ``coro`` as a background task of the running loop (kept referenced)."""
+    task = asyncio.ensure_future(coro)
+    _BACKGROUND_TASKS.add(task)
+    task.add_done_callback(_BACKGROUND_TASKS.discard)
+
+
 def _repo_root() -> Path:
     """Root del repository (indipendente da ``os.getcwd()``)."""
     return Path(__file__).resolve().parent.parent
@@ -88,7 +100,6 @@ _DEFAULT_SESSION_SCOPED_SERVERS = frozenset(
         "stt",  # registry slug (folder: stt_mcp/); writes derived/audio/ in the session
         "skills_hub",
         "query_memory",
-        "aion_subagents",
         "smb_files",  # session workspace copy/upload + per-user Windows credentials
     }
 )
@@ -296,6 +307,67 @@ def _is_remote_bridge(config: Dict[str, Any]) -> bool:
     if (config.get("type") or "").lower() == "remote-bridge":
         return True
     return any(is_mcp_remote_proxy_arg(a) for a in config.get("args") or [])
+
+
+def _build_native_http_session(
+    server_name: str,
+    config: Dict[str, Any],
+    env: Dict[str, Any],
+    *,
+    user_id: str,
+    tenant_id: str,
+    chat_session_id: str,
+):
+    """Create the direct HTTP session used instead of the ``mcp-remote`` bridge.
+
+    Used for catalog connectors flagged ``transport: native_http`` (see
+    ``src/mcp_native_http.py``). Headers come from the same ``--header`` args
+    and ``env`` placeholders as the bridge entry, so install/config are shared.
+    The OAuth token is re-resolved on every request: ``resolve_mcp_env_for_user``
+    refreshes it when expired, which a long-lived bridge process could not do.
+    """
+    from .mcp_native_http import (
+        NativeHttpMcpSession,
+        expand_header_templates,
+        header_templates_from_config,
+        remote_url_from_config,
+    )
+    from .runtime.elicitation_wait_registry import make_chat_elicitation_handler
+
+    templates = header_templates_from_config(config)
+    spawn_env = dict(env)
+
+    async def _headers(force_refresh: bool) -> Dict[str, str]:
+        # ``force_refresh`` (after a 401) needs nothing extra: the lookup below
+        # already returns a refreshed token when the stored one has expired.
+        current = spawn_env
+        if config.get("env"):
+            try:
+                from .runtime.credential_store import resolve_mcp_env_for_user
+
+                fresh = await resolve_mcp_env_for_user(
+                    config.get("env"),
+                    user_id=sanitize_user_id(user_id),
+                    tenant_id=tenant_id,
+                    server_slug=server_name,
+                )
+                current = {**spawn_env, **{k: v for k, v in fresh.items() if v}}
+            except Exception as exc:
+                logger.warning(
+                    "native_http '%s': credential refresh failed (%s), using spawn env",
+                    server_name,
+                    exc,
+                )
+        return expand_header_templates(templates, current)
+
+    return NativeHttpMcpSession(
+        server_name=server_name,
+        url=remote_url_from_config(config),
+        header_provider=_headers,
+        elicitation_handler=make_chat_elicitation_handler(
+            session_id=chat_session_id, user_id=user_id
+        ),
+    )
 
 
 def _server_needs_user_credentials(config: Optional[Dict[str, Any]]) -> bool:
@@ -590,6 +662,12 @@ class MCPStdioWorker:
                 )
             lookup_sid = self._chat_session_id or BOOTSTRAP_SESSION_ID
             env["AION_CHAT_SESSION_ID"] = self._chat_session_id or ""
+            # Where this session lives (classic or project chat) and, for
+            # project chats, the read-only project context (PLAN_projects.md §5).
+            if self._chat_session_id:
+                from src.projects.sessions import session_process_env
+
+                env.update(session_process_env(self._chat_session_id))
             if self._pool_user_id:
                 uid = self._pool_user_id
                 tid = self._pool_tenant_id or "default"
@@ -648,6 +726,14 @@ class MCPStdioWorker:
             auth_missing = _remote_bridge_auth_missing(self.server_name, config, env)
             if auth_missing:
                 self._abort_spawn(RuntimeError(auth_missing))
+                return
+
+            # Public remote servers that need user approvals (Gmail, ...): talk
+            # HTTP directly instead of spawning the mcp-remote Node bridge.
+            from .mcp_native_http import uses_native_http
+
+            if uses_native_http(self.server_name, config):
+                await self._run_native_http(config, env, uid=uid, tid=tid)
                 return
 
             if (
@@ -768,6 +854,17 @@ class MCPStdioWorker:
                                 res = await session.list_tools()
                                 if not fut.cancelled():
                                     fut.set_result(res)
+                            elif kind == "list_resources":
+                                # Data bridge (#201): resource discovery. Not used by
+                                # the agent path, which only exposes tools.
+                                res = await session.list_resources()
+                                if not fut.cancelled():
+                                    fut.set_result(res)
+                            elif kind == "read_resource":
+                                # Data bridge (#201): read one resource by URI.
+                                res = await session.read_resource(payload["uri"])
+                                if not fut.cancelled():
+                                    fut.set_result(res)
                             elif kind == "call_tool":
                                 from .runtime.pg_query_guard import (
                                     postgres_query_timeout_sec,
@@ -852,6 +949,77 @@ class MCPStdioWorker:
             if not self._ready.is_set():
                 self._ready.set()
 
+    async def _run_native_http(
+        self, config: Dict[str, Any], env: Dict[str, Any], *, uid: str, tid: str
+    ) -> None:
+        """Serve the worker queue with a stateless HTTP session (no subprocess).
+
+        Unlike the stdio loop, operations run concurrently: the protocol keeps
+        no connection state, and one call may wait minutes for the user to
+        answer an approval card; it must not block other sessions of the same
+        user pool. Called from ``_run``; its ``finally`` releases the metrics.
+        """
+        session = _build_native_http_session(
+            self.server_name,
+            config,
+            env,
+            user_id=uid,
+            tenant_id=tid,
+            chat_session_id=self._chat_session_id or "",
+        )
+        await session.initialize()
+        self._init_error = None
+        self._ready.set()
+        await self._manager._increment_active_server(self.server_name)
+        self._is_active = True
+        logger.info("✅ MCP '%s' pronto (HTTP diretto, elicitation)", self.server_name)
+
+        from .runtime.elicitation_wait_registry import make_chat_elicitation_handler
+
+        async def _serve(kind: str, fut: "asyncio.Future", payload: Any) -> None:
+            try:
+                if kind == "list_tools":
+                    res = await session.list_tools()
+                elif kind == "list_resources":
+                    res = await session.list_resources()
+                elif kind == "read_resource":
+                    res = await session.read_resource(payload["uri"])
+                elif kind == "call_tool":
+                    # A user pool serves several chats: ask approvals in the
+                    # chat that made this call, not the one that started it.
+                    sid = (
+                        payload.get("chat_session_id") or self._chat_session_id or ""
+                    ).strip()
+                    res = await session.call_tool(
+                        payload.get("name") or "",
+                        sanitize_mcp_tool_arguments(payload.get("arguments") or {}),
+                        elicitation_handler=make_chat_elicitation_handler(
+                            session_id=sid, user_id=uid
+                        ),
+                    )
+                else:
+                    raise ValueError(f"unsupported MCP operation '{kind}'")
+                if not fut.done():
+                    fut.set_result(res)
+                self.last_access = asyncio.get_event_loop().time()
+            except Exception as exc:
+                if not fut.done():
+                    fut.set_exception(exc)
+
+        running: set = set()
+        try:
+            while True:
+                op = await self._queue.get()
+                if op is None:
+                    break
+                kind, fut, payload = op
+                task = asyncio.create_task(_serve(kind, fut, payload))
+                running.add(task)
+                task.add_done_callback(running.discard)
+        finally:
+            for task in list(running):
+                task.cancel()
+
     async def list_tools(self):
         await self.start()
         if self._init_error is not None:
@@ -862,6 +1030,26 @@ class MCPStdioWorker:
         fut = loop.create_future()
         await self._queue.put(("list_tools", fut, None))
         return await fut
+
+    async def _queue_op(self, kind: str, payload: Any):
+        """Enqueue a generic operation on the worker's session and await it."""
+        await self.start()
+        if self._init_error is not None:
+            raise self._init_error
+        if self._task is None or self._task.done():
+            raise RuntimeError(f"MCP server '{self.server_name}' unavailable")
+        loop = asyncio.get_running_loop()
+        fut = loop.create_future()
+        await self._queue.put((kind, fut, payload))
+        return await fut
+
+    async def list_resources(self):
+        """List the MCP resources exposed by the server (data bridge, #201)."""
+        return await self._queue_op("list_resources", None)
+
+    async def read_resource(self, uri: str):
+        """Read one MCP resource by URI (data bridge, #201)."""
+        return await self._queue_op("read_resource", {"uri": uri})
 
     async def call_tool(
         self,
@@ -1741,7 +1929,11 @@ class MCPManager:
     async def _pre_materialize_office_skills(
         self, chat_session_id: str, profile_slug: str
     ) -> None:
-        """Copy office skill scripts into the session before the first docx exec."""
+        """Copy office skill scripts into the session before the first docx exec.
+
+        Started in the background by ``warm_session`` (it does not delay the
+        first turn). Errors are logged, never raised.
+        """
         try:
             from .agent_profile import profile_manager
             from .tools.skill_materialize import (
@@ -1749,9 +1941,10 @@ class MCPManager:
                 materialize_skill_scripts,
             )
 
-            # Eseguiamo il caricamento dei profili in un thread per non bloccare l'event loop.
+            # Profile read in a thread (YAML I/O off the event loop); a reload
+            # only when the files changed: the agent build has just loaded them.
             def load_profile():
-                profile_manager.load_all()
+                profile_manager.load_all_if_stale()
                 return profile_manager.get_profile(profile_slug)
 
             profile = await asyncio.to_thread(load_profile)
@@ -1993,7 +2186,16 @@ class MCPManager:
                 chat_session_id[:8] + "...",
                 stdio_names,
             )
-        await self._pre_materialize_office_skills(chat_session_id, profile_slug)
+        # Office skill scripts (docx / pdf / xlsx / pptx, ~120 files) are copied
+        # in the background: on Docker Desktop bind mounts the copy took ~10 s
+        # and blocked the first turn of every new chat, while the agent needs
+        # them only when it runs a script, several LLM steps later. The copy is
+        # idempotent and `skill_view` / `sandbox_materialize_skill_scripts`
+        # materialize on demand anyway, so a turn that is faster than the copy
+        # still finds the scripts.
+        _spawn_background(
+            self._pre_materialize_office_skills(chat_session_id, profile_slug)
+        )
         # TODO(multi-worker): warm MCP pool / agent cache in Redis to avoid thundering herd across workers.
 
     async def restart_worker(self, chat_session_id: str, server_name: str) -> None:
@@ -2163,7 +2365,17 @@ class MCPManager:
         w = await self._get_worker(chat_session_id, server_name)
         return await w.list_tools()
 
-    async def release_session(self, chat_session_id: str) -> None:
+    async def release_session(
+        self, chat_session_id: str, *, forget_context: bool = False
+    ) -> None:
+        """Shut down the pooled stdio workers (and sandbox containers) of a chat.
+
+        ``forget_context=True`` also drops the session context (profile/user/
+        tenant) set by ``warm_session``: used when the conversation is deleted
+        for good, so nothing keyed by its id stays in memory.
+        """
+        if forget_context:
+            self._session_ctx.pop(chat_session_id, None)
         async with self._pool_lock:
             to_del = [
                 k
@@ -2209,6 +2421,12 @@ class MCPManager:
                     return await w.call_tool(
                         name, arguments or {}, chat_session_id=chat_session_id
                     )
+
+                async def list_resources(self_inner):
+                    return await w.list_resources()
+
+                async def read_resource(self_inner, uri):
+                    return await w.read_resource(str(uri))
 
             yield _SessionProxy()
             return
@@ -2335,6 +2553,10 @@ class MCPManager:
                 )
             if chat_session_id:
                 env["AION_CHAT_SESSION_ID"] = chat_session_id
+                # Session folder and project context (PLAN_projects.md §5).
+                from src.projects.sessions import session_process_env
+
+                env.update(session_process_env(chat_session_id))
             ctx = self._session_ctx.get(chat_session_id or "")
             if not ctx and _server_needs_user_credentials(config):
                 raise _missing_user_context_error(name)
@@ -2382,6 +2604,27 @@ class MCPManager:
             server_params = StdioServerParameters(
                 command=command, args=args, env=env, cwd=spawn_cwd
             )
+            from .mcp_native_http import uses_native_http
+
+            if uses_native_http(name, config):
+                # Ephemeral direct HTTP session (pool disabled): same behaviour
+                # as the pooled worker, see MCPStdioWorker._run_native_http.
+                native = _build_native_http_session(
+                    name,
+                    config,
+                    env,
+                    user_id=uid,
+                    tenant_id=tid,
+                    chat_session_id=chat_session_id or "",
+                )
+                await native.initialize()
+                await self._increment_active_server(name)
+                try:
+                    yield native
+                finally:
+                    await self._decrement_active_server(name)
+                return
+            server_params = StdioServerParameters(command=command, args=args, env=env)
             init_timeout = float(os.getenv("AION_MCP_INIT_TIMEOUT", "60"))
             is_active = False
             try:
@@ -2443,19 +2686,6 @@ class SerializableMCPTool:
             # that don't expect it as a tool parameter.
             prepared = dict(kwargs)
             prepared.pop("_trace_context", None)
-            if self.server_name in ("memory", "query_memory"):
-                from .runtime.sql_query_project_scope import (
-                    apply_sql_query_project_scope,
-                    block_project_list_tool,
-                )
-
-                blocked = block_project_list_tool(self.tool_name, self.chat_session_id)
-                if blocked:
-                    raise RuntimeError(blocked)
-                prepared = apply_sql_query_project_scope(
-                    self.tool_name, prepared, session_id=self.chat_session_id
-                )
-
             use_pool = getattr(sys.modules[__name__], "_USE_POOL", False)
             clean = sanitize_mcp_tool_arguments(prepared)
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AudioLines, Boxes, Brain, Cpu, Globe, Loader2, Mail, Network, RotateCcw, Save, ScanLine, Server, ShieldCheck, Timer } from "lucide-react";
+import { AudioLines, Boxes, Brain, Cpu, Globe, Loader2, Mail, Network, Palette, RotateCcw, Save, ScanLine, Server, ShieldCheck, Timer } from "lucide-react";
 import { apiFetch } from "@/lib/api/headers";
 import { apiBase } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -21,7 +21,10 @@ import { SmtpSection } from "@/components/settings/SmtpSection";
 import { NetworkSection } from "@/components/settings/NetworkSection";
 import { McpSection, MCP_INT_KEYS } from "@/components/settings/McpSection";
 import { SmbSection } from "@/components/settings/SmbSection";
+import { BrandingSection } from "@/components/settings/BrandingSection";
 import { K, type Notify, type SectionCtx, type Settings } from "@/components/settings/types";
+import { SettingsReadOnly } from "@/components/settings/ui";
+import { useCanWrite } from "@/lib/auth/admin-access";
 
 const k = K;
 
@@ -37,11 +40,12 @@ const SECTIONS = [
   { id: "retention", icon: Timer },
   { id: "smtp", icon: Mail },
   { id: "smb", icon: Server },
+  { id: "branding", icon: Palette },
 ] as const;
 type SectionId = (typeof SECTIONS)[number]["id"];
 
 // Models, Sandbox, Network and SMTP persist on their own; the rest saves through the page bar.
-const SELF_SAVING: SectionId[] = ["models", "sandbox", "network", "smtp", "smb"];
+const SELF_SAVING: SectionId[] = ["models", "sandbox", "network", "smtp", "smb", "branding"];
 
 const isSection = (v: string): v is SectionId => SECTIONS.some((s) => s.id === v);
 const positive = (v: string | undefined) => {
@@ -52,6 +56,9 @@ const positive = (v: string | undefined) => {
 
 export default function SettingsPage() {
   const t = useT();
+  // Read-only admins ("settings" area at read level) see every value but inputs are locked
+  // (via <SettingsReadOnly>), and save / add / delete / test controls are hidden.
+  const canWrite = useCanWrite("settings");
   const [settings, setSettings] = useState<Settings>({});
   const [baseline, setBaseline] = useState<{ settings: Settings; ocrMode: OcrMode; sttMode: SttMode } | null>(null);
   const [ocrMode, setOcrMode] = useState<OcrMode>("local");
@@ -197,7 +204,7 @@ export default function SettingsPage() {
   };
 
   // Ctrl/Cmd+S saves the page instead of the browser's "save page".
-  const canSave = dirty && !saving && !restarting;
+  const canSave = canWrite && dirty && !saving && !restarting;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "s") {
@@ -274,6 +281,7 @@ export default function SettingsPage() {
           </ul>
         </nav>
 
+        <SettingsReadOnly readOnly={!canWrite}>
         <div className="min-w-0">
           {/* All sections stay mounted so connection tests and drafts survive switching tabs. */}
           <div hidden={active !== "models"}><ModelsSection t={t} notify={notify} /></div>
@@ -287,10 +295,12 @@ export default function SettingsPage() {
           <div hidden={active !== "retention"}><RetentionSection {...ctx} /></div>
           <div hidden={active !== "smtp"}><SmtpSection t={t} notify={notify} /></div>
           <div hidden={active !== "smb"}><SmbSection t={t} notify={notify} /></div>
+          <div hidden={active !== "branding"}><BrandingSection t={t} notify={notify} /></div>
         </div>
+        </SettingsReadOnly>
       </div>
 
-      {usesBar && dirty && (
+      {canWrite && usesBar && dirty && (
         <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-background/95 px-4 py-3 lg:left-[var(--sidebar-width,0px)]">
           <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-end gap-3">
             <span className="mr-auto text-sm text-muted-foreground" role="status">{t(`${k}.page.unsaved`)}</span>

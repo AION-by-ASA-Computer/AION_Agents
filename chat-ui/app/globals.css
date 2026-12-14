@@ -3,6 +3,16 @@
 
 @variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
+/*
+ * End stop of the brand CTA gradients (`from-rose-500 to-brand-end`).
+ * Defaults to AION red; tenant branding overrides it (lib/branding/colors.ts).
+ * Not `inline`, so utilities read the variable at runtime.
+ */
+@theme {
+  --color-brand-end: var(--color-red-600);
+  --color-brand-end-hover: var(--color-red-700);
+}
+
 @theme inline {
   --radius-lg: var(--radius);
 
@@ -141,6 +151,71 @@
   }
   .prose-chat :where(tbody tr):not(:where([class~="not-prose"])) {
     @apply transition-colors hover:bg-primary/5;
+  }
+
+  /*
+   * Markdown documents (project SOUL.md: editor preview and "Istruzioni" tab,
+   * components/projects/SoulMarkdown.tsx), on top of .prose-chat: heading
+   * scale, list markers, quotes, rules and code blocks, which chat messages get
+   * from their own ReactMarkdown components. Single line breaks stay as typed.
+   */
+  .prose-doc {
+    line-height: 1.7;
+  }
+  .prose-doc p {
+    @apply mb-3;
+    white-space: pre-line;
+  }
+  .prose-doc h1 {
+    @apply mt-7 mb-3 text-[1.5em] font-semibold leading-tight tracking-tight;
+  }
+  .prose-doc h2 {
+    @apply mt-6 mb-2 text-[1.25em] font-semibold leading-snug tracking-tight;
+  }
+  .prose-doc h3 {
+    @apply mt-5 mb-2 text-[1.08em] font-semibold;
+  }
+  .prose-doc h4,
+  .prose-doc h5,
+  .prose-doc h6 {
+    @apply mt-4 mb-1.5 font-semibold;
+  }
+  .prose-doc > :first-child {
+    @apply mt-0;
+  }
+  .prose-doc ul {
+    @apply my-3 ml-0 list-disc pl-5;
+  }
+  .prose-doc ol {
+    @apply my-3 ml-0 list-decimal pl-5;
+  }
+  .prose-doc li {
+    @apply mb-1.5 pl-1;
+  }
+  .prose-doc li::marker {
+    color: hsl(var(--muted-foreground));
+  }
+  .prose-doc li > ul,
+  .prose-doc li > ol {
+    @apply my-1.5;
+  }
+  .prose-doc li > p {
+    @apply mb-1.5;
+  }
+  .prose-doc blockquote {
+    @apply my-4 border-l-2 border-border pl-4 text-muted-foreground;
+  }
+  .prose-doc hr {
+    @apply my-6 border-border;
+  }
+  .prose-doc pre {
+    @apply my-4 overflow-x-auto rounded-xl bg-muted/60 p-4 text-[0.88em] ring-1 ring-border/50;
+  }
+  .prose-doc strong {
+    @apply font-semibold text-foreground;
+  }
+  .prose-doc input[type="checkbox"] {
+    @apply mr-1.5 align-middle;
   }
 
   /*
@@ -356,6 +431,207 @@ html[data-theme="light"] .agent-shimmer-text {
 @media (prefers-reduced-motion: no-preference) {
   .side-thread-pop {
     animation: side-thread-pop 160ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+}
+
+/*
+ * Conversation branch just created by editing a message (sidebar row,
+ * ThreadSidebar `ConversationRowInner`): the row unfolds downward out of its
+ * parent chat while the corner arrow draws its stroke, then the arrowhead.
+ * Played once, only for a branch created seconds ago. Reduced motion: none.
+ */
+@keyframes chat-branch-in {
+  from {
+    opacity: 0.001;
+    clip-path: inset(0 0 100% 0 round 12px);
+    transform: translateY(-6px);
+  }
+  to {
+    clip-path: inset(0 0 0 0 round 12px);
+  }
+}
+@keyframes chat-branch-stroke {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .chat-branch-in {
+    /* backwards, not both: a clip-path left on the row would cut its "⋯" menu. */
+    animation: chat-branch-in 520ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  }
+  /* lucide CornerDownRight: path 1 = arrowhead, path 2 = the corner line. */
+  .chat-branch-arrow path {
+    stroke-dasharray: 28;
+    stroke-dashoffset: 28;
+  }
+  .chat-branch-arrow path:nth-of-type(2) {
+    animation: chat-branch-stroke 420ms cubic-bezier(0.65, 0, 0.35, 1) 120ms forwards;
+  }
+  .chat-branch-arrow path:nth-of-type(1) {
+    animation: chat-branch-stroke 260ms cubic-bezier(0.16, 1, 0.3, 1) 480ms forwards;
+  }
+}
+
+/*
+ * Sub-agent card (components/chat/SubagentCard.tsx).
+ * `.subagent-orbit`: thin brand arc circling the avatar while the delegated run
+ * is live — the card's only running cue. Under reduced motion it stays as a
+ * static partial ring so the "live" state is still distinguishable.
+ * `.subagent-reveal`: short settle-in for the details panel and the brief.
+ */
+.subagent-orbit {
+  border: 1.5px solid transparent;
+  border-top-color: hsl(var(--primary) / 0.85);
+  border-right-color: hsl(var(--primary) / 0.25);
+}
+@keyframes subagent-orbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes subagent-reveal {
+  from {
+    opacity: 0.001;
+    transform: translateY(-3px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .subagent-orbit {
+    animation: subagent-orbit 1.4s linear infinite;
+  }
+  .subagent-reveal {
+    animation: subagent-reveal 200ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+}
+
+/*
+ * Sidebar chat row while its chat processes a turn (ConversationRow in
+ * components/layout/ThreadSidebar.tsx, state from lib/stream-activity.ts).
+ * `.chat-live-dot`: 6px brand dot with a halo that breathes outwards, the
+ * row's "working" signal. `.chat-row-sweep`: a faint band of brand light that
+ * crosses the row, then rests, so a long turn reads as alive without
+ * flickering. Both use --primary, so they follow the theme and the tenant
+ * brand colour. Reduced motion: no sweep, the dot stays as a static beacon.
+ */
+.chat-live-dot {
+  position: relative;
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: hsl(var(--primary));
+}
+.chat-live-dot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: hsl(var(--primary) / 0.45);
+  opacity: 0;
+}
+.chat-row-sweep::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    100deg,
+    transparent 25%,
+    hsl(var(--primary) / var(--chat-sweep-alpha, 0.14)) 50%,
+    transparent 75%
+  );
+  transform: translateX(-100%);
+}
+html[data-theme="light"] .chat-row-sweep::after {
+  --chat-sweep-alpha: 0.09;
+}
+@keyframes chat-live-halo {
+  0% {
+    transform: scale(1);
+    opacity: 0.9;
+  }
+  70%,
+  100% {
+    transform: scale(2.6);
+    opacity: 0;
+  }
+}
+@keyframes chat-row-sweep {
+  0% {
+    transform: translateX(-100%);
+  }
+  /* Cross in ~1.8s, then rest off-row for the remaining ~1s. */
+  65%,
+  100% {
+    transform: translateX(100%);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .chat-live-dot::after {
+    animation: chat-live-halo 1.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  }
+  .chat-row-sweep::after {
+    animation: chat-row-sweep 2.8s cubic-bezier(0.45, 0, 0.25, 1) infinite;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-row-sweep {
+    display: none;
+  }
+}
+
+/*
+ * Project page -> new chat hand-off (ChatWorkspace launcher mode): the sent
+ * text drops out of the composer as a user bubble (`launch-drop` inside a
+ * `launch-reveal` row that opens without a jump), then the new chat shows it
+ * at its place (`pending-turn-in`) with a status line (`launch-status`) until
+ * the real turn starts. Reduced motion keeps only the fades.
+ */
+@keyframes launch-reveal {
+  from {
+    grid-template-rows: 0fr;
+  }
+}
+@keyframes launch-drop {
+  from {
+    opacity: 0.001;
+    transform: translateY(-36px) scale(0.98);
+  }
+}
+@keyframes pending-turn-in {
+  from {
+    opacity: 0.001;
+    transform: translateY(-14px);
+  }
+}
+@keyframes launch-fade {
+  from {
+    opacity: 0.001;
+  }
+}
+.launch-reveal {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .launch-reveal {
+    animation: launch-reveal 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  .launch-drop {
+    animation: launch-drop 560ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  .pending-turn-in {
+    animation: pending-turn-in 380ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  .launch-status {
+    animation: launch-fade 300ms ease-out 260ms both;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .launch-drop,
+  .pending-turn-in,
+  .launch-status {
+    animation: launch-fade 200ms ease-out both;
   }
 }
 

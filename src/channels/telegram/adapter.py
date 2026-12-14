@@ -2,7 +2,7 @@
 
 Firma in docs/telegram/AION_MAP.md § 16. Il turno replica la preparazione di
 ``POST /v1/chat/stream`` (src/api/v1/chat.py) senza HTTP, come fa già
-``src/runtime/cron_runner.py``: permessi su profilo e progetto, riga
+``src/runtime/cron_runner.py``: permessi sul profilo, riga
 ``conversations`` con ``metadata.source = "telegram"``, impostazioni runtime
 dell'utente, poi ``get_agent`` + ``AgentPipeline.run_stream``.
 
@@ -64,12 +64,6 @@ class ProfileInfo:
     slug: str
     name: str
     description: str
-
-
-@dataclass(frozen=True)
-class ProjectInfo:
-    slug: str
-    display_name: str
 
 
 # ---------- eventi del turno ----------
@@ -178,19 +172,21 @@ class AionAdapter:
     async def list_profiles(self, user: AionUserRef) -> list[ProfileInfo]:
         """Profili che l'utente può usare (``user_profile_access``; vuoto = tutti),
         ristretti all'allowlist del canale (``allowed_profiles``; vuota = nessuno)."""
+        from src.access.policy import filter_profiles
+        from src.access.principal import load_principal
         from src.agent_profile import profile_manager
-        from src.api.profile_access import allowed_profile_slugs
 
-        allowed = set(await allowed_profile_slugs(user.row_id))
+        usable = filter_profiles(
+            await load_principal(user.row_id), profile_manager.list_profiles()
+        )
         out = [
             ProfileInfo(
                 slug=p["slug"],
                 name=p.get("name") or p["slug"],
                 description=p.get("description") or "",
             )
-            for p in profile_manager.list_profiles()
-            if (not allowed or p["slug"] in allowed)
-            and p["slug"].lower() in _policy().allowed_profile_set
+            for p in usable
+            if p["slug"].lower() in _policy().allowed_profile_set
         ]
         return sorted(out, key=lambda p: p.name.lower())
 
@@ -209,14 +205,14 @@ class AionAdapter:
         # Strict channel allowlist: checked before the per-user access.
         if name.lower() not in _policy().allowed_profile_set:
             raise ChannelPolicyError(
-                f"Il profilo «{name}» non è disponibile su Telegram (policy "
+                f"L'agente «{name}» non è disponibile su Telegram (policy "
                 "dell'amministratore)."
             )
         try:
             return await enforce_profile_access(user.row_id, name)
         except HTTPException as e:
             raise ChatAccessError(
-                f"Il profilo «{name}» non è consentito al tuo utente. Scegline un altro con /profile."
+                f"L'agente «{name}» non è consentito al tuo utente. Scegline un altro con /agent."
             ) from e
 
     def profile_name(self, slug: str) -> str:
@@ -225,58 +221,12 @@ class AionAdapter:
         p = profile_manager.get_profile(slug)
         return (getattr(p, "name", None) or slug) if p else slug
 
-    async def list_projects(
-        self, user: AionUserRef, profile_slug: Optional[str]
-    ) -> list[ProjectInfo]:
-        from src.memory.sql_query_memory.service import sql_query_memory
-
-        try:
-            rows = await sql_query_memory.list_projects(
-                tenant_id=user.tenant_id,
-                profile_slug=profile_slug,
-                user_id=user.identifier,
-            )
-        except Exception as e:  # noqa: BLE001 — memoria SQL non configurata
-            logger.warning("telegram: elenco progetti non disponibile: %s", e)
-            return []
-        # Only the projects in the channel allowlist (empty = none).
-        allowed = _policy().allowed_project_set
-        return [
-            ProjectInfo(slug=r.slug, display_name=r.display_name or r.slug)
-            for r in rows
-            if r.slug.lower() in allowed
-        ]
-
-    async def check_project(
-        self, user: AionUserRef, project: str, profile_slug: str
-    ) -> None:
-        """Solleva ChatAccessError se l'utente non può usare il progetto."""
-        if (project or "").strip().lower() not in _policy().allowed_project_set:
-            raise ChannelPolicyError(
-                f"Il progetto «{project}» non è disponibile su Telegram (policy "
-                "dell'amministratore)."
-            )
-        from src.runtime.query_memory_hooks import profile_has_memory_capability_by_slug
-        from src.runtime.sql_query_project_scope import verify_user_project_access
-
-        if not profile_has_memory_capability_by_slug(profile_slug):
-            return
-        err = await verify_user_project_access(
-            project_slug=project,
-            tenant_id=user.tenant_id,
-            user_id=user.identifier,
-            profile_slug=profile_slug,
-        )
-        if err:
-            raise ChatAccessError(f"Progetto «{project}» non accessibile: {err}")
-
     # ---------- conversazioni ----------
     async def create_conversation(
         self,
         user: AionUserRef,
         *,
         profile_slug: str,
-        project_slug: Optional[str],
         extra_metadata: Optional[dict] = None,
         first_text: str = "",
     ) -> str:
@@ -290,8 +240,6 @@ class AionAdapter:
 
         cid = new_uuid7_str()
         meta = {"source": SOURCE, "agent_mode": "normal", **(extra_metadata or {})}
-        if project_slug:
-            meta["sql_query_project"] = project_slug
         claim_session_owner_marker(cid, user.identifier)
         async with get_async_session_maker()() as session:
             session.add(
@@ -315,9 +263,8 @@ class AionAdapter:
         conversation_id: str,
         *,
         profile_slug: str,
-        project_slug: Optional[str],
     ) -> bool:
-        """Allinea profilo/progetto della conversazione; False se non è più utilizzabile
+        """Allinea il profilo della conversazione; False se non è più utilizzabile
         (eliminata, archiviata o di un altro utente) e ne va aperta una nuova."""
         async with get_async_session_maker()() as session:
             row = await session.get(Conversation, conversation_id)
@@ -330,11 +277,11 @@ class AionAdapter:
             if row.profile_slug != profile_slug:
                 row.profile_slug = profile_slug
                 changed = True
-            if (meta.get("sql_query_project") or None) != (project_slug or None):
-                if project_slug:
-                    meta["sql_query_project"] = project_slug
-                else:
-                    meta.pop("sql_query_project", None)
+            # Defensive cleanup: Telegram chats created before projects phase 4
+            # may still carry the legacy ``sql_query_project`` key. It is ignored
+            # everywhere (projects are not available on Telegram), so drop it
+            # instead of leaving a misleading value in the metadata.
+            if meta.pop("sql_query_project", None) is not None:
                 row.metadata_json = json.dumps(meta)
                 changed = True
             if changed:
@@ -389,16 +336,14 @@ class AionAdapter:
         text: str,
         *,
         profile_slug: str,
-        project_slug: Optional[str],
         turn_attachments: Optional[list] = None,
-        project_user: Optional[str] = None,
     ) -> AsyncIterator[ChatEvent]:
         """One agent turn in the conversation, yielded as channel events.
 
         ``turn_attachments`` are the files received with this message; the
         session's earlier uploads are added as historical attachments.
-        ``project_user``: AION user whose permissions apply to the project in this
-        turn (shared assistants: the creator).
+        Telegram chats are always classic chats (personal memory and SQL
+        queries of the writer).
 
         Side effects: syncs the thinking level into the conversation metadata,
         registers the turn in ``_background_runs`` + redis ``stream_active`` for
@@ -408,13 +353,18 @@ class AionAdapter:
         from src.agent_pipeline import AgentPipeline
         from src.api.v1.chat import _clamped_runtime
         from src.main import get_agent, set_event_loop
-        from src.runtime.project_access_delegation import delegated
         from src.runtime.redis_client import redis_clear_stream_cancel
 
         set_event_loop(asyncio.get_running_loop())
         # Un flag di stop rimasto da un turno precedente fermerebbe subito questo.
         await redis_clear_stream_cancel(conversation_id)
-        llm_provider = await self.default_llm_provider(user.tenant_id)
+        # Provider: the profile's default ("Modelli LLM") when set, else the
+        # provider chat-ui preselects (see default_llm_provider).
+        from src.runtime.profile_llm import profile_llm_defaults
+
+        llm_provider = profile_llm_defaults(
+            profile_slug
+        ).provider or await self.default_llm_provider(user.tenant_id)
         metadata: dict = {"source": SOURCE, "channel": SOURCE}
         if llm_provider:
             # Come /v1/chat/stream: la pipeline lo legge da qui.
@@ -428,7 +378,10 @@ class AionAdapter:
             session_attachments, conversation_id, turn
         )
         # Thinking level set for the channel in Admin → Telegram.
-        thinking_level = resolve_channel_thinking(_policy().default_thinking_level)
+        # (falls back to the profile's reasoning default when the channel has none).
+        thinking_level = resolve_channel_thinking(
+            _policy().default_thinking_level, profile_slug
+        )
         await sync_thinking_metadata(
             conversation_id, thinking_level, channel="Telegram"
         )
@@ -452,26 +405,24 @@ class AionAdapter:
         runtime = await _clamped_runtime(None, user.identifier, profile_name)
 
         async with background_run(conversation_id, profile=profile_name) as live:
-            with delegated(conversation_id, project_slug, project_user):
-                async for chunk in pipeline.run_stream(
-                    text,
-                    reasoning_effort=thinking_level,
-                    message_source="user_input",
-                    attachments=attachments or None,
-                    turn_attachments=turn,
-                    user_message_id=live.user_message_id,
-                    assistant_message_id=live.assistant_message_id,
-                    sql_query_project=project_slug,
-                    metadata=metadata,
-                    runtime=runtime,
-                ):
-                    if not isinstance(chunk, dict):
-                        continue
-                    # Raw chunk first: chat-ui renders the pipeline format.
-                    await live.publish(chunk)
-                    event = map_pipeline_chunk(chunk)
-                    if event is not None:
-                        yield event
+            async for chunk in pipeline.run_stream(
+                text,
+                reasoning_effort=thinking_level,
+                message_source="user_input",
+                attachments=attachments or None,
+                turn_attachments=turn,
+                user_message_id=live.user_message_id,
+                assistant_message_id=live.assistant_message_id,
+                metadata=metadata,
+                runtime=runtime,
+            ):
+                if not isinstance(chunk, dict):
+                    continue
+                # Raw chunk first: chat-ui renders the pipeline format.
+                await live.publish(chunk)
+                event = map_pipeline_chunk(chunk)
+                if event is not None:
+                    yield event
 
     async def cancel(self, conversation_id: str) -> None:
         """La pipeline controlla il flag ogni ~0,5 s e chiude il turno."""

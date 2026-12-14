@@ -25,6 +25,21 @@ def sanitize_project_slug(slug: str) -> str:
     return sanitize_scope_key(slug)
 
 
+# Legacy shared SQL QueryMemory project: every user joins it automatically,
+# so a project memory under its slug would be readable by everybody. It is
+# never used as a Mnemos project scope (PLAN_projects.md §1, phase 0).
+LEGACY_SHARED_PROJECT = "default"
+
+
+def usable_project_slug(slug: Optional[str]) -> Optional[str]:
+    """Sanitized project slug usable as Mnemos scope, ``None`` for no project
+    or the legacy shared ``default`` project."""
+    if not slug or not str(slug).strip():
+        return None
+    clean = sanitize_project_slug(str(slug))
+    return None if clean == LEGACY_SHARED_PROJECT else clean
+
+
 def default_tenant_id() -> str:
     import os
 
@@ -84,8 +99,9 @@ def resolve_scopes_for_wake(
     include_global: bool = False,
 ) -> list[MemoryScope]:
     scopes: list[MemoryScope] = [user_scope(tenant_id, user_id)]
-    if active_project_slug and sanitize_project_slug(active_project_slug) != "default":
-        scopes.append(project_scope(tenant_id, active_project_slug))
+    project = usable_project_slug(active_project_slug)
+    if project:
+        scopes.append(project_scope(tenant_id, project))
     if include_global:
         scopes.append(global_scope(tenant_id))
     return scopes
@@ -100,9 +116,12 @@ def resolve_scope_for_write(
 ) -> MemoryScope:
     parsed = parse_scope_name(scope_name)
     if parsed == "project":
-        if not active_project_slug:
+        # No project (or the legacy shared ``default`` one): the note stays
+        # personal instead of landing in a scope every user can read.
+        project = usable_project_slug(active_project_slug)
+        if not project:
             return user_scope(tenant_id, user_id)
-        return project_scope(tenant_id, active_project_slug)
+        return project_scope(tenant_id, project)
     if parsed == "global":
         return global_scope(tenant_id)
     return user_scope(tenant_id, user_id)

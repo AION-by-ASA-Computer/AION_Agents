@@ -109,6 +109,62 @@ def _copy_as_docx(session_id: str, src_rel: str, original_name: str) -> dict[str
     }
 
 
+def soffice_convert_to_docx(
+    data: bytes, original_name: str, out_path: Path, *, target: str = "docx"
+) -> tuple[str, str | None]:
+    """Convert a legacy Office binary to ``out_path`` with LibreOffice
+    (``target``: ``docx`` for .doc, ``xlsx`` for .xls).
+
+    Path-based core shared by chat uploads (``convert_legacy_word_sync``) and
+    project documents (``src.projects.documents``), which have no session.
+    Returns ``(status, error)``: ``ok`` (file written), ``unavailable``
+    (``soffice`` not installed) or ``failed`` (timeout / error / no output).
+    """
+    soffice = find_soffice()
+    if not soffice:
+        return "unavailable", (
+            "LibreOffice (soffice) not found on the API host. "
+            "Install libreoffice-writer-nogui (Docker/Ubuntu) or set AION_SOFFICE_PATH."
+        )
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    # LibreOffice writes next to its --outdir: convert in a private temp dir,
+    # then copy the single result where the caller wants it.
+    with tempfile.TemporaryDirectory(prefix="aion-lo-") as tmp:
+        tmp_in = Path(tmp) / (Path(original_name).name or "document.doc")
+        tmp_in.write_bytes(data)
+        cmd = [
+            soffice,
+            "--headless",
+            "--norestore",
+            "--invisible",
+            "--convert-to",
+            target,
+            "--outdir",
+            tmp,
+            str(tmp_in),
+        ]
+        try:
+            proc = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                timeout=_convert_timeout_sec(),
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            return "failed", "LibreOffice conversion timed out"
+        except OSError as exc:
+            return "failed", str(exc)
+        if proc.returncode != 0:
+            err = (proc.stderr or proc.stdout or "").strip()[:500]
+            return "failed", err or f"soffice exit {proc.returncode}"
+        produced = sorted(Path(tmp).glob(f"*.{target}"))
+        if not produced:
+            return "failed", f"LibreOffice produced no .{target} output"
+        shutil.copy2(produced[0], out_path)
+    return "ok", None
+
+
 def convert_legacy_word_sync(
     session_id: str,
     upload_meta: dict[str, Any],
@@ -135,96 +191,26 @@ def convert_legacy_word_sync(
         upload_meta.update(_copy_as_docx(session_id, rel, original_name))
         return upload_meta
 
-    soffice = find_soffice()
-    if not soffice:
-        upload_meta.update(
-            {
-                "legacy_word": True,
-                "conversion_status": "unavailable",
-                "conversion_error": (
-                    "LibreOffice (soffice) not found on the API host. "
-                    "Install libreoffice-writer-nogui (Docker/Ubuntu) or set AION_SOFFICE_PATH."
-                ),
-            }
-        )
-        return upload_meta
-
     out_name = f"{_safe_stem(original_name)}.docx"
     out_rel = f"{_CONVERTED_SUBDIR}/{out_name}"
     out_path = safe_resolve(session_id, out_rel, must_exist=False)
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-
-    with tempfile.TemporaryDirectory(prefix="aion-lo-") as tmp:
-        tmp_in = Path(tmp) / Path(original_name).name
-        tmp_in.write_bytes(data)
-        cmd = [
-            soffice,
-            "--headless",
-            "--norestore",
-            "--invisible",
-            "--convert-to",
-            "docx",
-            "--outdir",
-            tmp,
-            str(tmp_in),
-        ]
-        try:
-            proc = subprocess.run(
-                cmd,
-                capture_output=True,
-                text=True,
-                timeout=_convert_timeout_sec(),
-                check=False,
-            )
-        except subprocess.TimeoutExpired:
-            upload_meta.update(
-                {
-                    "legacy_word": True,
-                    "conversion_status": "failed",
-                    "conversion_error": "LibreOffice conversion timed out",
-                }
-            )
-            return upload_meta
-        except OSError as exc:
-            upload_meta.update(
-                {
-                    "legacy_word": True,
-                    "conversion_status": "failed",
-                    "conversion_error": str(exc),
-                }
-            )
-            return upload_meta
-
-        if proc.returncode != 0:
-            err = (proc.stderr or proc.stdout or "").strip()[:500]
+    status, error = soffice_convert_to_docx(data, original_name, out_path)
+    if status != "ok":
+        if status == "failed":
             logger.warning(
-                "soffice convert failed session=%s file=%s rc=%s err=%s",
+                "soffice convert failed session=%s file=%s err=%s",
                 session_id[:8],
                 original_name,
-                proc.returncode,
-                err,
+                error,
             )
-            upload_meta.update(
-                {
-                    "legacy_word": True,
-                    "conversion_status": "failed",
-                    "conversion_error": err or f"soffice exit {proc.returncode}",
-                }
-            )
-            return upload_meta
-
-        produced = sorted(Path(tmp).glob("*.docx"))
-        if not produced:
-            upload_meta.update(
-                {
-                    "legacy_word": True,
-                    "conversion_status": "failed",
-                    "conversion_error": "LibreOffice produced no .docx output",
-                }
-            )
-            return upload_meta
-
-        shutil.copy2(produced[0], out_path)
+        upload_meta.update(
+            {
+                "legacy_word": True,
+                "conversion_status": status,
+                "conversion_error": error,
+            }
+        )
+        return upload_meta
 
     upload_meta.update(
         {

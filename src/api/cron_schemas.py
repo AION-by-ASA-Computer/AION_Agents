@@ -1,4 +1,4 @@
-"""Pydantic models for cron job HTTP APIs."""
+"""Pydantic models for cron job HTTP APIs (user ``/v1/cron-jobs`` and admin)."""
 
 from __future__ import annotations
 
@@ -16,7 +16,9 @@ class ScheduledJobCreate(BaseModel):
     profile_slug: str = "generic_assistant"
     session_mode: SessionMode = "fixed"
     session_id: Optional[str] = None
-    sql_query_project: Optional[str] = None
+    # Project workspace of the job (projects phase 5): its slug, or None for a
+    # personal job. Fixed at creation (not in ``ScheduledJobUpdate``).
+    project_slug: Optional[str] = None
     timezone: Optional[str] = None
     description: Optional[str] = None
     enabled: bool = True
@@ -30,7 +32,6 @@ class ScheduledJobUpdate(BaseModel):
     profile_slug: Optional[str] = None
     session_mode: Optional[SessionMode] = None
     session_id: Optional[str] = None
-    sql_query_project: Optional[str] = None
     timezone: Optional[str] = None
     description: Optional[str] = None
     enabled: Optional[bool] = None
@@ -49,7 +50,13 @@ class ScheduledJobOut(BaseModel):
     prompt: str
     session_mode: str
     session_id: Optional[str] = None
-    sql_query_project: Optional[str] = None
+    # Project of the job (projects phase 5); all None for a personal job.
+    project_id: Optional[int] = None
+    project_slug: Optional[str] = None
+    project_name: Optional[str] = None
+    # Why the system paused the job (``project_access_lost``,
+    # ``schedules_not_allowed``); None when enabled or paused by hand.
+    pause_reason: Optional[str] = None
     enabled: bool
     agent_mode: str
     metadata: Dict[str, Any] = Field(default_factory=dict)

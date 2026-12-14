@@ -125,11 +125,11 @@ docker-compose.redis.yml   # dev: solo Redis (stack locale uvicorn/pnpm)
 - **Persistent volumes**: `aion_data` (SQLite, sessions, profiles, generated
   skills), `caddy_data` (certs), `redis_data`. Backup with
   `scripts/aion_backup.py` from inside the backend container.
-- **Docs URL caveat**: with `DOCUSAURUS_BASE_URL=/docs/` the build keeps
-  `routeBasePath=docs` (default), so deep doc URLs become
-  `/docs/docs/<page>`. To collapse the prefix, set `routeBasePath: '/'` in
-  `website/docusaurus.config.ts` and remove `website/src/pages/index.tsx`
-  to avoid the homepage route collision.
+- **Docs URLs**: docs are mounted at the site root (`routeBasePath: '/'`,
+  no landing page; `docs/index.md` is home). In Docker (`DOCUSAURUS_BASE_URL=/docs/`)
+  pages are `/docs/<page>`; on Vercel (baseUrl `/`) they are `/<page>`.
+  Navigation is split by audience in `website/sidebars.ts`; writing rules in
+  `docs/standard/authoring.md`.
 - **SSE / streaming**: Caddy is configured with `flush_interval -1` and
   unlimited timeouts on `/api/*` for the `/chat` SSE endpoint.
 
@@ -289,7 +289,18 @@ Tool events (start/end/error) are emitted via `TOOL_EVENT_QUEUE` in `src/main.py
 ### Session Management
 - Sessions indexed by `(session_id, profile_name, user_id)`
 - MCP tools cached per session to avoid re-discovery
-- Sandbox files written to `data/sessions/<session_id>/`
+- Sandbox files written to `data/sessions/<session_id>/` (classic chats) or
+  `data/projects/<slug>/sessions/<session_id>/` (project chats, from
+  `conversations.project_id`). Single resolver: `session_fs` / `session_root`
+  in `src/session_workspace.py` (never build `data/sessions` by hand); the
+  backend primes it with `src.projects.sessions.prime_session_root` (in
+  `get_agent`, session file endpoints, purge) and hands
+  `AION_SESSION_ROOT` / `AION_PROJECT_ROOT` to MCP workers and the sandbox.
+  Project chats read `data/projects/<slug>/context/` (`SOUL.md`, `docs/`,
+  `derived/`) under the read-only prefix `project/` (`resolve_for_read`;
+  `safe_resolve` refuses it; container mount of `context/` only on
+  `/project:ro`, so `sessions/` of other members is never mounted). Never
+  delete/recreate `context/` itself: running containers keep the old mount.
 
 ### Testing
 - Tests live in `src/test/` (e.g., `test_memory.py`, `test_search.py`)
@@ -336,8 +347,9 @@ The `/admin/*` router is **always protected** independent of chat auth:
 | `AION_SETUP_ADMIN_DEFAULT_IDENTIFIER` | `admin` | Default admin username                                        |
 | `AION_SETUP_ADMIN_DEFAULT_PASSWORD`   | `admin` | Default admin password (must change at first login)           |
 
-- `require_admin_role` in `src/api/auth_login.py` enforces Bearer token + role
-  `admin` on every `/admin/*` endpoint.
+- `require_admin_role` in `src/api/auth_login.py` enforces a Bearer chat token
+  and the admin **area** of each `/admin/*` route (route table in
+  `src/access/admin_areas.py`; super-admin role = all areas).
 - The user model has a `users.roles` JSON-list column and a
   `users.must_change_password` flag (migration `d1a23b4f0001`).
 - The chat token is HMAC-signed with `user_row_id:identifier:roles_csv:exp:sig`
@@ -381,13 +393,145 @@ Admin-toggled (`PUT /admin/auth/2fa`), applies only to the password login while 
 (`src/api/auth_mfa.py`, logic in `src/auth/mfa/totp.py`). Recovery: admin reset, `python -m src.auth.mfa reset <user>`
 or `AION_2FA_FORCE_DISABLE=1`. See `docs/security/two-factor-auth.md`.
 
+### Access control (groups and rules)
+
+Single decision point in `src/access/` (`principal.py` caller + cached rules,
+`policy.py` decisions, `store.py` writes); never query `access_grants` directly
+(every query filters `subject_type`). Rules exist on **two levels** in
+`access_grants`: groups (`subject_type="group"`, `user_groups` + members) and
+single users (`subject_type="user"`, personal rules). For each item (profile,
+skill, MCP server, native tool group, admin permission, chat feature) a rule
+**allows** or **denies** it (`action` `allow`/`deny`, exact ids). A personal
+rule always decides (both directions); otherwise a user can use an item when
+one group allows it and none denies it (deny wins between groups); by default
+nothing (`combine_rules`, personal allows first for the default-profile
+fallback). Groups are optional; at most one group per tenant is the default
+group (`user_groups.is_default`) that new accounts and SSO-created users join
+(none if unset). Super-admins (`admin` role) and service accounts have no
+groups and no personal rules: super-admins are unrestricted, service accounts
+get every chat item and no admin area. Promotion clears groups and rules,
+demotion leaves the user with nothing. API in `src/api/admin_groups.py`
+(`/admin/groups*`, `/admin/users/{id}/groups|rules|effective-access`,
+`/admin/access/catalog|conflicts|overrides`); `POST /admin/users` takes
+optional `group_ids` (omitted = default group) and `rules`, both needing
+`groups`; personal rules are never set on oneself or a super-admin
+(`ensure_can_set_user_rules`, audit `user.rules.update`). Roles are
+read from the DB per request (cache `AION_ACCESS_CACHE_TTL_SEC`). Skill/MCP/tool
+rules never strip an assigned profile: they gate only what users add
+themselves (private profiles, `/v1/integrations` via `configurable_mcp_servers`).
+Private profiles: table `user_profiles`, logic in `src/access/private_profiles.py`,
+API `/v1/me/profiles*`, chat-ui page `/profiles`; `usr_*` slugs are owner-only,
+mirrored in `profile_manager` (overlay loaded at startup) and filtered by the
+owner's current permissions in `get_agent`. Permissions come in pairs on the
+same resource, shown in the admin-ui "Autorizzazioni" tab (columns "Pannello
+admin" / "Chat"): `admin_section` ids `profiles`/`skills`/`mcp`/`projects`/`schedules`/
+`whatsapp`/`telegram`/`accounts`/`groups`/`signin`/`service_accounts`/
+`settings`/`observability` (each full access; none = no admin panel;
+dashboard and security open to every panel user; the old Memoria page is now
+Progetti, `/admin/memory|ltm|stm` debug routes are super-admin only) and `chat_feature`
+ids `private_profiles`/`schedules`/`whatsapp`/`telegram`/`projects`/`api_keys` (gate in
+`src/api/chat_features.py`, `403 feature_not_allowed`; `/auth/me` sends
+`chat_features`). `profiles`/`skills`/`mcp` only manage the items allowed in
+the matching tab or created by the user (`src/access/manage.py`, table
+`managed_resources`); installing/removing MCP servers is super-admin only;
+assigning groups needs `groups`. Every `/admin/*` route must be in the table of
+`src/access/admin_areas.py` (checked by `require_admin_role`, test
+`test_admin_rbac.py`); anti-escalation in `src/access/escalation.py`. Creating
+API keys is the `api_keys` chat feature (limits stay per user). Migration
+`m1j2p3h041` reset the old rules; `z4w5c6u054` (also the merge of two Alembic
+heads) added `is_default`, moved `users.can_create_api_keys` to personal rules
+and took service accounts out of groups and `admin:areas`. See
+`docs/security/groups-and-permissions.md` and `docs/clients/private-profiles.md`.
+
+### Projects (shared workspaces)
+
+Projects are optional shared workspaces (`PLAN_projects.md`, phases in
+`PLAN_projects_phases.md`); nobody is auto-joined. Single entry point `src/projects/` (`service.py`
+projects/members/access rule, `settings.py` per-tenant limits in
+`project_settings`, `conversation.py` chat → project). Members live in
+`project_members` (`users.id`, roles `owner`/`admin`/`member`; migration
+`q5n6t7l045`). Admins (`service.is_manager` / `can_manage`) manage like the
+owner; only the owner (`can_own`) deletes or transfers the project.
+Access = super-admin OR (chat feature `projects` AND member); only existing,
+active, human users can be invited. Context documents (phase 3):
+`src/projects/documents.py` (table `project_documents`, limits of
+`project_settings`, background extraction into
+`context/derived/docs/<doc>/pages/`, list in the project prompt), API
+`/v1/projects/{slug}/documents*` (owner uploads/deletes, members read). Memory (phase 4):
+the project of a turn comes **only** from `conversations.project_id`
+(`prime_session_root`); no request field selects it. Classic chats have only personal (+ `global`) Mnemos
+memory; project chats add `project:<slug>`. Notes record `author` and
+`source_profile` (migration `u9r0x1p049`). Project memory API
+`/v1/projects/{slug}/memory*` (`src/api/v1/project_workspace_memory.py`):
+members read and correct, only the owner adds / deletes by hand (D9,
+`403 project_memory_owner_only`); in a project chat `memory_forget` is built
+only for the owner, always scoped to the current user / active project; the
+legacy `project:default` is never a Mnemos scope. SQL QueryMemory is
+**personal** everywhere: per user and `database_key`
+(`src/memory/sql_query_memory/database_key.py`, `server:host/db` from the MCP
+env resolved per user), search filtered by the active profile's databases;
+no SQL project (migration `t8q9w0o048` copied shared rows to members).
+Automations (phase 5): `scheduled_jobs.project_id` (NULL = personal job,
+sidebar "Automazioni"; set = job of that project, project panel tab
+"Automazioni", runs are project chats), private to the creator; rules in
+`src/projects/automations.py` (`schedules` feature AND project access, checked
+on create / resume / run; otherwise paused with `pause_reason`); project
+deletion deletes its jobs (migration `v0s1y2q050`).
+Admin and migration (phase 6): `/admin/projects*` + `/admin/project-settings`
+(`src/api/admin_projects.py`, admin area `projects`), admin-ui page
+`app/projects/page.tsx` (table, detail, members, ownership, memory
+moderation, limits tab). Migration `w1t2z3r051` deleted the legacy `default`
+project (chats made classic; its notes and those of other orphan project
+scopes are moved by `x2u3a4s052` to the personal memory of the source chat's
+user, unresolvable ones kept `archived`; slug reserved in
+`service.RESERVED_SLUGS`), put legacy members in the group
+`progetti-migrazione` (chat feature `projects`), seeded folders / `SOUL.md`,
+and dropped the legacy schema (`projects.display_name|datasource_key|
+profile_slug|scope_mode`, `sql_query_project_members`,
+`cached_sql_queries.project_id`, `scheduled_jobs.sql_query_project`,
+`tg_*.project_slug`) and the APIs `/v1/query-memory/projects*`,
+`/admin/query-memory/projects*`, `/v1/project-memory/*`. Telegram has no
+projects.
+
+### Agent folders and knowledge documents
+
+Users see profiles as **agents** (UI, docs, `/agents` + `agent` aliases in the
+API); code, DB, env vars and `/admin/profiles*` keep "profile". Each global
+profile lives in its own folder `config/profiles/<slug>/` (`<slug>.yaml`,
+`SOUL.md`, `docs/`, `derived/docs/<doc>/pages/`); flat `<slug>.yaml` files are
+migrated by `src/runtime/profile_layout.py` (ProfileManager, `sync_config.py`).
+Admins attach knowledge documents to a global agent (admin-ui → Agenti →
+Documenti, `/admin/profiles/{slug}/documents*` in
+`src/api/admin_agent_documents.py`); logic in `src/agent_documents.py` (table
+`agent_documents`, migration `b6d7c8a055`), reusing the project extraction
+pipeline and `project_settings` limits. Every chat of the agent reads them under
+the read-only prefix `agent/` (`session_workspace.bind_session_agent` in
+`get_agent`, `AION_AGENT_ROOT`, container mounts `/agent/docs|derived:ro`,
+Landlock read paths); the list joins the system prompt and the agent cache key.
+Users allowed to use the agent list / download them (`/v1/agents/{slug}/documents*`,
+chat-ui `AgentFilesSection`). See `docs/configuration/profiles.md`.
+
+### Per-profile LLM defaults
+
+A profile may set its base model and reasoning level ("Modelli LLM" tab in the
+admin-ui and chat-ui profile editors): YAML `llm: {provider, reasoning}` for
+global profiles, columns `user_profiles.llm_provider|reasoning_level`
+(migration `y3v4b5t053`) for private ones. chat-ui applies them on profile
+selection / new chat (values stored on an existing chat win); the backend uses
+them as fallback when a turn names none (`src/runtime/profile_llm.py`, provider
+in `get_agent`, reasoning in `/v1/chat/*`, `AgentPipeline.run_stream`,
+channels). WhatsApp/Telegram channel `default_thinking_level` wins over the
+profile. chat-ui sends `llm_provider_name: "__default__"` for an explicit
+"default model" pick. See `docs/configuration/profiles.md`.
+
 ### Service accounts
 
 Non-human accounts for integrations: `users` rows with `account_type='service'`,
-identifier `svc-<slug>` (prefix reserved), managed only by admins via
+identifier `svc-<slug>` (prefix reserved; generated from the name unless the API pins `slug`), managed only by admins via
 `/admin/service-accounts` (`src/api/admin_service_accounts.py`, data helpers in
 `src/data/service_accounts.py`). They authenticate only with admin-created API keys
-(user scopes, mandatory expiry ≤ 365 days); password/SSO/chat tokens are refused,
+(user scopes, mandatory expiry ≤ 365 days; no key ever reaches `/admin/*`); they have
+no groups or personal rules and use every chat item; password/SSO/chat tokens are refused,
 `disabled_at` rejects keys (`api_key_owner_disabled`), LTM is off unless
 `metadata.service.ltm_enabled`. `GET /admin/users` hides them unless
 `?include_service=1`. See `docs/security/service-accounts.md`.
@@ -442,6 +586,49 @@ adds them to the form). Passwords are `write_only` (`GET /v1/integrations/creden
 avoid AD account lockout.
 Dev servers: `docker compose -f docker-compose.dev.yml --profile smb up samba samba2` (host ports 1445/1446).
 See `docs/mcp/smb-files.md`.
+
+### Remote MCP approvals (direct HTTP + form elicitation)
+
+Catalog connectors with `transport: native_http` (`gmail`, `google_drive`, `google_calendar`)
+keep their `remote-bridge` registry entry but are called directly over HTTP by
+`src/mcp_native_http.py` instead of the `mcp-remote` Node bridge (`MCPStdioWorker._run_native_http`
+in `src/mcp_manager.py`). Every request declares MCP form elicitation (stateless protocol
+`2026-07-28`); when the server answers `input_required`, `src/runtime/elicitation_wait_registry.py`
+emits the `mcp_elicitation` tool event, chat-ui shows `ElicitationCard` and posts the choice to
+`POST /v1/conversations/{id}/elicitations/{eid}` (`src/api/v1/elicitation.py`), then the call is
+replayed with `requestState` + `inputResponses`. One card per tool and turn: parallel calls share
+it, the answer is reused for `AION_MCP_ELICITATION_REUSE_SEC` (120, "always" for the chat). The
+timeline keeps only the outcome notice (no message). Kill switch
+`AION_MCP_NATIVE_HTTP=0`; timeout `AION_MCP_ELICITATION_TIMEOUT_SEC` (300). See
+`docs/mcp/native-http-elicitation.md`.
+
+### Preinstalled connectors (Gmail, Microsoft 365)
+
+Catalog rows with `preinstalled: true` (today `gmail` and `ms365`) are installed at startup by
+`ensure_preinstalled_connectors()` (`src/mcp_preinstalled.py`, idempotent), cannot be uninstalled
+(`DELETE /admin/mcp/{name}` → 409 `preinstalled_connector`) and stay hidden from users until the
+admin saves the OAuth client. The Hub opens `PreinstalledConnectorDialog` (guide driven by the
+row's `setup_guide`, Client ID/secret, scopes, availability) instead of the generic dialog.
+Catalog scopes are fixed; admin-added scopes live in `oauth_config.extra_scopes` and are appended
+by `with_extra_scopes` (`src/mcp_connector_catalog.py`). For Microsoft the dialog also sets the
+account type, stored as `oauth_config.tenant` (`organizations`, `consumers` or a directory) and
+swapped for `/common` in the endpoints by `with_microsoft_tenant`; Entra screenshots in
+`admin-ui/public/sso-guide` and `ms365-guide`. See `docs/mcp/gmail-setup.md` and `docs/mcp/microsoft-365.md`.
+
+### Tenant branding
+
+Admins set the company logo (light + optional dark), favicon and primary colour
+(light/dark hex) from admin-ui → Settings → Brand. Data lives in the DB
+(`branding_settings`, `branding_assets`; logic in `src/branding/`), admin API
+`/admin/branding*` (`src/api/admin_branding.py`), public read-only API
+`GET /branding` + `GET /branding/assets/{kind}` (`src/api/branding.py`, used by
+the login pages too). Uploads are validated by magic bytes and SVGs with
+active content are refused. Frontends apply colours via `lib/branding/*` and
+`components/brand/BrandingSync.tsx`, and logos via `ChatBrand`/`AdminBrand`.
+Emails embed a PNG/JPEG logo as `cid:` and colour the buttons. **Product rule:**
+with a custom logo, "Powered by AION" (link to aion-asa.com) is always shown
+under every logo and in the email footer. Never make it optional. See
+`docs/configuration/branding.md`.
 
 ### Documentation
 - Single source of truth: `docs/` directory

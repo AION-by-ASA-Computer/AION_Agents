@@ -23,7 +23,8 @@ async def test_orchestrator_injects_active_project(monkeypatch):
         profile="postgres_metadata_assistant",
         payload={
             "user_input": "show sales",
-            "sql_query_project": "acme",
+            # Project of the chat (conversations.project_id), phase 4.
+            "project": "acme",
         },
     )
     with patch(

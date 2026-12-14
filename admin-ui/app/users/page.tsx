@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { KeyRound, Loader2, Mail, MailWarning, Pencil, Plus, RectangleEllipsis, ShieldCheck, Trash2, TriangleAlert, UserCog, UserRound } from "lucide-react";
+import { KeyRound, Loader2, Mail, MailWarning, Pencil, Plus, RectangleEllipsis, ShieldCheck, Star, Trash2, TriangleAlert, UserCog, UserRound, UsersRound } from "lucide-react";
 import { apiBase } from "@/lib/api";
 import { apiFetch } from "@/lib/api/headers";
 import { cn } from "@/lib/cn";
@@ -12,7 +12,7 @@ import { PageToast, type ToastState } from "@/components/PageToast";
 import { Dialog } from "@/components/profiles/Dialog";
 import { dangerBtn, ghostBtn, inputCls, outlineBtn, solidBtn } from "@/components/ui/classes";
 import { SearchField } from "@/components/ui/SearchField";
-import { Switch } from "@/components/settings/ui";
+import { Tag } from "@/components/ui/Tag";
 import { ColumnFilter, type ColumnFilterLabels } from "@/components/ui/ColumnFilter";
 import { DeleteDialog } from "@/components/ui/ConfirmDialogs";
 import { SsoMigrationPanel } from "@/components/sso/SsoMigrationPanel";
@@ -20,21 +20,31 @@ import { linkErrorText } from "@/components/sso/setupLinks";
 import { MigrationUsers } from "@/components/sso/MigrationUsers";
 import { TempPasswordsDialog, type TempPassword } from "@/components/sso/TempPasswordsDialog";
 import { TwoFactorPanel } from "@/components/sso/TwoFactorPanel";
-import { ProfilesDialog, type ProfileRow } from "@/components/users/ProfilesDialog";
+import { UserAccessDialog } from "@/components/groups/UserAccessDialog";
+import { GroupsPanel } from "@/components/groups/GroupsPanel";
+import { useAdminAccess, useCanWrite, useIsSuperadmin } from "@/lib/auth/admin-access";
+import { fetchAuthStatus } from "@/lib/auth/status";
+import { GroupPicker } from "@/components/groups/GroupPicker";
+import { RulesTabs } from "@/components/groups/RulesTabs";
+import { EMPTY_CATALOG, fetchCatalog, groupErrorMessage, RESOURCE_TYPES, rulesPayload, type Catalog, type Group, type GroupRules, type ResourceType, type RuleState, type StoredRule } from "@/components/groups/shared";
 
 const k = "admin_users";
+/** Columns: user, groups, email, sign-in, [migration], [security], actions (key: migration/security shown). */
 const GRIDS: Record<string, string> = {
-  "00": "md:grid-cols-[minmax(0,2fr)_minmax(0,1.6fr)_minmax(0,1.2fr)_12.5rem]",
-  "01": "md:grid-cols-[minmax(0,2fr)_minmax(0,1.6fr)_minmax(0,1.2fr)_6.5rem_12.5rem]",
-  "10": "md:grid-cols-[minmax(0,2fr)_minmax(0,1.6fr)_minmax(0,1.2fr)_7.5rem_12.5rem]",
-  "11": "md:grid-cols-[minmax(0,2fr)_minmax(0,1.6fr)_minmax(0,1.2fr)_7.5rem_6.5rem_12.5rem]",
+  "00": "md:grid-cols-[minmax(0,1.7fr)_minmax(0,1.3fr)_minmax(0,1.4fr)_minmax(0,1fr)_12.5rem]",
+  "01": "md:grid-cols-[minmax(0,1.7fr)_minmax(0,1.3fr)_minmax(0,1.4fr)_minmax(0,1fr)_6.5rem_12.5rem]",
+  "10": "md:grid-cols-[minmax(0,1.7fr)_minmax(0,1.3fr)_minmax(0,1.4fr)_minmax(0,1fr)_7.5rem_12.5rem]",
+  "11": "md:grid-cols-[minmax(0,1.7fr)_minmax(0,1.3fr)_minmax(0,1.4fr)_minmax(0,1fr)_7.5rem_6.5rem_12.5rem]",
 };
+
+/** Group chips shown in a row before folding the rest into "+N" (full list in its tooltip). */
+const MAX_GROUP_TAGS = 2;
 
 type Filters = { user: string; email: string; access: string; migration: string; twofa: string };
 const NO_FILTERS: Filters = { user: "", email: "", access: "", migration: "", twofa: "" };
 const METHODS = ["password", "microsoft", "google"] as const;
 
-type Tab = "accounts" | "signin" | "migration";
+type Tab = "accounts" | "signin" | "groups" | "migration";
 type ListState = "loading" | "ready" | "error";
 
 interface UserRow {
@@ -50,7 +60,10 @@ interface UserRow {
   sso_migration_exempt?: boolean;
   migration_pending?: boolean;
   roles?: string[];
-  can_create_api_keys?: boolean;
+  /** Groups the user belongs to (access control), in membership order. */
+  groups?: { id: string; name: string }[];
+  /** Personal rules of the user (they win over the groups). */
+  personal_rule_count?: number;
   max_api_keys?: number;
   api_key_max_ttl_days?: number;
   api_keys_active?: number;
@@ -70,8 +83,7 @@ const isSsoUser = (u: UserRow) => !!u.login_method && u.login_method !== "passwo
 const methodsOf = (u: UserRow) => (u.login_method ? [u.login_method] : []);
 
 type MigrationState = "pending" | "exempt" | "migrated" | "";
-const migrationOf = (u: UserRow): MigrationState =>
-  u.migration_pending ? "pending" : u.sso_migration_exempt ? "exempt" : u.login_method && u.login_method !== "password" ? "migrated" : "";
+const migrationOf = (u: UserRow): MigrationState => (u.migration_pending ? "pending" : u.sso_migration_exempt ? "exempt" : u.login_method && u.login_method !== "password" ? "migrated" : "");
 
 type T = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -80,7 +92,13 @@ type FormValues = {
   displayName: string;
   email: string;
   admin: boolean;
-  can_create_api_keys: boolean;
+  /**
+   * Groups of a new user; ignored on edit. `null` = let the backend use the
+   * default group (caller without the "groups" permission), `[]` = no group.
+   */
+  groupIds: string[] | null;
+  /** Personal rules of a new user (`{type: {allow, deny}}`), only the edited types. */
+  rules?: Record<string, StoredRule | null>;
   max_api_keys: number;
   api_key_max_ttl_days: number;
 };
@@ -116,12 +134,89 @@ const formatDate = (iso: string) => new Date(iso).toLocaleString(getLocale(), { 
 
 function Avatar({ user }: { user: UserRow }) {
   return (
-    <span
-      aria-hidden
-      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-secondary text-sm font-semibold uppercase text-muted-foreground"
-    >
+    <span aria-hidden className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-secondary text-sm font-semibold uppercase text-muted-foreground">
       {nameOf(user).charAt(0)}
     </span>
+  );
+}
+
+/**
+ * Pending account states under the user's name: temporary password, failed
+ * or pending setup link, API keys. Kept off the name line so the name stays
+ * readable; the tone tells what needs attention (danger = failed delivery,
+ * warning = the user still has to act, neutral = informational).
+ */
+function UserStatusTags({ user: u, t }: { user: UserRow; t: T }) {
+  const tags: React.ReactNode[] = [];
+  if (u.temp_password_pending)
+    tags.push(
+      <Tag key="temp" tone="warning" icon={RectangleEllipsis} title={u.temp_password_expires_at ? t(`${k}.badge.link_expires`, { date: formatDate(u.temp_password_expires_at) }) : undefined}>
+        {t(`${k}.badge.temp_password`)}
+      </Tag>,
+    );
+  else if (u.setup_link_send_error)
+    tags.push(
+      <Tag key="link" tone="danger" icon={MailWarning} title={emailError(t, u.setup_link_send_error)}>
+        {t(`${k}.badge.link_failed`)}
+      </Tag>,
+    );
+  else if (u.setup_link_pending)
+    tags.push(
+      <Tag key="link" tone="warning" icon={Mail} title={u.setup_link_expires_at ? t(`${k}.badge.link_expires`, { date: formatDate(u.setup_link_expires_at) }) : undefined}>
+        {t(`${k}.badge.link_${u.setup_link_purpose === "reset" ? "reset" : "invite"}`)}
+      </Tag>,
+    );
+  // Whether keys may be created is a permission ("API key" in Autorizzazioni); the row shows the keys in use.
+  if ((u.api_keys_active ?? 0) > 0) {
+    const vars = { active: u.api_keys_active ?? 0, max: u.max_api_keys ?? API_KEYS_LIMIT.default };
+    tags.push(
+      <Tag key="keys" icon={KeyRound} title={t(`${k}.form.api_keys.badge_title`, vars)} className="tabular-nums">
+        {t(`${k}.form.api_keys.badge`, vars)}
+      </Tag>,
+    );
+  }
+  return tags.length ? <div className="mt-1.5 flex flex-wrap gap-1">{tags}</div> : null;
+}
+
+/**
+ * "Groups" column of a user row: super-admins get a role tag (they are in no
+ * group), everyone else their groups, the first `MAX_GROUP_TAGS` as chips and
+ * the rest folded into "+N" with the full list in its tooltip, then a
+ * "N personali" tag when the user has personal rules (they win over the groups).
+ */
+function UserGroupTags({ user: u, admin, t }: { user: UserRow; admin: boolean; t: T }) {
+  const groups = u.groups ?? [];
+  const shown = groups.slice(0, MAX_GROUP_TAGS);
+  const rest = groups.slice(MAX_GROUP_TAGS);
+  const personal = u.personal_rule_count ?? 0;
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-1" aria-label={t(`${k}.groups_aria`)}>
+      {admin ? (
+        <Tag tone="role" icon={ShieldCheck} title={t(`${k}.badge.admin_hint`)}>
+          {t(`${k}.badge.admin`)}
+        </Tag>
+      ) : groups.length === 0 && personal === 0 ? (
+        <span className="hidden text-sm text-muted-foreground md:inline">—</span>
+      ) : (
+        <>
+          {shown.map((g) => (
+            <Tag key={g.id} tone="outline" icon={UsersRound} title={g.name} className="max-w-[10rem]">
+              {g.name}
+            </Tag>
+          ))}
+          {rest.length > 0 && (
+            <Tag tone="neutral" title={rest.map((g) => g.name).join(", ")} className="tabular-nums">
+              +{rest.length}
+            </Tag>
+          )}
+          {personal > 0 && (
+            <Tag tone="role" icon={UserRound} title={t(`${k}.badge.personal_rules_hint`)} className="tabular-nums">
+              {t(`${k}.badge.personal_rules_${personal === 1 ? "one" : "other"}`, { count: personal })}
+            </Tag>
+          )}
+        </>
+      )}
+    </div>
   );
 }
 
@@ -182,7 +277,7 @@ function NumberField({
   value: string;
   onChange: (v: string) => void;
   range: { min: number; max: number };
-  disabled: boolean;
+  disabled?: boolean;
   t: T;
 }) {
   const invalid = !disabled && parseInRange(value, range) === null;
@@ -212,51 +307,25 @@ function NumberField({
   );
 }
 
-/** Whether the user may create their own API keys in chat-ui, how many and for how long. */
-function ApiKeyPolicy({
-  enabled,
-  onEnabled,
-  maxKeys,
-  onMaxKeys,
-  maxDays,
-  onMaxDays,
-  revoking,
-  activeKeys,
-  t,
-}: {
-  enabled: boolean;
-  onEnabled: (v: boolean) => void;
-  maxKeys: string;
-  onMaxKeys: (v: string) => void;
-  maxDays: string;
-  onMaxDays: (v: string) => void;
-  revoking: boolean;
-  activeKeys: number;
-  t: T;
-}) {
+/**
+ * Limits of the API keys the user may create in chat-ui: how many and for how
+ * long. Whether they may create any is a permission ("API key" in the
+ * Autorizzazioni tab of groups and personal rules), not a setting here.
+ */
+function ApiKeyPolicy({ maxKeys, onMaxKeys, maxDays, onMaxDays, t }: { maxKeys: string; onMaxKeys: (v: string) => void; maxDays: string; onMaxDays: (v: string) => void; t: T }) {
   return (
     <fieldset className="flex flex-col gap-4">
       <legend className="sr-only">{t(`${k}.form.api_keys.title`)}</legend>
       <div>
-        <p className="text-sm font-medium">{t(`${k}.form.api_keys.title`)}</p>
+        <p className="flex items-center gap-1.5 text-sm font-medium">
+          <KeyRound className="h-3.5 w-3.5 text-muted-foreground" aria-hidden />
+          {t(`${k}.form.api_keys.title`)}
+        </p>
         <p className="mt-0.5 text-xs text-muted-foreground">{t(`${k}.form.api_keys.description`)}</p>
       </div>
-      <div className="flex items-center gap-4">
-        <div className="min-w-0 flex-1">
-          <p className="text-sm">{t(`${k}.form.api_keys.enable`)}</p>
-          <p className="mt-0.5 text-xs text-muted-foreground">{t(`${k}.form.api_keys.enable_description`)}</p>
-        </div>
-        <Switch checked={enabled} onChange={onEnabled} label={t(`${k}.form.api_keys.enable`)} />
-      </div>
-      {revoking && (
-        <p role="alert" className="flex items-start gap-2 rounded-xl bg-warning/10 px-3 py-2 text-xs text-warning">
-          <TriangleAlert className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
-          {activeKeys > 0 ? t(`${k}.form.api_keys.revoke_warning`, { count: activeKeys }) : t(`${k}.form.api_keys.revoke_warning_none`)}
-        </p>
-      )}
       <div className="grid gap-4 sm:grid-cols-2">
-        <NumberField id="user-form-api-keys-max" label={t(`${k}.form.api_keys.max_keys`)} value={maxKeys} onChange={onMaxKeys} range={API_KEYS_LIMIT} disabled={!enabled} t={t} />
-        <NumberField id="user-form-api-keys-days" label={t(`${k}.form.api_keys.max_days`)} value={maxDays} onChange={onMaxDays} range={API_KEY_DAYS} disabled={!enabled} t={t} />
+        <NumberField id="user-form-api-keys-max" label={t(`${k}.form.api_keys.max_keys`)} value={maxKeys} onChange={onMaxKeys} range={API_KEYS_LIMIT} t={t} />
+        <NumberField id="user-form-api-keys-days" label={t(`${k}.form.api_keys.max_days`)} value={maxDays} onChange={onMaxDays} range={API_KEY_DAYS} t={t} />
       </div>
     </fieldset>
   );
@@ -338,6 +407,7 @@ function UserFormDialog({
   busy,
   linkBusy,
   smtpMissing,
+  canSetAdmin,
   t,
   onSubmit,
   onSendLink,
@@ -347,6 +417,8 @@ function UserFormDialog({
   busy: boolean;
   linkBusy: boolean;
   smtpMissing: boolean;
+  /** Only super-admins create or demote super-admins (Phase 5). */
+  canSetAdmin: boolean;
   t: T;
   onSubmit: (v: FormValues) => Promise<boolean>;
   onSendLink: (u: UserRow) => void;
@@ -360,9 +432,9 @@ function UserFormDialog({
   // Until the admin types a username, keep suggesting one from the name.
   const [identifierTouched, setIdentifierTouched] = useState(editing);
   const [admin, setAdmin] = useState(!!user && isAdmin(user));
+  // Groups and personal permissions are edited from the "Access" dialog.
   const initialMaxKeys = user?.max_api_keys ?? API_KEYS_LIMIT.default;
   const initialMaxDays = user?.api_key_max_ttl_days ?? API_KEY_DAYS.default;
-  const [apiKeysEnabled, setApiKeysEnabled] = useState(!!user?.can_create_api_keys);
   const [maxKeys, setMaxKeys] = useState(String(initialMaxKeys));
   const [maxDays, setMaxDays] = useState(String(initialMaxDays));
 
@@ -371,9 +443,7 @@ function UserFormDialog({
   const emailOk = editing || smtpMissing ? !email.trim() || looksLikeEmail(email) : looksLikeEmail(email);
   const maxKeysValue = parseInRange(maxKeys, API_KEYS_LIMIT);
   const maxDaysValue = parseInRange(maxDays, API_KEY_DAYS);
-  // The limits only matter while the switch is on; when off, unparseable edits fall back to the stored values.
-  const apiKeysOk = !apiKeysEnabled || (maxKeysValue !== null && maxDaysValue !== null);
-  const revokingKeys = editing && !!user.can_create_api_keys && !apiKeysEnabled;
+  const apiKeysOk = maxKeysValue !== null && maxDaysValue !== null;
   const canSubmit = !busy && !!ident.trim() && emailOk && apiKeysOk;
 
   return (
@@ -388,7 +458,7 @@ function UserFormDialog({
             displayName: displayName.trim(),
             email: email.trim(),
             admin,
-            can_create_api_keys: apiKeysEnabled,
+            groupIds: null,
             max_api_keys: maxKeysValue ?? initialMaxKeys,
             api_key_max_ttl_days: maxDaysValue ?? initialMaxDays,
           };
@@ -459,31 +529,23 @@ function UserFormDialog({
           ) : sso ? (
             <div className="flex flex-col gap-1.5">
               <span className="text-sm font-medium">{t(`${k}.form.password`)}</span>
-              <p className="rounded-xl bg-secondary/60 px-3 py-2 text-xs text-muted-foreground">
-                {t(`${k}.form.password_sso`, { provider: t(`${k}.access.${user.login_method}`) })}
-              </p>
+              <p className="rounded-xl bg-secondary/60 px-3 py-2 text-xs text-muted-foreground">{t(`${k}.form.password_sso`, { provider: t(`${k}.access.${user.login_method}`) })}</p>
             </div>
           ) : (
             <PasswordAccess user={user} busy={linkBusy} smtpMissing={smtpMissing} t={t} onSendLink={onSendLink} />
           )}
         </div>
 
-        <div className="mt-6 border-t border-border/60 pt-5">
-          <RolePicker admin={admin} onChange={setAdmin} t={t} />
-        </div>
+        {canSetAdmin && (
+          <div className="mt-6 border-t border-border/60 pt-5">
+            <RolePicker admin={admin} onChange={setAdmin} t={t} />
+          </div>
+        )}
+
+        {admin && editing && !isAdmin(user) && <p className="mt-3 rounded-xl bg-warning/10 px-3 py-2 text-xs text-warning">{t(`${k}.form.promote_clears`)}</p>}
 
         <div className="mt-6 border-t border-border/60 pt-5">
-          <ApiKeyPolicy
-            enabled={apiKeysEnabled}
-            onEnabled={setApiKeysEnabled}
-            maxKeys={maxKeys}
-            onMaxKeys={setMaxKeys}
-            maxDays={maxDays}
-            onMaxDays={setMaxDays}
-            revoking={revokingKeys}
-            activeKeys={user?.api_keys_active ?? 0}
-            t={t}
-          />
+          <ApiKeyPolicy maxKeys={maxKeys} onMaxKeys={setMaxKeys} maxDays={maxDays} onMaxDays={setMaxDays} t={t} />
         </div>
 
         <div className="mt-7 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
@@ -494,6 +556,256 @@ function UserFormDialog({
             {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />}
             {busy ? t(`${k}.form.saving`) : t(`${k}.form.${editing ? "save" : smtpMissing ? "create_with_temp" : "create_and_invite"}`)}
           </button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+/** An empty personal-rules state (every object "Eredita"). */
+const emptyRules = (): GroupRules => Object.fromEntries(RESOURCE_TYPES.map((rt) => [rt, {}])) as unknown as GroupRules;
+
+/**
+ * "Nuovo utente" wizard (creation only; editing uses `UserFormDialog`).
+ *
+ * 1 "Dati": name, email, username and, for super-admins only, the role.
+ * 2 "Gruppi": optional groups as chips, the default group (star) preselected,
+ *   plus the API key limits.
+ * 3 "Permessi": optional personal permissions (Vietato / Eredita / Concesso per
+ *   object, `RulesTabs` in "inherit" mode); they win over the groups.
+ * Super-admins have no groups and no rules, and choosing groups or personal
+ * permissions needs the "groups" permission: in those cases the wizard has two
+ * steps and the second holds a note and the API key limits (without the
+ * permission the backend puts the user in the default group, if any).
+ * Submits the same `FormValues` as the edit form, plus `rules`.
+ */
+function NewUserDialog({
+  groups,
+  catalog,
+  busy,
+  smtpMissing,
+  canSetAdmin,
+  canAssignGroups,
+  t,
+  onSubmit,
+  onClose,
+}: {
+  /** Every group of the tenant. */
+  groups: Group[];
+  /** Objects of the permission editor (`GET /admin/access/catalog`). */
+  catalog: Catalog;
+  busy: boolean;
+  smtpMissing: boolean;
+  /** Only super-admins create super-admins. */
+  canSetAdmin: boolean;
+  /** Super-admin or "groups" permission: may pick groups and personal permissions. */
+  canAssignGroups: boolean;
+  t: T;
+  onSubmit: (v: FormValues) => Promise<boolean>;
+  onClose: () => void;
+}) {
+  const [step, setStep] = useState(0);
+  const [displayName, setDisplayName] = useState("");
+  const [email, setEmail] = useState("");
+  const [identifier, setIdentifier] = useState("");
+  // Until the admin types a username, keep suggesting one from the name.
+  const [identifierTouched, setIdentifierTouched] = useState(false);
+  const [admin, setAdmin] = useState(false);
+  // Groups: the default group until the admin changes the selection. Derived
+  // (not initial state) because `groups` may arrive after the dialog opens.
+  const [pickedGroupIds, setGroupIds] = useState<string[] | null>(null);
+  const defaultGroup = groups.find((g) => g.is_default);
+  const groupIds = pickedGroupIds ?? (defaultGroup ? [defaultGroup.id] : []);
+  const [rules, setRules] = useState<GroupRules>(emptyRules);
+  const [edited, setEdited] = useState<Set<ResourceType>>(new Set());
+  const [maxKeys, setMaxKeys] = useState(String(API_KEYS_LIMIT.default));
+  const [maxDays, setMaxDays] = useState(String(API_KEY_DAYS.default));
+
+  const ident = identifierTouched ? identifier : suggestIdentifier(displayName, email);
+  // With SMTP the invitation goes by email, so the address is required.
+  const emailOk = smtpMissing ? !email.trim() || looksLikeEmail(email) : looksLikeEmail(email);
+  const stepOneOk = !!ident.trim() && emailOk;
+  const maxKeysValue = parseInRange(maxKeys, API_KEYS_LIMIT);
+  const maxDaysValue = parseInRange(maxDays, API_KEY_DAYS);
+  const apiKeysOk = maxKeysValue !== null && maxDaysValue !== null;
+  const canSubmit = !busy && stepOneOk && apiKeysOk;
+
+  // Groups and personal permissions only for normal users, by a caller allowed to set them.
+  const full = !admin && canAssignGroups;
+  const steps = full ? ["info", "groups", "rules"] : ["info", "access"];
+  const current = steps[Math.min(step, steps.length - 1)];
+  const last = step >= steps.length - 1;
+  const personalCount = RESOURCE_TYPES.reduce((n, rt) => n + Object.keys(rules[rt]).length, 0);
+
+  /** Applies one row change or a bulk action of the permission editor. */
+  const setStates = (rt: ResourceType, ids: string[], state: RuleState) => {
+    setRules((r) => {
+      const next = { ...r[rt] };
+      for (const id of ids) {
+        if (state === "none") delete next[id];
+        else next[id] = state;
+      }
+      return { ...r, [rt]: next };
+    });
+    setEdited((s) => new Set(s).add(rt));
+  };
+
+  const groupsNote = (
+    <p className="rounded-xl bg-secondary/60 px-3 py-2 text-sm text-muted-foreground">
+      {admin ? t(`${k}.wizard.admin_no_group`) : defaultGroup ? t(`${k}.wizard.default_group_note`, { name: defaultGroup.name }) : t(`${k}.wizard.no_default_note`)}
+    </p>
+  );
+
+  return (
+    <Dialog title={t(`${k}.form.title_new`)} closeLabel={t(`${k}.form.cancel`)} onClose={onClose} className={current === "rules" ? "max-w-4xl" : "max-w-lg"} fill={current === "rules"}>
+      <form
+        className="flex min-h-0 flex-1 flex-col"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          // Enter on an intermediate step moves on instead of creating the user.
+          if (!last) {
+            if (stepOneOk && (current !== "groups" || apiKeysOk)) setStep(step + 1);
+            return;
+          }
+          if (!canSubmit) return;
+          await onSubmit({
+            identifier: ident.trim(),
+            displayName: displayName.trim(),
+            email: email.trim(),
+            admin,
+            // null: the backend picks the default group (no "groups" permission).
+            groupIds: admin ? [] : full ? groupIds : null,
+            rules: full && edited.size ? rulesPayload(rules, edited, catalog) : undefined,
+            max_api_keys: maxKeysValue ?? API_KEYS_LIMIT.default,
+            api_key_max_ttl_days: maxDaysValue ?? API_KEY_DAYS.default,
+          });
+        }}
+      >
+        {/* Step indicator: "1 Dati — 2 Gruppi — 3 Permessi". */}
+        <ol className="mb-6 flex shrink-0 flex-wrap items-center gap-2 text-xs font-medium">
+          {steps.map((id, i) => {
+            const on = step === i;
+            return (
+              <li key={id} className="flex items-center gap-2">
+                {i > 0 && <span aria-hidden className="h-px w-6 bg-border" />}
+                <span
+                  className={cn(
+                    "inline-flex h-5 w-5 items-center justify-center rounded-full text-[11px]",
+                    on ? "bg-foreground text-background" : step > i ? "bg-secondary text-foreground" : "bg-secondary text-muted-foreground",
+                  )}
+                  aria-current={on ? "step" : undefined}
+                >
+                  {i + 1}
+                </span>
+                <span className={on ? "text-foreground" : "text-muted-foreground"}>{t(`${k}.wizard.step_${id}`)}</span>
+              </li>
+            );
+          })}
+        </ol>
+
+        {current === "info" && (
+          <div className="flex flex-col gap-4">
+            <Field label={t(`${k}.wizard.name`)} htmlFor="new-user-name" optional t={t}>
+              <input
+                id="new-user-name"
+                autoFocus
+                type="text"
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+                placeholder={t(`${k}.form.display_name_placeholder`)}
+                autoComplete="off"
+                className={inputCls}
+              />
+            </Field>
+            <Field label={t(`${k}.form.email`)} htmlFor="new-user-email" optional={smtpMissing} t={t}>
+              <input
+                id="new-user-email"
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder={t(`${k}.form.email_placeholder`)}
+                autoComplete="off"
+                aria-invalid={!!email.trim() && !looksLikeEmail(email)}
+                className={inputCls}
+              />
+            </Field>
+            <Field label={t(`${k}.form.username`)} htmlFor="new-user-username" t={t}>
+              <input
+                id="new-user-username"
+                type="text"
+                value={ident}
+                onChange={(e) => {
+                  setIdentifierTouched(true);
+                  setIdentifier(e.target.value);
+                }}
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                placeholder="mario.rossi"
+                className={cn(inputCls, "font-mono")}
+              />
+            </Field>
+            {canSetAdmin && <RolePicker admin={admin} onChange={setAdmin} t={t} />}
+          </div>
+        )}
+
+        {current === "groups" && (
+          <div className="flex flex-col gap-6">
+            <div className="flex flex-col gap-2">
+              <span id="new-user-groups" className="text-sm font-medium">
+                {t(`${k}.form.groups`)} <span className="font-normal text-muted-foreground">{t(`${k}.form.optional`)}</span>
+              </span>
+              <GroupPicker groups={groups} value={groupIds} onChange={setGroupIds} labelledBy="new-user-groups" t={t} />
+              <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                {defaultGroup && <Star className="h-3 w-3 fill-warning text-warning" aria-hidden />}
+                {t(`${k}.form.${defaultGroup ? "groups_hint_default" : "groups_hint"}`)}
+              </span>
+            </div>
+            <div className="border-t border-border/60 pt-5">
+              <ApiKeyPolicy maxKeys={maxKeys} onMaxKeys={setMaxKeys} maxDays={maxDays} onMaxDays={setMaxDays} t={t} />
+            </div>
+          </div>
+        )}
+
+        {current === "rules" && (
+          <div className="flex min-h-0 flex-1 flex-col gap-3">
+            <p className="max-w-[80ch] shrink-0 text-xs text-muted-foreground">{t(`${k}.wizard.rules_hint`)}</p>
+            <RulesTabs rules={rules} onSet={setStates} catalog={catalog} inherit t={t} />
+          </div>
+        )}
+
+        {current === "access" && (
+          <div className="flex flex-col gap-6">
+            {groupsNote}
+            <div className="border-t border-border/60 pt-5">
+              <ApiKeyPolicy maxKeys={maxKeys} onMaxKeys={setMaxKeys} maxDays={maxDays} onMaxDays={setMaxDays} t={t} />
+            </div>
+          </div>
+        )}
+
+        <div className="mt-7 flex shrink-0 flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-end">
+          {current === "rules" && personalCount > 0 && (
+            <span className="text-xs tabular-nums text-muted-foreground sm:mr-auto">{t(`${k}.wizard.rules_count_${personalCount === 1 ? "one" : "other"}`, { count: personalCount })}</span>
+          )}
+          {step === 0 ? (
+            <button type="button" className={cn(ghostBtn, "justify-center")} onClick={onClose}>
+              {t(`${k}.form.cancel`)}
+            </button>
+          ) : (
+            <button type="button" className={cn(ghostBtn, "justify-center")} onClick={() => setStep(step - 1)} disabled={busy}>
+              {t(`${k}.wizard.back`)}
+            </button>
+          )}
+          {!last ? (
+            <button type="submit" className={cn(solidBtn, "justify-center")} disabled={!stepOneOk || (current === "groups" && !apiKeysOk)}>
+              {t(`${k}.wizard.next`)}
+            </button>
+          ) : (
+            <button type="submit" className={cn(solidBtn, "justify-center")} disabled={!canSubmit}>
+              {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />}
+              {busy ? t(`${k}.form.saving`) : t(`${k}.form.${smtpMissing ? "create_with_temp" : "create_and_invite"}`)}
+            </button>
+          )}
         </div>
       </form>
     </Dialog>
@@ -541,14 +853,22 @@ function TempResetDialog({ user, busy, t, onConfirm, onClose }: { user: UserRow;
 
 export default function UsersPage() {
   const t = useT();
+  // Permissions behind the page (Phase 6): each one opens its own tab.
+  // "groups" is also needed to change which groups a user belongs to.
+  const canAccounts = useCanWrite("accounts");
+  const canGroups = useCanWrite("groups");
+  const canSignin = useCanWrite("signin");
+  // GET /admin/users answers "accounts" and "groups" (members picker), not "signin" alone.
+  const canListUsers = canAccounts || canGroups;
 
   const [users, setUsers] = useState<UserRow[]>([]);
   const [listState, setListState] = useState<ListState>("loading");
-  const [allProfiles, setAllProfiles] = useState<ProfileRow[]>([]);
+  // Object names (profiles, skills, MCP…) for the effective view of the "Access" dialog.
+  const [catalog, setCatalog] = useState<Catalog>(EMPTY_CATALOG);
   const [query, setQuery] = useState("");
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [loginMode, setLoginMode] = useState("password");
-  const [tab, setTab] = useState<Tab>("accounts");
+  const [tabChoice, setTab] = useState<Tab | null>(null);
   const [toast, setToast] = useState<ToastState>(null);
 
   const [formUser, setFormUser] = useState<UserRow | "new" | null>(null);
@@ -561,11 +881,29 @@ export default function UsersPage() {
   const [tempResetUser, setTempResetUser] = useState<UserRow | null>(null);
   const [deleteUser, setDeleteUser] = useState<UserRow | null>(null);
   const [resetUser, setResetUser] = useState<UserRow | null>(null);
-  const [profileUser, setProfileUser] = useState<{ user: UserRow; initial: string[] } | null>(null);
+  // User whose groups / effective access are shown ("Access" dialog).
+  const [accessUser, setAccessUser] = useState<UserRow | null>(null);
+  // Bumped after personal rules are saved, so the Groups tab reloads its exceptions.
+  const [rulesVersion, setRulesVersion] = useState(0);
+  const [allGroups, setAllGroups] = useState<Group[]>([]);
 
-  const fail = useCallback((key: string, err: unknown) => setToast({ message: t(`${k}.toast.${key}`, { error: err instanceof Error ? err.message : String(err) }), variant: "error" }), [t]);
+  // Group and rule errors (group_not_found, superadmin_no_groups, service_account_no_rules) get a plain explanation.
+  const fail = useCallback(
+    (key: string, err: unknown) => setToast({ message: groupErrorMessage(t, err) ?? t(`${k}.toast.${key}`, { error: err instanceof Error ? err.message : String(err) }), variant: "error" }),
+    [t],
+  );
 
+  /**
+   * Loads the user list and the login mode. With "signin" alone the list is not
+   * readable (403): only the login mode is refreshed, from the public auth status.
+   */
   const loadUsers = useCallback(async () => {
+    if (!canListUsers) {
+      const st = await fetchAuthStatus(true);
+      setLoginMode(st.sso_enabled ? st.sso_provider || "microsoft" : "password");
+      setListState("ready");
+      return;
+    }
     try {
       const res = await apiFetch(`${apiBase()}/admin/users`);
       if (!res.ok) throw new Error(await errorDetail(res, String(res.status)));
@@ -577,20 +915,30 @@ export default function UsersPage() {
       setListState("error");
       fail("load_failed", err);
     }
-  }, [fail]);
+  }, [fail, canListUsers]);
+
+  // Groups feed the create form and the "Access" dialog; reloaded when the Groups tab changes them.
+  // A failure just leaves the list empty (the Groups tab shows its own error).
+  const loadGroups = useCallback(() => {
+    apiFetch(`${apiBase()}/admin/groups`)
+      .then((res) => (res.ok ? res.json() : Promise.reject(res)))
+      .then((data) => setAllGroups(data.items || []))
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch on mount
     void loadUsers();
-    apiFetch(`${apiBase()}/admin/profiles`)
-      .then((res) => (res.ok ? res.json() : Promise.reject(res)))
-      .then((data) => setAllProfiles(data || []))
-      .catch(() => {});
+    // Groups and the rule catalogue feed the Accounts / Groups tabs only.
+    if (canListUsers) {
+      loadGroups();
+      void fetchCatalog(apiFetch, apiBase()).then(setCatalog);
+    }
     apiFetch(`${apiBase()}/admin/smtp`)
       .then((res) => (res.ok ? res.json() : Promise.reject(res)))
       .then((data) => setSmtpConfigured(!!data.configured))
       .catch(() => {});
-  }, [loadUsers]);
+  }, [loadUsers, loadGroups, canListUsers]);
 
   const plural = (n: number) => t(`${k}.count_${new Intl.PluralRules(getLocale()).select(n) === "one" ? "one" : "other"}`, { count: n });
 
@@ -600,11 +948,19 @@ export default function UsersPage() {
     setQuery("");
     setFilters(NO_FILTERS);
   };
-  const showMigration = loginMode !== "password" || users.some((u) => migrationOf(u) !== "");
+  const showMigration = canSignin && (loginMode !== "password" || users.some((u) => migrationOf(u) !== ""));
   // TOTP is a classic-login feature: with SSO the provider's own 2FA applies.
   const showSecurity = loginMode === "password";
   // With SSO, accounts are created at first sign-in (see the new-account policy), never here.
   const canCreate = loginMode === "password";
+  // Phase 6: the "accounts" permission manages accounts, and the anti-escalation
+  // rule of the backend: a non-super-admin never edits their own account or a
+  // super-admin (those rows only keep read-only actions).
+  const canWrite = canAccounts;
+  const isSuper = useIsSuperadmin();
+  const me = useAdminAccess();
+  const locked = (u: UserRow) => !isSuper && (isAdmin(u) || (!!me?.identifier && u.identifier === me.identifier));
+  const canEditRow = (u: UserRow) => canWrite && !locked(u);
   // Without SMTP accounts get a temporary password the admin hands over, changed at first sign-in.
   const smtpMissing = smtpConfigured === false;
   const grid = GRIDS[`${showMigration ? 1 : 0}${showSecurity ? 1 : 0}`];
@@ -654,11 +1010,15 @@ export default function UsersPage() {
         display_name: v.displayName,
         email: v.email,
         roles,
-        can_create_api_keys: v.can_create_api_keys,
         max_api_keys: v.max_api_keys,
         api_key_max_ttl_days: v.api_key_max_ttl_days,
       };
-      if (!editing) payload.identifier = v.identifier;
+      if (!editing) {
+        payload.identifier = v.identifier;
+        // Omitted: the backend uses the default group. Super-admins get neither groups nor rules.
+        if (!v.admin && v.groupIds !== null) payload.group_ids = v.groupIds;
+        if (!v.admin && v.rules) payload.rules = v.rules;
+      }
       const res = await apiFetch(editing ? `${apiBase()}/admin/users/${(formUser as UserRow).id}` : `${apiBase()}/admin/users`, {
         method: editing ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
@@ -770,43 +1130,18 @@ export default function UsersPage() {
     }
   };
 
-  const openProfiles = async (user: UserRow) => {
-    try {
-      const res = await apiFetch(`${apiBase()}/admin/users/${user.id}/profiles`);
-      if (!res.ok) throw new Error(await errorDetail(res, String(res.status)));
-      const data = await res.json();
-      setProfileUser({ user, initial: data.allowed_profiles || [] });
-    } catch (err) {
-      fail("profiles_load_failed", err);
-    }
-  };
-
-  const saveProfiles = async (slugs: string[]) => {
-    if (!profileUser) return;
-    setSaving(true);
-    try {
-      const res = await apiFetch(`${apiBase()}/admin/users/${profileUser.user.id}/profiles`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ allowed_profiles: slugs }),
-      });
-      if (!res.ok) throw new Error(await errorDetail(res, String(res.status)));
-      setProfileUser(null);
-      setToast({ message: t(`${k}.toast.profiles_saved`), variant: "success" });
-    } catch (err) {
-      fail("save_failed", err);
-    } finally {
-      setSaving(false);
-    }
-  };
-
+  // Tabs filtered by permission (Phase 6): Account -> "accounts", Gruppi -> "groups",
+  // Accesso and Migrazione -> "signin". The page opens with any of the three.
   const tabs: { id: Tab; label: string; count?: number; alert?: boolean }[] = [
-    { id: "accounts", label: t(`${k}.tabs.accounts`), count: listState === "ready" ? users.length : undefined },
-    { id: "signin", label: t(`${k}.tabs.signin`) },
+    ...(canAccounts ? [{ id: "accounts" as const, label: t(`${k}.tabs.accounts`), count: listState === "ready" ? users.length : undefined }] : []),
+    ...(canGroups ? [{ id: "groups" as const, label: t(`${k}.tabs.groups`), count: allGroups.length || undefined }] : []),
+    ...(canSignin ? [{ id: "signin" as const, label: t(`${k}.tabs.signin`) }] : []),
     ...(showMigration
       ? [{ id: "migration" as const, label: t(`${k}.tabs.migration`), count: listState === "ready" ? users.filter((u) => migrationOf(u) === "pending").length : undefined, alert: true }]
       : []),
   ];
+  // Selected tab, falling back to the first one the user may see.
+  const tab: Tab | undefined = tabs.some((x) => x.id === tabChoice) ? (tabChoice as Tab) : tabs[0]?.id;
 
   return (
     <div className="mx-auto flex max-w-[84rem] flex-col gap-6">
@@ -815,7 +1150,7 @@ export default function UsersPage() {
           <h1 className="text-balance text-2xl font-semibold tracking-[-0.02em] sm:text-[28px]">{t(`${k}.title`)}</h1>
           <p className="mt-1 max-w-[60ch] text-sm text-muted-foreground">{t(`${k}.subtitle`)}</p>
         </div>
-        {canCreate ? (
+        {canCreate && !canWrite ? null : canCreate ? (
           <button type="button" className={solidBtn} onClick={() => setFormUser("new")}>
             <Plus className="h-4 w-4" aria-hidden />
             {t(`${k}.add`)}
@@ -916,14 +1251,13 @@ export default function UsersPage() {
                   <div className="min-w-[14rem] flex-1 sm:max-w-sm">
                     <SearchField value={query} onChange={setQuery} placeholder={t(`${k}.search`)} />
                   </div>
-                  <span className="ml-auto text-sm tabular-nums text-muted-foreground">
-                    {filtering ? t(`${k}.count_filtered`, { shown: rows.length, total: users.length }) : plural(users.length)}
-                  </span>
+                  <span className="ml-auto text-sm tabular-nums text-muted-foreground">{filtering ? t(`${k}.count_filtered`, { shown: rows.length, total: users.length }) : plural(users.length)}</span>
                 </div>
 
                 <div className="rounded-3xl border border-border/70 bg-card">
                   <div className={cn("hidden items-center gap-4 border-b border-border/60 px-5 py-2 md:grid", grid)}>
                     <ColumnFilter label={t(`${k}.cols.user`)} value={filters.user} onChange={(v) => setFilter("user", v)} labels={filterLabels} />
+                    <span className="text-xs font-medium text-muted-foreground">{t(`${k}.cols.groups`)}</span>
                     <ColumnFilter label={t(`${k}.cols.email`)} value={filters.email} onChange={(v) => setFilter("email", v)} labels={filterLabels} />
                     <ColumnFilter label={t(`${k}.cols.access`)} value={filters.access} onChange={(v) => setFilter("access", v)} options={accessOptions} labels={filterLabels} />
                     {showMigration && (
@@ -953,57 +1287,24 @@ export default function UsersPage() {
                                 <div className="min-w-0">
                                   <div className="flex min-w-0 items-center gap-2">
                                     <span className="truncate text-sm font-medium">{name}</span>
-                                    {isAdmin(u) && <span className="shrink-0 rounded-full bg-secondary px-2 py-0.5 text-xs font-medium text-muted-foreground">{t(`${k}.badge.admin`)}</span>}
-                                    {u.can_create_api_keys && (
-                                      <span
-                                        title={t(`${k}.form.api_keys.badge_title`, { active: u.api_keys_active ?? 0, max: u.max_api_keys ?? API_KEYS_LIMIT.default })}
-                                        className="shrink-0 rounded-full bg-secondary px-2 py-0.5 text-xs font-medium tabular-nums text-muted-foreground"
-                                      >
-                                        {t(`${k}.form.api_keys.badge`, { active: u.api_keys_active ?? 0, max: u.max_api_keys ?? API_KEYS_LIMIT.default })}
-                                      </span>
-                                    )}
-                                    {u.temp_password_pending ? (
-                                      <span
-                                        title={u.temp_password_expires_at ? t(`${k}.badge.link_expires`, { date: formatDate(u.temp_password_expires_at) }) : undefined}
-                                        className="inline-flex shrink-0 items-center gap-1 rounded-full bg-secondary px-2 py-0.5 text-xs font-medium text-muted-foreground"
-                                      >
-                                        <RectangleEllipsis className="h-3 w-3" aria-hidden />
-                                        {t(`${k}.badge.temp_password`)}
-                                      </span>
-                                    ) : u.setup_link_send_error ? (
-                                      <span
-                                        title={emailError(t, u.setup_link_send_error)}
-                                        className="inline-flex shrink-0 items-center gap-1 rounded-full bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive"
-                                      >
-                                        <MailWarning className="h-3 w-3" aria-hidden />
-                                        {t(`${k}.badge.link_failed`)}
-                                      </span>
-                                    ) : (
-                                      u.setup_link_pending && (
-                                        <span
-                                          title={u.setup_link_expires_at ? t(`${k}.badge.link_expires`, { date: formatDate(u.setup_link_expires_at) }) : undefined}
-                                          className="inline-flex shrink-0 items-center gap-1 rounded-full bg-secondary px-2 py-0.5 text-xs font-medium text-muted-foreground"
-                                        >
-                                          <Mail className="h-3 w-3" aria-hidden />
-                                          {t(`${k}.badge.link_${u.setup_link_purpose === "reset" ? "reset" : "invite"}`)}
-                                        </span>
-                                      )
-                                    )}
                                   </div>
                                   {u.display_name && <div className="truncate font-mono text-xs text-muted-foreground">{u.identifier}</div>}
+                                  <UserStatusTags user={u} t={t} />
                                 </div>
                               </div>
 
                               <div className="flex items-center justify-end gap-0.5 md:order-last">
-                                <IconAction label={t(`${k}.row.profiles`, { name })} onClick={() => void openProfiles(u)}>
-                                  <UserCog className="h-4 w-4" aria-hidden />
-                                </IconAction>
-                                {u.totp_enabled && (
+                                {!locked(u) && (
+                                  <IconAction label={t(`${k}.row.access`, { name })} onClick={() => setAccessUser(u)}>
+                                    <UserCog className="h-4 w-4" aria-hidden />
+                                  </IconAction>
+                                )}
+                                {canEditRow(u) && u.totp_enabled && (
                                   <IconAction label={t(`${k}.row.reset`, { name })} onClick={() => setResetUser(u)}>
                                     <KeyRound className="h-4 w-4" aria-hidden />
                                   </IconAction>
                                 )}
-                                {!isSsoUser(u) && (smtpMissing || !!u.email) && (
+                                {canEditRow(u) && !isSsoUser(u) && (smtpMissing || !!u.email) && (
                                   <IconAction
                                     label={t(`${k}.row.${smtpMissing ? "issue_temp" : u.has_password ? "send_reset" : "resend_invite"}`, { name })}
                                     onClick={() => linkBusy !== u.id && void sendLink(u)}
@@ -1017,21 +1318,28 @@ export default function UsersPage() {
                                     )}
                                   </IconAction>
                                 )}
-                                <IconAction label={t(`${k}.row.edit`, { name })} onClick={() => setFormUser(u)}>
-                                  <Pencil className="h-4 w-4" aria-hidden />
-                                </IconAction>
-                                <IconAction label={t(`${k}.row.delete`, { name })} onClick={() => setDeleteUser(u)} danger>
-                                  <Trash2 className="h-4 w-4" aria-hidden />
-                                </IconAction>
+                                {canEditRow(u) && (
+                                  <>
+                                    <IconAction label={t(`${k}.row.edit`, { name })} onClick={() => setFormUser(u)}>
+                                      <Pencil className="h-4 w-4" aria-hidden />
+                                    </IconAction>
+                                    <IconAction label={t(`${k}.row.delete`, { name })} onClick={() => setDeleteUser(u)} danger>
+                                      <Trash2 className="h-4 w-4" aria-hidden />
+                                    </IconAction>
+                                  </>
+                                )}
                               </div>
 
                               <div className="col-span-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 pl-12 text-xs text-muted-foreground md:contents">
+                                <UserGroupTags user={u} admin={isAdmin(u)} t={t} />
                                 <span className="truncate text-sm md:text-muted-foreground">{u.email || <span className="hidden md:inline">—</span>}</span>
                                 <span className="min-w-0 truncate text-sm">
                                   {methodsOf(u).length === 0 ? (
                                     <span className="text-muted-foreground">{t(`${k}.access.none`)}</span>
                                   ) : (
-                                    methodsOf(u).map((m) => t(`${k}.access.${m}`)).join(" · ")
+                                    methodsOf(u)
+                                      .map((m) => t(`${k}.access.${m}`))
+                                      .join(" · ")
                                   )}
                                 </span>
                                 {showMigration && (
@@ -1085,6 +1393,22 @@ export default function UsersPage() {
           </section>
         )}
 
+        {/* Groups and their access rules; changes refresh the group chips and the "Access" dialog. */}
+        {tab === "groups" && (
+          <GroupsPanel
+            onToast={setToast}
+            reloadKey={rulesVersion}
+            onOpenUser={(id) => {
+              const u = users.find((x) => x.id === id);
+              if (u) setAccessUser(u);
+            }}
+            onChanged={() => {
+              loadGroups();
+              void loadUsers();
+            }}
+          />
+        )}
+
         {tab === "signin" && (
           <div className="flex flex-col gap-10">
             <section aria-labelledby="users-sso" className="flex flex-col gap-4">
@@ -1095,11 +1419,7 @@ export default function UsersPage() {
                 <p className="mt-1 max-w-[60ch] text-sm text-muted-foreground">{t(`${k}.signin.sso_body`)}</p>
               </div>
               {/* "Nuovi account" lives under the Microsoft/Google tabs: only SSO creates accounts on its own. */}
-              <SsoMigrationPanel
-                onManage={showMigration ? () => setTab("migration") : undefined}
-                onModeChanged={() => void loadUsers()}
-                onToast={setToast}
-              />
+              <SsoMigrationPanel onManage={showMigration ? () => setTab("migration") : undefined} onModeChanged={() => void loadUsers()} onToast={setToast} />
             </section>
 
             {/* TOTP exists only for the classic login; with SSO the provider's own 2FA applies. */}
@@ -1118,12 +1438,28 @@ export default function UsersPage() {
         )}
       </div>
 
-      {formUser && (formUser !== "new" || canCreate) && (
-        <UserFormDialog
-          user={formUser === "new" ? null : (users.find((u) => u.id === formUser.id) ?? formUser)}
+      {/* Creation: short two-step dialog; editing keeps the full form. */}
+      {formUser === "new" && canCreate && (
+        <NewUserDialog
+          groups={allGroups}
+          catalog={catalog}
           busy={saving}
-          linkBusy={formUser !== "new" && linkBusy === formUser.id}
           smtpMissing={smtpMissing}
+          canSetAdmin={isSuper}
+          canAssignGroups={canGroups}
+          t={t}
+          onSubmit={saveUser}
+          onClose={() => !saving && setFormUser(null)}
+        />
+      )}
+
+      {formUser && formUser !== "new" && (
+        <UserFormDialog
+          user={users.find((u) => u.id === formUser.id) ?? formUser}
+          busy={saving}
+          linkBusy={linkBusy === formUser.id}
+          smtpMissing={smtpMissing}
+          canSetAdmin={isSuper}
           t={t}
           onSubmit={saveUser}
           onSendLink={(u) => void sendLink(u)}
@@ -1131,27 +1467,30 @@ export default function UsersPage() {
         />
       )}
 
-      {profileUser && (
-        <ProfilesDialog
-          name={nameOf(profileUser.user)}
-          profiles={allProfiles}
-          initial={profileUser.initial}
-          busy={saving}
+      {accessUser && (
+        <UserAccessDialog
+          userId={accessUser.id}
+          userName={nameOf(accessUser)}
+          groups={allGroups}
+          catalog={catalog}
+          readOnly={!canGroups}
           t={t}
-          onSave={saveProfiles}
-          onClose={() => !saving && setProfileUser(null)}
+          onSaved={() => {
+            setToast({ message: t(`${k}.toast.access_saved`), variant: "success" });
+            void loadUsers();
+            // The Groups tab lists personal exceptions: let it reload them.
+            setRulesVersion((n) => n + 1);
+          }}
+          onError={(message) => fail("save_failed", new Error(message))}
+          onClose={() => setAccessUser(null)}
         />
       )}
 
-      {tempResetUser && (
-        <TempResetDialog user={tempResetUser} busy={linkBusy === tempResetUser.id} t={t} onConfirm={() => void sendLink(tempResetUser)} onClose={() => setTempResetUser(null)} />
-      )}
+      {tempResetUser && <TempResetDialog user={tempResetUser} busy={linkBusy === tempResetUser.id} t={t} onConfirm={() => void sendLink(tempResetUser)} onClose={() => setTempResetUser(null)} />}
       {tempPasswords && <TempPasswordsDialog passwords={tempPasswords} t={t} onClose={() => setTempPasswords(null)} />}
       {resetUser && <ResetDialog user={resetUser} busy={saving} t={t} onConfirm={resetTwoFactor} onClose={() => !saving && setResetUser(null)} />}
 
-      {deleteUser && (
-        <DeleteDialog name={deleteUser.identifier} busy={saving} ns={`${k}.delete`} t={t} onConfirm={removeUser} onClose={() => !saving && setDeleteUser(null)} />
-      )}
+      {deleteUser && <DeleteDialog name={deleteUser.identifier} busy={saving} ns={`${k}.delete`} t={t} onConfirm={removeUser} onClose={() => !saving && setDeleteUser(null)} />}
 
       <PageToast toast={toast} onDismiss={() => setToast(null)} />
     </div>

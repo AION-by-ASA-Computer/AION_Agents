@@ -363,12 +363,27 @@ class ContainerRuntime:
         if tenant_id:
             audit_env["AION_CURRENT_TENANT_ID"] = tenant_id
 
+        # Project chats: the project's context/ folder (never the whole
+        # project: sessions/ holds the other members' chats), mounted
+        # read-only at /project. It must exist now: a bind mount never picks
+        # up a folder created after the container started.
+        from ..session_workspace import session_project_root, session_project_slug
+
+        project_path = session_project_root(session_id)
+        host_project = (
+            resolve_session_host_mount_path(project_path)
+            if project_path is not None and project_path.is_dir()
+            else None
+        )
         argv = build_container_run_argv(
             runtime=self.runtime,
             image=self.image,
             session_id=session_id,
             session_host_path=host_session,
             extra_env=audit_env,
+            project_host_path=host_project,
+            project_slug=session_project_slug(session_id) if host_project else None,
+            agent_host_path=_agent_host_path(session_id),
         )
         command = argv[0]
         args = argv[1:]
@@ -540,3 +555,25 @@ def get_container_runtime() -> ContainerRuntime:
     if _RUNTIME is None:
         _RUNTIME = ContainerRuntime()
     return _RUNTIME
+
+
+def _agent_host_path(session_id: str) -> Optional[Path]:
+    """Host path of the agent folder whose ``docs/`` / ``derived/`` the
+    sandbox container mounts read-only (``None``: no agent documents).
+
+    The folder lives under ``config/`` (``/app/config`` in the backend
+    container), not under ``data/``: ``resolve_host_repo_path`` maps it to
+    the host checkout next to ``AION_SANDBOX_HOST_DATA_DIR``. Both folders
+    must exist now: a bind mount never picks up a folder created later
+    (``src.agent_documents.ensure_agent_dirs`` runs in ``get_agent``).
+    """
+    from ..session_workspace import AGENT_READABLE, session_agent_root
+    from .container_paths import resolve_host_repo_path
+
+    try:
+        root = session_agent_root(session_id)
+    except ValueError:
+        return None
+    if root is None or not all((root / sub).is_dir() for sub in AGENT_READABLE):
+        return None
+    return resolve_host_repo_path(root)

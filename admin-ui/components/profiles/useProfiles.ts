@@ -18,9 +18,41 @@ export type Profile = {
   critical_skills: string[];
   mcp_servers: string[];
   native_tool_groups: string[];
+  /**
+   * Sub-agent allowlist: slugs of the other profiles this agent may delegate
+   * to with the `delegate_to_agent` tool (see docs/agents/subagents.md).
+   * Empty = the agent cannot delegate. The backend rejects unknown slugs and
+   * drops the profile's own slug on save.
+   */
+  subagents: string[];
+  /**
+   * "Modelli LLM": slug of the LLM provider the profile's chats start with and
+   * its reasoning level (`off|min|medium|max`). `null` = system default
+   * (default provider, thinking on at `medium`). chat-ui applies them when the
+   * profile is selected; the backend uses them as fallback for other channels.
+   */
+  llm_provider: string | null;
+  reasoning_level: ReasoningLevel | null;
 };
 
-export type ProfileSummary = Profile;
+/** Reasoning levels a profile may set (same scale as the channel configs). */
+export type ReasoningLevel = "off" | "min" | "medium" | "max";
+export const REASONING_LEVELS: ReasoningLevel[] = ["off", "min", "medium", "max"];
+
+/** Enabled LLM provider as listed by `GET /v1/llm-providers` (model picker). */
+export type LlmProviderOption = {
+  slug: string;
+  display_name: string;
+  model_name: string;
+  is_default: boolean;
+};
+
+/**
+ * Row of `GET /admin/profiles`. `manageable` (Phase 6) tells whether the caller
+ * may edit the profile; the list also carries the others because other pages
+ * use it as a picker, so the Profiles page keeps only the manageable ones.
+ */
+export type ProfileSummary = Profile & { manageable?: boolean };
 
 export type SkillInfo = { description: string; tags: string[] };
 
@@ -43,6 +75,13 @@ function normalize(data: Partial<Profile> & { name?: string }): Profile {
     critical_skills: Array.isArray(data.critical_skills) ? data.critical_skills : [],
     mcp_servers: Array.isArray(data.mcp_servers) ? data.mcp_servers : [],
     native_tool_groups: Array.isArray(data.native_tool_groups) ? data.native_tool_groups : [],
+    subagents: Array.isArray(data.subagents) ? data.subagents : [],
+    // Always present (null = system default) so the save payload sends them
+    // explicitly and the dirty check compares like with like.
+    llm_provider: data.llm_provider || null,
+    reasoning_level: REASONING_LEVELS.includes(data.reasoning_level as ReasoningLevel)
+      ? (data.reasoning_level as ReasoningLevel)
+      : null,
   };
 }
 
@@ -50,9 +89,28 @@ function snapshot(p: Profile | null): string | null {
   return p ? JSON.stringify(normalize(p)) : null;
 }
 
-async function errorDetail(res: Response): Promise<string> {
+type T = (key: string, vars?: Record<string, string | number>) => string;
+
+/**
+ * Readable error of a failed profile request. Besides plain string details it
+ * explains the Phase 6 scoping refusals (`src/access/manage.py`):
+ * `resource_not_allowed` (skills / MCP servers / native tools the caller may
+ * not use, listed) and `resource_not_manageable` (a profile outside the
+ * caller's scope). `t` is optional for callers that only need the raw detail.
+ */
+async function errorDetail(res: Response, t?: T): Promise<string> {
   const err = await res.json().catch(() => ({}));
-  return typeof err?.detail === "string" ? err.detail : `HTTP ${res.status}`;
+  const d = err?.detail;
+  if (typeof d === "string") return d;
+  if (t && d && typeof d === "object") {
+    if (d.code === "resource_not_allowed") {
+      const items = d.items && typeof d.items === "object" ? (Object.values(d.items) as unknown[]).flat().map(String) : [];
+      return t("admin_profiles.toast.resource_not_allowed", { items: items.join(", ") });
+    }
+    if (d.code === "resource_not_manageable") return t("admin_profiles.toast.resource_not_manageable");
+    if (typeof d.message === "string") return d.message;
+  }
+  return `HTTP ${res.status}`;
 }
 
 function download(blob: Blob, filename: string) {
@@ -84,6 +142,8 @@ export function useProfiles() {
   >({});
   const [integrationBySlug, setIntegrationBySlug] = useState<Record<string, IntegrationPolicyRow>>({});
   const [connectorRows, setConnectorRows] = useState<Record<string, unknown>[]>([]);
+  // Enabled LLM providers for the "Modelli LLM" tab.
+  const [llmProviders, setLlmProviders] = useState<LlmProviderOption[]>([]);
 
   const [wizardLoading, setWizardLoading] = useState(false);
   const [refineLoading, setRefineLoading] = useState(false);
@@ -108,7 +168,10 @@ export function useProfiles() {
       try {
         const res = await apiFetch(`${apiBase()}/admin/profiles`);
         if (!res.ok) throw new Error(await errorDetail(res));
-        const data: ProfileSummary[] = (await res.json()).map(normalize);
+        // Phase 6: only the profiles the caller may manage (super-admins get all of them flagged true).
+        const data: ProfileSummary[] = ((await res.json()) as ProfileSummary[])
+          .filter((p) => p.manageable !== false)
+          .map((p) => ({ ...normalize(p), manageable: p.manageable }));
         setProfiles(data);
         if (selectFirst && data.length > 0) {
           let last: string | null = null;
@@ -131,12 +194,15 @@ export function useProfiles() {
 
   const fetchMetadata = useCallback(async () => {
     try {
-      const [skillsRes, mcpRes, nativeRes, integrationsRes, catalogRes] = await Promise.all([
+      const [skillsRes, mcpRes, nativeRes, integrationsRes, catalogRes, providersRes] = await Promise.all([
         apiFetch(`${apiBase()}/admin/skills?status=verified`),
         apiFetch(`${apiBase()}/admin/registry`),
         apiFetch(`${apiBase()}/admin/native-tools`),
         apiFetch(`${apiBase()}/admin/mcp-integrations`),
         apiFetch(`${apiBase()}/admin/mcp/connector-catalog`),
+        // Chat-side list (enabled providers only): readable by anyone who can
+        // edit profiles, unlike /admin/llm-providers (settings area).
+        apiFetch(`${apiBase()}/v1/llm-providers`),
       ]);
       const skillsMap: Record<string, SkillInfo> = skillsRes.ok ? await skillsRes.json() : {};
       const registry: Record<string, { description?: string; type?: string; aion_connector_id?: string }> =
@@ -158,6 +224,10 @@ export function useProfiles() {
       if (catalogRes.ok) {
         const data = await catalogRes.json();
         setConnectorRows(Array.isArray(data.connectors) ? data.connectors : []);
+      }
+      if (providersRes.ok) {
+        const data = await providersRes.json();
+        setLlmProviders(Array.isArray(data) ? data : []);
       }
       setSkills(skillsMap);
       setMcpDescriptions(descriptions);
@@ -218,6 +288,9 @@ export function useProfiles() {
         critical_skills: [],
         native_tool_groups: ["web_research", "mnemos"],
         mcp_servers: [],
+        subagents: [],
+        llm_provider: null,
+        reasoning_level: null,
       },
       false,
     );
@@ -244,7 +317,7 @@ export function useProfiles() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      if (!res.ok) throw new Error(await errorDetail(res));
+      if (!res.ok) throw new Error(await errorDetail(res, t));
       const data = await res.json();
       const slug = data.slug || profileSlug(selected);
       try {
@@ -273,7 +346,7 @@ export function useProfiles() {
       const res = await apiFetch(`${apiBase()}/admin/profiles/${encodeURIComponent(profileSlug(selected))}`, {
         method: "DELETE",
       });
-      if (!res.ok) throw new Error(await errorDetail(res));
+      if (!res.ok) throw new Error(await errorDetail(res, t));
       try {
         localStorage.removeItem(LAST_KEY);
       } catch {
@@ -336,6 +409,18 @@ export function useProfiles() {
         native_tool_groups: p.native_tool_groups.includes(id)
           ? p.native_tool_groups.filter((s) => s !== id)
           : [...p.native_tool_groups, id],
+      })),
+    [update],
+  );
+
+  /**
+   * Adds or removes a profile from the selected profile's sub-agent allowlist.
+   * Only edits the draft: nothing is persisted until `save`.
+   */
+  const toggleSubagent = useCallback(
+    (slug: string) =>
+      update((p) => ({
+        subagents: p.subagents.includes(slug) ? p.subagents.filter((s) => s !== slug) : [...p.subagents, slug],
       })),
     [update],
   );
@@ -409,6 +494,9 @@ export function useProfiles() {
             critical_skills: [],
             mcp_servers: Array.isArray(data.mcp_servers) ? data.mcp_servers : [],
             native_tool_groups: [],
+            subagents: [],
+            llm_provider: null,
+            reasoning_level: null,
           },
           false,
         );
@@ -468,6 +556,7 @@ export function useProfiles() {
     skills,
     mcpDescriptions,
     mcpAwaitingSetup,
+    llmProviders,
     wizardLoading,
     refineLoading,
     select,
@@ -480,6 +569,7 @@ export function useProfiles() {
     toggleCritical,
     toggleMcp,
     toggleNative,
+    toggleSubagent,
     exportOne,
     exportAll,
     importFile,

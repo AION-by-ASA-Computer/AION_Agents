@@ -53,6 +53,11 @@ def _page_filename(page_no: int) -> str:
     return f"p{page_no:04d}.txt"
 
 
+def _sanitize_extracted_text(text: str) -> str:
+    """Strip stray NUL bytes emitted by some PDF text layers (e.g. ligatures/hyphens)."""
+    return (text or "").replace("\x00", "")
+
+
 def _open_pdf(path: Path):
     try:
         import pymupdf  # type: ignore
@@ -73,7 +78,9 @@ def _rebuild_full_text(
                 continue
             header = f"\n=== PAGE {page_no} ===\n"
             out.write(header)
-            body = page_file.read_text(encoding="utf-8", errors="replace")
+            body = _sanitize_extracted_text(
+                page_file.read_text(encoding="utf-8", errors="replace")
+            )
             out.write(body)
             written += len(body)
     return written
@@ -93,6 +100,8 @@ async def ingest_document(
     min_text_chars: int = DEFAULT_MIN_TEXT_CHARS,
     ocr_dpi: int = DEFAULT_OCR_DPI,
     clock: Callable[[], float] = time.monotonic,
+    on_page: Optional[Callable[[int, int], None]] = None,
+    path_prefix: str = "",
 ) -> dict:
     """Extract ``src_path`` into ``<session_root>/derived/docs/<slug>/pages``.
 
@@ -100,6 +109,10 @@ async def ingest_document(
     than ``min_text_chars``), ``never`` or ``always``. OCR is performed through
     ``ocr_page``; when it is not supplied, pages without a text layer are written
     empty and reported in ``empty_pages``.
+
+    ``on_page(page_no, last_page)`` (optional) is called after each page of the
+    range is on disk, written or already there: the project documents worker
+    (``src.projects.extraction``) reports it as progress.
     """
     started = clock()
 
@@ -168,19 +181,23 @@ async def ingest_document(
             target = pages_dir / _page_filename(page_no)
             if target.is_file() and not force:
                 skipped += 1
-                body = target.read_text(encoding="utf-8", errors="replace")
+                body = _sanitize_extracted_text(
+                    target.read_text(encoding="utf-8", errors="replace")
+                )
                 chars_total += len(body)
                 if not body.strip():
                     empty_pages.append(page_no)
                 if page_no == start and not first_excerpt:
                     first_excerpt = body.strip()[:_EXCERPT_CHARS]
+                if on_page is not None:
+                    on_page(page_no, end)
                 continue
 
             page = doc.load_page(page_no - 1)
             text = ""
             if ocr_mode != "always":
                 try:
-                    text = page.get_text("text") or ""
+                    text = _sanitize_extracted_text(page.get_text("text") or "")
                 except Exception:  # noqa: BLE001 - fall through to OCR / empty
                     text = ""
 
@@ -192,8 +209,8 @@ async def ingest_document(
             if needs_ocr and ocr_page is not None:
                 try:
                     pixmap = page.get_pixmap(dpi=ocr_dpi)
-                    ocr_text = await ocr_page(
-                        page_no, pixmap.tobytes("png"), "image/png"
+                    ocr_text = _sanitize_extracted_text(
+                        await ocr_page(page_no, pixmap.tobytes("png"), "image/png")
                     )
                     if ocr_text and ocr_text.strip():
                         text = ocr_text
@@ -205,6 +222,7 @@ async def ingest_document(
                         text = f"[OCR failed for page {page_no}: {exc}]"
                         ocr_failed = True
 
+            text = _sanitize_extracted_text(text)
             target.write_text(text, encoding="utf-8")
             written += 1
             chars_total += len(text)
@@ -218,20 +236,39 @@ async def ingest_document(
                 empty_pages.append(page_no)
             if page_no == start and not first_excerpt:
                 first_excerpt = text.strip()[:_EXCERPT_CHARS]
+            if on_page is not None:
+                on_page(page_no, end)
 
         rel_root = f"{DOCS_SUBDIR}/{slug}"
+        prefix = (path_prefix or "").strip().replace("\\", "/").lstrip("/")
+        if prefix and not prefix.endswith("/"):
+            prefix += "/"
+        display_root = f"{prefix}{rel_root}"
         full_rel = None
         if write_full and not partial:
             full_path = root / "full.txt"
             _rebuild_full_text(pages_dir, full_path, list(range(start, end + 1)))
-            full_rel = f"{rel_root}/full.txt"
+            full_rel = f"{display_root}/full.txt"
+
+        if prefix == "project/":
+            grep_hint = (
+                "sandbox_grep_content(pattern=<regex>, relative_root='project', "
+                f"glob_filter='docs/{slug}/pages/*.txt', max_matches=200) — the file "
+                "name of each hit is the page number."
+            )
+        else:
+            grep_hint = (
+                "sandbox_grep_content(pattern=<regex>, relative_root='derived', "
+                f"glob_filter='docs/{slug}/pages/*.txt', max_matches=200) — the file "
+                "name of each hit is the page number."
+            )
 
         manifest = {
             "ok": True,
             "slug": slug,
             "source": src_path.name,
             "title_guess": title_guess,
-            "root": rel_root,
+            "root": display_root,
             "pages_total": pages_total,
             "range": [start, end],
             "pages_written": written,
@@ -245,13 +282,9 @@ async def ingest_document(
             "chars_total": chars_total,
             "partial": partial,
             "resume_from": resume_from,
-            "page_file_pattern": f"{rel_root}/pages/pNNNN.txt",
+            "page_file_pattern": f"{display_root}/pages/pNNNN.txt",
             "full_text": full_rel,
-            "grep_hint": (
-                "sandbox_grep_content(pattern=<regex>, relative_root='derived', "
-                f"glob_filter='docs/{slug}/pages/*.txt', max_matches=200) — the file "
-                "name of each hit is the page number."
-            ),
+            "grep_hint": grep_hint,
             "first_page_excerpt": first_excerpt,
         }
         if partial:

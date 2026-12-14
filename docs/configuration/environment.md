@@ -1,10 +1,12 @@
 ---
 sidebar_position: 1
-title: Environment and Config - Philosophy and Trade-off
-description: Why variables are categorized, performance trade-offs, and when to modify each setting.
+title: Environment and config files
+description: Where AION settings live (.env, config_std/, config/) and what the main AION_* variables do.
 ---
 
 # Environment and Config Files
+
+AION is configured through environment variables (mostly named `AION_*`, stored in a `.env` file) and a few YAML files. This page explains where each kind of setting lives, groups the most important variables by purpose (critical, infrastructure, feature switches, observability, auth) and shows how they are set in a Docker deployment. It is for **administrators and IT staff** who install or tune AION; end users never need to touch these settings.
 
 ## Philosophy of the configuration system
 
@@ -82,6 +84,7 @@ These variables **enable/disable** advanced features:
 | `AION_MEMPALACE_NAV_AUTO_LEARN` | `0` | Auto-drawer post_tool (disabled: agent tools only) |
 | `AION_MEMPALACE_NAV_SKIP_WHEN_SQL_INJECT` | `1` | Skip MemPalace pre_turn search if QueryMemory has already injected SQL |
 | `AION_SQL_QM_AUTO_LEARN` | `0` | Auto-save SQL post_tool (disabled: agent `sql_memory_save` only) |
+| `AION_SQL_QM_DEFAULT_PROJECT`, `AION_SQL_QM_CURRENT_PROJECT`, `AION_SQL_QM_PROJECT_SCOPE_ENFORCE` | — | **Removed, ignored** since projects phase 4: saved SQL queries are personal (per user and database), no project to select. See [SQL QueryMemory](../memory/stm-ltm-and-query.md#querymemory-sql--postgres-select-cache) |
 | `AION_MEMPALACE_NAV_AUTO_KG` | `0` | After multi-table SELECT, `mempalace_kg_add` `joins_via` |
 | `AION_MEMPALACE_PALACE_PATH` | *(auto)* | Root palace; default `data/mempalace/{tenant_id}/` → `MEMPALACE_PALACE_PATH` |
 | `AION_LTM_MIN_IMPORTANCE` | `2` | LTM extraction: ignore drawer with `importance` below threshold |
@@ -137,7 +140,8 @@ Hard limits on the single turn to avoid LLM runaway loops:
 | `AION_REASONING_REPLAY` | `1` | Replay the model's own reasoning from earlier steps of the current turn on assistant messages (interleaved thinking). `0` disables. Skipped for Anthropic/Google |
 | `AION_REASONING_REPLAY_FIELDS` | `reasoning_content,reasoning` | Assistant-message fields carrying the replayed reasoning (vLLM reads `reasoning`, llama.cpp/SGLang read `reasoning_content`) |
 | `AION_TOOL_CALLS_MAX_PER_TURN` | `24` | Hard cap on tool calls |
-| `AION_TOOL_EVENTS_MAX_PER_TURN` | `60` | Hard cap on emitted tool events |
+| `AION_MAX_STEPS_GRACEFUL` | `1` | At the agent step limit, the last step runs without tools and a turn that still ends without text gets an LLM summary of the work done instead of a warning (see [Agent pipeline](../api-and-runtime/agent-pipeline.md#reaching-the-step-limit)). `0` disables |
+| `AION_TOOL_EVENTS_MAX_PER_TURN` | `60` | Hard cap on tool invocations per turn, counted once per call (`tool_start`, or a `tool_error` for a call refused before starting); internal events such as `request_sync`, charts and plan refreshes do not count. Shown as "Max tool events" in chat-ui runtime settings |
 | `AION_TOOL_DEDUPE_ENABLED` | `1` | Deduplicates identical tool calls close in time (loop guard) |
 | `AION_TOOL_DEDUPE_TTL_SEC` | `20` | Deduplication TTL window |
 | `AION_TTC_MAX_ATTEMPTS` | `3` | Test-Time Compute: max retries per turn |

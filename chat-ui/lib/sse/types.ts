@@ -124,6 +124,44 @@ type ReasoningSegment = {
   kind: "reasoning";
   id: string;
   content: string;
+  /**
+   * Agent step (1-based LLM call of the agent loop) that produced this segment,
+   * from the `llm_step` SSE event. Shown as the "step N" label in the full
+   * tools view; absent on turns recorded before the field existed.
+   */
+  llmStep?: number;
+};
+
+/** One tool call made by a sub-agent, as relayed by `subagent_step` events. */
+export type SubagentStep = {
+  id: string;
+  name: string;
+  status: "running" | "done" | "error";
+};
+
+/**
+ * Live state of a sub-agent run, attached to the `delegate_to_agent` tool
+ * segment that spawned it. Built by the reducer from `subagent_*` events and
+ * persisted with the timeline (the backend timeline_builder writes the same
+ * shape), so the card renders identically after a reload.
+ * See docs/agents/subagents.md.
+ */
+export type SubagentInfo = {
+  runId?: string;
+  /** Child conversation id (`sub_*`), openable read-only at `/a/<id>`. */
+  conversationId?: string;
+  profile?: string;
+  profileName?: string;
+  task?: string;
+  status: "running" | "done" | "error" | "cancelled" | "timeout" | "denied";
+  /** Most recent child tool calls (capped, newest last). */
+  steps: SubagentStep[];
+  /** Total tool calls of the child, also counting steps dropped by the cap. */
+  stepCount: number;
+  error?: string | null;
+  resultPreview?: string | null;
+  /** Files copied back to the parent workspace (`workspace/subagents/<id>/…`). */
+  files?: string[];
 };
 
 type ToolSegment = {
@@ -137,6 +175,14 @@ type ToolSegment = {
   status: ToolStepStatus;
   tokens_in?: number;
   tokens_out?: number;
+  /** Present on `delegate_to_agent` calls once the sub-agent has started. */
+  subagent?: SubagentInfo;
+  /**
+   * Agent step (1-based LLM call of the agent loop) that produced this segment,
+   * from the `llm_step` SSE event. Shown as the "step N" label in the full
+   * tools view; absent on turns recorded before the field existed.
+   */
+  llmStep?: number;
 };
 
 type ArtifactSegment = {
@@ -154,6 +200,12 @@ export type TextSegment = {
   kind: "text";
   id: string;
   content: string;
+  /**
+   * Agent step (1-based LLM call of the agent loop) that produced this segment,
+   * from the `llm_step` SSE event. Shown as the "step N" label in the full
+   * tools view; absent on turns recorded before the field existed.
+   */
+  llmStep?: number;
 };
 
 /** Live status line (MemPalace progress, warnings) — never merged into markdown body. */
@@ -199,6 +251,33 @@ type ChartSegment = {
   chart?: ChartPayload;
 };
 
+/**
+ * Approval card requested by a remote MCP server through form elicitation
+ * (e.g. Google Gmail asks "allow the agent to read these emails?"). Built from
+ * the `mcp_elicitation` / `mcp_elicitation_resolved` tool events emitted by
+ * `src/runtime/elicitation_wait_registry.py`. Once answered it renders as a
+ * one-line notice; the backend timeline persists it without `message` and
+ * with empty `options` (it can no longer be answered after the turn).
+ */
+export type ElicitationSegment = {
+  kind: "elicitation";
+  /** Elicitation id, used in POST /v1/conversations/{id}/elicitations/{eid}. */
+  id: string;
+  server: string;
+  toolName: string;
+  title?: string;
+  /** Markdown written by the MCP server (what will be read/sent). */
+  message?: string;
+  /** Choices exactly as the server offered them (value sent back, label shown). */
+  options: { value: string; label: string }[];
+  status: "pending" | "answered" | "declined" | "expired";
+  choice?: string | null;
+  /** Label of the chosen option (kept for the persisted notice). */
+  choiceLabel?: string | null;
+  /** Unix seconds after which the backend cancels the request. */
+  expiresAt?: number;
+};
+
 /** Transient indicator while plan or document artifact streams (not persisted). */
 type GeneratingSegment = {
   kind: "generating";
@@ -214,7 +293,8 @@ export type TurnSegment =
   | TextSegment
   | StatusSegment
   | GeneratingSegment
-  | ChartSegment;
+  | ChartSegment
+  | ElicitationSegment;
 
 export type ContextBudgetPart = {
   key: string;
@@ -258,6 +338,8 @@ export type TurnState = {
   contextCompacting: boolean;
   /** Latest context window saturation snapshot from backend. */
   contextBudget: ContextBudgetState | null;
+  /** Agent step in progress (last `llm_step` event); null before the first. */
+  llmStep: number | null;
 };
 
 export function initialTurnState(): TurnState {
@@ -283,5 +365,6 @@ export function initialTurnState(): TurnState {
     webSourceCards: [],
     contextCompacting: false,
     contextBudget: null,
+    llmStep: null,
   };
 }

@@ -1075,42 +1075,6 @@ def _skip_mid_turn_compact_for_tool(tool_name: str, result: str) -> bool:
     return len(str(result or "")) < 800
 
 
-def maybe_inject_max_steps_prompt() -> None:
-    """Inject assistant warning when one LLM step remains before the hard agent limit."""
-    if _agent_exec_ctx is None:
-        return
-    exec_ctx = _agent_exec_ctx.get()
-    rt = resolve_turn_runtime()
-    if exec_ctx is None or not isinstance(rt, dict):
-        return
-    if rt.get("max_steps_injected"):
-        return
-    agent = rt.get("agent")
-    max_steps = rt.get("effective_max_agent_steps")
-    if max_steps is None:
-        max_steps = getattr(agent, "max_agent_steps", None) if agent else None
-    if not max_steps:
-        return
-    try:
-        cap = max(1, int(max_steps))
-    except (TypeError, ValueError):
-        return
-    llm_steps = int(rt.get("llm_steps") or 0)
-    if llm_steps < cap - 1:
-        return
-    state = getattr(exec_ctx, "state", None)
-    if state is None:
-        return
-    messages = state.get("messages")
-    if not isinstance(messages, list):
-        return
-    from src.runtime.doom_loop import MAX_STEPS_PROMPT
-
-    messages.append(ChatMessage.from_system(MAX_STEPS_PROMPT))
-    state["messages"] = messages
-    rt["max_steps_injected"] = True
-
-
 def _web_tool_compact_threshold(agent: Any) -> int:
     try:
         ratio = float(os.getenv("AION_WEB_TOOL_COMPACT_RATIO", "0.55"))
@@ -1211,10 +1175,6 @@ def maybe_compact_after_tool(
         rt = resolve_turn_runtime()
         if isinstance(rt, dict):
             rt["web_tool_calls"] = int(rt.get("web_tool_calls") or 0) + 1
-    try:
-        maybe_inject_max_steps_prompt()
-    except Exception as exc:
-        logger.debug("max_steps inject failed: %s", exc)
     if mid_turn_compaction_enabled() and not _skip_mid_turn_compact_for_tool(
         tool_name, out
     ):

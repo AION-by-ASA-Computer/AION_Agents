@@ -49,6 +49,9 @@ def _note_to_dict(note) -> Dict[str, Any]:
         "created_at": note.created_at.isoformat() if note.created_at else None,
         "superseded_by": note.superseded_by,
         "source_session_id": note.source_session_id,
+        # Author and profile (projects phase 4); None for older notes.
+        "author": getattr(note, "author", None),
+        "source_profile": getattr(note, "source_profile", None),
     }
 
 
@@ -125,7 +128,15 @@ async def update_project_note(
     session_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     old = await store.get_note(note_id)
-    if not old:
+    # The corrected note must belong to this project: otherwise a member of
+    # project A could supersede (hide) a note of project B by its id.
+    slug = sanitize_project_slug(project_slug)
+    if (
+        not old
+        or old.tenant_id != tenant_id
+        or old.scope_type != "project"
+        or old.scope_key != slug
+    ):
         raise ValueError("note_not_found")
     out = await mnemos_orchestrator.add_note(
         tenant_id=tenant_id,

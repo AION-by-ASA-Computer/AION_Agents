@@ -41,6 +41,10 @@ RESIDENT_TOOL_NAMES = frozenset(
         "memory_note",
         "memory_forget",
         "sql_memory_search",
+        # Sub-agent delegation (src/runtime/subagent_orchestrator.py): only
+        # built for profiles with a ``subagents`` allowlist; it must always be
+        # callable directly, never hidden behind tool_search.
+        "delegate_to_agent",
     }
 )
 
@@ -68,7 +72,6 @@ _KNOWN_COLD_TOOLS = {
     "save_successful_sql": "query_memory",
     "save_successful_query": "query_memory",
     "list_saved_sql": "query_memory",
-    "list_sql_projects": "query_memory",
     # Windows file server connector (smb_files_protocol skill). Listed here so
     # tool_search("smb_list_shares") warms the server on the first request of a
     # fresh backend, before _LEARNED_COLD_TOOLS has ever seen these names.

@@ -1,7 +1,7 @@
 "use client";
 
-import { Check, Copy, ExternalLink, Info, TriangleAlert } from "lucide-react";
-import { Fragment, type ReactNode } from "react";
+import { Check, Copy, ExternalLink, Info, Maximize2, TriangleAlert, X } from "lucide-react";
+import { Fragment, useRef, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { useT } from "@/lib/i18n/use-t";
 import { Dialog } from "@/components/profiles/Dialog";
@@ -32,8 +32,35 @@ const SECRET_MARKS: Mark[] = [
 ];
 
 /**
+ * Highlight boxes over a screenshot. Kept light on purpose (thin outline, no fill, small
+ * number badge on the corner) so they point at a field without covering the UI below.
+ */
+function Marks({ marks }: { marks: Mark[] }) {
+  return (
+    <>
+      {marks.map((m, i) => (
+        <span
+          key={i}
+          aria-hidden
+          className="pointer-events-none absolute rounded-[5px] border-[1.5px] border-warning/75"
+          style={{ left: `${m.x}%`, top: `${m.y}%`, width: `${m.w}%`, height: `${m.h}%` }}
+        >
+          {m.n && (
+            <span className="absolute left-0 top-0 flex h-[18px] w-[18px] -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-warning text-[10px] font-semibold tabular-nums text-white ring-2 ring-card">
+              {m.n}
+            </span>
+          )}
+        </span>
+      ))}
+    </>
+  );
+}
+
+/**
  * Screenshot with highlight boxes and a caption. `dir` is the folder under `public/`
  * (defaults to the SSO guide; the WhatsApp guide passes `whatsapp-guide`).
+ * Clicking the image opens it full size in a nested modal `<dialog>`: guides live inside
+ * a modal dialog (top layer), so a portal to `<body>` would render behind it.
  */
 export function Shot({
   src,
@@ -50,25 +77,61 @@ export function Shot({
   className?: string;
   dir?: string;
 }) {
+  const t = useT();
+  const zoomRef = useRef<HTMLDialogElement>(null);
+  const url = `${BASE}/${dir}/${src}`;
   return (
     <figure className={cn("flex flex-col gap-2", className)}>
-      <div className="relative overflow-hidden rounded-xl border border-border bg-background">
+      <button
+        type="button"
+        onClick={() => zoomRef.current?.showModal()}
+        aria-label={t(`${k}.zoom`, { name: alt })}
+        className="focus-ring group relative block cursor-zoom-in rounded-xl border border-border bg-background text-left"
+      >
         {/* eslint-disable-next-line @next/next/no-img-element -- static guide asset, shown at natural size ratio */}
-        <img src={`${BASE}/${dir}/${src}`} alt={alt} loading="lazy" className="block h-auto w-full" />
-        {marks.map((m, i) => (
-          <span
-            key={i}
-            aria-hidden
-            className="absolute rounded-md border-2 border-warning bg-warning/10"
-            style={{ left: `${m.x}%`, top: `${m.y}%`, width: `${m.w}%`, height: `${m.h}%` }}
-          >
-            {m.n && (
-              <span className="absolute -left-2.5 -top-3 flex h-6 w-6 items-center justify-center rounded-full bg-warning text-xs font-semibold tabular-nums text-white shadow-sm">{m.n}</span>
-            )}
-          </span>
-        ))}
-      </div>
+        <img src={url} alt={alt} loading="lazy" className="block h-auto w-full rounded-[11px]" />
+        <Marks marks={marks} />
+        <span
+          aria-hidden
+          className="absolute bottom-2 right-2 flex h-7 w-7 items-center justify-center rounded-lg bg-foreground/70 text-background opacity-70 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+        >
+          <Maximize2 className="h-3.5 w-3.5" />
+        </span>
+      </button>
       <figcaption className="text-sm text-muted-foreground">{caption}</figcaption>
+
+      {/* Full-size view. stopPropagation: React bubbles `close` through the component tree,
+          which would also close the guide dialog that contains this one. */}
+      <dialog
+        ref={zoomRef}
+        aria-label={alt}
+        onClose={(e) => e.stopPropagation()}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (e.target === zoomRef.current) zoomRef.current?.close();
+        }}
+        className="m-auto max-h-[96dvh] max-w-[96vw] overflow-visible bg-transparent p-0 backdrop:bg-black/80"
+      >
+        <div className="flex flex-col items-center gap-3">
+          <div className="relative">
+            {/* eslint-disable-next-line @next/next/no-img-element -- same static asset, full size */}
+            <img src={url} alt={alt} className="block h-auto max-h-[86dvh] w-auto max-w-[94vw] rounded-xl bg-background" />
+            <Marks marks={marks} />
+          </div>
+          <div className="flex items-center gap-3">
+            <p className="text-sm text-white/85">{caption}</p>
+            <button
+              type="button"
+              autoFocus
+              onClick={() => zoomRef.current?.close()}
+              className="focus-ring inline-flex h-8 items-center gap-1.5 rounded-lg bg-white/15 px-3 text-sm font-medium text-white hover:bg-white/25"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden />
+              {t(`${k}.zoom_close`)}
+            </button>
+          </div>
+        </div>
+      </dialog>
     </figure>
   );
 }

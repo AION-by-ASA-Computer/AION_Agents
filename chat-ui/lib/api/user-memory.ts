@@ -1,14 +1,14 @@
+/**
+ * Client of the personal Mnemos memory (`/v1/user-memory/*`): the "Tu" tab of
+ * the memory dock. The user lists, searches, adds, corrects and deletes their
+ * own notes; notes share the `ProjectNote` shape (with optional `author` and
+ * `source_profile`).
+ */
 import { apiBase } from "../config";
 import { jsonHeaders } from "./aion";
-import type {
-  DigestZoomResult,
-  ProjectDigest,
-  ProjectMemoryStatus,
-  ProjectNote,
-  WakePreviewRow,
-} from "./project-memory";
+import type { ProjectMemoryStatus, ProjectNote } from "./project-memory";
 
-export type { ProjectNote as UserNote, ProjectDigest, DigestZoomResult, WakePreviewRow };
+export type { ProjectNote as UserNote };
 export type UserMemoryStatus = ProjectMemoryStatus & { user_id?: string };
 
 export { NOTE_CATEGORIES } from "./project-memory";
@@ -61,64 +61,6 @@ export async function searchUserNotes(
   const params = new URLSearchParams({ q, mode: opts?.mode ?? "current" });
   if (opts?.limit != null) params.set("limit", String(opts.limit));
   const r = await fetch(`${apiBase()}/v1/user-memory/notes/search?${params}`, {
-    headers: jsonHeaders(userId, token),
-  });
-  if (!r.ok) throw new Error(await parseError(r));
-  return r.json();
-}
-
-export async function fetchUserDigests(
-  userId: string,
-  token?: string | null,
-  opts?: { readyOnly?: boolean | null }
-): Promise<ProjectDigest[]> {
-  const params = new URLSearchParams();
-  if (opts?.readyOnly === true) params.set("ready_only", "true");
-  if (opts?.readyOnly === false) params.set("ready_only", "false");
-  const qs = params.toString();
-  const r = await fetch(`${apiBase()}/v1/user-memory/digests${qs ? `?${qs}` : ""}`, {
-    headers: jsonHeaders(userId, token),
-  });
-  if (!r.ok) throw new Error(await parseError(r));
-  return r.json();
-}
-
-export async function zoomUserDigest(
-  userId: string,
-  lo: number,
-  hi: number,
-  token?: string | null
-): Promise<DigestZoomResult> {
-  const params = new URLSearchParams({ lo: String(lo), hi: String(hi) });
-  const r = await fetch(`${apiBase()}/v1/user-memory/digests/zoom?${params}`, {
-    headers: jsonHeaders(userId, token),
-  });
-  if (!r.ok) throw new Error(await parseError(r));
-  return r.json();
-}
-
-export async function fetchUserWakePreview(
-  userId: string,
-  token?: string | null,
-  budget?: number
-): Promise<{ rows: WakePreviewRow[]; budget?: number | null }> {
-  const params = new URLSearchParams();
-  if (budget != null) params.set("budget", String(budget));
-  const qs = params.toString();
-  const r = await fetch(
-    `${apiBase()}/v1/user-memory/wake-preview${qs ? `?${qs}` : ""}`,
-    { headers: jsonHeaders(userId, token) }
-  );
-  if (!r.ok) throw new Error(await parseError(r));
-  return r.json();
-}
-
-export async function compressUserMemory(
-  userId: string,
-  token?: string | null
-): Promise<{ compressed: number }> {
-  const r = await fetch(`${apiBase()}/v1/user-memory/compress`, {
-    method: "POST",
     headers: jsonHeaders(userId, token),
   });
   if (!r.ok) throw new Error(await parseError(r));

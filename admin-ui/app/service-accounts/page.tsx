@@ -7,15 +7,16 @@
  * identifier `svc-<slug>`) used by integrations and scripts. They have no
  * password, SSO or 2FA: they authenticate only with API keys created here,
  * which always expire. From this page an admin lists, creates, edits,
- * disables and deletes accounts, manages their keys (`KeysDialog`) and the
- * agent profiles they may use (`ProfilesDialog`, shared with the Users page).
+ * disables and deletes accounts and manages their keys (`KeysDialog`).
+ * Service accounts have no groups and no permission rules: they reach every
+ * chat-ui feature and never the admin panel.
  *
- * Backend: `/admin/service-accounts*` and `/admin/users/{id}/profiles`.
+ * Backend: `/admin/service-accounts*`.
  * Layout and patterns mirror `app/users/page.tsx`.
  */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Bot, Brain, KeyRound, Loader2, Pencil, Plus, Trash2, UserCog } from "lucide-react";
+import { Bot, Brain, KeyRound, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import { apiBase } from "@/lib/api";
 import { apiFetch } from "@/lib/api/headers";
 import { cn } from "@/lib/cn";
@@ -27,10 +28,10 @@ import { SearchField } from "@/components/ui/SearchField";
 import { Switch } from "@/components/settings/ui";
 import { ColumnFilter, type ColumnFilterLabels } from "@/components/ui/ColumnFilter";
 import { DeleteDialog } from "@/components/ui/ConfirmDialogs";
-import { ProfilesDialog, type ProfileRow } from "@/components/users/ProfilesDialog";
 import { AccountFormDialog, type AccountFormValues } from "@/components/service-accounts/AccountFormDialog";
 import { KeysDialog } from "@/components/service-accounts/KeysDialog";
 import { StatusBadge, formatDate, k, nameOf, readError, type ServiceAccount } from "@/components/service-accounts/shared";
+import { useCanWrite } from "@/lib/auth/admin-access";
 
 /**
  * Columns: account, status, keys, last used, memory, actions. Rows become a table only from xl up:
@@ -60,8 +61,11 @@ function IconAction({ label, onClick, danger, children }: { label: string; onCli
   );
 }
 
-/** Empty state: explains what a service account is before the first one exists. */
-function EmptyState({ t, onCreate }: { t: (key: string, vars?: Record<string, string | number>) => string; onCreate: () => void }) {
+/**
+ * Empty state: explains what a service account is before the first one exists.
+ * `onCreate` is omitted for read-only users, which hides the create button.
+ */
+function EmptyState({ t, onCreate }: { t: (key: string, vars?: Record<string, string | number>) => string; onCreate?: () => void }) {
   return (
     <div className="flex flex-col items-center rounded-3xl border border-dashed border-border px-6 py-16 text-center">
       <span aria-hidden className="flex h-11 w-11 items-center justify-center rounded-2xl bg-secondary text-muted-foreground">
@@ -77,10 +81,12 @@ function EmptyState({ t, onCreate }: { t: (key: string, vars?: Record<string, st
           </li>
         ))}
       </ul>
-      <button type="button" className={cn(solidBtn, "mt-7")} onClick={onCreate}>
-        <Plus className="h-4 w-4" aria-hidden />
-        {t(`${k}.add`)}
-      </button>
+      {onCreate && (
+        <button type="button" className={cn(solidBtn, "mt-7")} onClick={onCreate}>
+          <Plus className="h-4 w-4" aria-hidden />
+          {t(`${k}.add`)}
+        </button>
+      )}
     </div>
   );
 }
@@ -88,22 +94,21 @@ function EmptyState({ t, onCreate }: { t: (key: string, vars?: Record<string, st
 /** Route component for `/service-accounts`. */
 export default function ServiceAccountsPage() {
   const t = useT();
+  // The "service_accounts" permission opens the page with every control.
+  const canWrite = useCanWrite("service_accounts");
 
   const [accounts, setAccounts] = useState<ServiceAccount[]>([]);
   const [listState, setListState] = useState<ListState>("loading");
-  const [allProfiles, setAllProfiles] = useState<ProfileRow[]>([]);
   const [query, setQuery] = useState("");
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [toast, setToast] = useState<ToastState>(null);
 
   const [formAccount, setFormAccount] = useState<ServiceAccount | "new" | null>(null);
-  const [slugError, setSlugError] = useState<string | undefined>();
   const [saving, setSaving] = useState(false);
   // Id of the account whose enable/disable switch is being saved.
   const [toggling, setToggling] = useState<string | null>(null);
   const [keysAccount, setKeysAccount] = useState<ServiceAccount | null>(null);
   const [deleteAccount, setDeleteAccount] = useState<ServiceAccount | null>(null);
-  const [profileAccount, setProfileAccount] = useState<{ account: ServiceAccount; initial: string[] } | null>(null);
 
   const fail = useCallback(
     (key: string, err: unknown) => setToast({ message: t(`${k}.toast.${key}`, { error: err instanceof Error ? err.message : String(err) }), variant: "error" }),
@@ -126,11 +131,6 @@ export default function ServiceAccountsPage() {
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch on mount
     void loadAccounts();
-    // Profiles only feed the access dialog: a failure just leaves the list empty.
-    apiFetch(`${apiBase()}/admin/profiles`)
-      .then((res) => (res.ok ? res.json() : Promise.reject(res)))
-      .then((data) => setAllProfiles(data || []))
-      .catch(() => {});
   }, [loadAccounts]);
 
   const plural = (n: number) => t(`${k}.count_${new Intl.PluralRules(getLocale()).select(n) === "one" ? "one" : "other"}`, { count: n });
@@ -162,14 +162,13 @@ export default function ServiceAccountsPage() {
   const statusOptions = (["active", "disabled"] as const).map((v) => ({ value: v, label: t(`${k}.status.${v}`) }));
   const ltmOptions = (["on", "off"] as const).map((v) => ({ value: v, label: t(`${k}.ltm.${v}`) }));
 
-  /** Creates (POST) or updates (PATCH) the account from the form. A taken slug stays in the form as a field error. */
+  /** Creates (POST) or updates (PATCH) the account from the form; the backend generates the identifier on create. */
   const saveAccount = async (v: AccountFormValues) => {
     const editing = formAccount !== null && formAccount !== "new";
     setSaving(true);
-    setSlugError(undefined);
     try {
       const common = {
-        display_name: v.display_name || null,
+        display_name: v.display_name,
         description: v.description || null,
         ltm_enabled: v.ltm_enabled,
         max_api_keys: v.max_api_keys,
@@ -178,16 +177,9 @@ export default function ServiceAccountsPage() {
       const res = await apiFetch(editing ? `${apiBase()}/admin/service-accounts/${(formAccount as ServiceAccount).id}` : `${apiBase()}/admin/service-accounts`, {
         method: editing ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(editing ? common : { slug: v.slug, ...common }),
+        body: JSON.stringify(common),
       });
-      if (!res.ok) {
-        const err = await readError(res);
-        if (!editing && (res.status === 409 || err.code === "user_exists")) {
-          setSlugError(t(`${k}.errors.user_exists`, { identifier: `svc-${v.slug}` }));
-          return;
-        }
-        throw new Error(err.message);
-      }
+      if (!res.ok) throw new Error((await readError(res)).message);
       setFormAccount(null);
       setToast({ message: t(`${k}.toast.${editing ? "updated" : "created"}`), variant: "success" });
       void loadAccounts();
@@ -236,39 +228,7 @@ export default function ServiceAccountsPage() {
     }
   };
 
-  const openProfiles = async (a: ServiceAccount) => {
-    try {
-      const res = await apiFetch(`${apiBase()}/admin/users/${a.id}/profiles`);
-      if (!res.ok) throw new Error((await readError(res)).message);
-      const data = await res.json();
-      setProfileAccount({ account: a, initial: data.allowed_profiles || [] });
-    } catch (err) {
-      fail("profiles_load_failed", err);
-    }
-  };
-
-  const saveProfiles = async (slugs: string[]) => {
-    if (!profileAccount) return;
-    setSaving(true);
-    try {
-      const res = await apiFetch(`${apiBase()}/admin/users/${profileAccount.account.id}/profiles`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ allowed_profiles: slugs }),
-      });
-      if (!res.ok) throw new Error((await readError(res)).message);
-      setProfileAccount(null);
-      setToast({ message: t(`${k}.toast.profiles_saved`), variant: "success" });
-      void loadAccounts();
-    } catch (err) {
-      fail("save_failed", err);
-    } finally {
-      setSaving(false);
-    }
-  };
-
   const openCreate = () => {
-    setSlugError(undefined);
     setFormAccount("new");
   };
 
@@ -279,7 +239,7 @@ export default function ServiceAccountsPage() {
           <h1 className="text-balance text-2xl font-semibold tracking-[-0.02em] sm:text-[28px]">{t(`${k}.title`)}</h1>
           <p className="mt-1 max-w-[64ch] text-sm text-muted-foreground">{t(`${k}.subtitle`)}</p>
         </div>
-        {listState === "ready" && accounts.length > 0 && (
+        {canWrite && listState === "ready" && accounts.length > 0 && (
           <button type="button" className={solidBtn} onClick={openCreate}>
             <Plus className="h-4 w-4" aria-hidden />
             {t(`${k}.add`)}
@@ -310,7 +270,7 @@ export default function ServiceAccountsPage() {
         </div>
       )}
 
-      {listState === "ready" && accounts.length === 0 && <EmptyState t={t} onCreate={openCreate} />}
+      {listState === "ready" && accounts.length === 0 && <EmptyState t={t} onCreate={canWrite ? openCreate : undefined} />}
 
       {listState === "ready" && accounts.length > 0 && (
         <>
@@ -357,8 +317,6 @@ export default function ServiceAccountsPage() {
                           <div className="min-w-0">
                             <div className={cn("truncate text-sm font-medium", a.disabled && "text-muted-foreground")}>{name}</div>
                             <div className="truncate text-xs text-muted-foreground">
-                              {a.display_name && <span className="font-mono">{a.identifier}</span>}
-                              {a.display_name && a.description && " · "}
                               {a.description}
                             </div>
                           </div>
@@ -368,23 +326,25 @@ export default function ServiceAccountsPage() {
                           <IconAction label={t(`${k}.row.keys`, { name })} onClick={() => setKeysAccount(a)}>
                             <KeyRound className="h-4 w-4" aria-hidden />
                           </IconAction>
-                          <IconAction label={t(`${k}.row.profiles`, { name })} onClick={() => void openProfiles(a)}>
-                            <UserCog className="h-4 w-4" aria-hidden />
-                          </IconAction>
-                          <IconAction label={t(`${k}.row.edit`, { name })} onClick={() => setFormAccount(a)}>
-                            <Pencil className="h-4 w-4" aria-hidden />
-                          </IconAction>
-                          <IconAction label={t(`${k}.row.delete`, { name })} onClick={() => setDeleteAccount(a)} danger>
-                            <Trash2 className="h-4 w-4" aria-hidden />
-                          </IconAction>
-                          <span className="ml-1.5 inline-flex" title={t(`${k}.row.${a.disabled ? "enable" : "disable"}`, { name })}>
-                            <Switch
-                              checked={!a.disabled}
-                              disabled={toggling === a.id}
-                              onChange={(on) => void toggleDisabled(a, !on)}
-                              label={t(`${k}.row.${a.disabled ? "enable" : "disable"}`, { name })}
-                            />
-                          </span>
+                          {/* Edit-only actions; the status badge still shows enabled/disabled. */}
+                          {canWrite && (
+                            <>
+                              <IconAction label={t(`${k}.row.edit`, { name })} onClick={() => setFormAccount(a)}>
+                                <Pencil className="h-4 w-4" aria-hidden />
+                              </IconAction>
+                              <IconAction label={t(`${k}.row.delete`, { name })} onClick={() => setDeleteAccount(a)} danger>
+                                <Trash2 className="h-4 w-4" aria-hidden />
+                              </IconAction>
+                              <span className="ml-1.5 inline-flex" title={t(`${k}.row.${a.disabled ? "enable" : "disable"}`, { name })}>
+                                <Switch
+                                  checked={!a.disabled}
+                                  disabled={toggling === a.id}
+                                  onChange={(on) => void toggleDisabled(a, !on)}
+                                  label={t(`${k}.row.${a.disabled ? "enable" : "disable"}`, { name })}
+                                />
+                              </span>
+                            </>
+                          )}
                         </div>
 
                         {/* On mobile these cells wrap under the name; from xl up they become grid columns (display: contents). */}
@@ -425,7 +385,6 @@ export default function ServiceAccountsPage() {
         <AccountFormDialog
           account={formAccount === "new" ? null : (accounts.find((a) => a.id === formAccount.id) ?? formAccount)}
           busy={saving}
-          slugError={slugError}
           t={t}
           onSubmit={saveAccount}
           onClose={() => !saving && setFormAccount(null)}
@@ -442,21 +401,8 @@ export default function ServiceAccountsPage() {
         />
       )}
 
-      {profileAccount && (
-        <ProfilesDialog
-          name={nameOf(profileAccount.account)}
-          profiles={allProfiles}
-          initial={profileAccount.initial}
-          busy={saving}
-          t={t}
-          ns={`${k}.profiles`}
-          onSave={saveProfiles}
-          onClose={() => !saving && setProfileAccount(null)}
-        />
-      )}
-
       {deleteAccount && (
-        <DeleteDialog name={deleteAccount.identifier} busy={saving} ns={`${k}.delete`} t={t} onConfirm={removeAccount} onClose={() => !saving && setDeleteAccount(null)} />
+        <DeleteDialog name={nameOf(deleteAccount)} busy={saving} ns={`${k}.delete`} t={t} onConfirm={removeAccount} onClose={() => !saving && setDeleteAccount(null)} />
       )}
 
       <PageToast toast={toast} onDismiss={() => setToast(null)} />

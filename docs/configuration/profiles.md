@@ -1,10 +1,12 @@
 ---
 sidebar_position: 2
-title: Agent Profiles - Design and Trade-offs
-description: Why separate profiles, when to create a new one, best practices and YAML design patterns.
+title: Agent profiles
+description: What an agent profile is, when to create one and how to write its YAML file.
 ---
 
 # Agent Profiles (YAML)
+
+An **agent profile** defines a specialised assistant: its name, its instructions (persona and rules), the skills it knows and the tools it may use. In Chat UI, users pick a profile before chatting (for example a generic assistant, a data analyst or a security auditor). Profiles are YAML files in `config/profiles/<slug>/` (one folder per agent) and can also be managed from the [Admin UI](../clients/admin-ui.md). This page is for **administrators** who design profiles; it covers when to create a new one, the file structure and best practices.
 
 ## Philosophy: Why separate profiles?
 
@@ -39,6 +41,23 @@ graph TD
 ---
 
 ## Canonical files in `config/profiles/`
+
+Each agent has its own folder:
+
+```text
+config/profiles/<slug>/
+├── <slug>.yaml          # the profile
+├── SOUL.md              # optional, see SOUL / MEMORY / USER
+├── docs/                # knowledge documents uploaded by an admin (originals)
+└── derived/docs/<doc>/  # their extracted text: pages/pNNNN.txt + manifest.json
+```
+
+Older installs had flat files (`config/profiles/<slug>.yaml`). They are moved
+into the folder automatically at startup and by `scripts/sync_config.py`
+(which still reads the flat templates of `config_std/profiles/`). When both a
+flat file and a folder copy exist with different content, the folder copy
+wins and the flat file is left in place with a warning, for the admin to
+remove. Logic in `src/runtime/profile_layout.py`.
 
 The loader only reads `*.yaml` with slug `[a-z0-9_]+`. Files duplicated by Finder (`generic_assistant copy.yaml`), backups (`*_OLD.yaml`) or names with spaces are **ignored** with a WARNING log. Do not create them in the profiles folder: use git or Admin export for versions. `upgrade-aion.sh` automatically removes the patterns `* copy*` and `*_OLD*` after the sync from `config_std/`.
 
@@ -126,13 +145,14 @@ skills:
   - core_protocol
   - infra_audit
   - promql_library
-  - mempalace_protocol
+  - memory_protocol
   - llm_wiki
+native_tool_groups:
+  - mnemos
 mcp_servers:
   - prometheus
   - grafana
-  - mempalace
-  - memory
+  - query_memory
   - ocr
   - session_sandbox
   - skills_hub
@@ -152,8 +172,100 @@ mcp_servers:
 |-------|-------------|---------|
 | `skills` | List of enabled skills | `["promql_library", "grafana_dashboard"]` |
 | `mcp_servers` | List of accessible MCP servers | `["prometheus", "grafana"]` |
+| `subagents` | Slugs of the other profiles this agent may delegate to with `delegate_to_agent` (intersected with the profiles the user may use; depth 1). A non-empty list also attaches the hidden `delegation` system skill automatically: do not list it in `skills`. See [Sub-agents](../agents/subagents.md) | `["legal_reviewer", "sql_analyst"]` |
+
+| `llm` | Default model and reasoning level of the profile's chats ("Modelli LLM" tab in admin-ui). `provider` is an LLM provider slug, `reasoning` one of `off`, `min`, `medium`, `max`. Omitted = system default (default provider, thinking on at `medium`). See [LLM defaults per profile](#llm-defaults-per-profile) | `{provider: "fast_model", reasoning: "min"}` |
 
 **Built-in Plan/HITL:** the `orchestration` MCP server (`draft_execution_plan`, `list_session_execution_plans`, `get_execution_plan`, `update_execution_plan`, `mark_task_completed`, `type: in_process`) is **automatically** injected into each profile by `build_all_tools` — do **not** list it in `mcp_servers` (Plan Mode is global in chat-ui). The approved plan is SSOT on DB/SQLite, not in `workspace/execution_plan_*.md` files.
+
+---
+
+## LLM defaults per profile
+
+A profile can choose the base model (an LLM provider from Settings → LLM
+providers) and the reasoning level its chats start with. Admins set them in
+admin-ui → **Profili** → **Modelli LLM**; users set them on their private
+profiles in chat-ui → **I miei profili** → **Modelli LLM**. Anyone who may edit a
+profile may choose any enabled provider: providers have no per-group rules.
+
+```yaml
+llm:
+  provider: fast_model   # llm_providers.slug
+  reasoning: min         # off | min | medium | max
+```
+
+How the values are applied:
+
+| Where | Model | Reasoning |
+|---|---|---|
+| chat-ui, new chat or profile picked | Profile provider (else the `is_default` provider) | Profile level (else thinking on at `medium`) |
+| chat-ui, existing chat | Value stored on the chat, else the profile's | Value stored on the chat, else the profile's |
+| REST API (`/v1/chat/*`) | `llm_provider_name` of the request, else the profile's, else system default | `reasoning_effort` / `thinking_enabled` of the request, else the profile's, else system default |
+| Automations, A2A, slash commands | Profile's, else system default | Profile's, else system default |
+| WhatsApp | Profile's, else system default | Channel `default_thinking_level` first, else the profile's |
+| Telegram | Profile's, else the `is_default` provider | Channel `default_thinking_level` first, else the profile's |
+
+The user can still change model and thinking in the chat composer. When the
+user explicitly picks the **default** model, chat-ui sends
+`llm_provider_name: "__default__"`, which means "system default" and skips the
+profile's provider. A disabled or deleted provider is ignored: the chat falls
+back to the system default, and both editors show it as unavailable.
+
+Logic in `src/runtime/profile_llm.py` (provider in `get_agent`, reasoning in
+`src/api/v1/chat.py`, `AgentPipeline.run_stream` and
+`src/channels/session_turn.py`); chat-ui in
+`chat-ui/lib/chat/profile-llm-defaults.ts`. Private profiles store the values
+in `user_profiles.llm_provider` / `user_profiles.reasoning_level` (Alembic
+revision `y3v4b5t053`).
+
+---
+
+## Agent knowledge documents
+
+An admin can attach company documents to a **global** agent (admin-ui →
+**Agents** → **Documenti**): procedures, how data is laid out, how a
+department works. Every chat that uses the agent can read them, whoever the
+user, as long as the user may use the agent (the usual
+[group rules](../security/groups-and-permissions.md)). Personal agents have no
+documents.
+
+- **Upload**: the original goes to `config/profiles/<slug>/docs/`; its text is
+  extracted in the background into `derived/docs/<doc>/pages/`, with the same
+  pipeline, child process and limits as [project documents](../clients/projects.md)
+  (`project_settings`: types, size, count, space, pages). One extraction runs
+  at a time, shared with projects.
+- **In the chat**: the system prompt lists the documents (name, path, state);
+  the agent reads them with the sandbox read tools under the read-only prefix
+  `agent/` (`agent/docs/...`, `agent/derived/docs/<doc>/pages/pNNNN.txt`).
+  Only `docs/` and `derived/` are exposed: the YAML and `SOUL.md` never are,
+  and nothing under `agent/` is writable. A new, deleted or newly extracted
+  document applies from the next turn.
+- **Users**: chat-ui lists the documents in the **File** tab of the right
+  panel (**Agent files**) and lets users download the originals. Upload,
+  retry and delete are admin only.
+- **Deleting the agent** deletes its documents and extracted text.
+
+| API | Who | Purpose |
+|---|---|---|
+| `GET/POST /admin/profiles/{slug}/documents` | admin area `profiles` | List (with usage and limits) / upload |
+| `GET /admin/profiles/{slug}/documents/{id}/download` | admin area `profiles` | Original file |
+| `POST /admin/profiles/{slug}/documents/{id}/retry` | admin area `profiles` | Extract again |
+| `DELETE /admin/profiles/{slug}/documents/{id}` | admin area `profiles` | Delete |
+| `GET /v1/agents/{slug}/documents` | users allowed to use the agent | Read-only list (404 otherwise) |
+| `GET /v1/agents/{slug}/documents/{id}/download` | users allowed to use the agent | Original file |
+
+Uploading and deleting need write access to the agent (`src/access/manage.py`).
+Code: `src/agent_documents.py`, `src/api/admin_agent_documents.py`,
+`src/api/v1/agent_documents.py`, table `agent_documents` (Alembic revision
+`b6d7c8a055`).
+
+**Docker / sandbox.** `config/` is bind-mounted (`./config:/app/config`), so
+documents persist on the host and survive upgrades. Sandbox containers mount
+only `docs/` and `derived/` of the agent, read-only, at `/agent/docs` and
+`/agent/derived` (`AION_AGENT_ROOT=/agent`). The host path is derived from
+`AION_SANDBOX_HOST_DATA_DIR` (its parent is the checkout, so `<checkout>/config`).
+If you move profiles with `AION_PROFILES_WRITE_DIR` to a folder that is not
+bind-mounted from the host, Podman cannot mount the documents.
 
 ---
 
@@ -510,6 +622,7 @@ mcp_servers:
 |------|-------|
 | `src/agent_profile.py` | Profile manager, YAML loading |
 | `src/runtime/profile_schema.py` | Pydantic validation P2.1 |
+| `src/runtime/profile_llm.py` | Per-profile LLM defaults (provider, reasoning) and their precedence |
 | `src/runtime/skill_alias.py` | Maps logical `artifact_protocol` → `artifact_protocol` skill file |
 | `config_std/skills/artifact_protocol.md` | Tool-first file delivery protocol (replaces strategy-specific artifact skills) |
 | `config_std/skills/docx.md` | docx-js workflow for Word generation in sandbox |

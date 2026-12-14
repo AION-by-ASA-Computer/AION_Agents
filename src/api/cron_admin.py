@@ -3,6 +3,12 @@
 Privacy: admins manage scheduling metadata only. Prompts of user-created jobs and
 any run output (assistant preview, conversation id) are never returned, and admins
 cannot point a job at an existing conversation.
+
+Projects (phase 5): the list shows the project of each job (``project_slug`` /
+``project_name``). Jobs created here are always personal (``project_slug`` of
+the body is ignored); a project job paused because its creator lost access
+cannot be resumed here until the access is back (``409``), since the runner
+would pause it again.
 """
 
 from __future__ import annotations
@@ -116,7 +122,6 @@ async def create_cron_job(
             profile_slug=body.profile_slug,
             session_mode=body.session_mode,
             session_id=None,
-            sql_query_project=body.sql_query_project,
             timezone=body.timezone,
             description=body.description,
             enabled=body.enabled,
@@ -152,6 +157,12 @@ async def patch_cron_job(
             )
     if not patch:
         return _out(job)
+    if patch.get("enabled") and not job.get("enabled"):
+        from src.projects.automations import job_denial_reason
+
+        reason = await job_denial_reason(job)
+        if reason:
+            raise HTTPException(status_code=409, detail={"code": reason})
     try:
         updated = await cron_db.update_job(job_id, patch=patch)
     except ValueError as e:

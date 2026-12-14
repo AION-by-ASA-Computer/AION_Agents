@@ -33,7 +33,6 @@ export interface ServiceAccount {
   last_used_at?: string | null;
   created_at?: string | null;
   created_by?: string | null;
-  profiles?: string[];
 }
 
 /** Key policy returned next to the key list by `GET /admin/service-accounts/{id}/keys`. */
@@ -61,18 +60,25 @@ export interface ServiceKey {
 /** Key just created: the only response that ever carries the full secret. */
 export type CreatedKey = ServiceKey & { key: string };
 
-/** Identifier prefix the backend adds to every service account slug. */
-export const SVC_PREFIX = "svc-";
-
-/** Same rule the backend enforces on the slug (`svc-` is added server side). */
-export const SLUG_RE = /^[a-z0-9][a-z0-9._-]{1,60}$/;
-
 /** Account policy ranges and the defaults the backend applies on create. */
 export const MAX_KEYS = { min: 1, max: 100, default: 5 };
 export const KEY_TTL_DAYS = { min: 1, max: 365, default: 90 };
 
 /** Fallback scope list when the backend policy does not send one (same as user API keys). */
 export const DEFAULT_SCOPES = ["chat", "conversations:read", "conversations:write", "files:read", "files:write"];
+
+/**
+ * Scopes an extension can be registered with: every user scope the backend accepts
+ * (`ALLOWED_USER_SCOPES`). `extensions:read` is what lets the extension read the shared settings;
+ * without it in this list the admin could not grant it. Keep in sync with `src/api/auth/scopes.py`.
+ */
+export const EXTENSION_SCOPES = [
+  ...DEFAULT_SCOPES,
+  "tools:web",
+  "connections:read",
+  "connections:call",
+  "extensions:read",
+];
 
 /** i18n-safe key for a scope name (":" would read oddly in JSON keys). */
 export const scopeKey = (scope: string) => scope.replace(/[^a-z0-9]+/gi, "_");

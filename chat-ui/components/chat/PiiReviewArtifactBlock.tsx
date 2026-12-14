@@ -51,9 +51,19 @@ export function PiiReviewArtifactBlock({
     // potentially streaming or malformed, ignore
   }
 
+  /**
+   * Sends the reviewed (censored or edited) prompt back with the one-time
+   * review token, through the parent's `onAction` (ChatWorkspace.handlePiiAction).
+   * Without a handler nothing would be sent: keep the buttons visible and log
+   * an error instead of hiding them, so a missing wiring is not mistaken for
+   * a request that silently stalled.
+   */
   const handleConfirm = () => {
-    console.log("[PiiReviewArtifactBlock] confirming with token:", data.pii_review_token);
-    onAction?.("confirm", isEditing ? editedPrompt : cleanPrompt(data.censored_prompt), data.pii_review_token, assistantMessageId);
+    if (!onAction) {
+      console.error("[PiiReviewArtifactBlock] no onAction handler: the confirmation cannot be sent");
+      return;
+    }
+    onAction("confirm", isEditing ? editedPrompt : cleanPrompt(data.censored_prompt), data.pii_review_token, assistantMessageId);
     setConfirmed(true);
   };
 

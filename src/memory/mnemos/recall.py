@@ -50,6 +50,9 @@ def _note_rows(notes: List[LtmNote]) -> List[Dict[str, Any]]:
                 "status": n.status,
                 "confidence": confidence,
                 "created_at": n.created_at.isoformat() if n.created_at else None,
+                # Author / agent profile of the note (projects phase 4).
+                "author": getattr(n, "author", None),
+                "source_profile": getattr(n, "source_profile", None),
                 "scope_type": scope.scope_type,
                 "scope_key": scope.scope_key,
                 "line": format_note_line(

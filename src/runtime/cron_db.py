@@ -1,4 +1,15 @@
-"""CRUD for scheduled_jobs / scheduled_job_runs."""
+"""CRUD for scheduled_jobs / scheduled_job_runs.
+
+A job is either **personal** (``project_id`` NULL: chat-ui sidebar
+"Automazioni", personal memory) or belongs to a **project workspace**
+(``project_id`` set, projects phase 5: runs are chats of that project). Both
+kinds are private to their creator (``user_id``, the chat identifier). The
+project of a job never changes after creation.
+
+Used by the user API (``src/api/cron_user.py``), the admin API
+(``src/api/cron_admin.py``), the agent tools (``src/runtime/cron_tools.py``),
+the runner and the project service (pause / delete on membership changes).
+"""
 
 from __future__ import annotations
 
@@ -8,10 +19,11 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
+from sqlalchemy import delete as sa_delete
 from sqlalchemy import func, select, update
 
 from src.data.engine import get_async_session_maker
-from src.data.models import ScheduledJob, ScheduledJobRun
+from src.data.models import Project, ScheduledJob, ScheduledJobRun
 from src.runtime.cron_expression import (
     compute_next_run_at,
     validate_cron_expression,
@@ -21,14 +33,27 @@ from src.runtime.cron_expression import (
 
 RUN_STATUSES = frozenset({"running", "success", "error", "skipped"})
 
+# ``pause_reason`` codes set when the *system* pauses a job (chat-ui shows a
+# translated message for each). A job paused by hand has no reason.
+PAUSE_PROJECT_ACCESS_LOST = "project_access_lost"
+PAUSE_SCHEDULES_NOT_ALLOWED = "schedules_not_allowed"
+
+# Value of ``list_jobs(project_id=...)`` selecting only personal jobs (NULL).
+PERSONAL = "personal"
+
 
 def _tenant_id() -> str:
     return (os.getenv("AION_DEFAULT_TENANT_ID") or "default").strip() or "default"
 
 
 def _job_to_dict(
-    row: ScheduledJob, *, last_run: Optional[Dict[str, Any]] = None
+    row: ScheduledJob,
+    *,
+    last_run: Optional[Dict[str, Any]] = None,
+    project: Optional[Project] = None,
 ) -> Dict[str, Any]:
+    """API shape of a job. ``project`` (the row of ``row.project_id``) adds
+    its slug and name, used by chat-ui links and the admin "Progetto" column."""
     meta: Dict[str, Any] = {}
     if row.metadata_json:
         try:
@@ -47,7 +72,12 @@ def _job_to_dict(
         "prompt": row.prompt,
         "session_mode": row.session_mode,
         "session_id": row.session_id,
-        "sql_query_project": row.sql_query_project,
+        "project_id": row.project_id,
+        "project_slug": project.slug if project is not None else None,
+        "project_name": (
+            (project.name or project.slug) if project is not None else None
+        ),
+        "pause_reason": row.pause_reason,
         "enabled": bool(row.enabled),
         "agent_mode": row.agent_mode,
         "metadata": meta,
@@ -73,6 +103,13 @@ def _run_to_dict(row: ScheduledJobRun) -> Dict[str, Any]:
     }
 
 
+async def _project_of(session, row: ScheduledJob) -> Optional[Project]:
+    """Project row of a job (``None`` for personal jobs)."""
+    if row.project_id is None:
+        return None
+    return await session.get(Project, row.project_id)
+
+
 async def count_jobs_for_user(user_id: str, *, tenant_id: Optional[str] = None) -> int:
     tid = tenant_id or _tenant_id()
     maker = get_async_session_maker()
@@ -94,7 +131,7 @@ async def create_job(
     profile_slug: str,
     session_mode: str = "fixed",
     session_id: Optional[str] = None,
-    sql_query_project: Optional[str] = None,
+    project_id: Optional[int] = None,
     timezone: Optional[str] = None,
     description: Optional[str] = None,
     enabled: bool = True,
@@ -121,7 +158,7 @@ async def create_job(
         prompt=(prompt or "").strip(),
         session_mode=smode,
         session_id=(session_id or "").strip() or None,
-        sql_query_project=(sql_query_project or "").strip() or None,
+        project_id=project_id,
         enabled=bool(enabled),
         agent_mode=(agent_mode or "normal").strip().lower() or "normal",
         metadata_json=json.dumps(metadata, ensure_ascii=False) if metadata else None,
@@ -135,7 +172,8 @@ async def create_job(
         session.add(row)
         await session.commit()
         await session.refresh(row)
-    return _job_to_dict(row)
+        project = await _project_of(session, row)
+    return _job_to_dict(row, project=project)
 
 
 async def get_job(job_id: str) -> Optional[Dict[str, Any]]:
@@ -145,7 +183,8 @@ async def get_job(job_id: str) -> Optional[Dict[str, Any]]:
         if not row:
             return None
         lr = await _fetch_last_run(session, job_id)
-    return _job_to_dict(row, last_run=lr)
+        project = await _project_of(session, row)
+    return _job_to_dict(row, last_run=lr, project=project)
 
 
 async def _fetch_last_run(session, job_id: str) -> Optional[Dict[str, Any]]:
@@ -164,24 +203,44 @@ async def list_jobs(
     user_id: Optional[str] = None,
     tenant_id: Optional[str] = None,
     enabled: Optional[bool] = None,
+    project_id: Optional[Any] = None,
     limit: int = 100,
     offset: int = 0,
 ) -> List[Dict[str, Any]]:
+    """Jobs, newest first. ``project_id``: ``None`` = any job (admin, scheduler),
+    :data:`PERSONAL` = only personal jobs, an int = only that project's jobs."""
     maker = get_async_session_maker()
     async with maker() as session:
         q = select(ScheduledJob).order_by(ScheduledJob.created_at.desc())
         if user_id:
             q = q.where(ScheduledJob.user_id == user_id)
+        if project_id == PERSONAL:
+            q = q.where(ScheduledJob.project_id.is_(None))
+        elif project_id is not None:
+            q = q.where(ScheduledJob.project_id == int(project_id))
         if tenant_id:
             q = q.where(ScheduledJob.tenant_id == tenant_id)
         if enabled is not None:
             q = q.where(ScheduledJob.enabled.is_(enabled))
         q = q.offset(max(0, offset)).limit(max(1, min(limit, 500)))
         rows = (await session.execute(q)).scalars().all()
+        # One lookup per distinct project, not one per job.
+        project_ids = {r.project_id for r in rows if r.project_id is not None}
+        projects: Dict[int, Project] = {}
+        if project_ids:
+            projects = {
+                p.id: p
+                for p in (
+                    await session.execute(
+                        select(Project).where(Project.id.in_(project_ids))
+                    )
+                ).scalars()
+            }
         out: List[Dict[str, Any]] = []
         for row in rows:
             lr = await _fetch_last_run(session, row.job_id)
-            out.append(_job_to_dict(row, last_run=lr))
+            project = projects.get(row.project_id) if row.project_id else None
+            out.append(_job_to_dict(row, last_run=lr, project=project))
     return out
 
 
@@ -226,11 +285,12 @@ async def update_job(
         if "session_id" in patch:
             sid = patch["session_id"]
             row.session_id = str(sid).strip() if sid else None
-        if "sql_query_project" in patch:
-            sqp = patch["sql_query_project"]
-            row.sql_query_project = str(sqp).strip() if sqp else None
         if "enabled" in patch and patch["enabled"] is not None:
             row.enabled = bool(patch["enabled"])
+            if row.enabled:
+                # Resumed (the caller re-checked the access first): the
+                # automatic pause no longer applies.
+                row.pause_reason = None
         if "agent_mode" in patch and patch["agent_mode"] is not None:
             row.agent_mode = str(patch["agent_mode"]).strip().lower() or "normal"
         if "metadata" in patch and patch["metadata"] is not None:
@@ -245,7 +305,8 @@ async def update_job(
         await session.commit()
         await session.refresh(row)
         lr = await _fetch_last_run(session, job_id)
-    return _job_to_dict(row, last_run=lr)
+        project = await _project_of(session, row)
+    return _job_to_dict(row, last_run=lr, project=project)
 
 
 async def set_job_session_id(job_id: str, session_id: str) -> None:
@@ -268,6 +329,82 @@ async def delete_job(job_id: str) -> bool:
         await session.delete(row)
         await session.commit()
     return True
+
+
+async def pause_job(job_id: str, *, reason: str) -> bool:
+    """System pause: disable the job and record why (``pause_reason``).
+
+    Used by the runner and the project service when the creator may no
+    longer run the job; the caller unregisters it from the scheduler.
+    Returns False when the job does not exist.
+    """
+    maker = get_async_session_maker()
+    async with maker() as session:
+        row = await session.get(ScheduledJob, job_id)
+        if not row:
+            return False
+        row.enabled = False
+        row.pause_reason = reason
+        row.next_run_at = None
+        row.updated_at = datetime.now(timezone.utc)
+        await session.commit()
+    return True
+
+
+async def project_job_ids(
+    project_id: int, *, user_ids: Optional[List[str]] = None
+) -> List[str]:
+    """Ids of the jobs of a project, optionally only those of some creators
+    (``user_ids`` = chat identifiers as stored in ``scheduled_jobs.user_id``)."""
+    maker = get_async_session_maker()
+    async with maker() as session:
+        q = select(ScheduledJob.job_id).where(ScheduledJob.project_id == project_id)
+        if user_ids is not None:
+            if not user_ids:
+                return []
+            q = q.where(ScheduledJob.user_id.in_(user_ids))
+        return list((await session.execute(q)).scalars().all())
+
+
+async def delete_project_jobs(project_id: int) -> List[str]:
+    """Delete every job of a project with its runs; returns their ids so the
+    caller can unregister them from the scheduler. Explicit because SQLite
+    may run without foreign keys (the FK is ``ON DELETE CASCADE``)."""
+    ids = await project_job_ids(project_id)
+    if not ids:
+        return []
+    maker = get_async_session_maker()
+    async with maker() as session:
+        await session.execute(
+            sa_delete(ScheduledJobRun).where(ScheduledJobRun.job_id.in_(ids))
+        )
+        await session.execute(
+            sa_delete(ScheduledJob).where(ScheduledJob.job_id.in_(ids))
+        )
+        await session.commit()
+    return ids
+
+
+async def record_skipped_run(job_id: str, *, error_message: str) -> str:
+    """A run that did not start (e.g. the creator lost access to the job's
+    project): status ``skipped`` with a readable reason, so the user sees why
+    in the run history. No conversation is created."""
+    run_id = str(uuid.uuid4())
+    now = datetime.now(timezone.utc)
+    maker = get_async_session_maker()
+    async with maker() as session:
+        session.add(
+            ScheduledJobRun(
+                run_id=run_id,
+                job_id=job_id,
+                started_at=now,
+                finished_at=now,
+                status="skipped",
+                error_message=error_message,
+            )
+        )
+        await session.commit()
+    return run_id
 
 
 async def insert_run_start(

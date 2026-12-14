@@ -77,9 +77,9 @@ async def test_resolve_session_fixed_creates_and_persists_when_missing(
 
 
 @pytest.mark.anyio
-async def test_create_and_update_job_persists_sql_query_project(
-    monkeypatch, tmp_path: Path
-):
+async def test_job_dict_has_no_legacy_memory_project(monkeypatch, tmp_path: Path):
+    """Projects phase 6: the legacy ``sql_query_project`` of a job is gone
+    (column dropped); a personal job reports no project at all."""
     await _reset_unified_db(monkeypatch, tmp_path)
     from src.data.bootstrap import ensure_bootstrap_schema
     from src.data.engine import get_engine
@@ -88,25 +88,13 @@ async def test_create_and_update_job_persists_sql_query_project(
 
     job = await cron_db.create_job(
         user_id="u1",
-        name="Project job",
+        name="Personal job",
         cron_expression="0 9 * * *",
         prompt="ping",
         profile_slug="data_agent",
         session_mode="fixed",
-        sql_query_project="am_2_new",
         created_by="test",
     )
-    assert job["sql_query_project"] == "am_2_new"
-
-    fetched = await cron_db.get_job(job["job_id"])
-    assert fetched and fetched["sql_query_project"] == "am_2_new"
-
-    updated = await cron_db.update_job(
-        job["job_id"], patch={"sql_query_project": "aion_am"}
-    )
-    assert updated and updated["sql_query_project"] == "aion_am"
-
-    cleared = await cron_db.update_job(job["job_id"], patch={"sql_query_project": None})
-    assert cleared and cleared["sql_query_project"] is None
-
+    assert "sql_query_project" not in job
+    assert job["project_id"] is None and job["project_slug"] is None
     await cron_db.delete_job(job["job_id"])

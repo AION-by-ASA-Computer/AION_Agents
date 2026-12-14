@@ -37,6 +37,9 @@ if TYPE_CHECKING:
     from src.runtime.turn.turn_guards import TurnGuards
     from src.runtime.turn.turn_persistence import TurnPersistence
 
+from src.runtime.stream.tool_event_count import ToolInvocationCounter
+from src.runtime.timeline_builder import ELICITATION_EVENT_TYPES, SUBAGENT_EVENT_TYPES
+
 logger = logging.getLogger("aion.stream_loop")
 
 
@@ -158,7 +161,9 @@ class StreamLoop:
         self._last_finish_reason: Optional[str] = None
         self.reasoning_chars: int = 0
         self.reasoning_events: int = 0
+        # Tool invocations for the max_tool_events guard (one per call).
         self.tool_events: int = 0
+        self._tool_invocations = ToolInvocationCounter()
         self.tool_calls: int = 0
         self.stream_events: int = 0
         self.control_events: int = 0
@@ -237,6 +242,11 @@ class StreamLoop:
                     self.reset_reasoning_window()
                     self.llm_calls += 1
                     self._llm_steps_done = self.llm_calls
+                    # New agent step: chat-ui labels what follows "step N".
+                    if chunk.get("agent_step"):
+                        yield self._track_sse(
+                            {"type": "llm_step", "step": int(chunk["agent_step"])}
+                        )
                     try:
                         from src.runtime.turn_compaction import (
                             try_build_context_budget_event,
@@ -577,7 +587,27 @@ class StreamLoop:
             yield self._track_sse(chunk)
             return
 
-        self.tool_events += 1
+        # Sub-agent progress (src/runtime/subagent_orchestrator.py) is also
+        # display-only: it describes the child session, not tool calls of this
+        # turn, so it bypasses the tool-event guard. It does count as progress,
+        # since the parent is legitimately waiting on delegate_to_agent.
+        if isinstance(_early, dict) and _early.get("type") in SUBAGENT_EVENT_TYPES:
+            self.last_progress_at = self.loop.time()
+            yield self._track_sse(chunk)
+            return
+
+        # MCP approval cards (src/runtime/elicitation_wait_registry.py) are
+        # display-only too: the tool call that raised them is already counted.
+        if isinstance(_early, dict) and _early.get("type") in ELICITATION_EVENT_TYPES:
+            self.last_progress_at = self.loop.time()
+            yield self._track_sse(chunk)
+            return
+
+        # Count one unit per tool invocation, not per bus event: an MCP call
+        # emits request_sync + tool_start + tool_end, which used to triple the
+        # count (see src/runtime/stream/tool_event_count.py).
+        self._tool_invocations.observe(_early if isinstance(_early, dict) else None)
+        self.tool_events = self._tool_invocations.count
         self.last_progress_at = self.loop.time()
 
         if self.max_tool_events > 0 and self.tool_events > self.max_tool_events:

@@ -38,6 +38,10 @@ RUN corepack enable && corepack prepare pnpm@${PNPM_VERSION} --activate
 
 WORKDIR /app/admin-ui
 COPY --from=deps /app/admin-ui/node_modules ./node_modules
+# next.config.ts reads the release number from ../version.json (repo root) and
+# bakes it into NEXT_PUBLIC_AION_VERSION (sidebar footer). Without this copy the
+# build falls back to "v1.0.0" and the panel shows the wrong version.
+COPY version.json /app/version.json
 COPY admin-ui/ ./
 RUN mkdir -p public && pnpm run build
 

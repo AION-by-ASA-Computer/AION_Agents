@@ -3,18 +3,21 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, Search } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { useT } from "@/lib/i18n/use-t";
 
 export type ProfileItem = {
   name: string;
   slug: string;
   description?: string;
+  /** The user's own private profile ("I miei profili"): shown with a badge. */
+  private?: boolean;
 };
 
 export function ProfileSelectorDropdown({
   profiles,
   value,
   onChange,
-  label = "Profilo Agente AI",
+  label = "Agente AI",
   className,
 }: {
   profiles: ProfileItem[];
@@ -23,6 +26,7 @@ export function ProfileSelectorDropdown({
   label?: string;
   className?: string;
 }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -100,7 +104,7 @@ export function ProfileSelectorDropdown({
               Seleziona Profilo
             </span>
             <span className="text-[11px] text-muted-foreground font-medium">
-              {filtered.length} {filtered.length === 1 ? "profilo" : "profili"}
+              {filtered.length} {filtered.length === 1 ? "agente" : "agenti"}
             </span>
           </div>
 
@@ -110,7 +114,7 @@ export function ProfileSelectorDropdown({
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cerca profilo o abilità…"
+              placeholder="Cerca agente o abilità…"
               className="w-full rounded-xl border border-border/80 dark:border-white/15 bg-muted/40 dark:bg-black/50 pl-8 pr-7 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:border-zinc-400 dark:focus:border-zinc-500 focus:bg-background focus:outline-none focus:ring-2 focus:ring-zinc-400/20 transition-all"
               autoFocus
             />
@@ -156,7 +160,14 @@ export function ProfileSelectorDropdown({
                       {p.name.charAt(0).toUpperCase()}
                     </div>
                     <div className="min-w-0 flex-1">
-                      <div className="text-xs font-semibold text-foreground truncate">{p.name}</div>
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                        <span className="truncate">{p.name}</span>
+                        {p.private ? (
+                          <span className="shrink-0 rounded-full bg-primary/10 px-1.5 py-px text-[10px] font-semibold text-primary">
+                            {t("myProfilesPage.badge_private")}
+                          </span>
+                        ) : null}
+                      </div>
                       {p.description ? (
                         <div className="text-[11px] text-muted-foreground truncate max-w-sm">
                           {p.description}
