@@ -84,6 +84,7 @@ from .admin_extensions import router as admin_extensions_router
 from .admin_service_accounts import router as admin_service_accounts_router
 from .admin_apps import router as admin_apps_router
 from .admin_custom_mcp import router as admin_custom_mcp_router
+from .admin_audit_chain import router as admin_audit_chain_router
 from .admin_network import router as admin_network_router
 from ..runtime.redis_client import redis_status
 from ..data.engine import get_async_session_maker
@@ -336,6 +337,8 @@ router.include_router(admin_apps_router)
 router.include_router(admin_extensions_router)
 # /admin/mcp-custom: customer-built MCP servers uploaded from the MCP Hub.
 router.include_router(admin_custom_mcp_router)
+# /admin/audit-chain*: tamper-evident activity log (page Registro attività).
+router.include_router(admin_audit_chain_router)
 # /admin/network: company CA and network summary of the jails (Settings -> Network).
 router.include_router(admin_network_router)
 

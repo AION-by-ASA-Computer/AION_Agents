@@ -1,7 +1,10 @@
 """Activation, listing and removal of customer-built MCP servers.
 
-``activate`` turns a reviewed upload (``package.StagedUpload`` with status
-``ready``) into a live MCP server:
+``start_install`` is called when the admin presses Install on an analysed upload
+(``package.StagedUpload`` with status ``ready``): it checks the request, records the
+risk acceptance when the dependency check requires it, and starts
+``verify.run_install`` (dependencies, probe). When both succeed, ``activate`` turns
+the upload into a live MCP server:
 
 1. the previous version (if any) is archived under ``.versions/<slug>/`` and the
    staged code is moved into ``mcp_servers/custom/<slug>/`` (atomic swap with
@@ -20,6 +23,7 @@ called by ``DELETE /admin/mcp/{name}``.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import os
 import shutil
@@ -30,7 +34,7 @@ from typing import Any, Dict, List, Optional
 
 from . import settings
 from .manifest import Manifest
-from .package import discard, load_staged, upload_src_dir
+from .package import StagedUpload, discard, load_staged, upload_src_dir
 from .paths import (
     custom_root,
     is_custom_config,
@@ -66,11 +70,16 @@ def build_registry_entry(
     uploaded_by: str,
     previous: Optional[Dict[str, Any]] = None,
     deps_key: Optional[str] = None,
+    vulnerability_scan: Optional[Dict[str, Any]] = None,
+    vulnerability_acceptance: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Registry entry of a custom server (``mcp_registry.local.yaml``).
 
     ``deps_key``: folder under ``.deps/`` with the dependencies installed by the
     verification step (mounted read-only at ``/deps``); None when there are none.
+    ``vulnerability_scan``: summary of the dependency check of this version
+    (``vulnscan.summary``); ``vulnerability_acceptance``: who accepted the risk
+    and when, None when no acceptance was needed. Shown in the MCP Hub.
 
     ``command``/``args`` are informative: the spawn policy (``runtime``) rebuilds
     them from ``aion_custom.entrypoint`` so an edit of the registry cannot point the
@@ -129,6 +138,10 @@ def build_registry_entry(
             "network": network,
             "network_source": network_source,
             "network_manifest": list(manifest.network),
+            # Known-vulnerability check of the installed dependencies and, when
+            # needed, the admin's risk acceptance (install.activate).
+            "vulnerability_scan": vulnerability_scan,
+            "vulnerability_acceptance": vulnerability_acceptance,
         },
     }
 
@@ -252,28 +265,197 @@ async def invalidate_runtime(slug: str) -> None:
 
 
 async def _audit(
-    actor: str, operation: str, slug: str, payload: Dict[str, Any]
-) -> None:
+    actor: str,
+    operation: str,
+    slug: str,
+    payload: Dict[str, Any],
+    *,
+    critical: bool = False,
+) -> Optional[int]:
+    """Record a custom-MCP event in the audit chain; returns its ``seq``.
+
+    ``critical=True`` raises ``AuditWriteError`` when the event cannot be written
+    (the caller then stops: e.g. no install without the recorded acceptance).
+    """
     from ..data.audit import record_admin_action
 
-    await record_admin_action(
+    return await record_admin_action(
         tenant_id=(os.getenv("AION_DEFAULT_TENANT_ID") or "default").strip(),
         actor=actor,
         operation=operation,
         resource_type="mcp_server",
         resource_id=slug,
         payload=payload,
+        critical=critical,
     )
 
 
+async def _current_version(slug: str) -> Optional[str]:
+    """Version of the custom server installed under ``slug`` (None if absent/not custom)."""
+    from ..mcp_manager import mcp_manager
+
+    mcp_manager.load_registry()
+    previous = mcp_manager._registry.get(slug)
+    return previous["aion_custom"].get("version") if is_custom_config(previous) else None
+
+
+async def start_install(
+    upload_id: str,
+    *,
+    actor: str,
+    replace_same_version: bool = False,
+    accept_vulnerabilities: bool = False,
+    disclaimer_text: Optional[str] = None,
+    disclaimer_locale: Optional[str] = None,
+) -> StagedUpload:
+    """The admin pressed Install on an analysed upload: check, record, start the install.
+
+    Nothing is installed before this point. Checks (``ActivationError``): the upload
+    is ``ready`` (or ``install_failed``, for a retry), the slug is free, the same
+    version is replaced only on confirmation, and ``accept_vulnerabilities`` is set
+    when the dependency check found known vulnerabilities or could not run
+    (``vulnscan.requires_acceptance``; ``vulnerability_acceptance_required``
+    otherwise). The acceptance is recorded in the audit chain **now**, before
+    anything is installed, as the critical event ``mcp_custom.vulnerabilities_accepted``:
+    who, when, from where (IP, user agent, added by the chain), the disclaimer
+    text the admin saw (``disclaimer_text``/``disclaimer_locale``, with its
+    SHA-256), the package hash, the exact libraries to install and the
+    vulnerabilities. If that event cannot be written nothing is installed
+    (``audit_unavailable``). A summary then follows the server into its registry
+    entry, with the ``seq`` of the audit event.
+
+    Then ``verify.run_install`` runs in the background: dependencies, probe and,
+    if both succeed, ``activate``. Returns the upload in status ``installing``.
+    """
+    from .verify import _update, start_install as schedule_install
+    from .vulnscan import DISCLAIMER_VERSION, requires_acceptance, summary
+
+    async with _ACTIVATION_LOCK:
+        staged = await asyncio.to_thread(load_staged, upload_id)
+        if staged.status == "invalid":
+            raise ActivationError(
+                "upload_invalid",
+                "the upload has blocking errors: " + "; ".join(staged.errors),
+            )
+        if staged.manifest is None:
+            raise ActivationError(
+                "manifest_required",
+                "fill in the server details (manifest) before installing",
+            )
+        if staged.status == "verifying":
+            raise ActivationError(
+                "verification_pending",
+                "the package is still being analysed: wait for it to finish",
+            )
+        if staged.status == "installing":
+            raise ActivationError("install_in_progress", "the server is already being installed")
+        if staged.status not in ("ready", "install_failed"):
+            raise ActivationError(
+                "verification_failed",
+                "the package did not pass the analysis: "
+                + str((staged.build or {}).get("error") or "unknown error"),
+            )
+        manifest = Manifest.model_validate(staged.manifest)
+        slug = manifest.slug
+
+        # Known vulnerabilities in the dependencies (or a check that could not run):
+        # nothing is installed unless the admin explicitly accepts the risk. The rule
+        # is enforced here, not only in admin-ui, so no client can skip it.
+        vuln_result = (staged.build or {}).get("vulnerabilities")
+        vuln_summary = summary(vuln_result)
+        needs_acceptance = requires_acceptance(vuln_result)
+        if needs_acceptance and not accept_vulnerabilities:
+            raise ActivationError(
+                "vulnerability_acceptance_required",
+                "the dependencies have known vulnerabilities or could not be checked: "
+                "accept the risk to install the server"
+                + (f" ({', '.join(vuln_summary['ids'][:10])})" if vuln_summary["ids"] else ""),
+            )
+
+        conflict = await asyncio.to_thread(slug_conflict, slug)
+        if conflict:
+            raise ActivationError("slug_conflict", conflict)
+        if await _current_version(slug) == manifest.version and not replace_same_version:
+            raise ActivationError(
+                "same_version",
+                f"version {manifest.version} is already installed: confirm to replace it, or bump 'version'",
+            )
+
+        acceptance: Optional[Dict[str, Any]] = None
+        if needs_acceptance:
+            text = (disclaimer_text or "").strip()
+            acceptance = {
+                "accepted_by": actor,
+                "accepted_at": _now_iso(),
+                "disclaimer_version": DISCLAIMER_VERSION,
+                "disclaimer_locale": (disclaimer_locale or "").strip()[:16] or None,
+                "disclaimer_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest() if text else None,
+                **vuln_summary,
+            }
+            # Critical event, written before anything is installed: who accepted
+            # which vulnerabilities, of which exact package and libraries, under
+            # which disclaimer text. No record, no install.
+            try:
+                from ..data.audit import AuditWriteError
+            except ImportError:  # pragma: no cover
+                AuditWriteError = RuntimeError  # type: ignore[misc,assignment]
+            try:
+                acceptance["audit_seq"] = await _audit(
+                    actor,
+                    "mcp_custom.vulnerabilities_accepted",
+                    slug,
+                    {
+                        **acceptance,
+                        "server_name": manifest.name,
+                        "version": manifest.version,
+                        "package_sha256": staged.sha256,
+                        "package_file": staged.original_filename,
+                        "dependencies": [
+                            f"{p.get('name')}=={p.get('version')}"
+                            for p in (vuln_result or {}).get("packages") or []
+                            if isinstance(p, dict)
+                        ],
+                        "vulnerabilities": (vuln_result or {}).get("vulnerabilities") or [],
+                        "disclaimer_text": text or None,
+                    },
+                    critical=True,
+                )
+            except AuditWriteError as exc:
+                raise ActivationError(
+                    "audit_unavailable",
+                    "the risk acceptance could not be recorded in the audit log: nothing was installed",
+                ) from exc
+        staged = _update(
+            upload_id,
+            status="installing",
+            step="dependencies",
+            error=None,
+            acceptance=acceptance,
+            install_started_at=_now_iso(),
+        )
+
+    schedule_install(upload_id, actor=actor, replace_same_version=replace_same_version)
+    return staged
+
+
 async def activate(
-    upload_id: str, *, actor: str, replace_same_version: bool = False
+    upload_id: str,
+    *,
+    actor: str,
+    replace_same_version: bool = False,
 ) -> Dict[str, Any]:
-    """Activate a reviewed upload. Raises ``ActivationError`` or ``UploadNotFound``.
+    """Put an installed and probed upload live. Raises ``ActivationError`` or ``UploadNotFound``.
+
+    Last step of ``verify.run_install``, called only after the dependencies were
+    installed and the probe succeeded (upload status ``installing``). The risk
+    acceptance recorded by ``start_install`` is required again here when the
+    dependency check asks for it, and is copied into the registry entry.
 
     Side effects: filesystem swap under ``mcp_servers/custom``, registry overlay
-    write, ``McpServerConfig`` upsert, agent cache/worker invalidation, audit row.
+    write, ``McpServerConfig`` upsert, agent cache/worker invalidation, audit row,
+    removal of the staged upload.
     """
+    from .vulnscan import requires_acceptance, summary
     from ..mcp_integration_sync import sync_mcp_server_config_from_registry
     from ..mcp_manager import mcp_manager
 
@@ -289,20 +471,25 @@ async def activate(
                 "manifest_required",
                 "fill in the server details (manifest) before activating",
             )
-        # Only an upload proven to work in the jail (dependencies + probe) goes live.
-        if staged.status == "verifying":
+        # Only an upload installed and probed in the jail (run_install) goes live.
+        build = staged.build or {}
+        if staged.status != "installing" or build.get("step") != "activate":
             raise ActivationError(
-                "verification_pending",
-                "the package is still being verified: wait for it to finish",
-            )
-        if staged.status != "ready":
-            raise ActivationError(
-                "verification_failed",
-                "the package did not pass the verification: "
-                + str((staged.build or {}).get("error") or "unknown error"),
+                "not_installed",
+                "the package must be installed and pass the test start before activation",
             )
         manifest = Manifest.model_validate(staged.manifest)
         slug = manifest.slug
+
+        vuln_result = build.get("vulnerabilities")
+        vuln_summary = summary(vuln_result)
+        acceptance: Optional[Dict[str, Any]] = build.get("acceptance")
+        if requires_acceptance(vuln_result) and not acceptance:
+            raise ActivationError(
+                "vulnerability_acceptance_required",
+                "the dependencies have known vulnerabilities or could not be checked: "
+                "accept the risk to install the server",
+            )
 
         # Re-check the slug now: the registry may have changed since the review.
         conflict = await asyncio.to_thread(slug_conflict, slug)
@@ -327,6 +514,8 @@ async def activate(
             uploaded_by=actor,
             previous=previous,
             deps_key=(staged.build or {}).get("deps_key"),
+            vulnerability_scan=vuln_summary,
+            vulnerability_acceptance=acceptance,
         )
 
         # Code first, then registry: on registry failure restore the previous code.
@@ -361,6 +550,8 @@ async def activate(
                 "source": staged.source_kind,
                 "manifest_source": staged.manifest_source,
                 "credential_mode": manifest.credentials.mode,
+                "vulnerability_status": vuln_summary["status"],
+                "vulnerabilities_accepted": acceptance is not None,
             },
         )
         logger.info(
@@ -375,6 +566,7 @@ async def activate(
             "version": manifest.version,
             "previous_version": current_version,
             "credential_mode": manifest.credentials.mode,
+            "vulnerability_status": vuln_summary["status"],
             "config": entry,
         }
 
@@ -408,6 +600,8 @@ def list_custom_servers() -> List[Dict[str, Any]]:
                 else [],
                 "uploaded_by": meta.get("uploaded_by"),
                 "uploaded_at": meta.get("uploaded_at"),
+                "vulnerability_scan": meta.get("vulnerability_scan"),
+                "vulnerability_acceptance": meta.get("vulnerability_acceptance"),
                 "code_present": server_dir(slug).is_dir(),
                 "archived_versions": sorted(
                     p.name.split("__")[0] for p in archive.iterdir() if p.is_dir()

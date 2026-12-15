@@ -1,26 +1,41 @@
-"""Verification of a staged custom MCP upload, inside the jail.
+"""Verification and installation of a staged custom MCP upload, inside the jail.
 
 Model: **accept everything, contain everything**. AION does not decide which
 packages or instructions a customer's server may use; it runs the code where
-there is nothing private to read and nothing outside to damage. This module
-proves an upload works under exactly those conditions before it can be
-activated:
+there is nothing private to read and nothing outside to damage. Nothing of the
+package is installed before the admin decides: the work is split in two stages.
 
-1. **dependencies** (``requirements.txt`` / ``pyproject.toml``, any package): installed
-   by ``pip --target`` in a *build container* with the same jail (no capabilities,
-   unprivileged user, read-only root, package code mounted read-only, only the
-   target folder writable). By default **wheels only**: installing a wheel never
-   runs code of the package, so while the build container has network access only
-   pip runs (``AION_CUSTOM_MCP_ALLOW_SOURCE_BUILDS=1`` allows setup.py builds, still
-   jailed). The result goes to ``mcp_servers/custom/.deps/<key>/``, shared by
-   identical requirement sets and mounted read-only at ``/deps`` at run time;
-2. **probe**: the server is started in its runtime jail (the manifest's network
-   allowlist, no credentials) and must answer the MCP handshake and ``list_tools``. Import
-   errors, missing packages and crashes surface here with the server's stderr.
+**Analysis** (``run_verification``, started automatically after the upload):
 
-The steps run in a background task started by the admin API; state and logs are
-stored in the upload's ``upload.json`` (``StagedUpload.build``) and polled by
-admin-ui. Only a ``ready`` upload can be activated (``install.activate``).
+1. **resolve** (``requirements.txt`` / ``pyproject.toml``, or the imports of the code
+   when neither exists): pip computes the complete dependency tree (transitive
+   dependencies, exact versions) with ``--dry-run --report`` in a *build container*
+   (same jail as the server: no capabilities, unprivileged user, read-only root,
+   package code read-only), without installing anything. The tree is pinned in a
+   constraints file;
+2. **vulnerabilities**: that list is checked against the OSV database (``vulnscan``).
+   Findings (malicious packages included), or a check that could not run, never stop
+   the analysis: they make the admin's risk acceptance mandatory before the install.
+
+The upload is then ``ready``: the admin reviews the result and presses Install
+(ticking the disclaimer when required, ``install.start_install``).
+
+**Install** (``run_install``, started by that click):
+
+3. **dependencies**: installed by ``pip --target`` in the build container, pinned to
+   the versions checked in step 2. By default **wheels only**: installing a wheel never
+   runs code of the package (``AION_CUSTOM_MCP_ALLOW_SOURCE_BUILDS=1`` allows setup.py
+   builds, still jailed). The result goes to ``mcp_servers/custom/.deps/<key>/``,
+   shared by servers with the identical requirement set (deleted by ``gc_deps`` when
+   no server or upload uses it any more) and mounted read-only at ``/deps``;
+4. **probe**: the server is started in its runtime jail (the manifest's network
+   allowlist, no credentials) and must answer the MCP handshake and ``list_tools``;
+5. **activate**: on success the server goes live automatically (``install.activate``);
+   on failure nothing is activated and the admin can retry or discard the upload.
+
+State and logs are stored in the upload's ``upload.json`` (``StagedUpload.build``) and
+polled by admin-ui. The result of a completed install is kept in memory
+(``install_result``) because activation removes the staged upload.
 """
 
 from __future__ import annotations
@@ -52,11 +67,19 @@ from .paths import deps_root
 logger = logging.getLogger("aion.mcp_custom.verify")
 
 DEPS_MARKER = ".aion-deps.json"
+# pip resolution report (step "resolve"), written in a scratch folder under .deps.
+RESOLVE_REPORT = ".aion-resolve.json"
+# name==version lines of the checked tree, written next to the requirements so the
+# install (step "dependencies") can only take those versions.
+CONSTRAINTS_FILE = ".aion-constraints.txt"
 LOG_TAIL_CHARS = 12_000
 
-# Running verifications (single uvicorn worker): upload_id -> task. A state left
-# "running" without a task means the backend restarted mid-verification.
+# Running analyses / installs (single uvicorn worker): upload_id -> task. A state left
+# "running"/"installing" without a task means the backend restarted mid-way.
 _TASKS: Dict[str, asyncio.Task] = {}
+# Outcome of completed installs: upload_id -> activation result. Activation deletes
+# the staged upload, so this is what the admin-ui poll finds afterwards.
+_RESULTS: Dict[str, Dict[str, Any]] = {}
 
 
 class VerifyError(RuntimeError):
@@ -121,10 +144,88 @@ async def _run(
     return proc.returncode or 0, out.decode("utf-8", errors="replace")
 
 
+async def _resolve_deps(
+    staged: StagedUpload, slug: str, in_container: bool
+) -> tuple[Optional[List[tuple[str, str]]], str]:
+    """Compute the full dependency tree without installing it; returns (packages, log).
+
+    Writes ``CONSTRAINTS_FILE`` next to the requirements, pinning the tree that is
+    about to be checked. ``packages`` is None only in the development fallback
+    without a container when the local Python has no pip (``uv pip`` has no
+    ``--report``): the caller then checks the installed packages instead.
+    Raises ``VerifyError`` when pip cannot resolve the requirements.
+    """
+    from .vulnscan import pinned_constraints, resolved_packages
+
+    # ".building-" in the name keeps gc_deps from deleting it while in use.
+    work = deps_root() / f"resolve.building-{staged.upload_id}"
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir(parents=True)
+    # The build container runs as an unprivileged user that must write the report.
+    os.chmod(work, 0o777)
+    src = upload_src_dir(staged.upload_id)
+    report = work / RESOLVE_REPORT
+    try:
+        if in_container:
+            from ..security.container_runtime import get_container_runtime
+
+            from .ca import jail_ca_bundle
+
+            argv, env = get_container_runtime().build_custom_mcp_deps_command(
+                slug,
+                src_path=src,
+                deps_path=work,
+                requirements_rel=NORMALIZED_REQUIREMENTS,
+                allow_source_builds=settings.allow_source_builds(),
+                ca_path=jail_ca_bundle(),
+                resolve_report=RESOLVE_REPORT,
+            )
+        else:
+            # Development fallback (AION_CUSTOM_MCP_ALLOW_UNSANDBOXED=1): plain pip only.
+            from .runtime import base_process_env
+
+            argv = [
+                sys.executable, "-m", "pip", "install", "--no-input", "--dry-run",
+                "--ignore-installed", "--report", str(report),
+            ]
+            if not settings.allow_source_builds():
+                argv.append("--only-binary=:all:")
+            argv.extend(["-r", str(src / NORMALIZED_REQUIREMENTS)])
+            env = {**base_process_env(), "PIP_NO_CACHE_DIR": "1"}
+        code, log = await _run(argv, env, settings.build_timeout_seconds())
+        if code != 0:
+            if not in_container and "No module named pip" in log:
+                return None, "pip not available locally: packages checked after the install."
+            hint = ""
+            if "only-binary" in log or "no matching distribution" in log.lower():
+                hint = (
+                    " A package may have no wheel for this platform: source builds are disabled "
+                    "(AION_CUSTOM_MCP_ALLOW_SOURCE_BUILDS=1 enables them)."
+                )
+            raise VerifyError(
+                f"dependency resolution failed (exit code {code}).{hint}", _tail(log)
+            )
+        try:
+            packages = resolved_packages(report)
+            constraints = pinned_constraints(report)
+        except ValueError as exc:
+            raise VerifyError(f"dependency resolution failed: {exc}", _tail(log))
+        (src / CONSTRAINTS_FILE).write_text(
+            "\n".join(constraints) + "\n", encoding="utf-8"
+        )
+        return packages, _tail(log)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
 async def _build_deps(
     staged: StagedUpload, slug: str, key: str, in_container: bool
 ) -> str:
-    """Install the declared dependencies into ``.deps/<key>``; returns the build log."""
+    """Install the declared dependencies into ``.deps/<key>``; returns the build log.
+
+    When ``_resolve_deps`` wrote ``CONSTRAINTS_FILE`` the install is pinned to it
+    (the versions just checked for vulnerabilities).
+    """
     final = deps_path(key)
     tmp = deps_root() / f"{key}.building-{staged.upload_id}"
     shutil.rmtree(tmp, ignore_errors=True)
@@ -132,6 +233,7 @@ async def _build_deps(
     # The build container runs as an unprivileged user that must write here.
     os.chmod(tmp, 0o777)
     src = upload_src_dir(staged.upload_id)
+    constraints = CONSTRAINTS_FILE if (src / CONSTRAINTS_FILE).is_file() else None
 
     if in_container:
         from ..security.container_runtime import get_container_runtime
@@ -145,6 +247,7 @@ async def _build_deps(
             requirements_rel=NORMALIZED_REQUIREMENTS,
             allow_source_builds=settings.allow_source_builds(),
             ca_path=jail_ca_bundle(),
+            constraints_rel=constraints,
         )
     else:
         # Development fallback without a container engine (AION_CUSTOM_MCP_ALLOW_UNSANDBOXED=1).
@@ -160,6 +263,8 @@ async def _build_deps(
         if not settings.allow_source_builds():
             argv.append("--only-binary=:all:")
         argv.extend(["-r", str(src / NORMALIZED_REQUIREMENTS)])
+        if constraints:
+            argv.extend(["-c", str(src / constraints)])
         env = {**base_process_env(), "PIP_NO_CACHE_DIR": "1"}
 
     try:
@@ -293,7 +398,10 @@ def _update(upload_id: str, **fields: Any) -> StagedUpload:
 
 
 async def run_verification(upload_id: str) -> None:
-    """Dependency build + probe for one upload; result stored in ``upload.json``."""
+    """Analysis of one upload (resolve + vulnerability check, nothing installed).
+
+    Result stored in ``upload.json``: status ``ok`` (upload ``ready``) or ``failed``.
+    """
     from .runtime import container_isolation_available
 
     staged = load_staged(upload_id)
@@ -305,27 +413,51 @@ async def run_verification(upload_id: str) -> None:
     _update(
         upload_id,
         status="running",
-        step="dependencies",
+        step="resolve",
         started_at=_now(),
         isolated=in_container,
         error=None,
         log="",
+        # A previous check (or install attempt) never carries over to a new run.
+        vulnerabilities=None,
+        tools=[],
+        acceptance=None,
     )
     try:
         if not in_container and not settings.allow_unsandboxed():
             raise VerifyError(
                 "no container engine available: custom servers are verified and run only in an isolated container"
             )
-        deps_dir: Optional[Path] = None
-        key = ""
+        from .vulnscan import STATUS_UNKNOWN, scan_installed, scan_packages
+
+        key = deps_key(staged.requirements) if staged.requirements else ""
         log = ""
-        if staged.requirements:
-            key = deps_key(staged.requirements)
-            if deps_ready(key):
-                log = "Dependencies already installed for this exact set of requirements: reused."
+        # Known vulnerabilities (OSV) are checked BEFORE anything is installed, on the
+        # tree pip resolved, and re-checked at every analysis (the database changes
+        # daily). They never fail the analysis: "vulnerable"/"unknown" only make the
+        # admin's risk acceptance mandatory before the install (install.start_install).
+        if not staged.requirements:
+            vulnerabilities = await scan_packages([])
+        elif deps_ready(key):
+            # Same requirement set already installed for another server: that folder
+            # is what this one will use, so its packages are the ones checked.
+            log = "Dependencies already installed for this exact set of requirements: they will be reused."
+            _update(upload_id, step="vulnerabilities")
+            vulnerabilities = await scan_installed(deps_path(key))
+        else:
+            packages, log = await _resolve_deps(staged, manifest.slug, in_container)
+            _update(upload_id, step="vulnerabilities")
+            if packages is None:
+                # Development fallback without pip --report: nothing could be checked.
+                vulnerabilities = {
+                    "status": STATUS_UNKNOWN,
+                    "scanned_at": _now(),
+                    "packages": [],
+                    "vulnerabilities": [],
+                    "error": log,
+                }
             else:
-                log = await _build_deps(staged, manifest.slug, key, in_container)
-            deps_dir = deps_path(key)
+                vulnerabilities = await scan_packages(packages)
         # Network allowlist: names that do not resolve are reported in the log
         # shown to the admin (the server is still installable).
         if manifest.network:
@@ -335,17 +467,13 @@ async def run_verification(upload_id: str) -> None:
             notes = [f"Network: {w}" for w in egress.warnings]
             if notes:
                 log = "\n".join([*notes, log]).strip()
-        _update(upload_id, step="probe", deps_key=key or None, log=log)
-        tools = await _probe(staged, manifest, deps_dir, in_container)
-        if not tools:
-            raise VerifyError(
-                "the server started but exposes no tools (no function decorated with @mcp.tool())"
-            )
         _update(
             upload_id,
             status="ok",
             step=None,
-            tools=tools,
+            vulnerabilities=vulnerabilities,
+            deps_key=key or None,
+            log=log,
             finished_at=_now(),
             duration_s=round(time.monotonic() - started, 1),
         )
@@ -367,6 +495,86 @@ async def run_verification(upload_id: str) -> None:
         )
 
 
+async def run_install(upload_id: str, *, actor: str, replace_same_version: bool) -> None:
+    """Install, probe and activate an analysed upload (started by ``install.start_install``).
+
+    Steps: dependencies (pinned to the analysed versions, skipped when the identical
+    set is already installed) -> probe -> ``install.activate``. On success the result
+    is kept in ``_RESULTS`` (the staged upload is gone); on failure the upload goes to
+    ``install_failed`` with the error and log, and nothing is activated.
+    """
+    from .install import ActivationError, activate
+    from .runtime import container_isolation_available
+
+    staged = load_staged(upload_id)
+    manifest = Manifest.model_validate(staged.manifest)
+    started = time.monotonic()
+    in_container = container_isolation_available()
+    try:
+        if not in_container and not settings.allow_unsandboxed():
+            raise VerifyError(
+                "no container engine available: custom servers run only in an isolated container"
+            )
+        key = (staged.build or {}).get("deps_key") or ""
+        deps_dir: Optional[Path] = None
+        log = (staged.build or {}).get("log") or ""
+        if staged.requirements:
+            key = key or deps_key(staged.requirements)
+            if not deps_ready(key):
+                build_log = await _build_deps(staged, manifest.slug, key, in_container)
+                log = "\n".join(x for x in (log, build_log) if x)
+            deps_dir = deps_path(key)
+        _update(upload_id, step="probe", deps_key=key or None, log=log)
+        tools = await _probe(staged, manifest, deps_dir, in_container)
+        if not tools:
+            raise VerifyError(
+                "the server started but exposes no tools (no function decorated with @mcp.tool())"
+            )
+        _update(upload_id, step="activate", tools=tools)
+        result = await activate(
+            upload_id, actor=actor, replace_same_version=replace_same_version
+        )
+        _RESULTS[upload_id] = {
+            **result,
+            "tools": tools,
+            "duration_s": round(time.monotonic() - started, 1),
+        }
+    except (VerifyError, ActivationError) as exc:
+        _update(
+            upload_id,
+            status="install_failed",
+            error=str(exc) if isinstance(exc, VerifyError) else exc.message,
+            log=getattr(exc, "log", "") or (load_staged(upload_id).build or {}).get("log", ""),
+            finished_at=_now(),
+        )
+    except Exception as exc:  # unexpected: keep the upload reviewable
+        logger.exception("Install of custom MCP upload %s failed", upload_id)
+        _update(
+            upload_id,
+            status="install_failed",
+            error=f"unexpected error: {exc}",
+            finished_at=_now(),
+        )
+
+
+def install_result(upload_id: str) -> Optional[Dict[str, Any]]:
+    """Activation result of a completed install, or None (see ``_RESULTS``)."""
+    return _RESULTS.get(upload_id)
+
+
+def start_install(upload_id: str, *, actor: str, replace_same_version: bool) -> None:
+    """Schedule ``run_install`` (no-op when a task already runs for this upload)."""
+    task = _TASKS.get(upload_id)
+    if task is not None and not task.done():
+        return
+    task = asyncio.create_task(
+        run_install(upload_id, actor=actor, replace_same_version=replace_same_version),
+        name=f"mcp-custom-install-{upload_id[:8]}",
+    )
+    _TASKS[upload_id] = task
+    task.add_done_callback(lambda _t: _TASKS.pop(upload_id, None))
+
+
 def start_verification(upload_id: str) -> None:
     """Schedule ``run_verification`` (no-op when one is already running for this upload)."""
     task = _TASKS.get(upload_id)
@@ -380,13 +588,21 @@ def start_verification(upload_id: str) -> None:
 
 
 def recover_interrupted(staged: StagedUpload) -> StagedUpload:
-    """Mark as failed a verification left "running" by a backend restart."""
+    """Mark as failed an analysis or install left running by a backend restart."""
     status = (staged.build or {}).get("status")
-    if status in ("running", "pending") and staged.upload_id not in _TASKS:
+    if staged.upload_id in _TASKS:
+        return staged
+    if status in ("running", "pending"):
         return _update(
             staged.upload_id,
             status="failed",
-            error="verification interrupted (backend restarted): run it again",
+            error="analysis interrupted (backend restarted): run it again",
+        )
+    if status == "installing":
+        return _update(
+            staged.upload_id,
+            status="install_failed",
+            error="installation interrupted (backend restarted): install again",
         )
     return staged
 

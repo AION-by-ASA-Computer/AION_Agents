@@ -475,8 +475,13 @@ class ContainerRuntime:
         requirements_rel: str,
         allow_source_builds: bool = False,
         ca_path: Optional[Path] = None,
+        resolve_report: Optional[str] = None,
+        constraints_rel: Optional[str] = None,
     ) -> Tuple[List[str], Dict[str, str]]:
-        """argv + env of the container that installs a custom server's dependencies."""
+        """argv + env of the container that resolves or installs a custom server's dependencies.
+
+        ``resolve_report``/``constraints_rel``: see ``build_custom_mcp_deps_argv``.
+        """
         from .container_policy import build_custom_mcp_deps_argv
 
         argv = build_custom_mcp_deps_argv(
@@ -488,6 +493,8 @@ class ContainerRuntime:
             requirements_rel=requirements_rel,
             allow_source_builds=allow_source_builds,
             host_ca_bundle=resolve_custom_mcp_host_path(ca_path) if ca_path else None,
+            resolve_report=resolve_report,
+            constraints_rel=constraints_rel,
         )
         return argv, self._base_env()
 

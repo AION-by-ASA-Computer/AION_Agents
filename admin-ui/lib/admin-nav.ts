@@ -10,6 +10,7 @@ import {
   MessageCircle,
   Send,
   Puzzle,
+  ScrollText,
   Server,
   Settings,
   ShieldCheck,
@@ -90,6 +91,8 @@ export const ADMIN_NAV: AdminNavGroup[] = [
       { id: "extensions", href: "/extensions", icon: Puzzle, labelKey: "admin_nav.extensions", superadminOnly: true },
       // Security scans and reports: open to every panel user.
       { id: "security", href: "/security", icon: ShieldCheck, labelKey: "admin_nav.security" },
+      // Tamper-evident activity log (/admin/audit-chain*): super-admin only.
+      { id: "audit", href: "/audit", icon: ScrollText, labelKey: "admin_nav.audit", superadminOnly: true },
     ],
   },
   {

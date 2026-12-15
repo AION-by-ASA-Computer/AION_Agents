@@ -201,6 +201,9 @@ _RULES: Tuple[
     (None, r"/admin/update(/.*)?", _SUPER, (), None),
     # Extension registry (pairing codes, service-account keys): never delegable.
     (None, r"/admin/extensions(/.*)?", _SUPER, (), None),
+    # Tamper-evident activity log: reading, verifying and exporting the full
+    # history of every admin is reserved to super-admins.
+    (None, r"/admin/audit-chain(/.*)?", _SUPER, (), None),
     # Installing / removing MCP servers (Hub, market, integrity repair,
     # integrations catalogue) is reserved to super-admins: a delegated user
     # only configures the servers already installed and allowed to them.

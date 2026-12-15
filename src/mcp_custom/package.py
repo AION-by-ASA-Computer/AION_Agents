@@ -2,8 +2,8 @@
 
 An upload (single ``.py`` or ``.zip``) is never written into the live server
 folder directly. It is extracted into ``mcp_servers/custom/.staging/<upload_id>/src``
-and analysed; the admin reviews the result in admin-ui and only then activates it
-(``install.activate``).
+and analysed; the admin reviews the result in admin-ui and only then presses
+Install (``install.start_install``: dependencies, test start, activation).
 
 What is checked here (all reported back to the admin):
 
@@ -16,7 +16,10 @@ What is checked here (all reported back to the admin):
 - the **variables check**: env vars read by the code (AST) compared with what the
   manifest declares in ``env`` and ``credentials``;
 - declared dependencies (requirements.txt / pyproject.toml), normalised for the
-  build container of the verification step (``verify``);
+  build container of the verification step (``verify``), which also checks the
+  installed versions for known vulnerabilities (``vulnscan``). A package without
+  either file is accepted (nothing installed) with a warning listing the
+  third-party modules its code imports;
 - review notes: code reading the whole environment, touching system/AION files,
   running commands, executing dynamic code. These are information for the admin,
   not a security boundary: isolation comes from running the server in its own
@@ -148,6 +151,15 @@ class StagedUpload:
     requirements: List[str] = field(default_factory=list)
     review_notes: List[Dict[str, Any]] = field(default_factory=list)
     has_requirements: bool = False
+    # Where the dependency list came from ("requirements.txt" / "pyproject.toml"),
+    # None when the package has none (warned: nothing installed, nothing checked).
+    requirements_file: Optional[str] = None
+    # Modules imported by the code that are not stdlib, local or provided by the jail
+    # image: they belong in requirements.txt (listed in the missing-file warning).
+    third_party_imports: List[str] = field(default_factory=list)
+    # True when the package had no requirements.txt and ``requirements`` was deduced
+    # from its imports (fallback, versions not pinned by the developer).
+    requirements_inferred: bool = False
     readme: Optional[str] = None
     # Set when the slug already belongs to a custom server: {slug, current_version, same_version}.
     update_of: Optional[Dict[str, Any]] = None
@@ -164,8 +176,10 @@ class StagedUpload:
         """Lifecycle of the upload, as shown in admin-ui.
 
         ``invalid`` (blocking errors) -> ``needs_manifest`` (form required) ->
-        ``verifying`` (dependency build + probe in the jail) -> ``ready`` or
-        ``verify_failed``. Only ``ready`` can be activated.
+        ``verifying`` (analysis: dependency list + vulnerability check, nothing
+        installed) -> ``ready`` or ``verify_failed``. From ``ready`` the admin starts
+        the install -> ``installing`` (dependencies, probe, activation) -> the upload
+        disappears once active, or ``install_failed`` (retry or discard).
         """
         if self.errors:
             return "invalid"
@@ -176,6 +190,10 @@ class StagedUpload:
             return "ready"
         if build_status == "failed":
             return "verify_failed"
+        if build_status == "installing":
+            return "installing"
+        if build_status == "install_failed":
+            return "install_failed"
         return "verifying"
 
     def to_public(self) -> Dict[str, Any]:
@@ -588,12 +606,15 @@ def _shadowing_errors(src: Path) -> List[str]:
 NORMALIZED_REQUIREMENTS = ".aion-requirements.txt"
 
 
-def _declared_requirements(src: Path) -> Tuple[List[str], List[str]]:
-    """Dependency specs of the package and errors: (requirements, errors).
+def _declared_requirements(src: Path) -> Tuple[List[str], List[str], Optional[str]]:
+    """Dependency specs of the package: (requirements, errors, source file name).
 
     ``requirements.txt`` wins; otherwise ``[project].dependencies`` of
     ``pyproject.toml`` (the project itself is never built: that would run its build
-    backend). Any package is accepted: it is installed and run inside the jail.
+    backend). Any package is accepted: it is installed and run inside the jail, and
+    the installed versions are checked for known vulnerabilities (``vulnscan``).
+    The source file is None when the package has neither file (fallback: no
+    dependencies installed, the admin is warned, see ``_review``).
     """
     req_file = src / "requirements.txt"
     if req_file.is_file():
@@ -604,7 +625,7 @@ def _declared_requirements(src: Path) -> Tuple[List[str], List[str]]:
             ).splitlines()
             if line.strip() and not line.strip().startswith("#")
         ]
-        return lines, []
+        return lines, [], "requirements.txt"
     pyproject = src / "pyproject.toml"
     if pyproject.is_file():
         import tomllib
@@ -612,10 +633,57 @@ def _declared_requirements(src: Path) -> Tuple[List[str], List[str]]:
         try:
             data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
         except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
-            return [], [f"pyproject.toml is not valid TOML: {exc}"]
+            return [], [f"pyproject.toml is not valid TOML: {exc}"], "pyproject.toml"
         deps = (data.get("project") or {}).get("dependencies") or []
-        return [str(d).strip() for d in deps if str(d).strip()], []
-    return [], []
+        return [str(d).strip() for d in deps if str(d).strip()], [], "pyproject.toml"
+    return [], [], None
+
+
+# Import names whose PyPI distribution has a different name. Used only by the
+# fallback for packages without requirements.txt (``_inferred_requirements``); any
+# other import is assumed to be published under its own name.
+_IMPORT_TO_DISTRIBUTION = {
+    "PIL": "pillow",
+    "bs4": "beautifulsoup4",
+    "cv2": "opencv-python-headless",
+    "dateutil": "python-dateutil",
+    "dotenv": "python-dotenv",
+    "jwt": "PyJWT",
+    "ldap3": "ldap3",
+    "magic": "python-magic",
+    "MySQLdb": "mysqlclient",
+    "docx": "python-docx",
+    "pptx": "python-pptx",
+    "serial": "pyserial",
+    "sklearn": "scikit-learn",
+    "yaml": "PyYAML",
+    "Crypto": "pycryptodome",
+    "OpenSSL": "pyOpenSSL",
+    "google": "google-api-python-client",
+    "win32api": "pywin32",
+    "zmq": "pyzmq",
+    "psycopg2": "psycopg2-binary",
+}
+
+
+def _inferred_requirements(third_party: List[str]) -> List[str]:
+    """Distribution names to install for the third-party imports of a package without
+    requirements.txt (fallback). Versions are not pinned: pip takes the latest, and
+    the resolved versions are still checked for vulnerabilities before the install."""
+    return sorted({_IMPORT_TO_DISTRIBUTION.get(m, m) for m in third_party})
+
+
+def _third_party_imports(src: Path, imports: Set[str]) -> List[str]:
+    """Top-level modules imported by the code that are neither stdlib, local nor provided.
+
+    "Local" are the package's own top-level files/folders (``tools/``, ``helpers.py``);
+    "provided" are the libraries of the jail image every server relies on
+    (``_SHADOW_EXTRA``: mcp, fastmcp, pydantic, httpx...). What remains must come
+    from the package's requirements; used to word the missing-requirements warning.
+    """
+    local = {p.stem if p.suffix == ".py" else p.name for p in src.iterdir()}
+    known = set(sys.stdlib_module_names) | _SHADOW_EXTRA | local | {"__future__"}
+    return sorted(m for m in imports if m and m not in known)
 
 
 # ───────────────────────── review (manifest-dependent) ─────────────────────────
@@ -639,9 +707,31 @@ def _review(staged: StagedUpload, src: Path) -> None:
     # Dependencies: any package is accepted; the verification step installs them in
     # an isolated build container and the probe proves the server really starts.
     staged.missing_modules = []
-    staged.requirements, req_errors = _declared_requirements(src)
+    staged.requirements, req_errors, staged.requirements_file = _declared_requirements(
+        src
+    )
     errors.extend(req_errors)
     staged.has_requirements = bool(staged.requirements)
+    # Every package should list its dependencies: that list is what gets installed
+    # and checked for known vulnerabilities. Without it the upload still goes on
+    # (fallback: nothing installed), but the admin is told what cannot be checked.
+    staged.third_party_imports = _third_party_imports(src, imports)
+    staged.requirements_inferred = False
+    if staged.requirements_file is None:
+        # Fallback: install (and check) the libraries the code imports, under their
+        # PyPI names. admin-ui shows a localized notice from ``requirements_inferred``;
+        # the English warning is for API clients and logs.
+        staged.requirements = _inferred_requirements(staged.third_party_imports)
+        staged.requirements_inferred = bool(staged.requirements)
+        staged.has_requirements = bool(staged.requirements)
+        if staged.requirements:
+            warnings.append(
+                "requirements.txt is missing: the libraries imported by the code are "
+                "installed at their latest version (" + ", ".join(staged.requirements)
+                + "); add a requirements.txt with pinned versions"
+            )
+        else:
+            warnings.append("requirements.txt is missing: no external library is imported")
     normalized = src / NORMALIZED_REQUIREMENTS
     if staged.requirements:
         normalized.write_text("\n".join(staged.requirements) + "\n", encoding="utf-8")

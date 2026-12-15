@@ -729,6 +729,28 @@ async def _resolve_chat_identity(
     x_api_key: Optional[str],
     x_chat_ui_secret: Optional[str],
     access_token: Optional[str],
+    **kwargs: Any,
+) -> ChatAuthIdentity:
+    """Resolve the caller and bind it to the request audit context.
+
+    Thin wrapper of ``_resolve_chat_identity_inner``: every audit event written
+    during the request (and the generic event of ``AuditChainMiddleware``) then
+    knows who made the change.
+    """
+    from src.audit_chain import context as audit_context
+
+    identity = await _resolve_chat_identity_inner(
+        authorization, x_api_key, x_chat_ui_secret, access_token, **kwargs
+    )
+    audit_context.bind_identity(identity)
+    return identity
+
+
+async def _resolve_chat_identity_inner(
+    authorization: Optional[str],
+    x_api_key: Optional[str],
+    x_chat_ui_secret: Optional[str],
+    access_token: Optional[str],
     *,
     enforce_user_gates: bool,
     api_key_scopes: tuple[str, ...] = (),

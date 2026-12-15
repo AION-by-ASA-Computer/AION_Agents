@@ -443,6 +443,23 @@ heads) added `is_default`, moved `users.can_create_api_keys` to personal rules
 and took service accounts out of groups and `admin:areas`. See
 `docs/security/groups-and-permissions.md` and `docs/clients/private-profiles.md`.
 
+### Tamper-evident activity log (audit chain)
+
+Every event in `audit_log` is chained (`src/audit_chain/`, migration `c7e8d9b056`):
+`entry_hash = SHA256(canonical(event incl. prev_hash))`, `signature = HMAC(K[seq-1], entry_hash)`,
+then the key evolves (`K[n] = SHA256(tag‖K[n-1])`) and the old one is overwritten; `seq` is the
+gap-free chain position, head + current key in `audit_chain_state`. K0 is sealed with AION's
+RSA public key (`src/audit_chain/keys/aion_audit_key.pub`, `sealing.py`, RSA-OAEP) and only the
+envelope is stored (`genesis_sealed`); without the key file K0 stays in clear until
+`seal_pending_genesis` (startup) seals it. AION opens envelopes with its private key via
+`scripts/aion_audit_unseal.py` (never commit a private key). No external anchoring yet. Write only through
+`src.data.audit.record_admin_action` (`critical=True` fails closed with `AuditWriteError`; used for
+`mcp_custom.vulnerabilities_accepted`, written before installing). `AuditChainMiddleware` adds
+caller IP / user agent / user to every event and records `admin.change` for successful mutating
+`/admin/*` calls without an explicit event, plus `user_profile.*` / `project.*` chat actions
+(`CHAT_ACTIONS`). Triggers make `audit_log` append-only (never `DELETE` rows in code or tests).
+Super-admin API `/admin/audit-chain*`, admin-ui page `/audit`. See `docs/security/audit-chain.md`.
+
 ### Projects (shared workspaces)
 
 Projects are optional shared workspaces (`PLAN_projects.md`, phases in

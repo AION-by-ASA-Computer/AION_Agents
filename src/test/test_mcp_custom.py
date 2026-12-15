@@ -570,6 +570,8 @@ async def test_admin_custom_mcp_api_workflow(
             upload_id,
             status="ok",
             tools=[{"name": "search_customer", "description": ""}],
+            # No dependencies, so nothing to accept at activation.
+            vulnerabilities={"status": "no_packages", "packages": [], "vulnerabilities": []},
         )
 
     with (
@@ -579,6 +581,10 @@ async def test_admin_custom_mcp_api_workflow(
         patch("src.mcp_custom.install._audit", AsyncMock()),
         patch("src.mcp_custom.install.invalidate_runtime", AsyncMock()),
         patch("src.api.admin_custom_mcp.start_verification", fake_verification),
+        # The Install click only schedules the background install: run it inline below.
+        patch("src.mcp_custom.verify.start_install", lambda *a, **k: None),
+        patch("src.mcp_custom.verify._probe", AsyncMock(return_value=[{"name": "search_customer", "description": ""}])),
+        patch("src.mcp_custom.runtime.container_isolation_available", lambda: True),
     ):
         files = {"file": ("example.zip", guide_package, "application/x-zip-compressed")}
         res_upload = client.post("/admin/mcp-custom/uploads", files=files)
@@ -591,13 +597,20 @@ async def test_admin_custom_mcp_api_workflow(
         slug = review["manifest"]["slug"]
         assert slug == "example_server"
 
-        # 4. Activate
+        # 4. Install button: returns at once, the install runs in the background
         res_act = client.post(
             f"/admin/mcp-custom/uploads/{upload_id}/activate",
             json={"replace_same_version": False},
         )
         assert res_act.status_code == 200, res_act.text
-        act_data = res_act.json()
+        assert res_act.json()["status"] == "installing"
+        from src.mcp_custom import verify
+
+        await verify.run_install(upload_id, actor="admin@test.local", replace_same_version=False)
+        # The staged upload is gone once active: the poll returns the activation result.
+        done = client.get(f"/admin/mcp-custom/uploads/{upload_id}").json()
+        assert done["status"] == "installed"
+        act_data = done["result"]
         assert act_data["server_slug"] == "example_server"
         assert act_data["version"] == "1.0.0"
 
@@ -953,10 +966,11 @@ def test_jail_env_uses_tmp_home_and_deps_path():
 
 
 def test_activation_requires_successful_verification(monkeypatch: pytest.MonkeyPatch):
-    """An upload still verifying, or that failed the verification, cannot go live."""
+    """Install is refused while the analysis runs or after it failed, and activation
+    never happens without the install + probe of run_install."""
     import asyncio
 
-    from src.mcp_custom.install import ActivationError, activate
+    from src.mcp_custom.install import ActivationError, activate, start_install
     from src.mcp_custom.verify import _update
 
     staged = stage_upload(
@@ -965,16 +979,17 @@ def test_activation_requires_successful_verification(monkeypatch: pytest.MonkeyP
         actor="t",
     )
     with pytest.raises(ActivationError) as exc:
-        asyncio.run(activate(staged.upload_id, actor="t"))
+        asyncio.run(start_install(staged.upload_id, actor="t"))
     assert exc.value.code == "verification_pending"
-    _update(
-        staged.upload_id,
-        status="failed",
-        error="ModuleNotFoundError: No module named 'x'",
-    )
+    _update(staged.upload_id, status="failed", error="pip could not resolve")
+    with pytest.raises(ActivationError) as exc:
+        asyncio.run(start_install(staged.upload_id, actor="t"))
+    assert exc.value.code == "verification_failed"
+    # Analysed but not installed: activate() refuses to put it live.
+    _update(staged.upload_id, status="ok", vulnerabilities={"status": "no_packages"})
     with pytest.raises(ActivationError) as exc:
         asyncio.run(activate(staged.upload_id, actor="t"))
-    assert exc.value.code == "verification_failed"
+    assert exc.value.code == "not_installed"
 
 
 def test_gc_deps_keeps_only_referenced_sets(
@@ -1041,3 +1056,483 @@ def test_host_path_derived_from_sandbox_data_dir(
         Path("/app/mcp_servers/custom/.deps/abc")
     )
     assert path.as_posix().endswith("/srv/aion/mcp_servers/custom/.deps/abc")
+
+
+# ───────────────────────── dependency vulnerability check + risk acceptance ─────────────────────────
+
+
+def _fake_dist(deps_dir: Path, name: str, version: str) -> None:
+    """Create the dist-info folder pip --target writes for an installed package."""
+    info = deps_dir / f"{name.replace('-', '_')}-{version}.dist-info"
+    info.mkdir(parents=True)
+    (info / "METADATA").write_text(
+        f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n\nbody\n",
+        encoding="utf-8",
+    )
+
+
+def test_missing_requirements_falls_back_to_imports():
+    """No requirements.txt: the third-party modules the code imports are installed
+    (under their PyPI names) and checked like declared ones; the admin is warned.
+    Stdlib, local modules and the libraries of the jail image are left out."""
+    server = "import requests\nimport json\nimport bs4\nfrom fastmcp import FastMCP\nimport helpers\n" + _SERVER_OK
+    staged = stage_upload(
+        "noreq.zip",
+        _zip({"server.py": server, "helpers.py": "X = 1\n", "aion-mcp.yaml": _MANIFEST_DEPS}),
+        actor="t",
+    )
+    assert staged.errors == []
+    assert staged.requirements_file is None
+    assert staged.third_party_imports == ["bs4", "requests"]
+    assert staged.requirements == ["beautifulsoup4", "requests"]
+    assert staged.requirements_inferred is True
+    assert any("requirements.txt is missing" in w for w in staged.warnings)
+
+
+def test_requirements_file_present_gives_no_missing_warning():
+    """With requirements.txt the source is recorded and no missing-file warning is shown."""
+    staged = stage_upload(
+        "req.zip",
+        _zip({"server.py": _SERVER_OK, "aion-mcp.yaml": _MANIFEST_DEPS, "requirements.txt": "humanize\n"}),
+        actor="t",
+    )
+    assert staged.requirements_file == "requirements.txt"
+    assert not any("requirements.txt is missing" in w for w in staged.warnings)
+
+
+def test_installed_packages_reads_dist_info(tmp_path: Path):
+    """The scanned list is the resolved tree pip installed (transitive deps included)."""
+    from src.mcp_custom.vulnscan import installed_packages
+
+    _fake_dist(tmp_path, "Requests", "2.19.0")
+    _fake_dist(tmp_path, "urllib3", "1.23")
+    assert installed_packages(tmp_path) == [("Requests", "2.19.0"), ("urllib3", "1.23")]
+    assert installed_packages(tmp_path / "missing") == []
+
+
+def _osv_transport(vulnerable: Dict[str, list]):
+    """httpx MockTransport answering like the OSV API for the given {package: [ids]}."""
+    import json as _json
+
+    import httpx
+
+    def handler(request: "httpx.Request") -> "httpx.Response":
+        if request.url.path == "/v1/querybatch":
+            queries = _json.loads(request.content)["queries"]
+            return httpx.Response(
+                200,
+                json={
+                    "results": [
+                        {"vulns": [{"id": i} for i in vulnerable.get(q["package"]["name"], [])]}
+                        for q in queries
+                    ]
+                },
+            )
+        vid = request.url.path.rsplit("/", 1)[-1]
+        return httpx.Response(
+            200,
+            json={
+                "id": vid,
+                "summary": "Bad thing",
+                "aliases": ["CVE-2018-18074"],
+                "database_specific": {"severity": "HIGH"},
+                "affected": [
+                    {
+                        "package": {"name": "requests", "ecosystem": "PyPI"},
+                        "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "2.20.0"}]}],
+                    }
+                ],
+            },
+        )
+
+    return httpx.MockTransport(handler)
+
+
+def _patch_httpx(monkeypatch: pytest.MonkeyPatch, transport) -> None:
+    """Route every httpx.AsyncClient created by vulnscan through ``transport``."""
+    import httpx
+
+    real = httpx.AsyncClient
+
+    def factory(*args, **kwargs):
+        kwargs["transport"] = transport
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, "AsyncClient", factory)
+
+
+def test_scan_reports_vulnerabilities(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    """A vulnerable version is reported with severity, CVE alias and fixed version."""
+    import asyncio
+
+    from src.mcp_custom.vulnscan import scan_installed
+
+    _fake_dist(tmp_path, "requests", "2.19.0")
+    _fake_dist(tmp_path, "humanize", "4.9.0")
+    _patch_httpx(monkeypatch, _osv_transport({"requests": ["GHSA-x84v-xcm2-53pg"]}))
+    result = asyncio.run(scan_installed(tmp_path))
+    assert result["status"] == "vulnerable"
+    assert len(result["packages"]) == 2
+    [vuln] = result["vulnerabilities"]
+    assert vuln["package"] == "requests" and vuln["version"] == "2.19.0"
+    assert vuln["severity"] == "HIGH" and vuln["fixed"] == ["2.20.0"]
+    assert "CVE-2018-18074" in vuln["aliases"]
+
+
+def test_scan_clean_and_no_packages(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    """No findings -> clean; nothing installed -> no_packages without any request."""
+    import asyncio
+
+    from src.mcp_custom.vulnscan import scan_installed
+
+    _patch_httpx(monkeypatch, _osv_transport({}))
+    assert asyncio.run(scan_installed(tmp_path / "none"))["status"] == "no_packages"
+    _fake_dist(tmp_path, "humanize", "4.9.0")
+    assert asyncio.run(scan_installed(tmp_path))["status"] == "clean"
+
+
+def test_scan_unreachable_database_is_unknown(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    """When OSV cannot be reached the result is "unknown" (never a silent "clean")."""
+    import asyncio
+
+    import httpx
+
+    from src.mcp_custom.vulnscan import requires_acceptance, scan_installed
+
+    def boom(request):
+        raise httpx.ConnectError("no route to host")
+
+    _fake_dist(tmp_path, "humanize", "4.9.0")
+    _patch_httpx(monkeypatch, httpx.MockTransport(boom))
+    result = asyncio.run(scan_installed(tmp_path))
+    assert result["status"] == "unknown" and "ConnectError" in result["error"]
+    assert requires_acceptance(result)
+
+
+def _ready_upload(vulnerabilities):
+    """A staged upload whose verification succeeded with the given scan result."""
+    from src.mcp_custom.verify import _update
+
+    staged = stage_upload(
+        "ok.zip",
+        _zip({"server.py": _SERVER_OK, "aion-mcp.yaml": _MANIFEST_DEPS}),
+        actor="t",
+    )
+    _update(staged.upload_id, status="ok", tools=[], vulnerabilities=vulnerabilities)
+    return staged
+
+
+_VULN_RESULT = {
+    "status": "vulnerable",
+    "scanned_at": "2026-12-14T10:00:00+00:00",
+    "packages": [{"name": "requests", "version": "2.19.0"}],
+    "vulnerabilities": [
+        {"id": "GHSA-x84v-xcm2-53pg", "package": "requests", "version": "2.19.0", "severity": "HIGH"}
+    ],
+}
+
+
+def _install_env(monkeypatch: pytest.MonkeyPatch):
+    """Patch the side effects of start_install / run_install for unit tests.
+
+    The background scheduling is recorded instead of run, the probe answers with one
+    tool and the jail counts as available. Returns (audit mock, scheduled calls).
+    """
+    from unittest.mock import AsyncMock
+
+    from src.mcp_custom import install, verify
+
+    audit = AsyncMock(return_value=7)  # seq of the audit event
+    scheduled = []
+    monkeypatch.setattr(install, "_audit", audit)
+    monkeypatch.setattr(install, "invalidate_runtime", AsyncMock())
+    monkeypatch.setattr(
+        "src.mcp_integration_sync.sync_mcp_server_config_from_registry", AsyncMock()
+    )
+    monkeypatch.setattr(verify, "start_install", lambda upload_id, **kw: scheduled.append(upload_id))
+    monkeypatch.setattr(verify, "_probe", AsyncMock(return_value=[{"name": "t", "description": ""}]))
+    monkeypatch.setattr("src.mcp_custom.runtime.container_isolation_available", lambda: True)
+    return audit, scheduled
+
+
+def test_activation_refused_without_vulnerability_acceptance(monkeypatch: pytest.MonkeyPatch):
+    """Known vulnerabilities (or no check at all): the Install button needs the disclaimer,
+    and nothing is scheduled without it."""
+    import asyncio
+
+    from src.mcp_custom.install import ActivationError, start_install
+
+    _, scheduled = _install_env(monkeypatch)
+    for scan in (_VULN_RESULT, None, {"status": "unknown"}):
+        staged = _ready_upload(scan)
+        with pytest.raises(ActivationError) as exc:
+            asyncio.run(start_install(staged.upload_id, actor="t"))
+        assert exc.value.code == "vulnerability_acceptance_required"
+    assert scheduled == []
+
+
+def test_activation_with_acceptance_records_it(monkeypatch: pytest.MonkeyPatch):
+    """Disclaimer ticked: the acceptance is audited BEFORE anything is installed, then
+    install + probe + activation put the server live with the acceptance in its entry."""
+    import asyncio
+
+    from src.mcp_custom import install, verify
+    from src.mcp_custom.vulnscan import DISCLAIMER_VERSION
+
+    audit, scheduled = _install_env(monkeypatch)
+    staged = _ready_upload(_VULN_RESULT)
+    after_click = asyncio.run(
+        install.start_install(staged.upload_id, actor="admin@x", accept_vulnerabilities=True)
+    )
+    assert after_click.status == "installing"
+    assert scheduled == [staged.upload_id]
+    assert [call.args[1] for call in audit.await_args_list] == ["mcp_custom.vulnerabilities_accepted"]
+    # The acceptance is a critical event carrying the evidence: package hash,
+    # exact libraries, vulnerabilities and the disclaimer text.
+    call = audit.await_args_list[0]
+    assert call.kwargs["critical"] is True
+    evidence = call.args[3]
+    assert evidence["package_sha256"] == staged.sha256
+    assert evidence["dependencies"] == ["requests==2.19.0"]
+    assert evidence["vulnerabilities"][0]["id"] == "GHSA-x84v-xcm2-53pg"
+
+    asyncio.run(verify.run_install(staged.upload_id, actor="admin@x", replace_same_version=False))
+    out = verify.install_result(staged.upload_id)
+    assert out is not None and out["vulnerability_status"] == "vulnerable"
+    acceptance = out["config"]["aion_custom"]["vulnerability_acceptance"]
+    assert acceptance["accepted_by"] == "admin@x"
+    assert acceptance["disclaimer_version"] == DISCLAIMER_VERSION
+    assert acceptance["ids"] == ["GHSA-x84v-xcm2-53pg"]
+
+
+def test_acceptance_not_recorded_installs_nothing(monkeypatch: pytest.MonkeyPatch):
+    """If the audit chain cannot record the acceptance, the install does not start."""
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    from src.data.audit import AuditWriteError
+    from src.mcp_custom import install
+    from src.mcp_custom.install import ActivationError
+    from src.mcp_custom.package import load_staged
+
+    _, scheduled = _install_env(monkeypatch)
+    monkeypatch.setattr(install, "_audit", AsyncMock(side_effect=AuditWriteError("db down")))
+    staged = _ready_upload(_VULN_RESULT)
+    with pytest.raises(ActivationError) as exc:
+        asyncio.run(
+            install.start_install(
+                staged.upload_id,
+                actor="admin@x",
+                accept_vulnerabilities=True,
+                disclaimer_text="I accept",
+                disclaimer_locale="en",
+            )
+        )
+    assert exc.value.code == "audit_unavailable"
+    assert scheduled == [] and load_staged(staged.upload_id).status == "ready"
+
+
+def test_clean_scan_needs_no_acceptance(monkeypatch: pytest.MonkeyPatch):
+    """A clean dependency check installs without the disclaimer and records no acceptance."""
+    import asyncio
+
+    from src.mcp_custom import install, verify
+
+    audit, _ = _install_env(monkeypatch)
+    staged = _ready_upload({"status": "clean", "packages": [], "vulnerabilities": []})
+    asyncio.run(install.start_install(staged.upload_id, actor="t"))
+    assert audit.await_args_list == []
+    asyncio.run(verify.run_install(staged.upload_id, actor="t", replace_same_version=False))
+    assert verify.install_result(staged.upload_id)["config"]["aion_custom"]["vulnerability_acceptance"] is None
+
+
+def test_failed_probe_activates_nothing(monkeypatch: pytest.MonkeyPatch):
+    """If the test start fails after the install, nothing goes live and the upload can be retried."""
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    from src.mcp_custom import install, verify
+    from src.mcp_custom.package import load_staged
+
+    _install_env(monkeypatch)
+    monkeypatch.setattr(
+        verify, "_probe", AsyncMock(side_effect=verify.VerifyError("the server did not start correctly: boom", "trace"))
+    )
+    staged = _ready_upload({"status": "clean", "packages": [], "vulnerabilities": []})
+    asyncio.run(install.start_install(staged.upload_id, actor="t"))
+    asyncio.run(verify.run_install(staged.upload_id, actor="t", replace_same_version=False))
+    after = load_staged(staged.upload_id)
+    assert after.status == "install_failed" and "boom" in after.build["error"]
+    assert verify.install_result(staged.upload_id) is None
+    # Retry is allowed from install_failed.
+    assert asyncio.run(install.start_install(staged.upload_id, actor="t")).status == "installing"
+
+
+# ───────────────────────── check before install: resolution, pinning, malicious ─────────────────────────
+
+
+def _pip_report(path: Path, items) -> Path:
+    """Write a minimal ``pip install --dry-run --report`` JSON with (name, version, is_direct) items."""
+    import json as _json
+
+    path.write_text(
+        _json.dumps(
+            {
+                "version": "1",
+                "install": [
+                    {"metadata": {"name": n, "version": v}, "is_direct": d}
+                    for n, v, d in items
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    return path
+
+
+def test_resolution_report_gives_full_tree_and_pins(tmp_path: Path):
+    """The resolved tree (transitive deps included) is what gets checked, and the
+    install is pinned to it; direct-URL distributions are not turned into constraints."""
+    from src.mcp_custom.vulnscan import pinned_constraints, resolved_packages
+
+    report = _pip_report(
+        tmp_path / "r.json",
+        [("requests", "2.19.0", False), ("urllib3", "1.23", False), ("mylib", "0.1", True)],
+    )
+    assert resolved_packages(report) == [
+        ("mylib", "0.1"),
+        ("requests", "2.19.0"),
+        ("urllib3", "1.23"),
+    ]
+    assert pinned_constraints(report) == ["requests==2.19.0", "urllib3==1.23"]
+    with pytest.raises(ValueError):
+        resolved_packages(tmp_path / "missing.json")
+
+
+def test_deps_argv_resolve_mode_installs_nothing():
+    """Resolution mode: --dry-run --report, no --target; install mode adds the constraints."""
+    from src.security.container_policy import build_custom_mcp_deps_argv
+
+    common = dict(
+        runtime="docker",
+        image="aion/sandbox:latest",
+        slug="deps_srv",
+        host_src_dir=Path("/host/custom/.staging/x/src"),
+        host_deps_dir=Path("/host/custom/.deps/k"),
+        requirements_rel=".aion-requirements.txt",
+    )
+    resolve = build_custom_mcp_deps_argv(
+        **common, resolve_report=".aion-resolve.json", constraints_rel="c.txt"
+    )
+    assert "--dry-run" in resolve and "--target" not in resolve
+    assert resolve[resolve.index("--report") + 1] == "/deps/.aion-resolve.json"
+    assert "-c" not in resolve and "--only-binary=:all:" in resolve
+    install = build_custom_mcp_deps_argv(**common, constraints_rel=".aion-constraints.txt")
+    assert "--dry-run" not in install and "--target" in install
+    assert install[install.index("-c") + 1] == "/server/.aion-constraints.txt"
+
+
+def test_verification_checks_before_installing(monkeypatch: pytest.MonkeyPatch):
+    """Upload analysis = resolve + vulnerability check only (nothing installed, no probe);
+    the install (pinned build -> probe -> activation) runs only after the Install click."""
+    import asyncio
+
+    from src.mcp_custom import install, verify, vulnscan
+    from src.mcp_custom.package import load_staged
+
+    _install_env(monkeypatch)
+    staged = stage_upload(
+        "deps.zip",
+        _zip({"server.py": _SERVER_OK, "aion-mcp.yaml": _MANIFEST_DEPS, "requirements.txt": "requests==2.19.0\n"}),
+        actor="t",
+    )
+    calls = []
+
+    async def fake_resolve(st, slug, in_container):
+        calls.append("resolve")
+        return [("requests", "2.19.0"), ("urllib3", "1.23")], "resolved"
+
+    async def fake_scan(packages):
+        calls.append(("scan", tuple(packages)))
+        return {"status": "clean", "packages": [], "vulnerabilities": []}
+
+    async def fake_build(st, slug, key, in_container):
+        calls.append("install")
+        verify.deps_path(key).mkdir(parents=True, exist_ok=True)
+        return "installed"
+
+    async def fake_probe(*a, **k):
+        calls.append("probe")
+        return [{"name": "t", "description": ""}]
+
+    monkeypatch.setattr(verify, "deps_root", lambda: verify.upload_src_dir(staged.upload_id).parent / "deps")
+    monkeypatch.setattr(verify, "_resolve_deps", fake_resolve)
+    monkeypatch.setattr(vulnscan, "scan_packages", fake_scan)
+    monkeypatch.setattr(verify, "_build_deps", fake_build)
+    monkeypatch.setattr(verify, "_probe", fake_probe)
+
+    asyncio.run(verify.run_verification(staged.upload_id))
+    assert calls == ["resolve", ("scan", (("requests", "2.19.0"), ("urllib3", "1.23")))]
+    analysed = load_staged(staged.upload_id)
+    assert analysed.status == "ready" and analysed.build["deps_key"]
+
+    asyncio.run(install.start_install(staged.upload_id, actor="t"))
+    asyncio.run(verify.run_install(staged.upload_id, actor="t", replace_same_version=False))
+    assert calls[2:] == ["install", "probe"]
+    assert verify.install_result(staged.upload_id)["server_slug"] == "deps_srv"
+
+
+def test_uninstall_keeps_libraries_shared_with_other_servers(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    """Removing a server deletes only the dependency folders no other server uses:
+    a folder shared by two servers (identical requirements) survives the first removal."""
+    from src.mcp_custom import verify
+    from src.mcp_manager import mcp_manager
+
+    root = tmp_path / "deps"
+    for name in ("shared", "only_a"):
+        (root / name).mkdir(parents=True)
+    monkeypatch.setattr(verify, "deps_root", lambda: root)
+
+    def register(slug: str, key: str) -> None:
+        mcp_manager._registry_local[slug] = {
+            "command": "python",
+            "args": [],
+            "aion_custom": {"name": slug, "version": "1", "deps_key": key},
+        }
+
+    register("srv_a", "only_a")
+    register("srv_b", "shared")
+    register("srv_c", "shared")
+    mcp_manager._rebuild_merged()
+    mcp_manager.save_registry()
+
+    def uninstall(slug: str) -> list:
+        mcp_manager._registry_local.pop(slug)
+        mcp_manager._rebuild_merged()
+        mcp_manager.save_registry()
+        return verify.gc_deps()
+
+    assert uninstall("srv_a") == ["only_a"]
+    assert uninstall("srv_b") == [] and (root / "shared").is_dir()
+    assert uninstall("srv_c") == ["shared"]
+
+
+def test_malicious_package_is_flagged_not_blocked(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    """A MAL- record is reported as MALICIOUS; it still only requires the acceptance."""
+    import asyncio
+
+    import httpx
+
+    from src.mcp_custom.vulnscan import requires_acceptance, scan_packages, summary
+
+    def handler(request):
+        if request.url.path == "/v1/querybatch":
+            return httpx.Response(200, json={"results": [{"vulns": [{"id": "MAL-2025-1"}]}]})
+        return httpx.Response(200, json={"id": "MAL-2025-1", "summary": "Malicious code in evil-pkg"})
+
+    _patch_httpx(monkeypatch, httpx.MockTransport(handler))
+    result = asyncio.run(scan_packages([("evil-pkg", "1.0")]))
+    [vuln] = result["vulnerabilities"]
+    assert vuln["malicious"] is True and vuln["severity"] == "MALICIOUS"
+    assert result["status"] == "vulnerable" and requires_acceptance(result)
+    assert summary(result)["malicious"] == ["evil-pkg==1.0"]

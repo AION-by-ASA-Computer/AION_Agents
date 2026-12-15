@@ -46,6 +46,35 @@ async def _sqlite_create_index_if_missing(conn, index_name: str, ddl: str) -> No
     logger.info("SQLite schema patch: created index %s", index_name)
 
 
+# Chain columns of ``audit_log`` (``src/audit_chain``), shared with migration
+# c7e8d9b056 so that patched and migrated databases are identical.
+AUDIT_CHAIN_COLUMNS = (
+    ("seq", "seq INTEGER"),
+    ("prev_hash", "prev_hash VARCHAR(64)"),
+    ("entry_hash", "entry_hash VARCHAR(64)"),
+    ("signature", "signature VARCHAR(64)"),
+    ("key_index", "key_index INTEGER"),
+    ("chain_version", "chain_version INTEGER"),
+    ("occurred_at", "occurred_at VARCHAR(40)"),
+    ("actor_user_id", "actor_user_id VARCHAR(64)"),
+    ("actor_roles", "actor_roles TEXT"),
+    ("client_ip", "client_ip VARCHAR(64)"),
+    ("user_agent", "user_agent VARCHAR(256)"),
+)
+
+# ``audit_log`` is append-only: chained rows can never be updated and no row can
+# be deleted (the chain links the older rows once, while their ``seq`` is NULL).
+# Whoever has root can drop the triggers, but the chain verification then shows
+# the change; the triggers stop accidental edits and ordinary SQL access.
+AUDIT_LOG_SQLITE_TRIGGERS = (
+    """CREATE TRIGGER IF NOT EXISTS audit_log_no_update BEFORE UPDATE ON audit_log
+WHEN OLD.seq IS NOT NULL
+BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END""",
+    """CREATE TRIGGER IF NOT EXISTS audit_log_no_delete BEFORE DELETE ON audit_log
+BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END""",
+)
+
+
 async def _patch_sqlite_columns(engine: AsyncEngine, conn) -> None:
     """Aggiunge colonne mancanti su DB creati prima di un aggiornamento ORM (create_all non altera)."""
     if engine.dialect.name != "sqlite":
@@ -270,6 +299,25 @@ async def _patch_sqlite_columns(engine: AsyncEngine, conn) -> None:
             "idx_audit_log_trace",
             "CREATE INDEX IF NOT EXISTS idx_audit_log_trace ON audit_log(trace_id)",
         )
+        # Audit chain (c7e8d9b056): same columns as the migration, for DBs built
+        # by create_all before the chain existed.
+        for col, ddl in AUDIT_CHAIN_COLUMNS:
+            await _sqlite_add_column_if_missing(conn, "audit_log", col, ddl)
+        await _sqlite_create_index_if_missing(
+            conn,
+            "ux_audit_log_seq",
+            "CREATE UNIQUE INDEX IF NOT EXISTS ux_audit_log_seq ON audit_log(seq)",
+        )
+        for stmt in AUDIT_LOG_SQLITE_TRIGGERS:
+            await conn.execute(text(stmt))
+    # Sealed genesis key of the audit chain (d8f9e0c057).
+    if await _sqlite_table_exists(conn, "audit_chain_state"):
+        for col, ddl in (
+            ("genesis_sealed", "genesis_sealed TEXT"),
+            ("sealed_key_id", "sealed_key_id VARCHAR(80)"),
+            ("sealed_at", "sealed_at VARCHAR(40)"),
+        ):
+            await _sqlite_add_column_if_missing(conn, "audit_chain_state", col, ddl)
 
     # Esito dell'invio del link password (a9b0c1d029): la tabella puo' esistere gia'
     # da create_all senza queste colonne.

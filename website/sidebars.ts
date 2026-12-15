@@ -125,6 +125,7 @@ const sidebars: SidebarsConfig = {
         'security/groups-and-permissions',
         'security/session-isolation',
         'security/pii-review-token',
+        'security/audit-chain',
       ],
     },
     {

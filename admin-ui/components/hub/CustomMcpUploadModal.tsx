@@ -1,17 +1,19 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import {
   AlertCircle,
   AlertTriangle,
   BookOpen,
   CheckCircle2,
+  Circle,
   Loader2,
-  RotateCcw,
+  Package,
   Plus,
-  ShieldCheck,
+  RotateCcw,
   Trash2,
   Upload,
+  XCircle,
 } from "lucide-react";
 import { Dialog } from "@/components/profiles/Dialog";
 import { CustomMcpGuideDialog } from "@/components/hub/CustomMcpGuideDialog";
@@ -19,6 +21,7 @@ import { ghostBtn, inputCls, outlineBtn, solidBtn } from "@/components/ui/classe
 import { apiBase } from "@/lib/api";
 import { apiFetch } from "@/lib/api/headers";
 import { cn } from "@/lib/cn";
+import { getLocale } from "@/lib/i18n/i18n-store";
 import { useT } from "@/lib/i18n/use-t";
 
 export type CustomMcpConfig = {
@@ -55,6 +58,33 @@ type StagedManifest = {
   env?: Record<string, string>;
 };
 
+/** One known vulnerability of an installed package (OSV record). */
+type Vulnerability = {
+  id: string;
+  package: string;
+  version: string;
+  summary: string;
+  aliases: string[];
+  severity: string;
+  /** Package published to attack (OSV "MAL-" record): not blocked, shown first. */
+  malicious?: boolean;
+  fixed: string[];
+  url: string;
+};
+
+/**
+ * Result of the dependency check run by the verification. "vulnerable" and "unknown"
+ * (database unreachable) make the disclaimer mandatory before activation.
+ */
+type VulnerabilityScan = {
+  status: "clean" | "vulnerable" | "unknown" | "no_packages";
+  scanned_at: string;
+  source: string;
+  packages: { name: string; version: string }[];
+  vulnerabilities: Vulnerability[];
+  error: string | null;
+};
+
 type StagedUpload = {
   upload_id: string;
   created_at: string;
@@ -68,7 +98,8 @@ type StagedUpload = {
   manifest_source: "package" | "form" | null;
   entrypoint: string | null;
   suggested_slug: string;
-  status: "invalid" | "needs_manifest" | "verifying" | "verify_failed" | "ready";
+  /** verifying = analysis (dependency list + vulnerabilities, nothing installed); installing = after the Install click. */
+  status: "invalid" | "needs_manifest" | "verifying" | "verify_failed" | "ready" | "installing" | "install_failed";
   errors: string[];
   warnings: string[];
   env_used: string[];
@@ -76,15 +107,21 @@ type StagedUpload = {
   requirements: string[];
   /** Verification inside the jail: dependency build + probe (src/mcp_custom/verify.py). */
   build: {
-    status?: "pending" | "running" | "ok" | "failed";
-    step?: "dependencies" | "probe" | null;
+    status?: "pending" | "running" | "ok" | "failed" | "installing" | "install_failed";
+    step?: "resolve" | "vulnerabilities" | "dependencies" | "probe" | "activate" | null;
     isolated?: boolean;
     error?: string | null;
     log?: string;
     tools?: { name: string; description: string }[];
     deps_key?: string | null;
     duration_s?: number;
+    /** Known-vulnerability check of the installed packages (src/mcp_custom/vulnscan.py). */
+    vulnerabilities?: VulnerabilityScan | null;
   };
+  /** Where the dependency list came from; null when the package has none (warned). */
+  requirements_file?: string | null;
+  /** No requirements.txt: ``requirements`` was deduced from the imports (fallback). */
+  requirements_inferred?: boolean;
   review_notes: { line?: number; kind: string; message: string }[];
   readme: string | null;
   update_of: { slug: string; current_version: string; same_version: boolean } | null;
@@ -122,6 +159,9 @@ function CustomMcpUploadForm({ onClose, onInstalled, config }: Omit<Props, "open
   const [error, setError] = useState<string | null>(null);
   const [staged, setStaged] = useState<StagedUpload | null>(null);
   const [replaceSameVersion, setReplaceSameVersion] = useState(false);
+  // Disclaimer ticked by the admin: required by the backend when the dependency check
+  // found vulnerabilities or could not run (409 vulnerability_acceptance_required).
+  const [acceptVulns, setAcceptVulns] = useState(false);
 
   // Form fields when manifest is missing (needs_manifest)
   const [formSlug, setFormSlug] = useState("");
@@ -138,28 +178,40 @@ function CustomMcpUploadForm({ onClose, onInstalled, config }: Omit<Props, "open
   const [guideOpen, setGuideOpen] = useState(false);
   const [retrying, setRetrying] = useState(false);
 
-  // While the package is verified in the jail (dependency build + probe, up to a few
-  // minutes) poll the upload state; the backend updates it as each step finishes.
-  const verifying = staged?.status === "verifying";
+  // While the package is analysed, then installed (up to a few minutes each), poll the
+  // upload state; the backend updates it as each step finishes. When the install has
+  // activated the server the poll answers {status: "installed", result} and the Hub
+  // opens the server's configuration.
+  const polling = staged?.status === "verifying" || staged?.status === "installing";
   const stagedId = staged?.upload_id;
   useEffect(() => {
-    if (!verifying || !stagedId) return;
+    if (!polling || !stagedId) return;
     const timer = setInterval(async () => {
       try {
         const res = await apiFetch(`${apiBase()}/admin/mcp-custom/uploads/${stagedId}`);
-        if (res.ok) setStaged((await res.json()) as StagedUpload);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data.status === "installed") {
+          clearInterval(timer);
+          onInstalled(data.result.server_slug, (data.result.config || {}) as Record<string, unknown>);
+          onClose();
+          return;
+        }
+        setStaged(data as StagedUpload);
       } catch {
         /* transient error: the next tick retries */
       }
     }, 2000);
     return () => clearInterval(timer);
-  }, [verifying, stagedId]);
+  }, [polling, stagedId, onInstalled, onClose]);
 
   /** Run the verification again after a failure (e.g. a package index was unreachable). */
   const handleRetryVerify = async () => {
     if (!staged) return;
     setRetrying(true);
     setError(null);
+    // A new check may find different vulnerabilities: the admin accepts them again.
+    setAcceptVulns(false);
     try {
       const res = await apiFetch(`${apiBase()}/admin/mcp-custom/uploads/${staged.upload_id}/verify`, { method: "POST" });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -266,7 +318,14 @@ function CustomMcpUploadForm({ onClose, onInstalled, config }: Omit<Props, "open
       const res = await apiFetch(`${apiBase()}/admin/mcp-custom/uploads/${staged.upload_id}/activate`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ replace_same_version: replaceSameVersion }),
+        // The disclaimer text as shown, and its language, go into the audit event of
+        // the acceptance (with its SHA-256): evidence of what the admin read.
+        body: JSON.stringify({
+          replace_same_version: replaceSameVersion,
+          accept_vulnerabilities: acceptVulns,
+          disclaimer_text: acceptVulns ? t("admin_hub.custom_upload.vuln_disclaimer") : null,
+          disclaimer_locale: acceptVulns ? getLocale() : null,
+        }),
       });
       if (!res.ok) {
         let msg = `HTTP ${res.status}`;
@@ -279,9 +338,8 @@ function CustomMcpUploadForm({ onClose, onInstalled, config }: Omit<Props, "open
         }
         throw new Error(msg);
       }
-      const data = await res.json();
-      onInstalled(data.server_slug, (data.config || {}) as Record<string, unknown>);
-      onClose();
+      // The install runs in the background: the poll above follows it to the end.
+      setStaged((await res.json()) as StagedUpload);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -323,380 +381,597 @@ function CustomMcpUploadForm({ onClose, onInstalled, config }: Omit<Props, "open
 
   if (guideOpen) return <CustomMcpGuideDialog onClose={() => setGuideOpen(false)} />;
 
-  return (
-    <Dialog
-      title={staged ? t(`${k}.review_title`) : t(`${k}.title`)}
-      closeLabel="Chiudi"
-      onClose={() => {
-        if (staged) void handleDiscard();
-        onClose();
-      }}
-      className="max-w-2xl"
-    >
-      <div className="flex flex-col gap-5 pt-1">
-        {error && (
-          <div className="flex items-start gap-2.5 rounded-2xl border border-destructive/30 bg-destructive/10 p-3.5 text-xs text-destructive">
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-            <div className="flex-1 whitespace-pre-line">{error}</div>
-          </div>
-        )}
+  // Closing the dialog discards an upload that was not installed. During the install
+  // it only closes: the install goes on and the server appears in the Hub when active.
+  const close = () => {
+    if (staged && staged.status !== "installing") void handleDiscard();
+    onClose();
+  };
 
-        {!staged ? (
-          <>
-            <p className="-mt-1 text-sm text-muted-foreground">{t(`${k}.subtitle`)}</p>
-
-            <div
-              onDragOver={(e) => {
+  // ── Step 1: drop zone (nothing uploaded yet) ──────────────────────────────
+  if (!staged) {
+    return (
+      <Dialog
+        title={t(`${k}.title`)}
+        description={t(`${k}.subtitle`)}
+        icon={<Upload />}
+        closeLabel={t(`${k}.close`)}
+        onClose={close}
+        className="max-w-xl"
+      >
+        <div className="flex flex-col gap-4 pt-2">
+          {error && <ErrorBanner message={error} />}
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragOver(true);
+            }}
+            onDragLeave={() => setDragOver(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragOver(false);
+              const file = e.dataTransfer.files?.[0];
+              if (file) void handleFile(file);
+            }}
+            onClick={() => fileInputRef.current?.click()}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
                 e.preventDefault();
-                setDragOver(true);
-              }}
-              onDragLeave={() => setDragOver(false)}
-              onDrop={(e) => {
-                e.preventDefault();
-                setDragOver(false);
-                const file = e.dataTransfer.files?.[0];
+                fileInputRef.current?.click();
+              }
+            }}
+            role="button"
+            tabIndex={0}
+            aria-label={t(`${k}.drop_prompt`)}
+            className={cn(
+              "focus-ring flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed px-6 py-10 text-center transition-colors",
+              dragOver ? "border-foreground bg-secondary/60" : "border-border hover:border-foreground/30 hover:bg-secondary/30",
+              uploading && "pointer-events-none opacity-60",
+            )}
+          >
+            <input
+              id={fileInputId}
+              ref={fileInputRef}
+              type="file"
+              accept=".zip,.py"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
                 if (file) void handleFile(file);
               }}
-              onClick={() => fileInputRef.current?.click()}
-              className={cn(
-                "flex cursor-pointer flex-col items-center justify-center rounded-3xl border-2 border-dashed p-10 text-center transition-colors",
-                dragOver ? "border-foreground bg-secondary/50" : "border-border hover:border-foreground/30 hover:bg-secondary/20",
-                uploading && "pointer-events-none opacity-50",
-              )}
-            >
-              <input
-                id={fileInputId}
-                ref={fileInputRef}
-                type="file"
-                accept=".zip,.py"
-                className="hidden"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) void handleFile(file);
-                }}
-              />
-              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-secondary text-foreground">
-                {uploading ? <Loader2 className="h-6 w-6 animate-spin" /> : <Upload className="h-6 w-6" />}
-              </div>
-              <p className="mt-4 text-sm font-semibold">{uploading ? "Analisi pacchetto in corso…" : t(`${k}.drop_prompt`)}</p>
-              <p className="mt-1 text-xs text-muted-foreground">{t(`${k}.drop_hint`, { maxMb })}</p>
-            </div>
-
-            <div className="flex items-center justify-between border-t border-border pt-4">
-              <button type="button" className={cn(outlineBtn, "text-xs")} onClick={() => setGuideOpen(true)}>
-                <BookOpen className="h-3.5 w-3.5" aria-hidden />
-                {t(`${k}.guide_btn`)}
-              </button>
-              <button type="button" className={ghostBtn} onClick={onClose}>
-                {t(`${k}.discard_btn`)}
-              </button>
-            </div>
-          </>
-        ) : (
-          <div className="flex max-h-[68vh] flex-col gap-4 overflow-y-auto pr-1">
-            {/* Status Header */}
-            <div
-              className={cn(
-                "flex items-center gap-2.5 rounded-2xl border p-3.5 text-xs font-medium",
-                staged.status === "ready" && "border-success/30 bg-success/10 text-success",
-                (staged.status === "needs_manifest" || staged.status === "verifying") && "border-warning/30 bg-warning/10 text-warning",
-                (staged.status === "invalid" || staged.status === "verify_failed") && "border-destructive/30 bg-destructive/10 text-destructive",
-              )}
-            >
-              {staged.status === "ready" ? (
-                <CheckCircle2 className="h-4 w-4 shrink-0" />
-              ) : staged.status === "verifying" ? (
-                <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
-              ) : staged.status === "needs_manifest" ? (
-                <AlertTriangle className="h-4 w-4 shrink-0" />
-              ) : (
-                <AlertCircle className="h-4 w-4 shrink-0" />
-              )}
-              <div className="flex-1">{t(`${k}.status_${staged.status}`)}</div>
-              <span className="font-mono uppercase">{staged.source_kind}</span>
-            </div>
-
-            {/* Blocking errors if invalid */}
-            {staged.errors.length > 0 && (
-              <div className="rounded-2xl border border-destructive/20 bg-destructive/5 p-3 text-xs">
-                <p className="font-semibold text-destructive">Errori che impediscono l&apos;installazione:</p>
-                <ul className="mt-1 list-inside list-disc space-y-0.5 text-destructive/90">
-                  {staged.errors.map((err, i) => (
-                    <li key={i}>{err}</li>
-                  ))}
-                </ul>
-              </div>
+            />
+            {uploading ? (
+              <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" aria-hidden />
+            ) : (
+              <Upload className="h-6 w-6 text-muted-foreground" aria-hidden />
             )}
+            <p className="mt-3 text-sm font-medium">{uploading ? t(`${k}.uploading`) : t(`${k}.drop_prompt`)}</p>
+            <p className="mt-1 text-xs text-muted-foreground">{t(`${k}.drop_hint`, { maxMb })}</p>
+          </div>
+          <div className="flex items-center justify-between">
+            <button type="button" className={cn(ghostBtn, "-ml-3")} onClick={() => setGuideOpen(true)}>
+              <BookOpen className="h-4 w-4" aria-hidden />
+              {t(`${k}.guide_btn`)}
+            </button>
+            <button type="button" className={ghostBtn} onClick={onClose}>
+              {t(`${k}.discard_btn`)}
+            </button>
+          </div>
+        </div>
+      </Dialog>
+    );
+  }
 
-            {/* Manifest info or Form */}
-            {staged.status === "needs_manifest" ? (
-              <form onSubmit={handleSaveManifest} className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4">
-                <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Configura i dettagli del server</p>
+  // ── Step 2: review. One checklist row per phase of the verification, in the
+  // order the backend runs them (src/mcp_custom/verify.py). Details appear under
+  // a row only when they need the admin's attention.
+  const b = staged.build ?? {};
+  const scan = b.vulnerabilities ?? null;
+  const ready = staged.status === "ready";
+  const failed = staged.status === "verify_failed";
+  const installing = staged.status === "installing";
+  const installFailed = staged.status === "install_failed";
+  // The disclaimer is asked at the Install click (and again for a retry after a failure).
+  const mustAccept = (ready || installFailed) && needsVulnAcceptance(scan);
+  // The requirements.txt warning is replaced by the localized notice in the libraries row.
+  const otherWarnings = staged.warnings.filter((w) => !w.startsWith("requirements.txt is missing"));
+
+  const pkgState: RowState = staged.status === "invalid" ? "failed" : staged.status === "needs_manifest" ? "warn" : "done";
+  const libsRaw = mergeStates(phaseState(staged, "resolve"), phaseState(staged, "vulnerabilities"));
+  const libsState: RowState = libsRaw === "done" && needsVulnAcceptance(scan) ? "warn" : libsRaw;
+  const installState = phaseState(staged, "dependencies");
+  const probeState = mergeStates(phaseState(staged, "probe"), phaseState(staged, "activate"));
+  const installedCount = scan?.packages.length ?? staged.requirements.length;
+  const vulnCount = scan?.vulnerabilities.length ?? 0;
+
+  const libsSummary = (() => {
+    if (libsState === "pending") return t(`${k}.state_waiting`);
+    if (libsState === "running") return b.step === "resolve" ? t(`${k}.verify_step_resolve`) : t(`${k}.verify_step_vulns`);
+    if (libsState === "failed") return t(`${k}.libs_failed`);
+    if (!scan) return t(`${k}.vuln_short_not_checked`);
+    if (scan.status === "no_packages") return t(`${k}.vuln_short_none`);
+    if (scan.status === "clean") return t(`${k}.vuln_short_clean`);
+    if (scan.status === "unknown") return t(`${k}.vuln_short_unknown`);
+    return t(`${k}.vuln_short_found`, { count: vulnCount });
+  })();
+
+  /** Error message and log of the phase that failed, shown under that row. */
+  const failureDetail = (
+    <div className="flex flex-col gap-1.5">
+      <p className="text-xs text-destructive">{b.error}</p>
+      {b.log && <LogDetails label={t(`${k}.verify_log`)} log={b.log} />}
+    </div>
+  );
+
+  return (
+    <Dialog
+      title={staged.manifest?.name || staged.original_filename}
+      description={
+        staged.manifest ? (
+          <span className="font-mono text-xs">
+            {staged.manifest.slug} · v{staged.manifest.version}
+            {staged.update_of && ` · ${t(`${k}.update_of`, { version: staged.update_of.current_version })}`}
+          </span>
+        ) : (
+          staged.original_filename
+        )
+      }
+      icon={<Package />}
+      closeLabel={t(`${k}.close`)}
+      onClose={close}
+      className="max-w-2xl"
+    >
+      <div className="flex flex-col gap-4 pt-2">
+        {error && <ErrorBanner message={error} />}
+
+        <ol className="flex max-h-[58vh] flex-col divide-y divide-border overflow-y-auto rounded-2xl border border-border px-4 py-1">
+          {/* 1. Package content: structure, manifest, environment variables */}
+          <CheckRow
+            state={pkgState}
+            title={t(`${k}.row_package`)}
+            summary={
+              pkgState === "failed"
+                ? t(`${k}.pkg_invalid`)
+                : pkgState === "warn"
+                  ? t(`${k}.pkg_needs_manifest`)
+                  : t(`${k}.pkg_ok`, { count: staged.files.length })
+            }
+          >
+            {staged.errors.length > 0 && (
+              <ul className="flex list-inside list-disc flex-col gap-0.5 text-xs text-destructive">
+                {staged.errors.map((err) => (
+                  <li key={err}>{err}</li>
+                ))}
+              </ul>
+            )}
+            {otherWarnings.length > 0 && (
+              <ul className="flex list-inside list-disc flex-col gap-0.5 text-xs text-warning">
+                {otherWarnings.map((w) => (
+                  <li key={w}>{w}</li>
+                ))}
+              </ul>
+            )}
+            {staged.status === "needs_manifest" && (
+              <form onSubmit={handleSaveManifest} className="flex flex-col gap-3 pt-1">
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div className="flex flex-col gap-1">
-                    <label className={labelCls}>{t(`${k}.slug`)}</label>
+                  <label className="flex flex-col gap-1">
+                    <span className={labelCls}>{t(`${k}.name`)}</span>
+                    <input type="text" value={formName} onChange={(e) => setFormName(e.target.value)} placeholder="CRM Interno" required className={inputCls} />
+                  </label>
+                  <label className="flex flex-col gap-1">
+                    <span className={labelCls}>{t(`${k}.slug`)}</span>
                     <input
                       type="text"
                       value={formSlug}
                       onChange={(e) => setFormSlug(e.target.value.toLowerCase())}
-                      placeholder="es. crm_interno"
+                      placeholder="crm_interno"
                       required
                       pattern="^[a-z][a-z0-9_]{2,40}$"
-                      className={cn(inputCls, "font-mono text-xs")}
+                      title={t(`${k}.slug_hint`)}
+                      className={cn(inputCls, "font-mono")}
                     />
-                    <p className="text-[11px] text-muted-foreground">{t(`${k}.slug_hint`)}</p>
-                  </div>
-                  <div className="flex flex-col gap-1">
-                    <label className={labelCls}>{t(`${k}.name`)}</label>
-                    <input
-                      type="text"
-                      value={formName}
-                      onChange={(e) => setFormName(e.target.value)}
-                      placeholder="CRM Interno"
-                      required
-                      className={cn(inputCls, "text-xs")}
-                    />
-                  </div>
+                  </label>
                 </div>
-
-                <div className="flex flex-col gap-1">
-                  <label className={labelCls}>{t(`${k}.description`)}</label>
-                  <input
-                    type="text"
-                    value={formDesc}
-                    onChange={(e) => setFormDesc(e.target.value)}
-                    placeholder="Descrizione del server MCP"
-                    required
-                    className={cn(inputCls, "text-xs")}
-                  />
-                </div>
-
+                <label className="flex flex-col gap-1">
+                  <span className={labelCls}>{t(`${k}.description`)}</span>
+                  <input type="text" value={formDesc} onChange={(e) => setFormDesc(e.target.value)} required className={inputCls} />
+                </label>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div className="flex flex-col gap-1">
-                    <label className={labelCls}>{t(`${k}.version`)}</label>
-                    <input
-                      type="text"
-                      value={formVersion}
-                      onChange={(e) => setFormVersion(e.target.value)}
-                      required
-                      placeholder="1.0.0"
-                      className={cn(inputCls, "font-mono text-xs")}
-                    />
-                  </div>
-                  <div className="flex flex-col gap-1">
-                    <label className={labelCls}>{t(`${k}.cred_mode`)}</label>
+                  <label className="flex flex-col gap-1">
+                    <span className={labelCls}>{t(`${k}.version`)}</span>
+                    <input type="text" value={formVersion} onChange={(e) => setFormVersion(e.target.value)} required placeholder="1.0.0" className={cn(inputCls, "font-mono")} />
+                  </label>
+                  <label className="flex flex-col gap-1">
+                    <span className={labelCls}>{t(`${k}.cred_mode`)}</span>
                     <select
                       value={formCredMode}
                       onChange={(e) => setFormCredMode(e.target.value as "none" | "org_shared" | "per_user")}
-                      className={cn(inputCls, "text-xs")}
+                      className={inputCls}
                     >
                       <option value="none">{t(`${k}.cred_none`)}</option>
                       <option value="org_shared">{t(`${k}.cred_org_shared`)}</option>
                       <option value="per_user">{t(`${k}.cred_per_user`)}</option>
                     </select>
-                  </div>
+                  </label>
                 </div>
-
                 {formCredMode !== "none" && (
-                  <div className="mt-2 flex flex-col gap-2 border-t border-border pt-3">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold">{t(`${k}.cred_fields`)}</span>
-                      <button type="button" onClick={addCredField} className={cn(outlineBtn, "h-7 text-xs")}>
-                        <Plus className="h-3 w-3" /> {t(`${k}.add_cred_field`)}
-                      </button>
-                    </div>
+                  <div className="flex flex-col gap-2">
+                    <span className={labelCls}>{t(`${k}.cred_fields`)}</span>
                     {formFields.map((f, idx) => (
-                      <div key={idx} className="flex items-center gap-2 rounded-xl border border-border bg-secondary/20 p-2 text-xs">
+                      <div key={idx} className="flex items-center gap-2">
                         <input
                           type="text"
                           placeholder={t(`${k}.field_key`)}
+                          aria-label={t(`${k}.field_key`)}
                           value={f.key}
                           onChange={(e) => updateCredField(idx, { key: e.target.value.toUpperCase() })}
-                          className={cn(inputCls, "h-7 flex-1 font-mono text-xs uppercase")}
+                          className={cn(inputCls, "flex-1 font-mono uppercase")}
                         />
                         <input
                           type="text"
                           placeholder={t(`${k}.field_label`)}
+                          aria-label={t(`${k}.field_label`)}
                           value={f.label}
                           onChange={(e) => updateCredField(idx, { label: e.target.value })}
-                          className={cn(inputCls, "h-7 flex-1 text-xs")}
+                          className={cn(inputCls, "flex-1")}
                         />
-                        <button type="button" onClick={() => removeCredField(idx)} className="text-muted-foreground hover:text-destructive">
-                          <Trash2 className="h-3.5 w-3.5" />
+                        <button
+                          type="button"
+                          onClick={() => removeCredField(idx)}
+                          aria-label={t(`${k}.remove_field`)}
+                          className="focus-ring grid h-9 w-9 shrink-0 place-items-center rounded-xl text-muted-foreground transition-colors hover:bg-secondary hover:text-destructive"
+                        >
+                          <Trash2 className="h-4 w-4" aria-hidden />
                         </button>
                       </div>
                     ))}
-                  </div>
-                )}
-
-                <div className="mt-2 flex justify-end">
-                  <button type="submit" disabled={savingManifest} className={cn(solidBtn, "text-xs")}>
-                    {savingManifest ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-                    {t(`${k}.save_manifest`)}
-                  </button>
-                </div>
-              </form>
-            ) : staged.manifest ? (
-              <div className="flex flex-col gap-2 rounded-2xl border border-border bg-card p-3.5 text-xs">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2">
-                  <span className="font-semibold text-foreground">{staged.manifest.name}</span>
-                  <span className="rounded-full bg-secondary px-2.5 py-0.5 font-mono text-[11px] text-muted-foreground">
-                    slug: {staged.manifest.slug} • v{staged.manifest.version}
-                  </span>
-                </div>
-                <p className="text-muted-foreground">{staged.manifest.description}</p>
-                <div className="mt-1 flex flex-wrap gap-4 text-[11px] text-muted-foreground">
-                  <span>
-                    Credenziali: <strong className="text-foreground">{staged.manifest.credentials?.mode || "none"}</strong>
-                  </span>
-                  <span>
-                    Entrypoint: <code className="text-foreground">{staged.entrypoint || "server.py"}</code>
-                  </span>
-                  <span>
-                    Runtime: <strong className="text-foreground">{staged.manifest.runtime || "python"}</strong>
-                  </span>
-                </div>
-              </div>
-            ) : null}
-
-            {/* Warnings and Notes */}
-            {staged.warnings.length > 0 && (
-              <div className="rounded-2xl border border-warning/20 bg-warning/5 p-3 text-xs text-warning">
-                <p className="font-semibold">Avvisi:</p>
-                <ul className="mt-0.5 list-inside list-disc space-y-0.5">
-                  {staged.warnings.map((w, i) => (
-                    <li key={i}>{w}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
-
-            {/* Verification in the jail: dependencies + probe */}
-            {(staged.status === "verifying" || staged.status === "verify_failed" || staged.status === "ready") && (
-              <div className="flex flex-col gap-2 rounded-2xl border border-border bg-card p-3.5 text-xs">
-                <p className="font-semibold">{t(`${k}.verify_title`)}</p>
-                {staged.requirements.length > 0 ? (
-                  <p className="text-muted-foreground">
-                    {t(`${k}.verify_deps`, { count: staged.requirements.length })}{" "}
-                    <span className="font-mono text-[11px] text-foreground">{staged.requirements.join(", ")}</span>
-                  </p>
-                ) : (
-                  <p className="text-muted-foreground">{t(`${k}.verify_no_deps`)}</p>
-                )}
-                {staged.status === "verifying" && (
-                  <p className="flex items-center gap-2 text-muted-foreground">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
-                    {staged.build?.step === "probe" ? t(`${k}.verify_step_probe`) : t(`${k}.verify_step_deps`)}
-                  </p>
-                )}
-                {staged.status === "ready" && (staged.build?.tools?.length ?? 0) > 0 && (
-                  <div className="flex flex-col gap-1">
-                    <p className="text-success">{t(`${k}.verify_tools`, { count: staged.build.tools?.length ?? 0 })}</p>
-                    <ul className="flex flex-col gap-1">
-                      {(staged.build.tools ?? []).map((tool) => (
-                        <li key={tool.name} className="rounded-lg bg-secondary/40 px-2.5 py-1.5">
-                          <code className="font-mono text-[11px] font-semibold">{tool.name}</code>
-                          {tool.description && <span className="text-muted-foreground"> — {tool.description}</span>}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-                {staged.status === "verify_failed" && (
-                  <div className="flex flex-col gap-2">
-                    <p className="text-destructive">{staged.build?.error}</p>
-                    <button
-                      type="button"
-                      onClick={() => void handleRetryVerify()}
-                      disabled={retrying}
-                      className={cn(outlineBtn, "h-7 w-fit text-xs")}
-                    >
-                      {retrying ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <RotateCcw className="h-3.5 w-3.5" aria-hidden />}
-                      {t(`${k}.verify_retry`)}
+                    <button type="button" onClick={addCredField} className={cn(ghostBtn, "-ml-3 self-start")}>
+                      <Plus className="h-4 w-4" aria-hidden /> {t(`${k}.add_cred_field`)}
                     </button>
                   </div>
                 )}
-                {staged.build?.log && (
-                  <details className="text-muted-foreground">
-                    <summary className="cursor-pointer select-none">{t(`${k}.verify_log`)}</summary>
-                    <pre className="mt-1.5 max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-background p-2 font-mono text-[10.5px] leading-relaxed">
-                      {staged.build.log}
-                    </pre>
-                  </details>
-                )}
-              </div>
-            )}
-
-            {/* Security Isolation Notice */}
-            <div
-              className={cn(
-                "flex items-start gap-2.5 rounded-2xl border p-3 text-xs",
-                config?.sandbox_available
-                  ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
-                  : "border-warning/30 bg-warning/10 text-warning",
-              )}
-            >
-              {config?.sandbox_available ? (
-                <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
-              ) : (
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
-              )}
-              <div className="flex-1">
-                {config?.sandbox_available
-                  ? t(`${k}.jail_notice`, { runtime: config.container_runtime || "container" })
-                  : t(`${k}.unsandboxed_warning`)}
-              </div>
-            </div>
-
-            {/* Files list */}
-            {staged.files.length > 0 && (
-              <div className="flex flex-col gap-1 text-xs">
-                <span className="font-medium text-muted-foreground">{t(`${k}.files_in_package`, { count: staged.files.length })}</span>
-                <div className="max-h-28 overflow-y-auto rounded-xl border border-border bg-secondary/20 p-2 font-mono text-[11px]">
-                  {staged.files.map((f, i) => (
-                    <div key={i} className="flex justify-between py-0.5">
-                      <span className="truncate">{f.path}</span>
-                      <span className="text-muted-foreground">{(f.size / 1024).toFixed(1)} KB</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Same version overwrite check if updating */}
-            {staged.update_of?.same_version && (
-              <label className="flex items-center gap-2 rounded-xl border border-warning/30 bg-warning/10 p-3 text-xs text-warning">
-                <input
-                  type="checkbox"
-                  checked={replaceSameVersion}
-                  onChange={(e) => setReplaceSameVersion(e.target.checked)}
-                  className="rounded border-border text-foreground"
-                />
-                <span>{t(`${k}.same_version_confirm`, { version: staged.manifest?.version || "" })}</span>
-              </label>
-            )}
-
-            {/* Action buttons */}
-            <div className="mt-2 flex items-center justify-between border-t border-border pt-3">
-              <button type="button" onClick={handleDiscard} className={ghostBtn}>
-                {t(`${k}.discard_btn`)}
-              </button>
-              {staged.status === "ready" && (
-                <button
-                  type="button"
-                  onClick={handleActivate}
-                  disabled={activating || (staged.update_of?.same_version && !replaceSameVersion)}
-                  className={cn(solidBtn, "text-xs")}
-                >
-                  {activating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-                  {activating ? t(`${k}.activating`) : t(`${k}.activate_btn`)}
+                <button type="submit" disabled={savingManifest} className={cn(solidBtn, "self-end")}>
+                  {savingManifest && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
+                  {t(`${k}.save_manifest`)}
                 </button>
-              )}
-            </div>
-          </div>
+              </form>
+            )}
+            {staged.files.length > 0 && (
+              <details className="group text-xs text-muted-foreground">
+                <summary className="cursor-pointer select-none hover:text-foreground">{t(`${k}.files_in_package`, { count: staged.files.length })}</summary>
+                <ul className="mt-1.5 flex max-h-32 flex-col overflow-y-auto font-mono text-[11px]">
+                  {staged.files.map((f) => (
+                    <li key={f.path} className="flex justify-between gap-4 py-0.5">
+                      <span className="truncate">{f.path}</span>
+                      <span className="shrink-0 tabular-nums">{(f.size / 1024).toFixed(1)} KB</span>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </CheckRow>
+
+          {/* 2. Libraries: full list resolved by pip, checked against OSV BEFORE installing */}
+          <CheckRow state={libsState} title={t(`${k}.row_libs`)} summary={libsSummary}>
+            {staged.requirements_inferred ? (
+              <p className="text-xs text-warning">{t(`${k}.req_inferred`, { libs: staged.requirements.join(", ") })}</p>
+            ) : staged.requirements.length > 0 ? (
+              <p className="text-xs text-muted-foreground">
+                {t(`${k}.req_declared`)} <span className="font-mono text-foreground">{staged.requirements.join(", ")}</span>
+              </p>
+            ) : null}
+            {libsState === "failed" && failureDetail}
+            {scan && (scan.status === "vulnerable" || scan.status === "unknown") && <VulnerabilityList scan={scan} />}
+          </CheckRow>
+
+          {/* 3. Install inside the build jail, pinned to the checked versions: only after
+              the Install click (and the disclaimer, when required). */}
+          <CheckRow
+            state={installState}
+            title={t(`${k}.row_install`)}
+            summary={
+              installState === "running"
+                ? t(`${k}.verify_step_deps`)
+                : installState === "failed"
+                  ? t(`${k}.step_failed`)
+                  : installState === "done"
+                    ? staged.requirements.length > 0
+                      ? t(`${k}.install_done`, { count: installedCount })
+                      : t(`${k}.install_none`)
+                    : ready || installFailed
+                      ? t(`${k}.after_install_click`)
+                      : t(`${k}.state_waiting`)
+            }
+          >
+            {installState === "failed" && failureDetail}
+          </CheckRow>
+
+          {/* 4. Test start in the runtime jail: MCP handshake + list_tools */}
+          <CheckRow
+            state={probeState}
+            title={t(`${k}.row_probe`)}
+            summary={
+              probeState === "running"
+                ? b.step === "activate"
+                  ? t(`${k}.step_activate`)
+                  : t(`${k}.verify_step_probe`)
+                : probeState === "failed"
+                  ? t(`${k}.step_failed`)
+                  : probeState === "done"
+                    ? t(`${k}.probe_tools`, { count: b.tools?.length ?? 0 })
+                    : ready || installFailed
+                      ? t(`${k}.after_install_click`)
+                      : t(`${k}.state_waiting`)
+            }
+          >
+            {probeState === "failed" && failureDetail}
+            {(b.tools?.length ?? 0) > 0 && (
+              <ul className="flex flex-col gap-1 text-xs">
+                {(b.tools ?? []).map((tool) => (
+                  <li key={tool.name} className="flex flex-wrap gap-x-2">
+                    <code className="font-mono font-medium text-foreground">{tool.name}</code>
+                    {tool.description && <span className="text-muted-foreground">{tool.description}</span>}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CheckRow>
+        </ol>
+
+        {/* Only the exception is worth a line: running without the container jail. */}
+        {config && !config.sandbox_available && (
+          <p className="flex items-start gap-2 text-xs text-warning">
+            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+            {t(`${k}.unsandboxed_warning`)}
+          </p>
         )}
+
+        {staged.update_of?.same_version && (
+          <label className="flex items-start gap-2.5 text-sm">
+            <input
+              type="checkbox"
+              checked={replaceSameVersion}
+              onChange={(e) => setReplaceSameVersion(e.target.checked)}
+              className="mt-0.5 h-4 w-4 shrink-0 accent-foreground"
+            />
+            <span>{t(`${k}.same_version_confirm`, { version: staged.manifest?.version || "" })}</span>
+          </label>
+        )}
+
+        {/* Mandatory acceptance of responsibility when vulnerabilities were found or not checked. */}
+        {mustAccept && (
+          <label className="flex items-start gap-3 rounded-2xl border border-destructive/35 bg-destructive/8 p-4 text-sm leading-relaxed">
+            <input
+              type="checkbox"
+              checked={acceptVulns}
+              onChange={(e) => setAcceptVulns(e.target.checked)}
+              className="mt-1 h-4 w-4 shrink-0 accent-destructive"
+            />
+            <span>{t(`${k}.vuln_disclaimer`)}</span>
+          </label>
+        )}
+
+        <div className="flex items-center justify-between gap-3 border-t border-border pt-4">
+          <button type="button" onClick={close} className={cn(ghostBtn, "-ml-3")}>
+            {t(`${k}.discard_btn`)}
+          </button>
+          {failed && (
+            <button type="button" onClick={() => void handleRetryVerify()} disabled={retrying} className={outlineBtn}>
+              {retrying ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <RotateCcw className="h-4 w-4" aria-hidden />}
+              {t(`${k}.verify_retry`)}
+            </button>
+          )}
+          {(ready || installFailed || installing) && (
+            <button
+              type="button"
+              onClick={handleActivate}
+              disabled={
+                activating ||
+                installing ||
+                (staged.update_of?.same_version && !replaceSameVersion) ||
+                (mustAccept && !acceptVulns)
+              }
+              className={solidBtn}
+            >
+              {(activating || installing) && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
+              {activating || installing
+                ? t(`${k}.activating`)
+                : installFailed
+                  ? t(`${k}.install_retry`)
+                  : t(`${k}.activate_btn`)}
+            </button>
+          )}
+        </div>
       </div>
     </Dialog>
   );
 }
+/**
+ * True when activating needs the admin's explicit risk acceptance: the dependency
+ * check found known vulnerabilities, could not run, or never ran (upload verified by
+ * an older AION). Mirrors ``vulnscan.requires_acceptance`` on the backend, which
+ * enforces the same rule (the button state here is only a convenience).
+ */
+function needsVulnAcceptance(scan: VulnerabilityScan | null | undefined): boolean {
+  if (!scan) return true;
+  return scan.status === "vulnerable" || scan.status === "unknown";
+}
 
+/** Order of the severity labels published by OSV/GitHub advisories, worst first. */
+const SEVERITY_RANK: Record<string, number> = { MALICIOUS: -1, CRITICAL: 0, HIGH: 1, MODERATE: 2, MEDIUM: 2, LOW: 3, UNKNOWN: 4 };
+
+/** Visual state of one verification phase in the checklist. */
+type RowState = "done" | "running" | "failed" | "warn" | "pending";
+
+/** Backend phases, in execution order (src/mcp_custom/verify.py): the first two are the
+ * automatic analysis, the others run only after the Install click. */
+const PHASES = ["resolve", "vulnerabilities", "dependencies", "probe", "activate"] as const;
+type Phase = (typeof PHASES)[number];
+
+/**
+ * State of one backend phase, derived from ``build.status`` + ``build.step``.
+ * Analysis (``running``/``failed``/``ok``) covers resolve + vulnerabilities; the
+ * install (``installing``/``install_failed``) covers the rest. Within a running stage
+ * the phases before ``step`` are done, the current one runs (or failed, ``step`` stays
+ * on the failed phase), later ones wait.
+ */
+function phaseState(staged: StagedUpload, phase: Phase): RowState {
+  if (staged.status === "invalid" || staged.status === "needs_manifest") return "pending";
+  const b = staged.build ?? {};
+  const analysis = phase === "resolve" || phase === "vulnerabilities";
+  const inStage = (status: "running" | "failed" | "installing" | "install_failed", fallback: Phase): RowState => {
+    const current = PHASES.indexOf((b.step as Phase) ?? fallback);
+    const idx = PHASES.indexOf(phase);
+    if (idx < current) return "done";
+    if (idx > current) return "pending";
+    return status === "failed" || status === "install_failed" ? "failed" : "running";
+  };
+  if (b.status === "ok") return analysis ? "done" : "pending";
+  if (b.status === "installing" || b.status === "install_failed") {
+    return analysis ? "done" : inStage(b.status, "dependencies");
+  }
+  if (b.status === "running" || b.status === "failed") {
+    return analysis ? inStage(b.status, "resolve") : "pending";
+  }
+  return "pending";
+}
+
+/** One row covering two backend phases (resolution + vulnerability check). */
+function mergeStates(a: RowState, b: RowState): RowState {
+  if (a === "failed" || b === "failed") return "failed";
+  if (a === "running" || b === "running") return "running";
+  if (a === "done" && b === "done") return "done";
+  return "pending";
+}
+
+const STATE_TONE: Record<RowState, string> = {
+  done: "text-muted-foreground",
+  running: "text-muted-foreground",
+  failed: "text-destructive",
+  warn: "text-warning",
+  pending: "text-muted-foreground/70",
+};
+
+/** Leading icon of a checklist row; the state is also announced as text. */
+function StateIcon({ state }: { state: RowState }) {
+  const t = useT();
+  const cls = "h-[18px] w-[18px]";
+  return (
+    <span className="flex h-5 items-center" title={t(`admin_hub.custom_upload.state_${state}`)}>
+      {state === "done" && <CheckCircle2 className={cn(cls, "text-success")} aria-hidden />}
+      {state === "running" && <Loader2 className={cn(cls, "animate-spin text-foreground")} aria-hidden />}
+      {state === "failed" && <XCircle className={cn(cls, "text-destructive")} aria-hidden />}
+      {state === "warn" && <AlertTriangle className={cn(cls, "text-warning")} aria-hidden />}
+      {state === "pending" && <Circle className={cn(cls, "text-muted-foreground/40")} aria-hidden />}
+      <span className="sr-only">{t(`admin_hub.custom_upload.state_${state}`)}</span>
+    </span>
+  );
+}
+
+/**
+ * One phase of the verification: status icon, title, one-line outcome on the right
+ * and, below, the details that need the admin (errors, lists, the manifest form).
+ */
+function CheckRow({ state, title, summary, children }: { state: RowState; title: string; summary: string; children?: ReactNode }) {
+  return (
+    <li className="grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-3 py-3.5">
+      <StateIcon state={state} />
+      <div className="flex min-w-0 flex-col gap-2.5">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
+          <p className={cn("text-sm font-medium", state === "pending" ? "text-muted-foreground" : "text-foreground")}>{title}</p>
+          <p className={cn("text-xs", STATE_TONE[state])}>{summary}</p>
+        </div>
+        {children}
+      </div>
+    </li>
+  );
+}
+
+/** Error of the upload request itself (not of the verification), shown above everything. */
+function ErrorBanner({ message }: { message: string }) {
+  return (
+    <p role="alert" className="flex items-start gap-2.5 rounded-xl bg-destructive/10 px-3.5 py-2.5 text-sm text-destructive">
+      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+      <span className="flex-1 whitespace-pre-line">{message}</span>
+    </p>
+  );
+}
+
+/** Collapsible output of the build / probe containers. */
+function LogDetails({ label, log }: { label: string; log: string }) {
+  return (
+    <details className="text-xs text-muted-foreground">
+      <summary className="cursor-pointer select-none hover:text-foreground">{label}</summary>
+      <pre className="mt-1.5 max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-background p-2.5 font-mono text-[10.5px] leading-relaxed">{log}</pre>
+    </details>
+  );
+}
+
+/**
+ * Findings of the dependency check, under the "Libraries" row: a one-line headline,
+ * the malicious packages (never blocked, but impossible to miss) and the advisories
+ * sorted by severity, each with its fixed version. Shown for "vulnerable" and
+ * "unknown" results; the disclaimer itself sits above the footer.
+ */
+function VulnerabilityList({ scan }: { scan: VulnerabilityScan }) {
+  const t = useT();
+  const k = "admin_hub.custom_upload";
+  const vulns = [...scan.vulnerabilities].sort(
+    (a, b) => (SEVERITY_RANK[a.severity] ?? 4) - (SEVERITY_RANK[b.severity] ?? 4),
+  );
+  const affected = new Set(vulns.map((v) => `${v.package}==${v.version}`)).size;
+  const malicious = [...new Set(vulns.filter((v) => v.malicious).map((v) => `${v.package} ${v.version}`))];
+
+  if (scan.status === "unknown") {
+    return (
+      <div className="flex flex-col gap-1 text-xs">
+        <p className="text-warning">{t(`${k}.vuln_unknown`)}</p>
+        {scan.error && <p className="font-mono text-[11px] text-muted-foreground">{scan.error}</p>}
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-2 text-xs">
+      <p className="text-muted-foreground">{t(`${k}.vuln_found`, { count: vulns.length, packages: affected, total: scan.packages.length })}</p>
+      {malicious.length > 0 && (
+        <p className="flex items-start gap-2 rounded-lg bg-destructive px-3 py-2 font-medium text-destructive-foreground">
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+          {t(`${k}.vuln_malicious`, { packages: malicious.join(", ") })}
+        </p>
+      )}
+      <ul className="flex max-h-64 flex-col divide-y divide-border/70 overflow-y-auto rounded-xl border border-border">
+        {vulns.map((v) => (
+          <li key={`${v.package}-${v.id}`} className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-3 px-3 py-2">
+            <span
+              className={cn(
+                "h-fit w-fit rounded px-1.5 py-0.5 text-[10px] font-semibold tracking-wide",
+                v.malicious || v.severity === "CRITICAL" || v.severity === "HIGH"
+                  ? "bg-destructive text-destructive-foreground"
+                  : v.severity === "MODERATE" || v.severity === "MEDIUM"
+                    ? "bg-warning/20 text-warning"
+                    : "bg-secondary text-muted-foreground",
+              )}
+            >
+              {v.malicious ? t(`${k}.vuln_malicious_badge`) : v.severity}
+            </span>
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <p className="flex flex-wrap items-baseline gap-x-2">
+                <code className="font-mono font-medium text-foreground">
+                  {v.package} {v.version}
+                </code>
+                <a href={v.url} target="_blank" rel="noreferrer" className="font-mono text-[11px] text-muted-foreground underline underline-offset-2 hover:text-foreground">
+                  {v.aliases.find((a) => a.startsWith("CVE-")) ?? v.id}
+                </a>
+              </p>
+              {v.summary && <p className="text-muted-foreground">{v.summary}</p>}
+              <p className="text-muted-foreground">
+                {v.fixed.length > 0 ? t(`${k}.vuln_fixed_in`, { versions: v.fixed.join(", ") }) : t(`${k}.vuln_no_fix`)}
+              </p>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}

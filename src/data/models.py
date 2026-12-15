@@ -481,7 +481,22 @@ class Feedback(Base):
 
 
 class AuditLog(Base):
+    """One audit event, linked into the tamper-evident chain (``src/audit_chain``).
+
+    ``id`` is the row's auto-increment id; ``seq`` is the gap-free position in the
+    chain (1, 2, 3, ...), assigned under a lock by ``src.audit_chain.store``.
+    ``prev_hash``/``entry_hash`` link the events (SHA-256 of the canonical form),
+    ``signature`` is the HMAC with the evolving chain key ``K[key_index]``.
+    ``occurred_at`` is the hashed timestamp (ISO string set by the application,
+    so it re-reads byte for byte); ``created_at`` is kept for old readers.
+    Rows are append-only: database triggers refuse UPDATE of chained rows and
+    every DELETE (``src/data/bootstrap.py``, migration ``c7e8d9b056``).
+    """
+
     __tablename__ = "audit_log"
+    # Unique index (not an inline constraint) so that SQLite DBs patched with
+    # ALTER TABLE ADD COLUMN get exactly the same schema as new ones.
+    __table_args__ = (Index("ux_audit_log_seq", "seq", unique=True),)
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     tenant_id: Mapped[str] = mapped_column(String(64), nullable=False)
     actor: Mapped[str] = mapped_column(String(256), nullable=False)
@@ -493,6 +508,46 @@ class AuditLog(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+    # --- chain (c7e8d9b056) ---
+    seq: Mapped[Optional[int]] = mapped_column(Integer)
+    prev_hash: Mapped[Optional[str]] = mapped_column(String(64))
+    entry_hash: Mapped[Optional[str]] = mapped_column(String(64))
+    signature: Mapped[Optional[str]] = mapped_column(String(64))
+    key_index: Mapped[Optional[int]] = mapped_column(Integer)
+    chain_version: Mapped[Optional[int]] = mapped_column(Integer)
+    occurred_at: Mapped[Optional[str]] = mapped_column(String(40))
+    actor_user_id: Mapped[Optional[str]] = mapped_column(String(64))
+    actor_roles: Mapped[Optional[str]] = mapped_column(Text)
+    client_ip: Mapped[Optional[str]] = mapped_column(String(64))
+    user_agent: Mapped[Optional[str]] = mapped_column(String(256))
+
+
+class AuditChainState(Base):
+    """Head of the audit chain: one row (``id = 1``), updated with every event.
+
+    Written in the same transaction as the event, so head and rows never diverge.
+    ``current_key`` is ``K[head_seq]``, the key that signs the next event; the
+    previous keys are gone. ``genesis_sealed`` is the envelope of ``K0``
+    encrypted with AION's public key (``src/audit_chain/sealing.py``,
+    ``sealed_key_id`` = fingerprint of that key): only AION can open it.
+    ``genesis_key`` holds ``K0`` in clear only on installations without the
+    shipped public key (development); it is sealed and cleared as soon as the
+    key is present (migration ``d8f9e0c057``).
+    """
+
+    __tablename__ = "audit_chain_state"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    head_seq: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    head_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    current_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    genesis_key: Mapped[Optional[str]] = mapped_column(String(64))
+    genesis_sealed: Mapped[Optional[str]] = mapped_column(Text)
+    sealed_key_id: Mapped[Optional[str]] = mapped_column(String(80))
+    sealed_at: Mapped[Optional[str]] = mapped_column(String(40))
+    chain_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    started_at: Mapped[str] = mapped_column(String(40), nullable=False)
+    last_verified_at: Mapped[Optional[str]] = mapped_column(String(40))
+    last_verify_result: Mapped[Optional[str]] = mapped_column(Text)
 
 
 class ApprovalRule(Base):

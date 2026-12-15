@@ -1,0 +1,5 @@
+# Only the public key and this README may be committed (never the private key).
+*
+!.gitignore
+!README.md
+!aion_audit_key.pub

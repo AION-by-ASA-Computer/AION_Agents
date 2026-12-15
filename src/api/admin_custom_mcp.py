@@ -3,13 +3,19 @@
 Flow driven by the admin-ui "Upload MCP" dialog (MCP Hub):
 
 1. ``POST /uploads``: upload a ``.py`` or ``.zip``; the package is validated and
-   staged, the response is the review (files, manifest, variables check, warnings,
-   review notes, blocking errors).
+   staged and the **analysis** starts (dependency list + known-vulnerability check,
+   nothing installed). The response is the review (files, manifest, variables
+   check, warnings, blocking errors); ``GET /uploads/{id}`` is polled until ready.
 2. ``PUT /uploads/{id}/manifest``: for uploads without ``aion-mcp.yaml``, the admin
    fills the server details in a form; AION generates the manifest.
-3. ``POST /uploads/{id}/activate``: the server goes live (code in
-   ``mcp_servers/custom/<slug>/``, registry entry, credential policy). The UI then
-   opens the existing configuration dialog (credentials, availability, profiles).
+3. ``POST /uploads/{id}/activate`` (the Install button): when the dependency check
+   found known vulnerabilities (or could not run) the body must carry
+   ``accept_vulnerabilities: true`` (disclaimer ticked in the UI). The acceptance is
+   audited, then dependencies are installed, the server is test-started and, if it
+   works, goes live (code in ``mcp_servers/custom/<slug>/``, registry entry,
+   credential policy). The call returns at once (status ``installing``); the poll
+   ends with ``installed`` + the activation result, or ``install_failed``. The UI
+   then opens the existing configuration dialog (credentials, availability, profiles).
 
 Included by ``src/api/admin.py`` under the ``/admin`` router, so every route
 inherits ``require_admin_role``. Uploading/activating requires
@@ -21,7 +27,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field
@@ -31,9 +37,9 @@ from src.mcp_custom import settings
 from src.mcp_custom.egress import MAX_ENTRIES as MAX_NETWORK_ENTRIES
 from src.mcp_custom.install import (
     ActivationError,
-    activate,
     list_custom_servers,
     set_network_allowlist,
+    start_install,
 )
 from src.mcp_custom.manifest import (
     ManifestError,
@@ -51,6 +57,8 @@ from src.mcp_custom.package import (
 from src.mcp_custom.template import guide_templates
 from src.mcp_custom.verify import (
     cancel_verification,
+    gc_deps,
+    install_result,
     recover_interrupted,
     start_verification,
 )
@@ -170,10 +178,17 @@ async def upload_custom_mcp(
 
 @router.get("/uploads/{upload_id}")
 async def get_custom_mcp_upload(upload_id: str) -> Dict[str, Any]:
-    """Current review state of an upload (polled by admin-ui while verifying)."""
+    """Current review state of an upload (polled by admin-ui while analysing/installing).
+
+    Once the install has activated the server the staged upload is gone: the poll
+    then gets ``{status: "installed", result: <activation result>}``.
+    """
     try:
         staged = await asyncio.to_thread(load_staged, upload_id)
     except UploadNotFound as exc:
+        result = install_result(upload_id)
+        if result is not None:
+            return {"upload_id": upload_id, "status": "installed", "result": result}
         raise _not_found(upload_id) from exc
     return recover_interrupted(staged).to_public()
 
@@ -226,6 +241,13 @@ class ActivateBody(BaseModel):
 
     # Required to overwrite an installed server with the same version number.
     replace_same_version: bool = False
+    # The admin ticked the disclaimer: required when the dependency check found known
+    # vulnerabilities or could not run (409 vulnerability_acceptance_required otherwise).
+    accept_vulnerabilities: bool = False
+    # The disclaimer exactly as shown to the admin, and its language: stored (with
+    # its SHA-256) in the audit event of the acceptance, as evidence of what was read.
+    disclaimer_text: Optional[str] = Field(default=None, max_length=4000)
+    disclaimer_locale: Optional[str] = Field(default=None, max_length=16)
 
 
 @router.post("/uploads/{upload_id}/activate")
@@ -234,14 +256,21 @@ async def activate_custom_mcp(
     body: ActivateBody | None = None,
     auth: ChatAuthIdentity = Depends(require_admin_role),
 ) -> Dict[str, Any]:
-    """Put a reviewed upload live; returns slug, versions and the registry entry."""
+    """Install button: check, record the risk acceptance, start install + probe + activation.
+
+    Returns the upload in status ``installing`` (poll ``GET /uploads/{id}``).
+    """
     _require_enabled()
     try:
-        return await activate(
+        staged = await start_install(
             upload_id,
             actor=_actor(auth),
             replace_same_version=bool(body and body.replace_same_version),
+            accept_vulnerabilities=bool(body and body.accept_vulnerabilities),
+            disclaimer_text=body.disclaimer_text if body else None,
+            disclaimer_locale=body.disclaimer_locale if body else None,
         )
+        return staged.to_public()
     except UploadNotFound as exc:
         raise _not_found(upload_id) from exc
     except ActivationError as exc:
@@ -258,6 +287,8 @@ async def discard_custom_mcp_upload(upload_id: str) -> Dict[str, Any]:
         await asyncio.to_thread(discard, upload_id)
     except UploadNotFound as exc:
         raise _not_found(upload_id) from exc
+    # Libraries installed by a failed install of this upload and used by no server.
+    await asyncio.to_thread(gc_deps)
     return {"ok": True}
 
 

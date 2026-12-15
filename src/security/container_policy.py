@@ -501,9 +501,22 @@ def build_custom_mcp_deps_argv(
     requirements_rel: str,
     allow_source_builds: bool = False,
     host_ca_bundle: Optional[Path] = None,
+    resolve_report: Optional[str] = None,
+    constraints_rel: Optional[str] = None,
 ) -> List[str]:
     """
     Return argv that installs a custom server's dependencies into ``/deps``.
+
+    Two modes, run one after the other by ``mcp_custom.verify``:
+
+    - ``resolve_report`` set (file name under ``/deps``): **resolution only**,
+      ``pip install --dry-run --ignore-installed --report``. pip computes the whole
+      tree (transitive dependencies, exact versions) and writes it as JSON without
+      installing anything, so the versions can be checked for known
+      vulnerabilities *before* the install;
+    - otherwise the install into ``/deps``; ``constraints_rel`` (file under
+      ``/server``) pins it to the versions that were resolved and checked, so the
+      install cannot pick anything different (a release published in between).
 
     Same jail as the server (no capabilities, unprivileged user, read-only root, no
     AION data): the package code is mounted read-only, only the target folder is
@@ -581,8 +594,18 @@ def build_custom_mcp_deps_argv(
         if os.environ.get(key):
             argv.extend(["-e", key])
     argv.extend(["--entrypoint", _BUILD_PYTHON, image])
-    argv.extend(["-m", "pip", "install", "--no-input", "--target", "/deps"])
+    argv.extend(["-m", "pip", "install", "--no-input"])
+    if resolve_report:
+        # --ignore-installed: resolve the full tree like --target does, without
+        # counting the libraries of the image as already satisfied.
+        argv.extend(
+            ["--dry-run", "--ignore-installed", "--report", f"/deps/{resolve_report}"]
+        )
+    else:
+        argv.extend(["--target", "/deps"])
     if not allow_source_builds:
         argv.append("--only-binary=:all:")
     argv.extend(["-r", f"/server/{requirements_rel}"])
+    if constraints_rel and not resolve_report:
+        argv.extend(["-c", f"/server/{constraints_rel}"])
     return argv

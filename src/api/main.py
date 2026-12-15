@@ -388,6 +388,15 @@ async def _lifespan(app: FastAPI):
     except Exception as e:
         logger.warning("pii hook: %s", e)
 
+    # Audit chain: seal a genesis key still kept in clear (chains started before
+    # AION's public key was shipped). See src/audit_chain/store.py.
+    try:
+        from src.audit_chain.store import seal_pending_genesis
+
+        await seal_pending_genesis()
+    except Exception as e:
+        logger.error("audit chain: genesis key not sealed: %s", e)
+
     # Preinstalled catalog connectors (Gmail): install them if missing, before
     # the MCP warm-up so they are part of it. See src/mcp_preinstalled.py.
     try:
@@ -615,6 +624,13 @@ app.add_middleware(
     allow_methods=_cors.allow_methods,
     allow_headers=_cors.allow_headers,
 )
+
+# 2. Audit chain: caller details for every audit event, plus a generic event for
+# each successful change in the admin panel and for chat actions on profiles and
+# projects (src/audit_chain/middleware.py, docs/security/audit-chain.md).
+from src.audit_chain.middleware import AuditChainMiddleware
+
+app.add_middleware(AuditChainMiddleware)
 
 # Admin Dashboard Static Files
 os.makedirs("static/admin", exist_ok=True)
