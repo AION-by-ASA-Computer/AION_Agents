@@ -24,9 +24,13 @@ def _sid() -> str:
 
 @mcp.tool()
 def sandbox_list_files(subdir: str = "uploads", recursive: bool = False) -> str:
-    """List files under uploads/, derived/, workspace/ (or nested paths like workspace/screenshots/).
+    """List files under uploads/, derived/, workspace/ (or project/ in project
+    chats, agent/ when the agent has knowledge documents).
 
-    Use subdir="uploads" to find uploaded PDFs. For nested folders, pass the full relative
+    Use subdir="uploads" to find uploaded PDFs, or subdir="project" /
+    "project/derived/docs/<slug>/pages" (with recursive=True on "project") for
+    shared read-only project files; "agent" / "agent/derived/docs/<slug>/pages"
+    likewise for the agent's read-only knowledge documents. For nested folders, pass the full relative
     path (e.g. subdir="workspace/screenshots") or set recursive=True on a top-level root.
     """
     import json
@@ -34,9 +38,8 @@ def sandbox_list_files(subdir: str = "uploads", recursive: bool = False) -> str:
 
     from src.session_workspace import (
         SESSION_CONTENT_ROOTS,
+        expand_read_root,
         list_dir,
-        safe_resolve,
-        session_root,
     )
 
     try:
@@ -52,10 +55,12 @@ def sandbox_list_files(subdir: str = "uploads", recursive: bool = False) -> str:
             allowed = ", ".join(sorted(SESSION_CONTENT_ROOTS))
             return f"Error: subdir must be one of or under: {allowed}"
 
-        sroot = session_root(_sid())
-        root = safe_resolve(_sid(), root_rel, must_exist=False)
+        # ``project`` (project chats) expands to the read-only docs/ and
+        # derived/ only: a recursive walk never enters other members' chats.
         rows = []
-        if root.is_dir():
+        for base, root, prefix in expand_read_root(_sid(), root_rel):
+            if not root.is_dir():
+                continue
             for p in sorted(root.rglob("*")):
                 if not p.is_file():
                     continue
@@ -65,7 +70,8 @@ def sandbox_list_files(subdir: str = "uploads", recursive: bool = False) -> str:
                 rows.append(
                     {
                         "name": p.name,
-                        "relative_path": str(p.relative_to(sroot)).replace("\\", "/"),
+                        "relative_path": prefix
+                        + str(p.relative_to(base)).replace("\\", "/"),
                         "size_bytes": p.stat().st_size,
                         "mime": mime or "application/octet-stream",
                     }
@@ -78,19 +84,23 @@ def sandbox_list_files(subdir: str = "uploads", recursive: bool = False) -> str:
 @mcp.tool()
 def sandbox_read_text_file(relative_path: str, max_bytes: int = 0) -> str:
     """
-    Read a text file under the session (UTF-8).
+    Read a text file under the session or read-only project context (UTF-8),
+    e.g. ``workspace/notes.txt``, ``derived/docs/<slug>/pages/p0001.txt``, or
+    ``project/derived/docs/<slug>/pages/p0001.txt`` (also ``project/SOUL.md``),
+    or ``agent/derived/docs/<slug>/pages/p0001.txt`` (agent knowledge documents).
 
     Omit ``max_bytes`` or pass ``0`` for the server default
     (``AION_SANDBOX_READ_TEXT_MAX_BYTES``, default 2MB). Small values from the
     model (e.g. 3000) are ignored — use ``sandbox_read_file_chunk`` for partial
     reads of very large files.
     """
-    from src.session_workspace import safe_resolve
+    from src.session_workspace import resolve_for_read
     from src.tools.session_fs_tools import read_text_max_bytes
 
     limit = read_text_max_bytes(max_bytes if max_bytes > 0 else None)
     try:
-        p = safe_resolve(_sid(), relative_path, must_exist=True)
+        # Reads may target the read-only project context (project/...).
+        p = resolve_for_read(_sid(), relative_path, must_exist=True)
     except Exception as e:
         return f"Path error: {e}"
     if not p.is_file():
@@ -102,7 +112,7 @@ def sandbox_read_text_file(relative_path: str, max_bytes: int = 0) -> str:
             "Use sandbox_read_file_chunk(relative_path, offset_lines=0, max_lines=500) "
             "or raise AION_SANDBOX_READ_TEXT_MAX_BYTES."
         )
-    return p.read_text(encoding="utf-8", errors="replace")
+    return p.read_text(encoding="utf-8", errors="replace").replace("\x00", "")
 
 
 @mcp.tool()
@@ -116,10 +126,10 @@ def sandbox_read_p7m_xml(relative_path: str, strip_base64_attachments: bool = Tr
         strip_base64_attachments (bool): If True, replaces large Base64 <Attachment> / <Allegati> tags with '[BASE64_ATTACHMENT_OMITTED]' to save context.
     """
     import re
-    from src.session_workspace import safe_resolve
+    from src.session_workspace import resolve_for_read
 
     try:
-        p = safe_resolve(_sid(), relative_path, must_exist=True)
+        p = resolve_for_read(_sid(), relative_path, must_exist=True)
         raw_bytes = p.read_bytes()
     except Exception as e:
         return f"File error: {e}"
@@ -142,10 +152,10 @@ def sandbox_read_p7m_xml(relative_path: str, strip_base64_attachments: bool = Tr
 @mcp.tool()
 def sandbox_get_absolute_path(relative_path: str) -> str:
     """Get the host's absolute path of a session file/directory (uploads/, workspace/, derived/)."""
-    from src.session_workspace import safe_resolve
+    from src.session_workspace import resolve_for_read
 
     try:
-        p = safe_resolve(_sid(), relative_path, must_exist=False)
+        p = resolve_for_read(_sid(), relative_path, must_exist=False)
         return str(p.absolute())
     except Exception as e:
         return f"Error: {e}"
@@ -349,31 +359,34 @@ def sandbox_grep_content(
     max_file_bytes: int = 500000,
     max_bytes: int | None = None,
 ) -> str:
-    """Search for a pattern in files under uploads/, workspace/, derived/ o unpacked/."""
+    """Search for a pattern in files under uploads/, workspace/, derived/, unpacked/, or project/ (e.g. project/ or project/derived in project chats)."""
     import json
     import re
 
-    from src.session_workspace import SESSION_CONTENT_ROOTS, safe_resolve, session_root
+    from src.session_workspace import SESSION_CONTENT_ROOTS, expand_read_root
     from src.tools.session_fs_tools import GrepTruncated, grep_content
 
     try:
         if max_bytes is not None:
             max_file_bytes = max_bytes
         root_rel = (relative_root or "workspace").strip().replace("\\", "/").strip("/")
-        if root_rel not in SESSION_CONTENT_ROOTS:
+        if root_rel not in SESSION_CONTENT_ROOTS and not root_rel.startswith(
+            ("project/", "agent/")
+        ):
             allowed = ", ".join(sorted(SESSION_CONTENT_ROOTS))
             return json.dumps(
                 {
                     "ok": False,
                     "error": "invalid_root",
-                    "message": f"relative_root must be one of: {allowed}",
+                    "message": f"relative_root must be one of: {allowed} (or under project/ or agent/)",
                 },
                 ensure_ascii=False,
             )
 
-        sroot = session_root(_sid())
-        root_path = safe_resolve(_sid(), root_rel, must_exist=False)
-        if not root_path.is_dir():
+        # ``project`` (project chats) expands to the read-only docs/ and
+        # derived/ only; result paths are shown as project/...
+        roots = [r for r in expand_read_root(_sid(), root_rel) if r[1].is_dir()]
+        if not roots:
             return json.dumps(
                 {
                     "ok": True,
@@ -385,15 +398,27 @@ def sandbox_grep_content(
                 ensure_ascii=False,
             )
 
-        results = grep_content(
-            sroot,
-            root_path,
-            pattern,
-            fixed_string=fixed_string,
-            glob_filter=glob_filter,
-            max_matches=max_matches,
-            max_file_bytes=max_file_bytes,
-        )
+        results = []
+        for base, root_path, prefix in roots:
+            try:
+                found = grep_content(
+                    base,
+                    root_path,
+                    pattern,
+                    fixed_string=fixed_string,
+                    glob_filter=glob_filter,
+                    max_matches=max(1, max_matches - len(results)),
+                    max_file_bytes=max_file_bytes,
+                )
+            except GrepTruncated as trunc:
+                for row in trunc.results:
+                    row["file"] = prefix + row.get("file", "")
+                raise GrepTruncated(
+                    results + trunc.results, trunc.total_scanned
+                ) from None
+            for row in found:
+                row["file"] = prefix + row.get("file", "")
+            results.extend(found)
         return json.dumps(
             {
                 "ok": True,
@@ -439,31 +464,37 @@ def sandbox_fnmatch_glob(
     relative_root: str = "workspace",
     max_paths: int = 500,
 ) -> str:
-    """List files matching a glob pattern under the session (uploads/workspace/derived/unpacked)."""
+    """List files matching a glob pattern under the session or project/ (uploads/workspace/derived/unpacked/project)."""
     import json
 
-    from src.session_workspace import SESSION_CONTENT_ROOTS, safe_resolve, session_root
+    from src.session_workspace import SESSION_CONTENT_ROOTS, expand_read_root
     from src.tools.session_fs_tools import fnmatch_glob
 
     try:
         root_rel = (relative_root or "workspace").strip().replace("\\", "/").strip("/")
-        if root_rel not in SESSION_CONTENT_ROOTS:
+        if root_rel not in SESSION_CONTENT_ROOTS and not root_rel.startswith(
+            ("project/", "agent/")
+        ):
             allowed = ", ".join(sorted(SESSION_CONTENT_ROOTS))
             return json.dumps(
                 {
                     "ok": False,
                     "error": "invalid_root",
-                    "message": f"relative_root must be one of: {allowed}",
+                    "message": f"relative_root must be one of: {allowed} (or under project/ or agent/)",
                 },
                 ensure_ascii=False,
             )
 
-        sroot = session_root(_sid())
-        root_path = safe_resolve(_sid(), root_rel, must_exist=False)
-        if not root_path.is_dir():
+        # ``project`` (project chats) expands to the read-only docs/ and
+        # derived/ only; paths are shown as project/...
+        roots = [r for r in expand_read_root(_sid(), root_rel) if r[1].is_dir()]
+        if not roots:
             return json.dumps({"ok": True, "paths": [], "count": 0, "truncated": False})
 
-        paths = fnmatch_glob(sroot, root_path, pattern, max_paths=max_paths)
+        paths = []
+        for base, root_path, prefix in roots:
+            found = fnmatch_glob(base, root_path, pattern, max_paths=max_paths)
+            paths.extend(p if "[TRONCATO" in p else prefix + p for p in found)
         truncated = any("[TRONCATO" in p for p in paths)
         clean_paths = [p for p in paths if "[TRONCATO" not in p]
 
@@ -494,15 +525,15 @@ def sandbox_read_file_chunk(
     max_lines: int = 500,
     max_bytes: int = 0,
 ) -> str:
-    """Read a file chunk by line (large files)."""
+    """Read a file chunk by line (session files or read-only project/ files like project/derived/...)."""
     import json
 
-    from src.session_workspace import safe_resolve
+    from src.session_workspace import resolve_for_read
     from src.tools.session_fs_tools import read_file_chunk
 
     try:
         rel = (relative_path or "").strip().replace("\\", "/").lstrip("/")
-        path = safe_resolve(_sid(), rel, must_exist=True)
+        path = resolve_for_read(_sid(), rel, must_exist=True)
 
         result = read_file_chunk(
             path,
@@ -674,7 +705,8 @@ def sandbox_install_npm_packages(
     """
     Install npm packages into the session workspace (``workspace/node_modules``).
     Does **not** use ``sandbox_exec_allowlisted`` (exec policy may be disabled by default).
-    Example: packages=["docx"] then ``sandbox_run_node_file(relative_path="workspace/create_doc.js")``.
+    ``docx`` and ``pptxgenjs`` are preinstalled on the server: do not install them, just ``require()``.
+    Packages already preinstalled or installed earlier in this session are skipped.
     Requires ``AION_SANDBOX_ALLOW_NPM_INSTALL=1`` (default on).
     """
     from src.tools.session_npm import install_npm_packages
@@ -693,7 +725,8 @@ def sandbox_run_node_file(
 ) -> str:
     """
     Run ``node <relative_path>`` with cwd = session root. Accepts only ``workspace/*.js`` (.mjs / .cjs).
-    Use for **docx-js** skill. Install deps first with ``sandbox_install_npm_packages(packages=["docx"])``.
+    Use for **docx-js** skill (default for new .docx). ``docx`` is preinstalled: use CommonJS
+    ``require("docx")``, not ESM ``import``. On "Cannot find module" follow the returned HINT.
     **Do not** use ``sandbox_exec_allowlisted`` to run Node scripts â€” use this tool.
     For Python use ``sandbox_run_python_file``.
     """

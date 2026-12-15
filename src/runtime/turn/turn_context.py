@@ -78,8 +78,9 @@ class TurnContext:
     prompt_inject_layers: List[Dict[str, str]]
     """Ordered log of text injections prepended to ``augmented_user``."""
 
-    qm_project: str
-    """Resolved SQL-query-memory project slug."""
+    project_slug: Optional[str]
+    """Workspace project of the chat (``conversations.project_id``); ``None``
+    for classic chats. Selects the project memory (Mnemos ``project:<slug>``)."""
 
     qm_profile_slug: str
     """Profile slug used for QM gate checks."""
@@ -101,7 +102,7 @@ async def build_turn_context(
     turn_attachments: Optional[List[Dict[str, Any]]],
     message_source: str,
     effective_agent_mode: str,
-    sql_query_project: Optional[str],
+    project_slug: Optional[str],
     plan_execution_task_id: Optional[str],
     user_message_id: Optional[str],
     assistant_message_id: Optional[str],
@@ -125,8 +126,9 @@ async def build_turn_context(
         One of ``'user_input'``, ``'internal_trigger'``, ``'scheduled_trigger'``.
     effective_agent_mode:
         Resolved agent mode string.
-    sql_query_project:
-        SQL query project override from the request.
+    project_slug:
+        Workspace project of the chat, resolved by the pipeline from
+        ``conversations.project_id`` (``None`` = classic chat).
     plan_execution_task_id:
         Explicit task ID when running a plan-execution turn.
     user_message_id:
@@ -157,32 +159,14 @@ async def build_turn_context(
     _msg_src = (message_source or "user_input").strip()
 
     # ------------------------------------------------------------------
-    # 1. Resolve SQL-query-memory project & profile slug
+    # 1. Project & profile slug
     # ------------------------------------------------------------------
+    # Only project chats have a project (phase 4 of PLAN_projects_phases.md):
+    # it adds the shared project memory to the personal one. SQL QueryMemory
+    # is personal and does not depend on it.
     import os as _os_qm
 
-    _qm_project = (
-        sql_query_project or _os_qm.getenv("AION_SQL_QM_DEFAULT_PROJECT") or "default"
-    ).strip()
-
-    if not sql_query_project:
-        try:
-            from src.memory.sql_query_memory.conversation_project import (
-                get_conversation_sql_project,
-            )
-
-            conv_proj = await get_conversation_sql_project(pipeline.session_id)
-            if conv_proj:
-                from src.runtime.sql_query_project_resolve import (
-                    resolve_sql_query_project,
-                )
-
-                _qm_project = resolve_sql_query_project(
-                    request_project=None,
-                    conversation_project=conv_proj,
-                )
-        except Exception:
-            pass
+    _qm_project: Optional[str] = (project_slug or "").strip() or None
 
     from src.agent_profile import profile_manager as _pm_qm
 
@@ -393,7 +377,7 @@ async def build_turn_context(
                 profile=pipeline.profile_name,
                 payload={
                     "user_input": user_input,
-                    "sql_query_project": _qm_project,
+                    "project": _qm_project,
                 },
             ),
         )
@@ -409,7 +393,6 @@ async def build_turn_context(
         set_sql_qm_turn_context(
             user_id=pipeline.user_id,
             profile_slug=_qm_profile_slug,
-            project_slug=_qm_project,
             session_id=pipeline.session_id,
             sql_cache_inject_active=_sql_cache_hit,
             sql_cache_schemas=_sql_cache_schemas,
@@ -511,8 +494,8 @@ async def build_turn_context(
             if not datasource_orchestrator_enabled():
                 from src.memory.mnemos.scope import sanitize_project_slug
 
-                slug = sanitize_project_slug(_qm_project)
-                if slug and slug != "default":
+                slug = sanitize_project_slug(_qm_project or "")
+                if slug:
                     proj_ctx = f"ACTIVE_PROJECT: {slug}"
                     _prompt_inject_layers.append(
                         {"key": "project_context", "text": proj_ctx}
@@ -526,7 +509,6 @@ async def build_turn_context(
         set_sql_qm_turn_context(
             user_id=pipeline.user_id,
             profile_slug=_qm_profile_slug,
-            project_slug=_qm_project,
             session_id=pipeline.session_id,
         )
     else:
@@ -758,7 +740,7 @@ async def build_turn_context(
         context_stats=context_stats,
         augmented_user=augmented_user,
         prompt_inject_layers=_prompt_inject_layers,
-        qm_project=_qm_project,
+        project_slug=_qm_project,
         qm_profile_slug=_qm_profile_slug,
         effective_agent_mode=effective_agent_mode,
     )

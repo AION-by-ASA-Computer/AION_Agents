@@ -19,8 +19,7 @@ async def test_answer_question_with_agent_binds_scope(monkeypatch):
             captured["user_id"] = user_id
             captured["session_id"] = session_id
 
-        async def run_stream(self, question, sql_query_project=None):
-            captured["project"] = sql_query_project
+        async def run_stream(self, question):
             yield {
                 "type": "tool_event",
                 "event": {"type": "tool_start", "name": "memory_recall"},
@@ -36,6 +35,11 @@ async def test_answer_question_with_agent_binds_scope(monkeypatch):
     )
     monkeypatch.setattr(
         "src.benchmarks.longmemeval_v2.agent_query.AgentPipeline", FakePipeline
+    )
+    # The project reaches the turn through the session binding (phase 4).
+    monkeypatch.setattr(
+        "src.session_workspace.bind_session_project",
+        lambda sid, slug: captured.update(project=slug, bound_session=sid),
     )
 
     from src.benchmarks.longmemeval_v2.agent_query import answer_question_with_agent

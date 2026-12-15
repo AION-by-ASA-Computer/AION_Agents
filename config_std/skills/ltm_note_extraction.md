@@ -42,8 +42,14 @@ conoscenza duratura come note. Rispondi SOLO con JSON valido.
 - `confidence` 0–1 — solidità del fatto (1.0 = osservato direttamente, 0.5 = inferenza).
 - `confidence_source`: `extraction` | `user_explicit` | `inference`.
 - `valid_from`: ISO-8601 opzionale — quando il fatto è diventato vero (default: ora).
-- `scope="project"` solo se nel turno è presente un progetto attivo (`ACTIVE_PROJECT`);
-  altrimenti `user` per fatti/preferenze dell'utente, `global` per fatti aziendali/prodotto.
+- `scope="project"` solo se la chat è dentro un progetto (`ACTIVE_PROJECT` presente) **e**
+  il fatto riguarda il lavoro del progetto (decisioni, dati, convenzioni, scadenze,
+  persone del team, pitfall): la memoria di progetto è condivisa da tutti i membri.
+- `scope="user"` per tutto ciò che riguarda la persona che scrive, anche dentro un
+  progetto: nome, ruolo, preferenze di stile/lingua/formato, abitudini personali.
+  Nel dubbio fra `project` e `user`, scegli `user`: la memoria personale non è condivisa.
+- Fuori da un progetto non esiste memoria di progetto: usa `user` (o `global` per fatti
+  aziendali/prodotto).
 - `category` è un tag informativo.
 - `supersedes_hint`: se la nota aggiorna un fatto probabilmente già noto, descrivi in breve
   il fatto vecchio da cercare; altrimenti `null`.

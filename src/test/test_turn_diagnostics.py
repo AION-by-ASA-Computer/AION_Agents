@@ -27,11 +27,31 @@ def test_empty_final_with_tools():
         ],
         context_stats={"total": 25000, "message_count": 674},
         max_agent_steps=10,
-        llm_steps=10,
+        llm_steps=4,
     )
     assert out["code"] == "tools_without_final_answer"
     assert out["user_visible_warning"]
     assert "674" in out["user_visible_warning"]
+
+
+def test_step_limit_without_answer_names_the_limit():
+    """Steps exhausted with no text (limit summary failed too): own code, and
+    the warning names the step limit and how to go on."""
+    out = classify_turn_outcome(
+        session_id="sess",
+        profile="aion_std",
+        stop_reason="completed",
+        final_text="",
+        full_reasoning="",
+        tool_calls_count=5,
+        tool_events_count=10,
+        new_messages=[],
+        max_agent_steps=5,
+        llm_steps=5,
+    )
+    assert out["code"] == "step_limit_no_answer"
+    assert "5/5" in out["user_visible_warning"]
+    assert out["details"]["max_agent_steps"] == 5
 
 
 def test_user_cancelled_no_warning():

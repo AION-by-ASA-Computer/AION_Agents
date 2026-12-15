@@ -27,6 +27,7 @@ from ..agent_profile import (
 )
 from ..skill_registry import skill_registry
 from ..mcp_manager import mcp_manager
+from ..mcp_custom.paths import is_custom_config
 from ..security.checker import AIONAntivirus
 from ..marketplaces.market_adapters import hub_aggregator, npx_invoke_args
 import json
@@ -35,6 +36,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 import urllib.parse
 from sse_starlette.sse import EventSourceResponse
+from ..mcp_connector_catalog import MS_TENANT_RE
 from ..mcp_remote_install import build_remote_bridge_registry_config
 from ..runtime.mcp_health import (
     classify_mcp_error,
@@ -62,12 +64,15 @@ except ImportError:
 from ..agent_pipeline import AgentPipeline
 from ..main import get_agent, set_event_loop
 from .auth_login import ChatAuthIdentity, require_admin_role
+from ..access import manage
 from .settings_api import router as settings_router
 from .admin_telegram import router as admin_telegram_router
 from .ltm_admin import router as ltm_admin_router
 from .admin_profile_memory import router as admin_profile_memory_router
 from .cron_admin import router as cron_admin_router
 from .admin_query_memory import router as admin_query_memory_router
+from .admin_projects import router as admin_projects_router
+from .admin_agent_documents import router as admin_agent_documents_router
 from .llm_providers import router as llm_providers_router
 from .metrics_api import router as metrics_router
 from .version_check import router as version_check_router
@@ -75,7 +80,12 @@ from .admin_diagnostics import router as diagnostics_router
 from .admin_sso import router as admin_sso_router
 from .admin_whatsapp import router as admin_whatsapp_router
 from .admin_stt import router as admin_stt_router
+from .admin_extensions import router as admin_extensions_router
 from .admin_service_accounts import router as admin_service_accounts_router
+from .admin_apps import router as admin_apps_router
+from .admin_custom_mcp import router as admin_custom_mcp_router
+from .admin_audit_chain import router as admin_audit_chain_router
+from .admin_network import router as admin_network_router
 from ..runtime.redis_client import redis_status
 from ..data.engine import get_async_session_maker
 from ..mcp_connector_catalog import (
@@ -237,6 +247,13 @@ class ProfileUpdate(BaseModel):
     native_tool_groups: Optional[List[str]] = None
     max_agent_steps: Optional[int] = None
     agent: Optional[Dict[str, Any]] = None
+    # Sub-agent allowlist (profile slugs). None = keep what the YAML already has.
+    subagents: Optional[List[str]] = None
+    # LLM defaults ("Modelli LLM" section): provider slug and reasoning level
+    # (off|min|medium|max). Only applied when present in the request body
+    # (``model_fields_set``); null clears it (= system default).
+    llm_provider: Optional[str] = None
+    reasoning_level: Optional[str] = None
 
 
 class SkillUpdate(BaseModel):
@@ -303,6 +320,10 @@ router.include_router(ltm_admin_router)
 router.include_router(admin_profile_memory_router)
 router.include_router(cron_admin_router)
 router.include_router(admin_query_memory_router)
+# /admin/projects*, /admin/project-settings: page Progetti (projects phase 6).
+router.include_router(admin_projects_router)
+# /admin/profiles/{slug}/documents*: knowledge documents of global agents.
+router.include_router(admin_agent_documents_router)
 router.include_router(llm_providers_router)
 router.include_router(metrics_router)
 router.include_router(version_check_router)
@@ -312,6 +333,14 @@ router.include_router(admin_whatsapp_router)
 router.include_router(admin_stt_router)
 # /admin/service-accounts: non-human accounts used by integrations via API keys.
 router.include_router(admin_service_accounts_router)
+router.include_router(admin_apps_router)
+router.include_router(admin_extensions_router)
+# /admin/mcp-custom: customer-built MCP servers uploaded from the MCP Hub.
+router.include_router(admin_custom_mcp_router)
+# /admin/audit-chain*: tamper-evident activity log (page Registro attività).
+router.include_router(admin_audit_chain_router)
+# /admin/network: company CA and network summary of the jails (Settings -> Network).
+router.include_router(admin_network_router)
 
 
 def _project_root() -> Path:
@@ -493,7 +522,7 @@ async def investigate_code(path: str, profile: str = "Security Officer"):
             with open(REPORTS_DIR / f"{report_id}.md", "w", encoding="utf-8") as f:
                 f.write(f"# Security Audit Report: {path}\n")
                 f.write(f"- Date: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
-                f.write(f"- Profile: {profile}\n\n")
+                f.write(f"- Agent: {profile}\n\n")
                 f.write("--- \n\n")
                 f.write(full_report_content)
 
@@ -642,7 +671,7 @@ async def wizard_generate_profile(req: WizardPromptRequest):
     except Exception as exc:
         logger.error("Profile wizard generation failed: %s", exc, exc_info=True)
         raise HTTPException(
-            status_code=500, detail=f"Generazione profilo fallita: {exc}"
+            status_code=500, detail=f"Generazione agente fallita: {exc}"
         )
 
 
@@ -664,7 +693,7 @@ class WizardRefineProfileRequest(BaseModel):
         ..., min_length=1, description="Prompt per la modifica/affinamento in-place"
     )
     current_profile: Dict[str, Any] = Field(
-        ..., description="Stato attuale del profilo da modificare"
+        ..., description="Stato attuale dell'agente da modificare"
     )
 
 
@@ -676,7 +705,7 @@ async def wizard_refine_profile(req: WizardRefineProfileRequest):
         return await refine_profile_wizard(req.prompt, req.current_profile)
     except Exception as exc:
         logger.error("Profile wizard refine failed: %s", exc, exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Modifica profilo fallita: {exc}")
+        raise HTTPException(status_code=500, detail=f"Modifica agente fallita: {exc}")
 
 
 @router.post("/skills/wizard-generate")
@@ -725,6 +754,10 @@ def _profile_to_dict(p: Any) -> Dict[str, Any]:
         "critical_skills": p.critical_skills,
         "max_agent_steps": getattr(p, "max_agent_steps", None),
         "agent": None,
+        "subagents": list(getattr(p, "subagents", None) or []),
+        # Flat form of the YAML ``llm`` block (see src/runtime/profile_llm.py).
+        "llm_provider": getattr(p, "llm_provider", None),
+        "reasoning_level": getattr(p, "reasoning_level", None),
     }
     file_path = profile_manager.profile_yaml_path(p.slug)
     if file_path.is_file():
@@ -742,27 +775,98 @@ def _profile_export_yaml(p: Any) -> str:
     data = {
         k: v
         for k, v in _profile_to_dict(p).items()
-        if v is not None or k not in ("max_agent_steps", "agent")
+        if (v is not None or k not in ("max_agent_steps", "agent"))
+        and not (k == "subagents" and not v)
+        and k not in ("llm_provider", "reasoning_level")
     }
+    # Export uses the YAML shape (``llm`` block), so the file re-imports as is.
+    from ..runtime.profile_llm import yaml_llm_block
+
+    llm_block = yaml_llm_block(
+        getattr(p, "llm_provider", None), getattr(p, "reasoning_level", None)
+    )
+    if llm_block:
+        data["llm"] = llm_block
     return yaml.dump(data, allow_unicode=True, sort_keys=False)
 
 
+async def _merged_llm_block(
+    p: "ProfileUpdate", existing_block: Any
+) -> Optional[Dict[str, Any]]:
+    """New YAML ``llm`` block for ``save_profile`` (``None`` = remove the key).
+
+    Starts from the stored block and overrides only the fields present in the
+    request. Raises 400 for an unknown reasoning level or a provider slug that
+    does not exist in ``llm_providers`` (a disabled provider is accepted: the
+    runtime falls back to the system default while it stays disabled).
+    """
+    from ..runtime.profile_llm import (
+        normalize_provider_slug,
+        normalize_reasoning_level,
+        parse_yaml_llm_block,
+        yaml_llm_block,
+    )
+    from ..runtime.llm_provider_lookup import provider_slug_exists
+
+    current = parse_yaml_llm_block(existing_block)
+    provider, reasoning = current.provider, current.reasoning
+    if "llm_provider" in p.model_fields_set:
+        provider = normalize_provider_slug(p.llm_provider)
+        if provider and not await provider_slug_exists(provider):
+            raise HTTPException(
+                status_code=400,
+                detail={"errors": [f"unknown LLM provider: {provider}"]},
+            )
+    if "reasoning_level" in p.model_fields_set:
+        raw = (p.reasoning_level or "").strip()
+        reasoning = normalize_reasoning_level(raw)
+        if raw and reasoning is None:
+            raise HTTPException(
+                status_code=400,
+                detail={"errors": [f"invalid reasoning level: {raw}"]},
+            )
+    return yaml_llm_block(provider, reasoning)
+
+
 @router.get("/profiles")
-async def list_profiles():
-    return profile_manager.list_profiles()
+async def list_profiles(auth: ChatAuthIdentity = Depends(require_admin_role)):
+    """Every global profile, each flagged ``manageable`` for the caller.
+
+    The list is a shared read (rule editors, bindings, filters); the Profiles
+    page shows only the ``manageable`` ones (Phase 6, ``src/access/manage.py``).
+    """
+    scope = await manage.manageable_ids(auth, manage.RT_PROFILE)
+    items = profile_manager.list_profiles()
+    for item in items:
+        if isinstance(item, dict):
+            item["manageable"] = scope is None or item.get("slug") in scope
+    return items
 
 
 @router.get("/profiles/{name}")
-async def get_profile(name: str):
+async def get_profile(name: str, auth: ChatAuthIdentity = Depends(require_admin_role)):
     p = profile_manager.get_profile(name)
     if not p:
-        raise HTTPException(status_code=404, detail="Profile not found")
+        raise HTTPException(status_code=404, detail="Agent not found")
+    await manage.ensure_can_manage(auth, manage.RT_PROFILE, p.slug)
     return {"slug": p.slug, **_profile_to_dict(p)}
 
 
 @router.post("/profiles")
-async def save_profile(p: ProfileUpdate):
-    from ..runtime.profile_schema import ProfileSchema, validate_profile_references
+async def save_profile(
+    p: ProfileUpdate, auth: ChatAuthIdentity = Depends(require_admin_role)
+):
+    """Create or update a global profile (YAML).
+
+    Phase 6: updating needs a manageable profile; a new profile is recorded as
+    created by the caller; skills / MCP servers / native tool groups added by
+    a delegated user must be usable by them (``src/access/manage.py``).
+    """
+    from ..runtime.profile_schema import (
+        ProfileSchema,
+        strip_system_skills,
+        validate_profile_references,
+    )
     from ..skill_registry import skill_registry
     from ..mcp_manager import mcp_manager
 
@@ -773,7 +877,7 @@ async def save_profile(p: ProfileUpdate):
     if not slug:
         raise HTTPException(
             status_code=400,
-            detail="Invalid profile name: it must contain at least one letter or digit.",
+            detail="Invalid agent name: it must contain at least one letter or digit.",
         )
     try:
         # profile_yaml_path re-checks the slug and that the path stays inside
@@ -786,6 +890,24 @@ async def save_profile(p: ProfileUpdate):
     if existing_path.is_file():
         with open(existing_path, encoding="utf-8") as f:
             existing = yaml.safe_load(f) or {}
+    # Phase 6 scoping: an existing profile must be manageable by the caller;
+    # what they add to it must be usable by them (anti-escalation).
+    is_new = not existing_path.is_file() and not profile_manager.get_profile(slug)
+    if not is_new:
+        await manage.ensure_can_manage(auth, manage.RT_PROFILE, slug)
+    await manage.ensure_profile_items_allowed(
+        auth,
+        new={
+            "skill": p.skills or [],
+            "mcp_server": p.mcp_servers or [],
+            "native_tool_group": p.native_tool_groups or [],
+        },
+        old={
+            "skill": existing.get("skills") or [],
+            "mcp_server": existing.get("mcp_servers") or [],
+            "native_tool_group": existing.get("native_tool_groups") or [],
+        },
+    )
     # Si parte dal YAML esistente: le chiavi non gestite dall'admin-ui
     # (max_agent_steps, agent, ...) restano invariate.
     data: Dict[str, Any] = dict(existing)
@@ -794,19 +916,46 @@ async def save_profile(p: ProfileUpdate):
             "name": p.name,
             "description": p.description,
             "instructions": p.instructions,
-            "skills": p.skills,
+            # Runtime-managed skills (``delegation``) are never written to the
+            # YAML: they follow from ``subagents`` (see SYSTEM_SKILLS).
+            "skills": strip_system_skills(p.skills),
             "mcp_servers": p.mcp_servers,
         }
     )
     for key in ("native_tool_groups", "critical_skills"):
         if getattr(p, key) is not None:
             data[key] = getattr(p, key)
+    if isinstance(data.get("critical_skills"), list):
+        data["critical_skills"] = strip_system_skills(data["critical_skills"])
+    if p.subagents is not None:
+        # Sub-agent allowlist: unknown slugs are a hard error here (the admin
+        # picked them from a list, so an unknown one means a stale UI or a typo
+        # in an API call); an empty list removes the key from the YAML.
+        from ..runtime.profile_schema import normalize_subagent_slugs
+
+        subs = normalize_subagent_slugs(p.subagents, self_slug=slug)
+        unknown = [s for s in subs if profile_manager.get_profile(s) is None]
+        if unknown:
+            raise HTTPException(
+                status_code=400,
+                detail={"errors": [f"unknown sub-agent(s): {', '.join(unknown)}"]},
+            )
+        if subs:
+            data["subagents"] = subs
+        else:
+            data.pop("subagents", None)
     for key in ("max_agent_steps", "agent"):
         if key in p.model_fields_set:
             if getattr(p, key) is None:
                 data.pop(key, None)
             else:
                 data[key] = getattr(p, key)
+    # "Modelli LLM": update the YAML ``llm`` block only for the fields sent, so
+    # older clients that don't know them never wipe an existing default.
+    if {"llm_provider", "reasoning_level"} & p.model_fields_set:
+        data["llm"] = await _merged_llm_block(p, data.get("llm"))
+        if data["llm"] is None:
+            data.pop("llm")
     try:
         schema = ProfileSchema.from_yaml_dict(data, slug)
     except Exception as exc:
@@ -828,21 +977,42 @@ async def save_profile(p: ProfileUpdate):
     record_profile_after_admin_save(file_path)
     profile_manager.invalidate()
     profile_manager.load_all_if_stale(force=True)
+    if is_new:
+        # The creator keeps managing it even if no group allows it yet.
+        await manage.record_created(auth, manage.RT_PROFILE, slug)
     return {"status": "success", "file": str(file_path), "slug": slug}
 
 
 @router.delete("/profiles/{name}")
-async def delete_profile(name: str):
+async def delete_profile(
+    name: str, auth: ChatAuthIdentity = Depends(require_admin_role)
+):
+    p = profile_manager.get_profile(name)
+    # Existence first: a missing profile is a 404 for every caller, not a 403
+    # "not manageable" (clients such as AION Apps tell the two apart).
+    if p is None:
+        raise HTTPException(status_code=404, detail="Agent not found")
+    slug = p.slug
+    await manage.ensure_can_manage(auth, manage.RT_PROFILE, slug)
+    # Knowledge documents first (rows, originals, extracted text), so the
+    # agent folder is empty and removed together with the YAML.
+    from src import agent_documents
+
+    await agent_documents.delete_all_documents(slug)
     if not profile_manager.delete_profile(name):
-        raise HTTPException(status_code=404, detail="Profile not found")
+        raise HTTPException(status_code=404, detail="Agent not found")
+    await manage.forget(manage.RT_PROFILE, slug)
     return {"status": "success"}
 
 
 @router.get("/profiles/{name}/export")
-async def export_profile_yaml(name: str):
+async def export_profile_yaml(
+    name: str, auth: ChatAuthIdentity = Depends(require_admin_role)
+):
     p = profile_manager.get_profile(name)
     if not p:
-        raise HTTPException(status_code=404, detail="Profile not found")
+        raise HTTPException(status_code=404, detail="Agent not found")
+    await manage.ensure_can_manage(auth, manage.RT_PROFILE, p.slug)
     file_path = profile_manager.profile_yaml_path(p.slug)
     if not file_path.exists():
         # Genera al volo se manca il file fisico ma esiste in memoria
@@ -859,10 +1029,16 @@ async def export_profile_yaml(name: str):
 
 
 @router.get("/profiles/export/all")
-async def export_all_profiles_zip():
+async def export_all_profiles_zip(
+    auth: ChatAuthIdentity = Depends(require_admin_role),
+):
+    # Only the profiles the caller may manage (all for super-admins).
+    scope = await manage.manageable_ids(auth, manage.RT_PROFILE)
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:
         for p in profile_manager._profiles.values():
+            if scope is not None and p.slug not in scope:
+                continue
             file_path = profile_manager.profile_yaml_path(p.slug)
             if file_path.exists():
                 z.write(file_path, f"{p.slug}.yaml")
@@ -884,7 +1060,7 @@ async def import_profile_preview(file: UploadFile = File(...)):
         # Assicuriamoci che i campi minimi esistano
         if not isinstance(data, dict) or "name" not in data:
             raise ValueError(
-                "Il file YAML non sembra contenere un profilo valido (manca il campo 'name')"
+                "Il file YAML non sembra contenere un agente valido (manca il campo 'name')"
             )
         return data
     except Exception as e:
@@ -896,18 +1072,50 @@ async def import_profile_preview(file: UploadFile = File(...)):
 # --- SKILLS ---
 
 
+def _reject_system_skill(name: Any, *, write: bool) -> None:
+    """Refuse admin access to runtime-managed skills (``SYSTEM_SKILLS``).
+
+    System skills such as ``delegation`` are attached automatically to the
+    profiles that need them (see ``AgentProfile.resolved_skills``) and must not
+    be broken by an admin edit, so the admin skill API treats them as absent:
+    reads answer 404, writes answer 403 ``system_skill_read_only``.
+    """
+    from ..runtime.profile_schema import is_system_skill
+
+    if not is_system_skill(name):
+        return
+    if write:
+        raise HTTPException(status_code=403, detail="system_skill_read_only")
+    raise HTTPException(status_code=404, detail="Skill not found")
+
+
 @router.get("/skills")
-async def list_skills(status: Optional[str] = Query(None)):
-    """Elenco skill con descrizioni, tags, status e metriche view."""
+async def list_skills(
+    status: Optional[str] = Query(None),
+    auth: ChatAuthIdentity = Depends(require_admin_role),
+):
+    """Elenco skill con descrizioni, tags, status e metriche view.
+
+    Phase 6: delegated users (``skills`` permission, not super-admin) get only
+    the skills they may manage (``src/access/manage.py``).
+    """
     from ..learning.skill_view_metrics import view_counts
 
     skill_registry.reload_if_stale()
+    scope = await manage.manageable_ids(auth, manage.RT_SKILL)
     counts = view_counts()
     result: Dict[str, Dict[str, Any]] = {}
+    from ..runtime.profile_schema import is_system_skill
+
     for name in skill_registry.get_all_names():
+        # Runtime-managed skills are invisible to admins (see _reject_system_skill).
+        if is_system_skill(name):
+            continue
         meta = skill_registry.get_meta(name) or {}
         st = meta.get("status") or "verified"
         if status and st != status:
+            continue
+        if scope is not None and name not in scope:
             continue
         result[name] = {
             "description": meta.get("description") or "",
@@ -920,8 +1128,16 @@ async def list_skills(status: Optional[str] = Query(None)):
 
 
 @router.post("/skills/{name}/promote")
-async def promote_skill(name: str):
-    """Promote generated draft skill to verified (in-place frontmatter)."""
+async def promote_skill(
+    name: str, auth: ChatAuthIdentity = Depends(require_admin_role)
+):
+    """Promote generated draft skill to verified (in-place frontmatter).
+
+    The promoter is recorded as its creator, so a delegated user keeps
+    managing the skill once it is no longer a draft.
+    """
+    _reject_system_skill(name, write=False)
+    await manage.ensure_can_manage(auth, manage.RT_SKILL, name)
     skill_registry.reload_if_stale()
     path = skill_registry.get_skill_path(name)
     if not path or not path.is_file():
@@ -936,6 +1152,7 @@ async def promote_skill(name: str):
     post.metadata = meta
     path.write_text(frontmatter.dumps(post), encoding="utf-8")
     skill_registry.reload()
+    await manage.record_created(auth, manage.RT_SKILL, name)
     return {"status": "verified", "name": name}
 
 
@@ -947,9 +1164,15 @@ _SKILL_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 
 
 @router.post("/skills/{name}/rename")
-async def rename_skill(name: str, body: SkillRename):
+async def rename_skill(
+    name: str,
+    body: SkillRename,
+    auth: ChatAuthIdentity = Depends(require_admin_role),
+):
     """Rename a skill on disk and rewrite every profile that references it."""
     from ..runtime.profile_sync_state import record_profile_after_admin_save
+
+    await manage.ensure_can_manage(auth, manage.RT_SKILL, name)
 
     new = body.new_name.strip().lower().replace(" ", "_")
     if not _SKILL_SLUG_RE.match(new):
@@ -960,6 +1183,8 @@ async def rename_skill(name: str, body: SkillRename):
     # Belt-and-suspenders: strip any path component so `new` can never be
     # anything but a bare filename, regardless of what the regex above allows.
     new = os.path.basename(new)
+    _reject_system_skill(name, write=False)
+    _reject_system_skill(new, write=True)
     skill_registry.reload()
     path = skill_registry.get_skill_path(name)
     if not path:
@@ -1048,11 +1273,16 @@ async def rename_skill(name: str, body: SkillRename):
     profile_manager.invalidate()
     profile_manager.load_all_if_stale(force=True)
     skill_registry.reload()
+    # The creator row follows the new name (group rules keep the old id, as
+    # before Phase 6: the admin re-grants the renamed skill).
+    await manage.rename(manage.RT_SKILL, name, new)
     return {"status": "success", "name": new, "profiles": updated}
 
 
 @router.get("/skills/{name}")
-async def get_skill(name: str):
+async def get_skill(name: str, auth: ChatAuthIdentity = Depends(require_admin_role)):
+    _reject_system_skill(name, write=False)
+    await manage.ensure_can_manage(auth, manage.RT_SKILL, name)
     skill_registry.reload()
     content = skill_registry.get_skill(name)
     if content is None:
@@ -1069,7 +1299,18 @@ async def get_skill(name: str):
 
 
 @router.post("/skills")
-async def save_skill(s: SkillUpdate):
+async def save_skill(
+    s: SkillUpdate, auth: ChatAuthIdentity = Depends(require_admin_role)
+):
+    """Create or update a skill (Markdown with frontmatter).
+
+    Phase 6: updating needs a manageable skill; a new skill is recorded as
+    created by the caller (``src/access/manage.py``).
+    """
+    _reject_system_skill(s.name, write=True)
+    is_new = not skill_registry.skill_exists(s.name)
+    if not is_new:
+        await manage.ensure_can_manage(auth, manage.RT_SKILL, s.name)
     skill_registry.unhide(s.name)
     existing_path = skill_registry.get_skill_path(s.name)
     if existing_path:
@@ -1115,6 +1356,10 @@ async def save_skill(s: SkillUpdate):
     # Update with parsed meta (which takes precedence)
     merged_meta.update(meta)
 
+    # The frontmatter `name` wins over the file name when the registry loads
+    # skills, so it must not be used to overwrite a system skill either.
+    _reject_system_skill(merged_meta.get("name"), write=True)
+
     # Ensure minimal keys
     if "name" not in merged_meta:
         merged_meta["name"] = s.name
@@ -1139,12 +1384,17 @@ async def save_skill(s: SkillUpdate):
         f.write(serialized)
 
     skill_registry.reload()
+    if is_new:
+        await manage.record_created(auth, manage.RT_SKILL, s.name)
     return {"status": "success"}
 
 
 @router.delete("/skills/{name}")
-async def delete_skill(name: str):
+async def delete_skill(name: str, auth: ChatAuthIdentity = Depends(require_admin_role)):
     from ..agent_profile import profile_manager
+
+    await manage.ensure_can_manage(auth, manage.RT_SKILL, name)
+    _reject_system_skill(name, write=True)
 
     # Ricarica e verifica utilizzo nei profili
     profile_manager.load_all()
@@ -1158,18 +1408,23 @@ async def delete_skill(name: str):
             status_code=400,
             detail={
                 "error": "skill_in_use",
-                "message": f"Impossibile eliminare la skill. È in uso nei seguenti profili: {', '.join(referencing_profiles)}",
+                "message": f"Impossibile eliminare la skill. È in uso nei seguenti agenti: {', '.join(referencing_profiles)}",
                 "profiles": referencing_profiles,
             },
         )
 
     if not skill_registry.delete_skill(name):
         raise HTTPException(status_code=404, detail="Skill not found")
+    await manage.forget(manage.RT_SKILL, name)
     return {"status": "success"}
 
 
 @router.get("/skills/{name}/export")
-async def export_skill_md(name: str):
+async def export_skill_md(
+    name: str, auth: ChatAuthIdentity = Depends(require_admin_role)
+):
+    _reject_system_skill(name, write=False)
+    await manage.ensure_can_manage(auth, manage.RT_SKILL, name)
     skill_registry.reload()
     path = skill_registry.get_skill_path(name)
 
@@ -1198,13 +1453,23 @@ async def export_skill_md(name: str):
 
 
 @router.get("/skills/export/all")
-async def export_all_skills_zip():
+async def export_all_skills_zip(
+    auth: ChatAuthIdentity = Depends(require_admin_role),
+):
     buf = io.BytesIO()
     skill_registry.reload()
+    # Only the skills the caller may manage (all for super-admins).
+    scope = await manage.manageable_ids(auth, manage.RT_SKILL)
     base_path = Path("config/skills").resolve()
     with zipfile.ZipFile(buf, "w") as z:
+        from ..runtime.profile_schema import is_system_skill
+
         seen: set[str] = set()
         for name in skill_registry.get_all_names():
+            if scope is not None and name not in scope:
+                continue
+            if is_system_skill(name):
+                continue  # runtime-managed, not exported to admins
             entry = skill_registry._skills.get(name) or {}
             path = Path(entry.get("path") or "")
             if not path.is_file() or str(path) in seen:
@@ -1254,13 +1519,40 @@ async def import_skill_preview(file: UploadFile = File(...)):
 # --- MODULAR MCP HUB ---
 
 
+# Keys of a registry entry that may hold credentials: values are masked for
+# service-account keys, which only need to know which servers exist.
+_REGISTRY_SECRET_KEYS = ("env", "headers")
+_REGISTRY_REDACTED = "***"
+
+
+def _redact_registry_entry(cfg: Dict[str, Any]) -> Dict[str, Any]:
+    """Copy of a registry entry with env/header values (and any key that looks
+    like a secret) masked. Names are kept so the caller can see what is set."""
+    out: Dict[str, Any] = {}
+    for k, v in cfg.items():
+        low = str(k).lower()
+        if k in _REGISTRY_SECRET_KEYS and isinstance(v, dict):
+            out[k] = {name: _REGISTRY_REDACTED for name in v}
+        elif any(t in low for t in ("secret", "token", "password", "api_key")):
+            out[k] = _REGISTRY_REDACTED
+        else:
+            out[k] = v
+    return out
+
+
 @router.get("/registry")
-async def get_registry():
+async def get_registry(auth: ChatAuthIdentity = Depends(require_admin_role)):
+    """Merged MCP registry. Each server is flagged ``manageable`` (Phase 6):
+    the MCP Hub of a delegated user shows only those; the profile editor
+    reads the whole list as a catalogue."""
     mcp_manager.load_registry()
+    scope = await manage.manageable_ids(auth, manage.RT_MCP)
     res = {}
     for name, cfg in mcp_manager._registry.items():
-        c = dict(cfg)
+        # Service-account keys never see credential values (env, headers).
+        c = _redact_registry_entry(cfg) if auth.via == "api_key" else dict(cfg)
         c["is_base"] = name in mcp_manager._registry_base
+        c["manageable"] = scope is None or name in scope
         res[name] = c
     return res
 
@@ -1387,10 +1679,33 @@ def _merge_admin_oauth_config(
     for key, value in incoming.items():
         if key in ("client_id", "client_secret_set", "client_id_source"):
             continue
+        if key == "extra_scopes":
+            # The admin may remove every extra scope: an empty list is a value here.
+            merged[key] = _clean_extra_scopes(value)
+            continue
+        if key == "tenant":
+            # Microsoft authority picked in the preinstalled dialog (see
+            # with_microsoft_tenant): an unknown value is dropped, not stored.
+            tenant = str(value or "").strip()
+            if tenant and MS_TENANT_RE.match(tenant):
+                merged[key] = tenant
+            else:
+                merged.pop(key, None)
+            continue
         if value in (None, "", [], {}):
             continue
         merged[key] = value
     return merged
+
+
+def _clean_extra_scopes(value: Any) -> List[str]:
+    """Admin-added OAuth scopes: trimmed, deduplicated, no spaces inside a scope."""
+    out: List[str] = []
+    for item in value if isinstance(value, list) else []:
+        for part in str(item or "").split():
+            if part and part not in out:
+                out.append(part[:512])
+    return out[:50]
 
 
 def _mcp_integration_to_dict(
@@ -1438,16 +1753,27 @@ def _mcp_integration_to_dict(
 
 
 @router.get("/mcp-integrations")
-async def admin_list_mcp_integrations():
-    """Lista configurazioni integrazione MCP + server nel registry senza riga DB."""
+async def admin_list_mcp_integrations(
+    auth: ChatAuthIdentity = Depends(require_admin_role),
+):
+    """Lista configurazioni integrazione MCP + server nel registry senza riga DB.
+
+    Each integration is flagged ``manageable`` for the caller (Phase 6).
+    """
     mcp_manager.load_registry()
     registry_servers = mcp_manager.get_all_servers()
+    scope = await manage.manageable_ids(auth, manage.RT_MCP)
     async with get_async_session_maker()() as session:
         rows = (await session.execute(select(McpServerConfig))).scalars().all()
     configured_slugs = {r.server_slug for r in rows}
     return {
         "integrations": [
-            _mcp_integration_to_dict(r, in_registry=r.server_slug in registry_servers)
+            {
+                **_mcp_integration_to_dict(
+                    r, in_registry=r.server_slug in registry_servers
+                ),
+                "manageable": scope is None or r.server_slug in scope,
+            }
             for r in rows
         ],
         "registry_servers_not_configured": [
@@ -1457,7 +1783,13 @@ async def admin_list_mcp_integrations():
 
 
 @router.post("/mcp-integrations")
-async def admin_create_mcp_integration(body: McpIntegrationCreate):
+async def admin_create_mcp_integration(
+    body: McpIntegrationCreate,
+    auth: ChatAuthIdentity = Depends(require_admin_role),
+):
+    """Create the integration settings of an installed server (Hub →
+    Configura); Phase 6: only for a server the caller may manage."""
+    await manage.ensure_can_manage(auth, manage.RT_MCP, body.server_slug)
     new_id: str
     async with get_async_session_maker()() as session:
         exists = (
@@ -1509,7 +1841,12 @@ async def admin_create_mcp_integration(body: McpIntegrationCreate):
 
 
 @router.patch("/mcp-integrations/{server_slug}")
-async def admin_update_mcp_integration(server_slug: str, body: McpIntegrationUpdate):
+async def admin_update_mcp_integration(
+    server_slug: str,
+    body: McpIntegrationUpdate,
+    auth: ChatAuthIdentity = Depends(require_admin_role),
+):
+    await manage.ensure_can_manage(auth, manage.RT_MCP, server_slug)
     from ..mcp_integration_sync import (
         credential_schema_from_connector,
         load_mcp_connector_catalog,
@@ -1518,6 +1855,19 @@ async def admin_update_mcp_integration(server_slug: str, body: McpIntegrationUpd
     )
 
     mcp_manager.load_registry()
+    # Customer-built servers: credential mode/schema belong to aion-mcp.yaml, the UI
+    # can only toggle availability and user options (src/mcp_custom/integration.py).
+    if is_custom_config(mcp_manager._registry.get(server_slug)):
+        body = body.model_copy(
+            update={
+                "credential_mode": None,
+                "requires_user_credentials": None,
+                "credential_schema": None,
+                "schema_override": False,
+                "apply_suggested_env": False,
+                "oauth_config": None,
+            }
+        )
     async with get_async_session_maker()() as session:
         row = (
             (
@@ -1631,9 +1981,13 @@ async def admin_sync_mcp_integrations_from_registry(server_slug: Optional[str] =
 
 @router.get("/mcp-integrations/{server_slug}/preview")
 async def admin_preview_mcp_integration(
-    server_slug: str, credential_mode: Optional[str] = None
+    server_slug: str,
+    credential_mode: Optional[str] = None,
+    auth: ChatAuthIdentity = Depends(require_admin_role),
 ):
     from ..mcp_integration_sync import build_integration_preview
+
+    await manage.ensure_can_manage(auth, manage.RT_MCP, server_slug)
 
     preview = build_integration_preview(server_slug, credential_mode=credential_mode)
     if not preview.get("ok"):
@@ -1954,7 +2308,7 @@ def _build_discovery_advise_markdown(
                 "## Passi admin",
                 "1. Abilita «Disponibile in chat».",
                 "2. Applica env suggerito (placeholder `${AION_USER_*}`).",
-                "3. Aggiungi lo slug al profilo agente (`mcp_servers`).",
+                "3. Aggiungi lo slug all'agente (`mcp_servers`).",
                 "4. Gli utenti compilano **Le mie integrazioni** in chat-ui.",
             ]
         )
@@ -1964,7 +2318,7 @@ def _build_discovery_advise_markdown(
                 "## Passi admin",
                 "1. Imposta i secret in `.env` host o nel form Hub.",
                 "2. Applica env suggerito nel registry.",
-                "3. Abilita chat e profilo agente.",
+                "3. Abilita chat e agente.",
             ]
         )
     else:
@@ -2289,13 +2643,28 @@ async def _call_llm_advise_async(
 
 @router.post("/mcp-integrations/{server_slug}/apply-suggested-env")
 async def admin_apply_suggested_env(
-    server_slug: str, credential_mode: str = "per_user"
+    server_slug: str,
+    credential_mode: str = "per_user",
+    auth: ChatAuthIdentity = Depends(require_admin_role),
 ):
     from ..mcp_integration_sync import apply_integration_config
+
+    await manage.ensure_can_manage(auth, manage.RT_MCP, server_slug)
 
     if credential_mode not in ("per_user", "org_shared"):
         raise HTTPException(
             status_code=400, detail="credential_mode must be per_user or org_shared"
+        )
+    mcp_manager.load_registry()
+    if is_custom_config(mcp_manager._registry.get(server_slug)):
+        # The env of a custom server is built at activation from its manifest; a
+        # "suggested env" would overwrite it with heuristics.
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error": "custom_mcp_manifest_owned",
+                "message": "Credentials of a custom MCP server are defined by its aion-mcp.yaml.",
+            },
         )
     db_schema = None
     async with get_async_session_maker()() as session:
@@ -2652,6 +3021,8 @@ async def _store_org_shared_secrets(
     server_slug: str,
     env: Dict[str, Any],
     secret_keys: Optional[List[str]] = None,
+    *,
+    only_listed: bool = False,
 ) -> Dict[str, Any]:
     """Move literal secret values of an org_shared server into the encrypted store.
 
@@ -2660,6 +3031,10 @@ async def _store_org_shared_secrets(
     ``${KEY}`` placeholder, so the registry YAML never holds the plaintext and the
     value read at spawn time is always the one saved last from the admin UI.
     Non-secret values and existing placeholders are returned unchanged.
+
+    ``only_listed``: store exactly ``secret_keys`` and nothing else (custom servers,
+    whose manifest says which keys are credentials; name heuristics such as
+    "TOKEN" in ``CRM_TOKEN_URL`` must not move plain configuration to the store).
     """
     from ..runtime.credential_store import set_credential
 
@@ -2669,11 +3044,12 @@ async def _store_org_shared_secrets(
         if not key_clean:
             continue
         val_str = "" if value is None else str(value).strip()
-        if (
-            val_str
-            and "${" not in val_str
-            and _is_secret_env_key(key_clean, secret_keys)
-        ):
+        is_secret = (
+            key_clean in (secret_keys or [])
+            if only_listed
+            else _is_secret_env_key(key_clean, secret_keys)
+        )
+        if val_str and "${" not in val_str and is_secret:
             for owner in ("default", "org_shared"):
                 await set_credential(
                     owner, server_slug, key_clean, val_str, tenant_id="default"
@@ -2682,6 +3058,55 @@ async def _store_org_shared_secrets(
         else:
             out[key_clean] = value
     return out
+
+
+async def _clear_custom_org_credentials(
+    server_slug: str,
+    env: Dict[str, Any],
+    credential_keys: List[str],
+) -> Dict[str, Any]:
+    """Remove from the encrypted store the shared credentials the admin emptied.
+
+    A custom server reads credentials only from the store (src/mcp_custom/runtime.py),
+    so clearing a value in the Configure dialog must delete the stored copy too,
+    otherwise the server keeps receiving the old secret. A credential key that is
+    empty or missing in the submitted env is cleared; its ``${KEY}`` placeholder is
+    put back so the key stays visible in the dialog for a new value.
+    """
+    from ..runtime.credential_store import delete_credential
+
+    out = dict(env)
+    for key in credential_keys:
+        value = str(out.get(key) or "").strip()
+        if value:
+            continue
+        for owner in ("default", "org_shared"):
+            await delete_credential(owner, server_slug, key, tenant_id="default")
+        out[key] = f"${{{key}}}"
+    return out
+
+
+def _reject_custom_slug_overwrite(server_slug: str) -> None:
+    """409 when an install endpoint would replace a customer-built (custom) server.
+
+    Zero-install, remote and script installs write the registry entry from scratch:
+    on a custom slug they would drop the ``aion_custom`` block and re-launch the
+    server as an npx/uvx package (the bug seen when the zero-install wizard was
+    opened right after a custom upload). Custom servers are updated only by
+    uploading a new version (``/admin/mcp-custom``).
+    """
+    mcp_manager.load_registry()
+    if is_custom_config(mcp_manager._registry.get(server_slug)):
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error": "custom_mcp_slug",
+                "message": (
+                    f"'{server_slug}' is a custom MCP server: upload a new version "
+                    "from the MCP Hub instead of reinstalling it."
+                ),
+            },
+        )
 
 
 async def _invalidate_mcp_runtime(server_slug: str) -> None:
@@ -2716,6 +3141,7 @@ async def install_zero_endpoint(body: ZeroInstallRequest):
     slug = re.sub(r"[^a-z0-9_-]+", "_", raw_slug).strip("_")
     if not slug:
         slug = "mcp_custom"
+    _reject_custom_slug_overwrite(slug)
 
     runner = body.runner.strip().lower()
     if runner not in ("npx", "uvx", "node", "remote"):
@@ -3080,7 +3506,7 @@ async def uninstall_zero_endpoint(server_slug: str):
             status_code=400,
             detail={
                 "error": "mcp_in_use",
-                "message": f"Impossibile eliminare il server MCP. È in uso nei seguenti profili: {', '.join(referencing_profiles)}",
+                "message": f"Impossibile eliminare il server MCP. È in uso nei seguenti agenti: {', '.join(referencing_profiles)}",
                 "profiles": referencing_profiles,
             },
         )
@@ -3098,6 +3524,17 @@ async def uninstall_zero_endpoint(server_slug: str):
             delete(McpServerConfig).where(McpServerConfig.server_slug == slug)
         )
         await session.commit()
+
+    # Best effort, after the DB cleanup: a custom server overwritten by a
+    # zero-install entry still has its files under mcp_servers/custom/<slug>.
+    from ..mcp_custom.install import has_custom_artifacts, remove_custom_artifacts
+
+    if has_custom_artifacts(slug):
+        try:
+            await _invalidate_mcp_runtime(slug)
+            await asyncio.to_thread(remove_custom_artifacts, slug)
+        except Exception:
+            logger.exception("Removing files of custom MCP '%s' failed", slug)
 
     return {"status": "success", "server_slug": slug}
 
@@ -3265,6 +3702,7 @@ async def scan_mcp(req: ScanRequest):
 @router.post("/mcp/install")
 async def install_mcp(req: MCPInstallRequest):
     """Installs a modular MCP with venv isolation."""
+    _reject_custom_slug_overwrite(req.name)
     try:
         success = mcp_manager.install_stdio_server(
             req.name, req.script_path, dependencies=req.dependencies
@@ -3340,6 +3778,7 @@ async def install_from_remote_url(body: RemoteInstallBody):
         default_name = body.display_name.strip()
 
     slug = re.sub(r"[^a-z0-9_-]+", "_", default_name.lower()).strip("_") or "remote_mcp"
+    _reject_custom_slug_overwrite(slug)
     auth_type = str(body.auth_type or "").strip().lower() or "oauth2"
     if auth_type not in ("none", "oauth2", "api-key", "basic"):
         auth_type = "oauth2"
@@ -3388,6 +3827,7 @@ async def probe_mcp_server(
     auth: ChatAuthIdentity = Depends(require_admin_role),
 ):
     """Esegue list_tools sul server MCP (handshake) per validazione post-install."""
+    await manage.ensure_can_manage(auth, manage.RT_MCP, name)
     from ..main import build_mcp_tools
 
     mcp_manager.load_registry()
@@ -3548,9 +3988,15 @@ class ToolsConfigBody(BaseModel):
 
 
 @router.post("/mcp/{name}/tools-config")
-async def set_mcp_tools_config(name: str, body: ToolsConfigBody):
+async def set_mcp_tools_config(
+    name: str,
+    body: ToolsConfigBody,
+    auth: ChatAuthIdentity = Depends(require_admin_role),
+):
     """Imposta la lista dei tool abilitati (enabled_tools) per un server MCP."""
     from ..main import clear_agent_cache
+
+    await manage.ensure_can_manage(auth, manage.RT_MCP, name)
 
     mcp_manager.load_registry()
     if name not in mcp_manager._registry:
@@ -3690,7 +4136,9 @@ async def probe_candidate_endpoint(body: CandidateProbeBody):
 
 
 @router.get("/mcp/{name}/secret/{key}")
-async def get_mcp_shared_secret(name: str, key: str):
+async def get_mcp_shared_secret(
+    name: str, key: str, auth: ChatAuthIdentity = Depends(require_admin_role)
+):
     """Return the stored value of a shared (org_shared) secret of an MCP server.
 
     Used by MCP Hub → Configura when the admin clicks "Edit" on a secret: the
@@ -3701,6 +4149,7 @@ async def get_mcp_shared_secret(name: str, key: str):
     """
     from ..runtime.credential_store import get_credential
 
+    await manage.ensure_can_manage(auth, manage.RT_MCP, name)
     cfg = mcp_manager._registry.get(name)
     if cfg is None:
         raise HTTPException(status_code=404, detail="MCP not found")
@@ -3720,14 +4169,62 @@ async def get_mcp_shared_secret(name: str, key: str):
 
 
 @router.put("/mcp/{name}")
-async def update_mcp_config(name: str, config: MCPUpdate):
-    """Updates configuration for an existing MCP server."""
+async def update_mcp_config(
+    name: str,
+    config: MCPUpdate,
+    auth: ChatAuthIdentity = Depends(require_admin_role),
+):
+    """Updates configuration for an existing MCP server (Phase 6: only a
+    server the caller may manage)."""
+    await manage.ensure_can_manage(auth, manage.RT_MCP, name)
     if name not in mcp_manager._registry:
         raise HTTPException(status_code=404, detail="MCP not found")
 
     update_data = config.model_dump(exclude_unset=True)
     # Modalità che admin-ui salva subito dopo: non va scritta nel registry.
     target_mode = (update_data.pop("credential_mode", None) or "").strip().lower()
+
+    # Customer-built servers: the process command comes from the activated package
+    # and the credential mode from aion-mcp.yaml; only env values and description
+    # are editable here. Every declared credential (secret or not) goes to the
+    # encrypted store, the only place the custom spawn policy reads them from.
+    custom_cfg = mcp_manager._registry.get(name)
+    custom_credential_keys: Optional[List[str]] = None
+    if is_custom_config(custom_cfg):
+        from ..mcp_custom.integration import (
+            custom_credential_mode,
+            custom_credential_schema,
+        )
+
+        for locked in (
+            "command",
+            "args",
+            "type",
+            "url",
+            "remote_url",
+            "aion_connector_id",
+        ):
+            update_data.pop(locked, None)
+        target_mode = custom_credential_mode(custom_cfg) or "none"
+        custom_credential_keys = [
+            str(f["key"])
+            for f in custom_credential_schema(custom_cfg) or []
+            if f.get("key")
+        ]
+        # Same name rules as aion-mcp.yaml: an admin cannot set reserved variables
+        # (PATH, LD_*, PYTHON*, AION_*...) that would change how the jail starts.
+        from ..mcp_custom.manifest import env_key_error
+
+        bad = [
+            f"{key}: {err}"
+            for key in (update_data.get("env") or {})
+            if (err := env_key_error(str(key)))
+        ]
+        if bad:
+            raise HTTPException(
+                status_code=422,
+                detail={"error": "custom_mcp_env_reserved", "message": "; ".join(bad)},
+            )
 
     # Cleanup per credential_mode="none": rimuovi env e --header args per remote-bridge
     if update_data:
@@ -3781,7 +4278,18 @@ async def update_mcp_config(name: str, config: MCPUpdate):
         # encrypted copy in the DB and the plaintext in mcp_registry.local.yaml.
         if effective_mode == "org_shared" and isinstance(update_data.get("env"), dict):
             update_data["env"] = await _store_org_shared_secrets(
-                name, update_data["env"]
+                name,
+                update_data["env"],
+                custom_credential_keys,
+                only_listed=custom_credential_keys is not None,
+            )
+        if (
+            custom_credential_keys
+            and effective_mode == "org_shared"
+            and isinstance(update_data.get("env"), dict)
+        ):
+            update_data["env"] = await _clear_custom_org_credentials(
+                name, update_data["env"], custom_credential_keys
             )
 
     try:
@@ -3816,12 +4324,16 @@ async def get_stats():
     """Aggregates system-wide statistics for the dashboard."""
     profiles = profile_manager.list_profiles()
 
+    from ..runtime.profile_schema import is_system_skill
+
     skill_registry.reload()
+    # Same set the Skills page shows: runtime-managed skills are not counted.
     skills_count = len(
         [
             name
             for name in skill_registry.get_all_names()
-            if (skill_registry.get_meta(name) or {}).get("status") == "verified"
+            if not is_system_skill(name)
+            and (skill_registry.get_meta(name) or {}).get("status") == "verified"
         ]
     )
 
@@ -3837,7 +4349,7 @@ async def get_stats():
         Conversation,
         LlmProvider,
         ScheduledJob,
-        SqlQueryProject,
+        Project,
     )
     from sqlalchemy import select
 
@@ -3861,10 +4373,8 @@ async def get_stats():
             jobs_total = len(jobs_rows)
             jobs_enabled = sum(1 for j in jobs_rows if j.enabled)
 
-            # 4) Get SQL query projects count
-            projects_rows = (
-                (await session.execute(select(SqlQueryProject))).scalars().all()
-            )
+            # 4) Count the projects (shared workspaces)
+            projects_rows = (await session.execute(select(Project.id))).scalars().all()
             projects_total = len(projects_rows)
     except Exception as e:
         logger.exception("Failed to query database stats: %s", e)
@@ -3885,12 +4395,25 @@ async def get_stats():
 
 
 @router.delete("/mcp/{name}")
-async def delete_mcp(name: str):
-    """Rimuove il server dal registry locale e, se installato dal marketplace, elimina clone/binario."""
+async def delete_mcp(
+    name: str,
+    auth: ChatAuthIdentity = Depends(require_admin_role),
+):
+    """Rimuove il server dal registry locale e, se installato dal marketplace, elimina clone/binario.
+
+    Per i server MCP custom (``aion_custom``) elimina anche codice e versioni
+    archiviate sotto ``mcp_servers/custom/`` e registra l'azione in audit.
+    """
     if name in mcp_manager._registry_base:
         raise HTTPException(
             status_code=400, detail="Impossibile eliminare i moduli MCP di sistema."
         )
+    # Preinstalled catalog connectors (Gmail, ...) are always present: the
+    # startup bootstrap would reinstall them anyway (src/mcp_preinstalled.py).
+    from ..mcp_preinstalled import preinstalled_connector_for_server
+
+    if preinstalled_connector_for_server(name):
+        raise HTTPException(status_code=409, detail="preinstalled_connector")
 
     from ..agent_profile import profile_manager
 
@@ -3906,43 +4429,60 @@ async def delete_mcp(name: str):
             status_code=400,
             detail={
                 "error": "mcp_in_use",
-                "message": f"Impossibile eliminare il server MCP. È in uso nei seguenti profili: {', '.join(referencing_profiles)}",
+                "message": f"Impossibile eliminare il server MCP. È in uso nei seguenti agenti: {', '.join(referencing_profiles)}",
                 "profiles": referencing_profiles,
             },
         )
 
     cfg = copy.deepcopy(mcp_manager._registry.get(name) or {})
-    if not mcp_manager.delete_server(name):
-        raise HTTPException(status_code=404, detail="MCP not found")
-    _remove_market_mcp_artifacts(name, cfg)
+    in_registry = mcp_manager.delete_server(name)
+    if in_registry:
+        _remove_market_mcp_artifacts(name, cfg)
+
+    # 1. Database first (policy, credentials, preferences): these rows are what the
+    #    integrity check reports. It runs right after the registry removal so a
+    #    failure in the later best-effort steps can no longer leave them orphaned.
+    #    It also runs when the server is already gone from the registry, so a
+    #    second DELETE cleans what an interrupted one left behind.
     from ..runtime.mcp_integration_integrity import delete_mcp_user_data
 
-    cleanup = await delete_mcp_user_data(name)
-    # Pulisci anche la riga McpServerConfig (policy) se presente
+    cleanup: Dict[str, Any] = dict(await delete_mcp_user_data(name))
     async with get_async_session_maker()() as session:
-        await session.execute(
+        res = await session.execute(
             delete(McpServerConfig).where(McpServerConfig.server_slug == name)
         )
         await session.commit()
-    return {"status": "success", "cleanup": cleanup}
+    cleanup["policy_deleted"] = int(res.rowcount or 0)
 
+    # 2. Files of custom servers go with the slug even when the registry entry lost
+    #    its aion_custom marker (e.g. overwritten by an install): otherwise code,
+    #    versions and pending uploads would pile up in mcp_servers/custom.
+    from ..mcp_custom.install import has_custom_artifacts
 
-@router.get("/subagents")
-async def list_subagents():
-    """YAML definitions under config/subagents/."""
-    root = _project_root() / "config" / "subagents"
-    if not root.is_dir():
-        return {"subagents": []}
-    out = []
-    for p in sorted(root.glob("*.yaml")):
+    custom_files = is_custom_config(cfg) or has_custom_artifacts(name)
+    if not in_registry and not custom_files and not any(cleanup.values()):
+        raise HTTPException(status_code=404, detail="MCP not found")
+
+    # 3. Best effort: stop running workers/containers, then delete the files. A
+    #    failure here is logged and reported, never turned into a failed deletion.
+    try:
+        await _invalidate_mcp_runtime(name)
+    except Exception:
+        logger.exception("Stopping workers of deleted MCP '%s' failed", name)
+    if custom_files:
+        from ..mcp_custom.install import record_removal, remove_custom_artifacts
+
         try:
-            body = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
-        except Exception:
-            body = {}
-        out.append(
-            {"name": p.stem, "file": str(p.relative_to(_project_root())), "meta": body}
+            cleanup["files"] = await asyncio.to_thread(remove_custom_artifacts, name)
+        except Exception as exc:
+            logger.exception("Removing files of custom MCP '%s' failed", name)
+            cleanup["files"] = {"removed": [], "failed": [name], "error": str(exc)}
+        await record_removal(
+            auth.identifier or auth.user_row_id or "admin",
+            name,
+            (cfg.get("aion_custom") or {}).get("version"),
         )
-    return {"subagents": out}
+    return {"status": "success", "cleanup": cleanup}
 
 
 # --- V2 ADDITIONS ---
@@ -3997,14 +4537,22 @@ class UserCreate(BaseModel):
     display_name: Optional[str] = None
     tenant_id: str = "default"
     roles: List[str] = []
-    # Policy API key personali (create dall'utente in chat-ui).
-    can_create_api_keys: bool = False
+    # Limiti delle API key personali (create dall'utente in chat-ui). Il
+    # permesso di crearle è la chat_feature ``api_keys`` (gruppi o regole
+    # personali), non più un flag sull'utente.
     max_api_keys: int = Field(5, ge=1, le=100)
     api_key_max_ttl_days: int = Field(90, ge=1, le=3650)
     # Local (username + password) account for third parties who cannot use the
     # company SSO. Needed to create a user while an SSO mode is active; the
     # account is exempt from the SSO migration and can never be an admin.
     local_account: bool = False
+    # Groups of the new user. ``None`` (omitted) = the tenant's default group,
+    # if the admin set one; ``[]`` = no group at all. Ignored for super-admins.
+    group_ids: Optional[List[str]] = Field(None, max_length=500)
+    # Personal rules of the new user (same shape as ``PUT
+    # /admin/users/{id}/rules``); they win over the groups. Needs the
+    # ``groups`` permission. Ignored for super-admins.
+    rules: Optional[Dict[str, Optional[Dict[str, List[str]]]]] = None
 
 
 class UserUpdate(BaseModel):
@@ -4013,13 +4561,8 @@ class UserUpdate(BaseModel):
     email: Optional[str] = None
     roles: Optional[List[str]] = None
     must_change_password: Optional[bool] = None
-    can_create_api_keys: Optional[bool] = None
     max_api_keys: Optional[int] = Field(None, ge=1, le=100)
     api_key_max_ttl_days: Optional[int] = Field(None, ge=1, le=3650)
-
-
-class UserProfilesUpdate(BaseModel):
-    allowed_profiles: List[str]
 
 
 def _valid_email_or_422(value: Optional[str]) -> str:
@@ -4073,6 +4616,23 @@ async def list_users(include_service: bool = False):
         identities: Dict[str, list] = {}
         for ident in (await session.execute(select(UserSsoIdentity))).scalars().all():
             identities.setdefault(ident.user_id, []).append(ident)
+        # Group memberships for the "Groups" column (one query, membership order).
+        from ..data.models import UserGroup, UserGroupMember
+
+        user_groups: Dict[str, List[Dict[str, str]]] = {}
+        for uid, gid, gname in (
+            await session.execute(
+                select(UserGroupMember.user_id, UserGroup.id, UserGroup.name)
+                .join(UserGroup, UserGroup.id == UserGroupMember.group_id)
+                .where(UserGroup.tenant_id == tenant)
+                .order_by(UserGroupMember.id)
+            )
+        ).all():
+            user_groups.setdefault(uid, []).append({"id": gid, "name": gname})
+        # Number of personal rules per user (badge of the Accounts tab).
+        from ..access import store as access_store
+
+        personal_counts = await access_store.personal_rule_counts(tenant)
 
         def auth_info(r) -> Dict[str, Any]:
             idents = identities.get(r.id, [])
@@ -4130,11 +4690,12 @@ async def list_users(include_service: bool = False):
                     "display_name": r.display_name,
                     "email": r.email,
                     "roles": get_roles(r),
+                    "groups": user_groups.get(r.id, []),
+                    "personal_rule_count": personal_counts.get(r.id, 0),
                     "must_change_password": bool(
                         getattr(r, "must_change_password", False)
                     ),
                     "totp_enabled": r.totp_enabled_at is not None,
-                    "can_create_api_keys": bool(r.can_create_api_keys),
                     "max_api_keys": r.max_api_keys,
                     "api_key_max_ttl_days": r.api_key_max_ttl_days,
                     "api_keys_active": active_keys.get(r.id, 0),
@@ -4166,6 +4727,10 @@ async def create_user(
     from ..notifications.smtp_settings import smtp_configured
     from .public_urls import chat_base_url
 
+    # Only super-admins create super-admins (Phase 5 anti-escalation).
+    from ..access import escalation
+
+    escalation.ensure_can_set_roles(auth, body.roles or [])
     # The "svc-" prefix is reserved for service accounts, so an identifier
     # always tells which kind of account it is (and LTM gating can rely on it).
     if is_reserved_identifier(body.identifier):
@@ -4186,6 +4751,38 @@ async def create_user(
             status_code=409,
             detail={"code": "sso_active_user_creation_disabled"},
         )
+    # Groups and personal rules of the new user. Groups are optional: omitted
+    # -> the tenant's default group (if any), [] -> none. Super-admins get
+    # neither (rules do not apply to them). Everything is checked before
+    # creating the row so a bad request leaves nothing behind.
+    from ..access import store as access_store
+    from .admin_groups import RuleIn, _validate_rules, apply_user_rules
+
+    is_superadmin = "admin" in (body.roles or [])
+    group_ids: Optional[List[str]] = (
+        None if body.group_ids is None else list(dict.fromkeys(body.group_ids))
+    )
+    raw_rules = {
+        rt: (RuleIn(**r) if r is not None else None)
+        for rt, r in (body.rules or {}).items()
+    }
+    if is_superadmin:
+        group_ids, raw_rules = [], {}
+    if group_ids:
+        known = {g.id for g in await access_store.list_groups(body.tenant_id)}
+        unknown = [g for g in group_ids if g not in known]
+        if unknown:
+            raise HTTPException(
+                status_code=422,
+                detail={"code": "group_not_found", "group_ids": unknown},
+            )
+        # Choosing groups needs the "groups" permission (Phase 6).
+        await escalation.ensure_can_assign_groups(auth, group_ids)
+    if raw_rules:
+        _validate_rules(raw_rules)
+        # Personal rules need the "groups" permission too (target checks run
+        # again on the new row in ``apply_user_rules``).
+        await escalation.ensure_can_set_user_rules(auth, "")
     if await smtp_configured(body.tenant_id) or (body.email or "").strip():
         email: Optional[str] = _valid_email_or_422(body.email)
     else:
@@ -4207,7 +4804,6 @@ async def create_user(
     async with get_async_session_maker()() as session:
         u = await session.get(User, uid)
         if u is not None:
-            u.can_create_api_keys = body.can_create_api_keys
             u.max_api_keys = body.max_api_keys
             u.api_key_max_ttl_days = body.api_key_max_ttl_days
             if body.local_account:
@@ -4217,6 +4813,16 @@ async def create_user(
                 u.local_account = True
                 u.sso_migration_exempt = True
             await session.commit()
+    if group_ids is None and not is_superadmin:
+        joined = await access_store.add_to_default_group(uid, body.tenant_id)
+        group_ids = [joined] if joined else []
+    elif group_ids:
+        await access_store.set_user_groups(
+            uid, group_ids, tenant_id=body.tenant_id, actor=auth.identifier
+        )
+    if raw_rules:
+        # Audited separately as ``user.rules.update``.
+        await apply_user_rules(auth, uid, raw_rules)
 
     delivered = await deliver_password_setup(
         body.tenant_id,
@@ -4236,6 +4842,7 @@ async def create_user(
             "identifier": body.identifier,
             "roles": body.roles,
             "local_account": body.local_account,
+            "group_ids": group_ids,
             **audit,
         },
     )
@@ -4287,11 +4894,17 @@ async def send_password_link(
 ):
     """Invia all'utente un link per (re)impostare la password.
 
+    Phase 5: not on the caller's own account nor on a super-admin unless the
+    caller is a super-admin (``src.access.escalation``).
+
     ``reset`` se ha gia' una password, altrimenti ``invite`` (o ``migration``
     con SSO attivo). La password attuale resta valida finche' l'utente non
     ne sceglie una nuova. Senza SMTP la password viene sostituita subito da
     una temporanea, restituita solo in questa risposta.
     """
+    from ..access import escalation
+
+    await escalation.ensure_can_manage_user(auth, user_id)
     from ..auth.password_setup import deliver_password_setup, user_link_block_reason
     from ..auth.sso.login_mode import get_login_settings, reopen_migration
     from ..data.audit import record_admin_action
@@ -4350,9 +4963,17 @@ async def update_user(
     body: UserUpdate,
     auth: ChatAuthIdentity = Depends(require_admin_role),
 ):
-    """Update an existing user."""
+    """Update an existing user.
+
+    Phase 5: a non-super-admin cannot edit their own account or a super-admin
+    and cannot give the ``admin`` role (``src.access.escalation``).
+    """
+    from ..access import escalation
     from ..data.models import User
     from ..data.user_password import get_roles, set_roles
+
+    await escalation.ensure_can_manage_user(auth, user_id)
+    escalation.ensure_can_set_roles(auth, body.roles)
 
     async with get_async_session_maker()() as session:
         u = await session.get(User, user_id)
@@ -4399,29 +5020,59 @@ async def update_user(
             u.display_name = body.display_name
         if body.email is not None:
             u.email = _valid_email_or_422(body.email) if body.email.strip() else None
+        was_superadmin = "admin" in get_roles(u)
         if body.roles is not None:
             set_roles(u, body.roles)
+        is_superadmin = "admin" in get_roles(u)
         if body.must_change_password is not None:
             u.must_change_password = bool(body.must_change_password)
-        if body.can_create_api_keys is not None:
-            # Disabilitare l'utente revoca subito tutte le sue chiavi attive;
-            # quota e durata massima ridotte valgono solo per le nuove chiavi.
-            if u.can_create_api_keys and not body.can_create_api_keys:
-                await api_keys_db.revoke_all_for_user(session, user_id)
-            u.can_create_api_keys = body.can_create_api_keys
+        # Quota e durata massima ridotte valgono solo per le nuove chiavi. Il
+        # permesso di usare le chiavi è la chat_feature ``api_keys``: tolto
+        # quello, le chiavi esistenti vengono rifiutate (src/api/auth/api_key.py).
         if body.max_api_keys is not None:
             u.max_api_keys = body.max_api_keys
         if body.api_key_max_ttl_days is not None:
             u.api_key_max_ttl_days = body.api_key_max_ttl_days
 
+        tenant_id = u.tenant_id or "default"
         await session.commit()
 
+    # Roles are read from the DB per request (src.access): drop the cached
+    # principal so a promotion/demotion applies at the next call, not after
+    # the cache TTL.
+    from ..access.principal import invalidate_principal
+    from ..data.audit import record_admin_action
+
+    invalidate_principal(user_id)
+    # Super-admins have no groups and no personal rules: a promotion drops
+    # both. A demotion gives nothing back: the user starts with no groups and
+    # no permissions, like any other user, until an admin assigns them.
+    from ..access import store as access_store
+
+    if is_superadmin and not was_superadmin:
+        await access_store.clear_user_access(user_id)
+    if body.roles is not None:
+        await record_admin_action(
+            tenant_id=tenant_id,
+            actor=auth.identifier,
+            operation="user.roles.update",
+            resource_type="user",
+            resource_id=user_id,
+            payload={"roles": list(body.roles)},
+        )
     return {"status": "success"}
 
 
 @router.delete("/users/{user_id}")
-async def delete_user(user_id: str):
-    """Delete a user."""
+async def delete_user(
+    user_id: str,
+    auth: ChatAuthIdentity = Depends(require_admin_role),
+):
+    """Delete a user (Phase 5: not oneself, not a super-admin, unless the
+    caller is a super-admin)."""
+    from ..access import escalation
+
+    await escalation.ensure_can_manage_user(auth, user_id)
     from ..auth.sso.login_mode import (
         _check_migration_completion,
         _invalidate_cache,
@@ -4461,56 +5112,23 @@ async def delete_user(user_id: str):
         )
         await session.commit()
 
+    # Group memberships and direct access rules (also invalidates the cache).
+    from ..access.store import delete_user_access
+
+    await delete_user_access(user_id)
+
+    # Private profiles of the user (Phase 3): the FK cascade is not reliable
+    # on SQLite, and the in-memory overlay must forget them too.
+    from ..access.private_profiles import delete_all_for_user
+
+    await delete_all_for_user(user_id)
+
     # Se era l'ultimo utente da migrare, la migrazione SSO si chiude adesso:
     # altrimenti resta "attiva" e blocca i nuovi account con sso_not_linked.
     _invalidate_cache(tenant_id)
     provider = (await get_login_settings(tenant_id)).get("sso_provider")
     if provider:
         await _check_migration_completion(tenant_id, provider)
-    return {"status": "success"}
-
-
-@router.get("/users/{user_id}/profiles")
-async def get_user_profiles(user_id: str):
-    """Get the list of profiles allowed for a user."""
-    from ..data.models import UserProfileAccess
-
-    async with get_async_session_maker()() as session:
-        q = select(UserProfileAccess.profile_slug).where(
-            UserProfileAccess.user_id == user_id
-        )
-        rows = (await session.execute(q)).scalars().all()
-        return {"allowed_profiles": list(rows)}
-
-
-@router.post("/users/{user_id}/profiles")
-async def update_user_profiles(user_id: str, body: UserProfilesUpdate):
-    """Update the list of profiles allowed for a user."""
-    from ..data.models import User, UserProfileAccess
-
-    async with get_async_session_maker()() as session:
-        # Check user exists
-        u = await session.get(User, user_id)
-        if not u:
-            raise HTTPException(status_code=404, detail="User not found")
-
-        # Clear existing access
-        await session.execute(
-            delete(UserProfileAccess).where(UserProfileAccess.user_id == user_id)
-        )
-
-        # Add new access rules
-        tenant_id = u.tenant_id or "default"
-        for slug in body.allowed_profiles:
-            new_access = UserProfileAccess(
-                tenant_id=tenant_id,
-                user_id=user_id,
-                profile_slug=slug,
-            )
-            session.add(new_access)
-
-        await session.commit()
-
     return {"status": "success"}
 
 

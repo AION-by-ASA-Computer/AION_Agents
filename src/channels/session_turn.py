@@ -81,7 +81,9 @@ def session_attachments(
 # ---------------------------------------------------------------------------
 
 
-def resolve_channel_thinking(level: Optional[str]) -> str:
+def resolve_channel_thinking(
+    level: Optional[str], profile_name: Optional[str] = None
+) -> str:
     """Turn-level reasoning (``off|min|medium|max``) for a channel turn.
 
     Mirrors what chat-ui sends (``thinking_enabled`` + ``reasoning_effort``)
@@ -91,12 +93,20 @@ def resolve_channel_thinking(level: Optional[str]) -> str:
     * ``off``                 → thinking disabled;
     * ``min|medium|max``      → thinking enabled at that effort (an explicit
       ``min`` is low-effort thinking, not "off", as in chat-ui);
-    * unset (None/empty)      → system default (``AION_DEFAULT_REASONING_EFFORT`` /
-      ``AION_THINKING_ENABLED``).
+    * unset (None/empty)      → the reasoning default of ``profile_name``
+      ("Modelli LLM", ``src/runtime/profile_llm.py``) when it has one, else the
+      system default (``AION_DEFAULT_REASONING_EFFORT`` / ``AION_THINKING_ENABLED``).
+
+    The channel level always wins over the profile default (product decision:
+    keeps WhatsApp/Telegram predictable from their own admin page).
     """
     from src.runtime.reasoning_effort import resolve_turn_reasoning
 
     level = (level or "").strip().lower()
+    if not level and profile_name:
+        from src.runtime.profile_llm import profile_llm_defaults
+
+        level = profile_llm_defaults(profile_name).reasoning or ""
     if level == "off":
         return resolve_turn_reasoning(None, False)
     if level in ("min", "medium", "max"):

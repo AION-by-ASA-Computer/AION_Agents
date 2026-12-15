@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useMemo } from "react";
+import { Fragment, memo, useMemo } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
@@ -28,6 +28,10 @@ import { sessionDownloadUrl } from "@/lib/api/aion";
 import { markdownCodeComponents } from "@/lib/markdown/markdownCodeComponents";
 import { SafeErrorBoundary } from "@/components/ui/ErrorBoundary";
 import { ChartBlock } from "@/components/chat/SessionCharts";
+import { SubagentCard } from "@/components/chat/SubagentCard";
+import { AgentStepLabel, agentStepLabelPositions } from "@/components/chat/AgentStepLabel";
+import { ElicitationCard } from "@/components/chat/ElicitationCard";
+import { isSubagentToolSegment } from "@/lib/sse/splitCompactTurn";
 import { resolveTurnOutcomeMessage } from "@/lib/sse/turnOutcomeMessage";
 
 type Props = {
@@ -143,6 +147,23 @@ export function TurnTimeline({
           if (seg.kind === "chart") {
             return seg.chart ? <ChartSegmentBlock key={seg.id} chart={seg.chart} /> : null;
           }
+          if (seg.kind === "elicitation") {
+            return (
+              <ElicitationCard key={seg.id} seg={seg} conversationId={conversationId} token={token} />
+            );
+          }
+          if (seg.kind === "tool" && isSubagentToolSegment(seg)) {
+            // splitCompactTurn keeps delegations out of the activity trail.
+            return (
+              <SubagentCard
+                key={seg.id}
+                seg={seg}
+                conversationId={conversationId}
+                token={token}
+                streaming={streaming}
+              />
+            );
+          }
           if (seg.kind === "text" && Boolean(seg.content)) {
             return (
               <div key={seg.id} className="prose-chat">
@@ -168,9 +189,35 @@ export function TurnTimeline({
     );
   }
 
+  // Full tools view only: a "step N" label above the first visible block of
+  // each agent step, to show where a new LLM call starts (debug aid, see the
+  // llm_step SSE event). Blocks of the same step share one label.
+  const blocks = displaySegments.map((seg, idx) => renderSegment(seg, idx));
+  const stepLabels =
+    toolsView === "full" ? agentStepLabelPositions(displaySegments, blocks) : null;
+
   return (
     <div className="space-y-2.5">
       {displaySegments.map((seg, idx) => {
+        const step = stepLabels?.get(idx);
+        if (step === undefined) return blocks[idx];
+        return (
+          <Fragment key={`step-${seg.id}`}>
+            <AgentStepLabel step={step} />
+            {blocks[idx]}
+          </Fragment>
+        );
+      })}
+      {streaming &&
+        displaySegments.length > 0 &&
+        (!lastSeg || lastSeg.kind !== "text" || !lastSeg.content) ? (
+        <AgentWorkingShimmer label={t("chat.agent_status.thinking")} className="mt-1" />
+      ) : null}
+    </div>
+  );
+
+  /** Render one segment of the non-compact views (hidden / partial / full). */
+  function renderSegment(seg: TurnSegment, idx: number): React.ReactNode {
         const isLast = idx === displaySegments.length - 1;
         if (seg.kind === "generating") {
           const scriptLike = isScriptLikeTitle(seg.title);
@@ -194,6 +241,9 @@ export function TurnTimeline({
         }
         if (seg.kind === "chart") {
           return seg.chart ? <ChartSegmentBlock key={seg.id} chart={seg.chart} /> : null;
+        }
+        if (seg.kind === "elicitation") {
+          return <ElicitationCard key={seg.id} seg={seg} conversationId={conversationId} token={token} />;
         }
         if (seg.kind === "status") {
           const warn = seg.tone === "warning";
@@ -233,6 +283,19 @@ export function TurnTimeline({
           );
         }
         if (seg.kind === "tool") {
+          // Delegations always get their card, whatever the tools view: the
+          // user follows the sub-agent and can open its transcript from it.
+          if (isSubagentToolSegment(seg)) {
+            return (
+              <SubagentCard
+                key={seg.id}
+                seg={seg}
+                conversationId={conversationId}
+                token={token}
+                streaming={streaming}
+              />
+            );
+          }
           if (seg.name === "thinking") {
             if (seg.status === "running") {
               return <AgentWorkingShimmer key={seg.id} />;
@@ -356,14 +419,7 @@ export function TurnTimeline({
           );
         }
         return null;
-      })}
-      {streaming &&
-        displaySegments.length > 0 &&
-        (!lastSeg || lastSeg.kind !== "text" || !lastSeg.content) ? (
-        <AgentWorkingShimmer label={t("chat.agent_status.thinking")} className="mt-1" />
-      ) : null}
-    </div>
-  );
+  }
 }
 
 export { AgentWorkingShimmer } from "@/components/chat/ShimmerText";

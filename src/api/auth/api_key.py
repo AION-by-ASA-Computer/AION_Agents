@@ -1,4 +1,4 @@
-"""API key personali: generazione, hash e validazione completa (unico punto di verità).
+"""API key (personali e di account di servizio): generazione, hash e validazione completa (unico punto di verità).
 
 Formato ``aion_<prefix8>_<secret32>``. Nel DB si salva solo lo SHA-256 della
 chiave completa: il segreto è casuale (~165 bit), quindi un hash lento come
@@ -21,7 +21,7 @@ from fastapi import HTTPException, status
 
 from src.security.api_key_parse import parse_api_key
 
-from .scopes import ALLOWED_USER_SCOPES
+from .scopes import ALLOWED_USER_SCOPES, Scope
 
 logger = logging.getLogger("aion.auth.api_key")
 
@@ -81,6 +81,14 @@ def _reject(code: str, message: str) -> HTTPException:
     )
 
 
+def _effective_scopes(raw: str | None, owner) -> List[str]:
+    """Scopes a key really carries: only the assignable user scopes. Anything
+    else (e.g. a retired scope left on a hand-edited row) is dropped,
+    so no key ever reaches ``/admin/*``. ``owner`` is kept for callers."""
+    allowed = set(ALLOWED_USER_SCOPES)
+    return [s for s in scopes_from_json(raw) if s in allowed]
+
+
 async def authenticate_api_key(token: str) -> ApiKeyPrincipal:
     """Valida la chiave in sé (formato, esistenza, revoca, scadenza, proprietario).
 
@@ -117,10 +125,14 @@ async def authenticate_api_key(token: str) -> ApiKeyPrincipal:
         owner = await session.get(User, row.user_id) if row.user_id else None
         # ``disabled_at`` is the reversible switch of service accounts: keys are
         # kept but refused until an admin re-enables the account.
+        # The owner must still hold the ``api_keys`` chat permission (groups or
+        # personal rules): revoking it stops the existing keys too.
+        from src.api.auth.api_key_view import api_keys_enabled
+
         if (
             owner is None
-            or not owner.can_create_api_keys
             or getattr(owner, "disabled_at", None) is not None
+            or not await api_keys_enabled(owner)
         ):
             raise _reject("api_key_owner_disabled", "API key owner is not enabled")
 
@@ -129,9 +141,7 @@ async def authenticate_api_key(token: str) -> ApiKeyPrincipal:
             user_row_id=owner.id,
             identifier=owner.identifier,
             tenant_id=owner.tenant_id,
-            scopes=[
-                s for s in scopes_from_json(row.scopes_json) if s in ALLOWED_USER_SCOPES
-            ],
+            scopes=_effective_scopes(row.scopes_json, owner),
         )
 
         if (

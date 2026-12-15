@@ -41,11 +41,15 @@ def _parse_dotenv_file(path: Path) -> Dict[str, str]:
     return out
 
 
+# HOME values set by AION for sessions / users (not the real user's home):
+# classic chats, project chats (data/projects/<slug>/sessions/<id>), users.
 _SYNTHETIC_HOME_MARKERS = (
     "/data/sessions/",
+    "/data/projects/",
     "/data/users/",
     "/mcp_home",
     "\\data\\sessions\\",
+    "\\data\\projects\\",
     "\\data\\users\\",
     "\\mcp_home",
 )
@@ -313,6 +317,11 @@ def run_allowlisted(
         repo_root=_REPO_ROOT,
         venv_dir=venv_dir,
     )
+    if is_python and len(argv) >= 2:
+        # Skill scripts import sibling modules (scripts/office/...).
+        from src.security.session_env import add_skill_scripts_path
+
+        add_skill_scripts_path(env_minimal, session_root(sid), argv[1])
 
     import shutil
 

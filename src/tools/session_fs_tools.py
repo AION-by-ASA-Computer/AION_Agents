@@ -301,6 +301,29 @@ def fnmatch_glob(
     return sorted(results)
 
 
+def _looks_binary(sample: bytes) -> bool:
+    """Detect genuinely binary data while allowing UTF-8 text with stray NUL bytes."""
+    if not sample or b"\x00" not in sample:
+        return False
+    cleaned = sample.replace(b"\x00", b"")
+    if not cleaned:
+        return True
+    ctrl = sum(1 for b in sample if b < 32 and b not in (9, 10, 11, 12, 13))
+    if (ctrl > 2 and (ctrl / len(sample)) > 0.05) or (ctrl / len(sample)) > 0.2:
+        return True
+    # Allow up to 3 trailing bytes trimmed in case sample ended mid-UTF-8 char.
+    for trim in range(4):
+        end = len(cleaned) - trim
+        if end <= 0:
+            break
+        try:
+            cleaned[:end].decode("utf-8")
+            return False
+        except UnicodeDecodeError:
+            continue
+    return True
+
+
 def read_file_chunk(
     path: Path,
     *,
@@ -335,8 +358,8 @@ def read_file_chunk(
 
     try:
         with open(path, "rb") as f:
-            sample = f.read(512)
-        if b"\x00" in sample:
+            sample = f.read(4096)
+        if _looks_binary(sample):
             raise ValueError(
                 f"Il file {path.name} sembra binario, non leggibile come testo."
             )
@@ -347,7 +370,11 @@ def read_file_chunk(
     mb = max_bytes
 
     try:
-        all_lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        all_lines = (
+            path.read_text(encoding="utf-8", errors="replace")
+            .replace("\x00", "")
+            .splitlines()
+        )
     except OSError as e:
         raise ValueError(f"Read error {path.name}: {e}") from e
 

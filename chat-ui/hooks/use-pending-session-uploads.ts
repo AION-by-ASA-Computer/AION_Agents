@@ -21,12 +21,29 @@ function fileKey(file: File): string {
   return `${file.name}\0${file.size}`;
 }
 
+/**
+ * Files attached in the chat composer, uploaded at once to the chat's session
+ * folder (`/sessions/<conversationId>/...`) and sent as attachments with the
+ * next message.
+ *
+ * `options.beforeUpload` runs (and is awaited) before every upload: the
+ * project page composer uses it to create the project chat first, so the file
+ * lands in the project session folder. A rejection marks the file as failed.
+ * `adoptItems` takes over items already uploaded by another composer for the
+ * same chat (project page -> `/c/<id>` hand-off).
+ */
 export function usePendingSessionUploads(
   conversationId: string,
   userId: string,
   token?: string | null,
+  options?: { beforeUpload?: () => Promise<void> },
 ) {
   const [items, setItems] = useState<PendingUploadItem[]>([]);
+  // Ref: the callback may change identity every render without restarting uploads.
+  const beforeUploadRef = useRef(options?.beforeUpload);
+  useEffect(() => {
+    beforeUploadRef.current = options?.beforeUpload;
+  });
   const abortByIdRef = useRef<Map<string, AbortController>>(new Map());
   const itemsRef = useRef(items);
   itemsRef.current = items;
@@ -62,14 +79,16 @@ export function usePendingSessionUploads(
         ),
       );
 
-      void uploadSessionFileWithProgress(conversationId, userId, file, token, {
+      const before = beforeUploadRef.current;
+      void (before ? before() : Promise.resolve())
+        .then(() => uploadSessionFileWithProgress(conversationId, userId, file, token, {
         signal: ctrl.signal,
         onProgress: (pct) => {
           setItems((prev) =>
             prev.map((it) => (it.id === id ? { ...it, progress: pct } : it)),
           );
         },
-      })
+      }))
         .then(({ attachment }) => {
           abortByIdRef.current.delete(id);
           setItems((prev) =>
@@ -139,6 +158,12 @@ export function usePendingSessionUploads(
     [startUpload],
   );
 
+  /** Adds items uploaded elsewhere for this same chat (only finished ones are kept). */
+  const adoptItems = useCallback((adopted: PendingUploadItem[]) => {
+    const ready = adopted.filter((it) => it.status === "done" && it.attachment);
+    if (ready.length) setItems((prev) => [...prev, ...ready]);
+  }, []);
+
   const clearAll = useCallback(() => {
     abortAll();
     setItems([]);
@@ -157,6 +182,7 @@ export function usePendingSessionUploads(
     queueFiles,
     removeItem,
     retryItem,
+    adoptItems,
     clearAll,
     isUploading,
     hasUploadErrors,

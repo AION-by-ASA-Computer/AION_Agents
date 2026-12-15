@@ -48,4 +48,6 @@ CONTRACT_ROUTES: tuple[ContractRoute, ...] = (
         "GET", "/v1/conversations/{conversation_id}/steps", Scope.CONVERSATIONS_READ
     ),
     ContractRoute("GET", "/profiles", Scope.CHAT),
+    # Same response as /profiles, under the user-facing name.
+    ContractRoute("GET", "/agents", Scope.CHAT),
 )

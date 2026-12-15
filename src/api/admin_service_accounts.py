@@ -4,7 +4,10 @@ Service accounts are non-human ``users`` rows (``account_type='service'``)
 used by integrations to call AION with API keys. Only admins manage them and
 their keys: the service account itself can never log in or create keys. The
 router is included by ``src/api/admin.py`` under the ``/admin`` router, so every
-route inherits ``require_admin_role`` (API keys are always refused there).
+route inherits ``require_admin_role``. Service accounts have no groups and no
+personal rules: they may do everything in chat-ui / the public API and
+nothing in the admin panel, so no key ever reaches ``/admin/*``
+(``src/access/principal.py``, migration z4w5c6u054).
 
 Data helpers live in ``src/data/service_accounts.py``; key views and policy
 checks are shared with ``/v1/me/api-keys`` via ``src/api/auth/api_key_view.py``.
@@ -30,13 +33,13 @@ from src.api.auth.api_key_view import (
     serialize_key,
     validated_scopes,
 )
-from src.api.auth.scopes import Scope
+from src.api.auth.scopes import ALLOWED_SERVICE_SCOPES, Scope
 from src.api.auth_login import ChatAuthIdentity, require_admin_role
 from src.data import api_keys as api_keys_db
 from src.data import service_accounts as svc
 from src.data.audit import record_admin_action
 from src.data.engine import get_async_session_maker
-from src.data.models import ApiKey, User, UserProfileAccess
+from src.data.models import ApiKey, User
 
 logger = logging.getLogger("aion.api.admin_service_accounts")
 
@@ -48,9 +51,14 @@ def _tenant_id() -> str:
 
 
 class ServiceAccountCreate(BaseModel):
-    """Body of ``POST /admin/service-accounts``; the identifier becomes ``svc-<slug>``."""
+    """Body of ``POST /admin/service-accounts``.
 
-    slug: str = Field(..., min_length=1, max_length=70)
+    ``slug`` is optional: the admin-ui never sends it and the backend derives
+    the identifier ``svc-<slug>`` from ``display_name``. API clients may still
+    pin it (then a clash is ``409 user_exists``).
+    """
+
+    slug: Optional[str] = Field(None, min_length=1, max_length=70)
     display_name: Optional[str] = Field(None, max_length=256)
     description: Optional[str] = Field(None, max_length=1000)
     # Off by default: automation traffic should not fill long-term memory.
@@ -83,7 +91,6 @@ def _serialize_account(
     *,
     active_keys: int,
     last_used_at: Optional[datetime],
-    profiles: List[str],
 ) -> Dict[str, Any]:
     """Admin view of a service account (no credentials of any kind)."""
     meta = svc.service_meta(u)
@@ -101,32 +108,18 @@ def _serialize_account(
         "last_used_at": iso(last_used_at),
         "created_at": iso(u.created_at),
         "created_by": meta["created_by"],
-        "profiles": profiles,
     }
 
 
 async def _account_view(session, u: User) -> Dict[str, Any]:
-    """Serialize one account loading its key stats and allowed profiles."""
+    """Serialize one account loading its key stats."""
     active = await api_keys_db.count_active(session, u.id)
     last_used = (
         await session.execute(
             select(func.max(ApiKey.last_used_at)).where(ApiKey.user_id == u.id)
         )
     ).scalar()
-    profiles = list(
-        (
-            await session.execute(
-                select(UserProfileAccess.profile_slug).where(
-                    UserProfileAccess.user_id == u.id
-                )
-            )
-        )
-        .scalars()
-        .all()
-    )
-    return _serialize_account(
-        u, active_keys=active, last_used_at=last_used, profiles=profiles
-    )
+    return _serialize_account(u, active_keys=active, last_used_at=last_used)
 
 
 async def _load_or_404(session, account_id: str) -> User:
@@ -139,14 +132,13 @@ async def _load_or_404(session, account_id: str) -> User:
 
 @router.get("")
 async def list_service_accounts() -> Dict[str, Any]:
-    """List service accounts with active-key count, last key use and profiles."""
+    """List service accounts with active-key count and last key use."""
     tenant = _tenant_id()
     async with get_async_session_maker()() as session:
         rows = await svc.list_service_accounts(session, tenant)
         ids = [u.id for u in rows]
         active = await api_keys_db.count_active_by_user(session)
         last_used: Dict[str, Any] = {}
-        profiles: Dict[str, List[str]] = {}
         if ids:
             # One grouped query each instead of N per-account queries.
             for uid, ts in (
@@ -157,21 +149,12 @@ async def list_service_accounts() -> Dict[str, Any]:
                 )
             ).all():
                 last_used[uid] = ts
-            for uid, slug in (
-                await session.execute(
-                    select(
-                        UserProfileAccess.user_id, UserProfileAccess.profile_slug
-                    ).where(UserProfileAccess.user_id.in_(ids))
-                )
-            ).all():
-                profiles.setdefault(uid, []).append(slug)
     return {
         "items": [
             _serialize_account(
                 u,
                 active_keys=active.get(u.id, 0),
                 last_used_at=last_used.get(u.id),
-                profiles=profiles.get(u.id, []),
             )
             for u in rows
         ]
@@ -286,7 +269,7 @@ async def delete_service_account(
     account_id: str,
     auth: ChatAuthIdentity = Depends(require_admin_role),
 ) -> Dict[str, Any]:
-    """Delete the account and its keys and profile access.
+    """Delete the account with its keys.
 
     Reuses ``DELETE /admin/users/{id}`` (same explicit cascade, since SQLite DBs
     patched in place have no FK cascades). Conversations stay, like for people.
@@ -297,7 +280,8 @@ async def delete_service_account(
     async with get_async_session_maker()() as session:
         u = await _load_or_404(session, account_id)
         identifier = u.identifier
-    await delete_user(account_id)
+    # Same caller: the anti-escalation checks of delete_user see who acts.
+    await delete_user(account_id, auth=auth)
     svc.invalidate_ltm_cache(identifier)
     await record_admin_action(
         tenant_id=tenant,
@@ -318,7 +302,8 @@ async def list_service_account_keys(account_id: str) -> Dict[str, Any]:
         u = await _load_or_404(session, account_id)
         rows = await api_keys_db.list_user_keys(session, u.id)
         active = await api_keys_db.count_active(session, u.id)
-        policy = key_policy(u, active)
+        # Service accounts may always hold keys (unrestricted in chat).
+        policy = key_policy(u, active, ALLOWED_SERVICE_SCOPES, enabled=True)
     return {"policy": policy, "keys": [serialize_key(r, now) for r in rows]}
 
 
@@ -335,11 +320,13 @@ async def create_service_account_key(
     account is disabled (the key just won't authenticate until re-enabled).
     """
     tenant = _tenant_id()
-    scopes = validated_scopes(body.scopes)
+    scopes = validated_scopes(body.scopes, ALLOWED_SERVICE_SCOPES)
     async with get_async_session_maker()() as session:
         u = await _load_or_404(session, account_id)
         active = await api_keys_db.count_active(session, u.id)
-        check_new_key_allowed(u, expires_in_days=body.expires_in_days, active=active)
+        check_new_key_allowed(
+            u, enabled=True, expires_in_days=body.expires_in_days, active=active
+        )
         row, full_key = await api_keys_db.create_user_key(
             session,
             u,

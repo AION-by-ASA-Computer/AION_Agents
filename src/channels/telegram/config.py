@@ -85,12 +85,13 @@ class TelegramSettings(BaseModel):
     # Periodic assistant check (name/username, error recovery, bots deleted from
     # @BotFather), in minutes. 0 = disabled.
     reconcile_interval_min: int = Field(30, ge=0)
-    # Channel policy (strict allowlist): comma-separated slugs that may be used from
-    # Telegram. Anything else is hidden from /newbot, /mybots, /profile, /project and
-    # rejected; an empty list allows nothing, so profiles and projects created later
-    # must be enabled explicitly by the admin. "No project" is always possible.
+    # Channel policy (strict allowlist): comma-separated profile slugs that may be
+    # used from Telegram. Anything else is hidden from /newbot, /mybots, /profile
+    # and rejected; an empty list allows nothing, so profiles created later must be
+    # enabled explicitly by the admin. Projects are not available on Telegram: a
+    # legacy ``allowed_projects`` key still in the stored JSON is dropped by
+    # ``extra="ignore"`` above.
     allowed_profiles: str = ""
-    allowed_projects: str = ""
 
     @staticmethod
     def _slugs(raw: str) -> frozenset:
@@ -99,10 +100,6 @@ class TelegramSettings(BaseModel):
     @property
     def allowed_profile_set(self) -> frozenset:
         return self._slugs(self.allowed_profiles)
-
-    @property
-    def allowed_project_set(self) -> frozenset:
-        return self._slugs(self.allowed_projects)
 
     @field_validator("delivery_mode", mode="before")
     @classmethod
@@ -133,7 +130,7 @@ class TelegramSettings(BaseModel):
 
         return parse_thinking_level(v)
 
-    @field_validator("default_profile", "allowed_profiles", "allowed_projects")
+    @field_validator("default_profile", "allowed_profiles")
     @classmethod
     def _strip(cls, v: str) -> str:
         return v.strip()

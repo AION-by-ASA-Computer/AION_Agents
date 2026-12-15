@@ -392,6 +392,11 @@ async def check_pii_capabilities(
     ``aion_privacy_filter_exclude_tags``).
     """
     unsupported: Dict[str, Any] = {"support_pii": False, "pii_tags": []}
+    from src.runtime.profile_llm import DEFAULT_PROVIDER_SENTINEL
+
+    # chat-ui's explicit "default model" choice: probe the system default.
+    if llm_provider_name == DEFAULT_PROVIDER_SENTINEL:
+        llm_provider_name = None
     from src.runtime.llm_adapter import (
         resolve_llm_credentials,
         format_litellm_model_string,

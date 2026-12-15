@@ -15,10 +15,12 @@ import { Select } from "@/components/ui/Select";
 import { SearchField } from "@/components/ui/SearchField";
 import { ghostBtn, inputCls, outlineBtn, solidBtn } from "@/components/ui/classes";
 import { fullWhen, shortWhen, toMs } from "@/lib/datetime";
+import { useCanWrite } from "@/lib/auth/admin-access";
 
 const k = "admin_schedules";
 const ALL = "__all";
-const GRID = "md:grid-cols-[minmax(0,2fr)_minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,1.1fr)_7.5rem_10.5rem]";
+// Columns: job, user, project (projects phase 5), profile, next run, last run, actions.
+const GRID = "md:grid-cols-[minmax(0,2fr)_minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.1fr)_7.5rem_10.5rem]";
 
 type CronJob = {
   job_id: string;
@@ -33,7 +35,11 @@ type CronJob = {
   enabled: boolean;
   next_run_at?: string | null;
   last_run?: { status?: string; started_at?: string } | null;
-  sql_query_project?: string | null;
+  /** Project workspace the job runs in; null = personal job (projects phase 5). */
+  project_slug?: string | null;
+  project_name?: string | null;
+  /** Why the system paused the job (e.g. `project_access_lost`). */
+  pause_reason?: string | null;
   /** User-created job: the prompt is private and not returned to admins. */
   prompt_hidden?: boolean;
 };
@@ -221,6 +227,9 @@ function RunsDialog({ job, runs, loading, now, t, onClose }: { job: CronJob; run
 
 export default function SchedulesPage() {
   const t = useT();
+  // Read-only admins (without the "schedules" permission) see jobs and their run history; the
+  // enable switches are shown locked and run / edit / delete actions are hidden.
+  const canWrite = useCanWrite("schedules");
   const [jobs, setJobs] = useState<CronJob[]>([]);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
   const [now, setNow] = useState(() => Date.now());
@@ -231,11 +240,10 @@ export default function SchedulesPage() {
   const [userFilter, setUserFilter] = useState(ALL);
 
   const [profiles, setProfiles] = useState<Record<string, string>>({});
-  const [sqlProjects, setSqlProjects] = useState<Option[]>([]);
 
   const [editing, setEditing] = useState<CronJob | null>(null);
   const [saving, setSaving] = useState(false);
-  const [form, setForm] = useState({ name: "", cron: "", prompt: "", profile: "", tz: "", sessionMode: "fixed", enabled: true, sql: "" });
+  const [form, setForm] = useState({ name: "", cron: "", prompt: "", profile: "", tz: "", sessionMode: "fixed", enabled: true });
   const patch = (p: Partial<typeof form>) => setForm((f) => ({ ...f, ...p }));
 
   const [runsJob, setRunsJob] = useState<CronJob | null>(null);
@@ -254,15 +262,6 @@ export default function SchedulesPage() {
   const fail = useCallback((e: unknown, fallback: string) => setToast({ message: e instanceof Error && e.message ? e.message : fallback, variant: "error" }), []);
 
   const fetchSetup = useCallback(async () => {
-    try {
-      const res = await apiFetch(`${apiBase()}/admin/query-memory/projects`);
-      if (res.ok) {
-        const data = await res.json();
-        setSqlProjects((data.projects || []).map((p: { slug: string; display_name: string }) => ({ value: p.slug, label: `${p.display_name} (${p.slug})` })));
-      }
-    } catch {
-      // optional: the SQL project picker just stays empty
-    }
     try {
       const res = await apiFetch(`${apiBase()}/admin/profiles`);
       if (res.ok) {
@@ -356,7 +355,7 @@ export default function SchedulesPage() {
 
   const openEdit = (j: CronJob) => {
     setEditing(j);
-    setForm({ name: j.name, cron: j.cron_expression, prompt: j.prompt, profile: j.profile_slug, tz: j.timezone, sessionMode: j.session_mode, enabled: j.enabled, sql: j.sql_query_project ?? "" });
+    setForm({ name: j.name, cron: j.cron_expression, prompt: j.prompt, profile: j.profile_slug, tz: j.timezone, sessionMode: j.session_mode, enabled: j.enabled });
   };
 
   const save = async () => {
@@ -374,7 +373,6 @@ export default function SchedulesPage() {
           timezone: form.tz.trim(),
           session_mode: form.sessionMode,
           enabled: form.enabled,
-          sql_query_project: form.sql || null,
         }),
       });
       if (!res.ok) {
@@ -517,7 +515,7 @@ export default function SchedulesPage() {
           </div>
           <div className="flex items-center gap-3">
             {updatingGlobal && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-hidden />}
-            <Switch checked={schedulerOn} disabled={updatingGlobal || restarting} onChange={(v) => setPendingGlobal(v)} label={t(`${k}.scheduler.title`)} />
+            <Switch checked={schedulerOn} disabled={!canWrite || updatingGlobal || restarting} onChange={(v) => setPendingGlobal(v)} label={t(`${k}.scheduler.title`)} />
           </div>
         </section>
       )}
@@ -586,6 +584,7 @@ export default function SchedulesPage() {
               <div className={cn("hidden items-center gap-4 border-b border-border/60 px-5 py-2.5 text-xs font-medium text-muted-foreground md:grid", GRID)}>
                 <span>{t(`${k}.list.col_job`)}</span>
                 <span>{t(`${k}.list.col_user`)}</span>
+                <span>{t(`${k}.list.col_project`)}</span>
                 <span>{t(`${k}.list.col_profile`)}</span>
                 <span>{t(`${k}.list.col_next`)}</span>
                 <span>{t(`${k}.list.col_last`)}</span>
@@ -613,6 +612,13 @@ export default function SchedulesPage() {
                       <div className="min-w-0 truncate text-sm text-muted-foreground md:text-foreground" title={j.user_id}>
                         {j.user_id}
                       </div>
+                      {/* Project of the job, or "Personale" for jobs outside projects. */}
+                      <div
+                        className="min-w-0 truncate text-sm text-muted-foreground"
+                        title={j.pause_reason ? t(`${k}.list.auto_paused`) : (j.project_slug ?? undefined)}
+                      >
+                        {j.project_slug ? (j.project_name || j.project_slug) : t(`${k}.list.personal`)}
+                      </div>
                       <div className="min-w-0 truncate text-sm text-muted-foreground">{profileName(j.profile_slug) || "—"}</div>
 
                       <div className="text-sm tabular-nums text-muted-foreground" title={j.next_run_at ? fullWhen(toMs(j.next_run_at)) : undefined}>
@@ -629,20 +635,27 @@ export default function SchedulesPage() {
                       </div>
 
                       <div className="flex items-center justify-start gap-0.5 md:justify-end">
-                        <Switch checked={j.enabled} onChange={(v) => setEnabled(j, v)} label={t(`${k}.actions.${j.enabled ? "disable" : "enable"}`, { name: j.name })} />
+                        {/* Locked (not hidden) when read-only: the switch still shows whether the job is active. */}
+                        <Switch checked={j.enabled} disabled={!canWrite} onChange={(v) => setEnabled(j, v)} label={t(`${k}.actions.${j.enabled ? "disable" : "enable"}`, { name: j.name })} />
                         <span className="ml-1 flex items-center">
-                          <button type="button" className={iconBtn} title={t(`${k}.actions.run`)} aria-label={t(`${k}.actions.run`)} disabled={busyId === j.job_id} onClick={() => runNow(j)}>
-                            {busyId === j.job_id ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Play className="h-4 w-4" aria-hidden />}
-                          </button>
+                          {canWrite && (
+                            <button type="button" className={iconBtn} title={t(`${k}.actions.run`)} aria-label={t(`${k}.actions.run`)} disabled={busyId === j.job_id} onClick={() => runNow(j)}>
+                              {busyId === j.job_id ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Play className="h-4 w-4" aria-hidden />}
+                            </button>
+                          )}
                           <button type="button" className={iconBtn} title={t(`${k}.actions.history`)} aria-label={t(`${k}.actions.history`)} onClick={() => openRuns(j)}>
                             <History className="h-4 w-4" aria-hidden />
                           </button>
-                          <button type="button" className={iconBtn} title={t(`${k}.actions.edit`)} aria-label={t(`${k}.actions.edit`)} onClick={() => openEdit(j)}>
-                            <Pencil className="h-4 w-4" aria-hidden />
-                          </button>
-                          <button type="button" className={cn(iconBtn, "hover:text-destructive")} title={t(`${k}.actions.delete`)} aria-label={t(`${k}.actions.delete`)} onClick={() => setDeleting(j)}>
-                            <Trash2 className="h-4 w-4" aria-hidden />
-                          </button>
+                          {canWrite && (
+                            <>
+                              <button type="button" className={iconBtn} title={t(`${k}.actions.edit`)} aria-label={t(`${k}.actions.edit`)} onClick={() => openEdit(j)}>
+                                <Pencil className="h-4 w-4" aria-hidden />
+                              </button>
+                              <button type="button" className={cn(iconBtn, "hover:text-destructive")} title={t(`${k}.actions.delete`)} aria-label={t(`${k}.actions.delete`)} onClick={() => setDeleting(j)}>
+                                <Trash2 className="h-4 w-4" aria-hidden />
+                              </button>
+                            </>
+                          )}
                         </span>
                       </div>
                     </li>
@@ -654,7 +667,7 @@ export default function SchedulesPage() {
         </>
       )}
 
-      {editing && (
+      {canWrite && editing && (
         <Dialog title={t(`${k}.edit.title`)} closeLabel={t(`${k}.edit.cancel`)} onClose={() => !saving && setEditing(null)} className="max-w-2xl">
           <form
             className="flex flex-col gap-4"
@@ -703,12 +716,6 @@ export default function SchedulesPage() {
               </div>
             </div>
 
-            <div className="flex flex-col gap-1.5">
-              <span className="text-sm font-medium">{t(`${k}.edit.sql_project`)}</span>
-              <Select value={form.sql} onChange={(v) => patch({ sql: v })} options={[{ value: "", label: t(`${k}.edit.sql_none`) }, ...sqlProjects]} aria-label={t(`${k}.edit.sql_project`)} />
-              {sqlProjects.length === 0 && <span className="text-xs text-muted-foreground">{t(`${k}.edit.sql_empty`)}</span>}
-            </div>
-
             <div className="flex items-center justify-between gap-4 rounded-2xl border border-border/70 px-4 py-3">
               <div>
                 <p className="text-sm font-medium">{t(`${k}.edit.enabled`)}</p>
@@ -732,9 +739,9 @@ export default function SchedulesPage() {
 
       {runsJob && <RunsDialog job={runsJob} runs={runs} loading={runsLoading} now={now} t={t} onClose={() => setRunsJob(null)} />}
 
-      {deleting && <DeleteDialog name={deleting.name} busy={deleteBusy} ns={`${k}.delete`} t={t} onConfirm={confirmDelete} onClose={() => !deleteBusy && setDeleting(null)} />}
+      {canWrite && deleting && <DeleteDialog name={deleting.name} busy={deleteBusy} ns={`${k}.delete`} t={t} onConfirm={confirmDelete} onClose={() => !deleteBusy && setDeleting(null)} />}
 
-      {pendingGlobal !== null && (
+      {canWrite && pendingGlobal !== null && (
         <Dialog title={t(`${k}.restart.title`)} closeLabel={t(`${k}.restart.cancel`)} onClose={() => setPendingGlobal(null)}>
           <div className="flex flex-col gap-5">
             <p className="text-sm text-muted-foreground">{t(`${k}.restart.body_${pendingGlobal ? "on" : "off"}`)}</p>

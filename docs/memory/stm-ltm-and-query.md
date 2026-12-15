@@ -1,15 +1,15 @@
 ---
 sidebar_position: 1
-title: STM, LTM and QueryMemory (PromQL Cache) - Conceptual Model
-description: Why three separate memory systems, data flows, and architectural trade-offs.
+title: Memory systems overview
+description: The three kinds of memory in AION (STM, LTM, QueryMemory), what each is for and how they work together.
 ---
 
 # Memory: STM, LTM and QueryMemory
 
-This document explains **why** the system has three separate memory systems and how they interact with each other.
+An AI agent needs to remember different things for different amounts of time: the last few messages of the current chat, durable facts about the user or a project, and proven queries it can reuse. AION keeps these in three separate systems: **STM** (short-term memory, the recent conversation), **LTM** (long-term memory, facts kept across conversations) and **QueryMemory** (a cache of validated PromQL and SQL queries). This page explains **why** they are separate, what each one stores and how they interact during a turn. Read it first if you are new to the memory subsystem; the pages linked below go into the details.
 
 :::info Mnemos (LTM v2)
-Standard profiles use **Mnemos** — an in-process LTM backend on `data/aion.db` with hybrid FTS + embedding recall, bi-temporal notes, and a nightly dream cycle. See [Mnemos Long-Term Memory](./mnemos.md) and the [architectural hardening report](./mnemos-hardening.md). MemPalace MCP remains for ERP navigation wings on metadata profiles.
+Standard profiles use **Mnemos** — an in-process LTM backend on `data/aion.db` with hybrid FTS (full-text search) + embedding recall, bi-temporal notes, and a nightly dream cycle. See [Mnemos Long-Term Memory](./mnemos.md) and the [architectural hardening report](./mnemos-hardening.md). The former external MemPalace MCP (Model Context Protocol) server has been removed; database navigation knowledge is now stored as Mnemos project notes.
 :::
 
 ## Why three separate memory systems?
@@ -19,7 +19,7 @@ The system implements **three memory levels** with distinct responsibilities:
 ```mermaid
 flowchart LR
     subgraph Memory Systems
-        STM[STM\nSQLite] --> LTM[LTM\nMnemos + MemPalace nav]
+        STM[STM\nSQLite] --> LTM[LTM\nMnemos]
         STM --> QM[QueryMemory\nPromQL Cache\nSQLite Embeddings]
     end
 
@@ -29,7 +29,7 @@ flowchart LR
     QM -->|PromQL Agent only| Pipeline
 ```
 
-### STM (Short-Term Memory) - Short-term memory
+### STM (short-term memory)
 
 **File:** `src/api/history.py` (and `src/data/history_bridge.py` for unified DB)  
 **Database:** `data/aion.db` (SQLite, default with `AION_UNIFIED_DB=1` via `messages` and `messages_fts` tables) or `data/chat_memory.db` (legacy / fallback if `AION_UNIFIED_DB=0`)
@@ -57,20 +57,19 @@ When the environment variable `AION_UNIFIED_DB=1` (active by default), the histo
 This "Bridge" component is instantiated by the global manager `ChatHistoryManager` (`src/api/history.py`) and is actively used by:
 - **`src/agent_pipeline.py`**: at the beginning of the turn to read the historical session messages (`get_window`) and during/at the end of the turn to record user/assistant messages (`add_message`/`upsert_message_content`) and individual steps executed by tools (`add_step`).
 - **`src/memory/stm_consolidator.py`**: to periodically retrieve messages not yet promoted to LTM (`fetch_unpromoted_rows`) and mark them as promoted (`mark_promoted`) after semantic extraction.
-- **MCP Server `memory` (`session_search`)**: to query the FTS5 index managed by the bridge and perform quick searches in the conversation history (`fts_search_blocking`).
+- **MCP server `query_memory` (`session_search`)**: to query the FTS5 index managed by the bridge and perform quick searches in the conversation history (`fts_search_blocking`).
 
-### LTM (Long-Term Memory) - Long-term memory
+### LTM (long-term memory)
 
 **File:** `src/memory/ltm_orchestrator.py`  
-**Backend:** MCP server `mempalace` (external)  
+**Backend:** Mnemos, in-process (`src/memory/mnemos/`), see [Mnemos Long-Term Memory](./mnemos.md)  
 **Extraction:** `src/memory/llm_extract.py`  
 **Consolidation:** `src/memory/stm_consolidator.py` and `src/memory/context_compressor.py`
 
-**First boot / Docker:** Chroma downloads the default ONNX model (~80MB) at the first semantic query.
-The backend performs a background warmup (`AION_MEMPALACE_WARMUP=1`, cache in
-`data/chroma_embedding_cache/`) and sends SSE keepalives during long tools
-(`AION_SSE_KEEPALIVE_SEC`). See also `scripts/warmup_chroma_embeddings.py` and
-`docker/Dockerfile.backend`.
+**SSE keepalives:** the backend sends SSE (Server-Sent Events) keepalives during long tools
+(`AION_SSE_KEEPALIVE_SEC`). The former Chroma/MemPalace embedding warmup
+(`AION_MEMPALACE_WARMUP`, `scripts/warmup_chroma_embeddings.py`) no longer applies:
+Mnemos embeddings are described in [Mnemos Long-Term Memory](./mnemos.md).
 
 **Responsibilities:**
 - Store semantic information extracted from turns
@@ -85,7 +84,7 @@ The backend performs a background warmup (`AION_MEMPALACE_WARMUP=1`, cache in
 
 **Trade-off:** LTM sacrifices speed to achieve semantic persistence. LTM retrieval is slower because:
 1. It requires LLM extraction (can take seconds)
-2. JSON parsing from mempalace
+2. JSON parsing of the extraction output
 3. It is not necessary for every turn, only for relevant context
 
 ### QueryMemory — PromQL Cache
@@ -111,7 +110,7 @@ The backend performs a background warmup (`AION_MEMPALACE_WARMUP=1`, cache in
 **Trade-off:** QueryMemory sacrifices generality for domain-specific precision. Optimized
 exclusively for the Prometheus/PromQL domain. Average latency of 100–300ms for embedding calculation.
 
-**Exposed MCP tools (`memory` server):**
+**Exposed MCP tools (`query_memory` server):**
 | Tool | Scope |
 |------|-------|
 | `search_known_query` | Search for similar PromQL queries before generating a new one |
@@ -124,34 +123,59 @@ exclusively for the Prometheus/PromQL domain. Average latency of 100–300ms for
 ### QueryMemory SQL — Postgres SELECT Cache
 
 **Package:** `src/memory/sql_query_memory/`  
-**Database:** `sql_query_projects`, `cached_sql_queries`, `tenant_query_memory_settings` tables in `data/aion.db`  
+**Database:** `cached_sql_queries` and `tenant_query_memory_settings` tables in `data/aion.db`  
 **Separation:** **no modification** to the PromQL table `cached_queries` nor to the tools `search_known_query` / `save_successful_query`.
 
 **Responsibilities:**
-- Store validated **NL question → SQL SELECT** pairs, organized by **drawer** (`project` slug: `default`, `vendite`, …)
+- Store validated **NL question → SQL SELECT** pairs. Saved queries are **personal**: they belong to the user who saved them and to the database they ran on, and are used the same way in classic and project chats
 - Hybrid search: normalized request, NL/SQL embedding, SQL fingerprint, keyword fallback
-- Tenant scope: **shared** vs **per user** (admin settings + override per drawer)
+- Filter search and list to the databases the active profile reaches; dedup per (owner, database, fingerprint)
+
+**Owner and database of a query.** Each row of `cached_sql_queries` stores the owner (`user_scope_key` = sanitized chat identifier, `owner_user_id` = `users.id`) and a `database_key` of the form `<mcp server>:<host[:port]>/<database>`. The SQL text does not say where it ran, so the key is derived from the environment the SQL MCP server is started with **for that user** (registry env + personal credentials): a database URL, or `*_HOST` / `*_SERVER` plus `*_DATABASE` / `*_DB`. It never contains user names or passwords. `NULL` means "unknown database" (rows saved before this change): such rows are visible with every profile until saved again. Search and list keep only the keys returned by `profile_database_keys` for the active profile's MCP servers, plus the `NULL` ones. Code: `src/memory/sql_query_memory/database_key.py`, `service.py`; unique constraint `uq_cached_sql_owner_db_fp` (tenant, `user_scope_key`, `database_key`, `sql_fingerprint`).
+
+**Why user + database and not project:** the database a query ran on is what decides whether it can be reused. With this key the same profile connected to two different databases (for example, two users with different personal credentials) keeps the queries apart, while two profiles that reach the same database see the same (personal) queries. In a project chat the agent searches the personal queries of the person asking; lessons useful to every member (JOIN paths, conventions, pitfalls) become Mnemos project notes instead.
+
+**Migration `t8q9w0o048_personal_sql_queries`:** the old shared queries of a memory project (`user_scope_key = __shared__`) were copied to every member and the owner of that project (skipping duplicates by fingerprint), then deleted; every row lost its `project_id` (now nullable); `database_key` stays NULL on old rows. There is no project or drawer selection any more, in chat-ui, cron jobs or the API.
 
 **Tools for SQL QueryMemory:**
-SQL QueryMemory management offers two integration channels depending on the agent profile: **Native in-process Tools** (recommended for lower latency) or **MCP Tools** provided by the `memory` server.
+SQL QueryMemory management offers two integration channels depending on the agent profile: **Native in-process Tools** (recommended for lower latency) or **MCP Tools** provided by the `query_memory` server.
 
 | MCP Tool | Native Tool | Type / Use |
 |----------|-------------|------------|
-| `search_known_sql` | `sql_memory_search` | Search for validated SQL queries in the active project before generating a new one |
-| `save_successful_sql` | `sql_memory_save` | Save a working SQL SELECT query in the active project |
+| `search_known_sql` | `sql_memory_search` | Search the user's validated SQL queries (databases of the active profile) before generating a new one |
+| `save_successful_sql` | `sql_memory_save` | Save a working SQL SELECT for the user, tagged with the database of the last successful SQL execution of the turn |
 | `mark_sql_query_successful`| - | Increment the success counter of an SQL query |
-| `list_saved_sql` | `sql_memory_list_saved` | List all saved SQL queries in the project drawer |
-| `list_sql_projects` | `sql_memory_list_projects` | Show information about the active drawer/project linked to the turn |
-| `update_sql_memory_entry` | `sql_memory_update` | Update request, SQL query, or verification status of an existing entry |
-| `delete_sql_memory_entry` | `sql_memory_delete` | Delete a saved SQL query from the project drawer |
+| `list_saved_sql` | `sql_memory_list_saved` | List the user's saved SQL queries |
+| `update_sql_memory_entry` | `sql_memory_update` | Update request, SQL query, or verification status of one of the user's entries |
+| `delete_sql_memory_entry` | `sql_memory_delete` | Delete one of the user's saved SQL queries |
+
+No tool takes a project argument. `sql_memory_list_projects` and the MCP `list_sql_projects` were removed.
 
 **Pipeline:** `pre_turn` (inject suggestions) and `post_tool` (optional auto-learn) hooks in `src/runtime/query_memory_hooks.py`.  
-**API:** `GET /v1/query-memory/*` (chat-ui), `GET/PATCH /admin/query-memory/*` (admin-ui).  
+**API:** `GET /v1/query-memory/queries?profile=&q=&verified_only=&limit=` returns the caller's own queries (`profile` filters by the databases of that profile); `PATCH` / `DELETE /v1/query-memory/queries/{id}` and `POST .../{id}/use` act only on the caller's own rows (`404` otherwise). Admin: `GET /admin/query-memory/queries?owner=&q=&limit=` lists the queries of every user with their owner (super-admin debug), and `POST .../{id}/verify` / `DELETE .../{id}` act on any row. The legacy `/v1/query-memory/projects*` routes stay until projects phase 6.  
 **Profiles:** `postgres_metadata_assistant`, `mysql_metadata_assistant` + skill `datasource_memory_protocol`.
 
 Variables: `AION_SQL_QM_*` in `.env.example`.
 
-### MemPalace ERP navigation — two layers, same project
+### Database navigation — two layers {#mempalace-erp-navigation--two-layers-same-project}
+
+For SQL metadata profiles (Postgres/MySQL), database knowledge lives in two independent layers:
+
+| Layer | Tools | Stores |
+|-------|-------|--------|
+| SQL QueryMemory | `sql_memory_search`, `sql_memory_save`, … | Validated SELECT templates, personal per user and database (`cached_sql_queries`) |
+| Mnemos LTM | `memory_recall`, `memory_note` | Navigation lessons: JOIN paths, entry points, pitfalls, conventions. In a project chat, lessons about the project's work go to `scope=project` (shared by the members); in a classic chat, and for facts about the person, `scope=user` |
+
+The project of a turn is the chat's workspace project (`conversations.project_id`), never a value chosen by the client; classic chats have no project memory. See [Mnemos: which memory a chat uses](./mnemos.md#which-memory-a-chat-uses).
+
+The agent protocol is defined in the `datasource_memory_protocol` skill: search QueryMemory first, recall Mnemos navigation notes, run and verify the SQL, then save the SELECT in QueryMemory and the lesson with `memory_note` (without duplicating the SQL text in Mnemos).
+
+<details>
+<summary>Legacy design: MemPalace navigation wings (removed)</summary>
+
+:::warning
+MemPalace and the files below (`db_navigation_mempalace_hooks.py`, `navigation_memory_service.py`, the `scripts/*mempalace*` helpers) have been removed from the code base. This text is kept only as historical reference for installations migrating from MemPalace; see `scripts/migration/migrate_mempalace_to_mnemos_env.py`.
+:::
 
 For SQL metadata profiles (Postgres/MySQL), **SQL QueryMemory** and **MemPalace** share the same **project slug** (UI drawer / `sql_query_project`):
 
@@ -159,16 +183,15 @@ For SQL metadata profiles (Postgres/MySQL), **SQL QueryMemory** and **MemPalace*
 |---------------------------|----------------|-----------|
 | `{slug}` from chat-ui / admin | `wing_proj_{slug}` | DB navigation for that project |
 
-The `PROJECT_SCOPE` text in the turn context comes from **`sql_query_projects.description`** (and `display_name`), not from hardcoded slugs in Python. Set the description when you create/rename a project in chat-ui or admin.
+The legacy SQL projects behind this section (`sql_query_project`, `display_name`, the shared `default` project) were removed in projects phase 6: saved SQL queries are personal, and projects are the shared workspaces of [Projects](../clients/projects.md).
 
 Stable business facts → **KG** + `wing_aion_system` / `wing_user_*`, not in `wing_proj_*` of other projects.
 
-**Migration:** if in the past everything ended up in `default` or legacy wing `alibr`, run  
-`python scripts/migrate_alibr_project_memory.py --dry-run` then without `--dry-run` (backend + MCP mempalace active).
+**Migration:** the old `scripts/migrate_alibr_project_memory.py` helper was removed with the legacy projects (phase 6).
 
 | Layer | Storage | Content |
 |-------|---------|-----------|
-| SQL QueryMemory | `cached_sql_queries` by `project_id` | Validated SELECT |
+| SQL QueryMemory | `cached_sql_queries` by owner and database | Validated SELECT |
 | MemPalace navigation | `wing_proj_{slug}` | JOINs, entry points, pitfalls |
 
 **Room** in the project wing: `entry_points`, `join_paths`, `pitfalls`, `heuristics`, `limitations`, `discoveries`.
@@ -205,6 +228,8 @@ flowchart LR
     PG --> MP
 ```
 
+</details>
+
 ---
 
 ## Cognitive routing — which system to use?
@@ -214,8 +239,8 @@ flowchart LR
 | Question / Request | Correct system | Tool |
 |---------------------|-----------------|------|
 | "What did we say yesterday?" | STM / FTS (session_search) | `session_search` |
-| "Remember my preference X?" / "remember it" (fact) | LTM post-turn + in-turn tool | `mempalace_kg_add` + `wing_user_*` (agent); `extract_and_persist` after the turn |
-| "How do I connect table A and B?" (Postgres) | MemPalace nav `wing_proj_{project}` | `mempalace_search` + wing |
+| "Remember my preference X?" / "remember it" (fact) | LTM post-turn + in-turn tool | `memory_note` (agent, `scope=user`); `extract_and_persist` after the turn |
+| "How do I connect table A and B?" (Postgres) | Mnemos notes (project notes in a project chat) | `memory_recall` |
 | "What is the SELECT for X?" (Postgres) | SQL QueryMemory | `sql_memory_search` |
 | "What is the PromQL query for X?" | QueryMemory (PromQL Cache) | `search_known_query` |
 | "Save this working PromQL query" | QueryMemory (PromQL Cache) | `save_successful_query` |
@@ -228,7 +253,7 @@ sequenceDiagram
     participant User as User
     participant API as FastAPI
     participant STM as STM (SQLite)
-    participant LTM as LTM (MemPalace)
+    participant LTM as LTM (Mnemos)
     participant QM as QueryMemory
     participant LLM as LLM
 
@@ -303,7 +328,7 @@ sequenceDiagram
 
 **Do NOT use QueryMemory when:**
 - You are looking for past conversations → use `session_search` (STM/FTS)
-- You are looking for user facts or preferences → use `mempalace_search` (LTM)
+- You are looking for user facts or preferences → use `memory_recall` (LTM)
 - You are looking for anything other than a Prometheus/PromQL query
 
 ---
@@ -361,12 +386,11 @@ A single SQLite database cannot satisfy all requirements:
 | `AION_CONTEXT_COMPRESS_ENABLED` | `1` | Enables automatic Claude-style context compression (compaction) if the token budget is exceeded | Requires a synchronous LLM call to compact the context before the turn |
 | `AION_LTM_RETRIEVAL` | `1` | Enables LTM retrieval | Disable = faster but less context |
 | `AION_LTM_SEARCH_LIMIT` | `5` | Number of LTM results | More results = more context but more tokens |
-| `AION_LTM_MIN_IMPORTANCE` | `2` | Minimum importance (1-5) to save an extracted drawer in LTM | Higher = saves only very important facts and avoids memory clutter |
+| `AION_LTM_MIN_IMPORTANCE` | `2` | Minimum importance (1-5) to save an extracted note in LTM | Higher = saves only very important facts and avoids memory clutter |
 | `AION_SQL_QM_ENABLED` | `1` | Master switch to enable SQL QueryMemory | Completely disables the SQL query cache system |
 | `AION_SQL_QM_AUTO_LEARN` | `0` | Auto-saving of successful PostgreSQL SELECTs in cache (post-tool hook) | Disabled by default to avoid cache pollution; explicit use of tools by the agent is recommended |
-| `AION_MEMPALACE_NAV_ENABLED` | `1` | Enables the database navigation layer of MemPalace | Disables retrieval/persistence of DB joins and entry points |
-| `AION_MEMPALACE_NAV_PRE_TURN_INJECT` | `0` | Pre-turn inject of MemPalace navigation suggestions | Disabled by default (0), the agent uses `mempalace_search` when necessary |
-| `AION_MEMPALACE_NAV_AUTO_LEARN` | `0` | Auto-saving of join logic and pitfalls in the MemPalace navigation drawer | Disabled by default to avoid pollution; preferably managed via the agent protocol |
+| `AION_SQL_QM_DEFAULT_PROJECT`, `AION_SQL_QM_CURRENT_PROJECT`, `AION_SQL_QM_PROJECT_SCOPE_ENFORCE` | — | **Removed, ignored** since projects phase 4: saved SQL queries are personal (per user and database) and the project of a turn comes only from the chat's workspace project | Delete them from `.env` |
+| `AION_MEMPALACE_NAV_*` | — | **Legacy, no longer read.** Former MemPalace navigation switches (`_ENABLED`, `_PRE_TURN_INJECT`, `_AUTO_LEARN`) | Removed with MemPalace; navigation lessons now go to Mnemos |
 
 ---
 
@@ -414,19 +438,20 @@ A single SQLite database cannot satisfy all requirements:
 | `src/query_memory.py` | QueryMemory PromQL operations |
 | `src/memory/sql_query_memory/` | QueryMemory SQL (Postgres) |
 | `src/runtime/sql_query_memory_tools.py` | Native in-process tools for SQL QueryMemory |
-| `mcp_servers/query_memory/server.py` | MCP server for PromQL and SQL QueryMemory |
+| `mcp_servers_std/query_memory/server.py` | MCP server for PromQL and SQL QueryMemory, plus `session_search` |
 | `src/runtime/query_memory_hooks.py` | Pre-turn and post-tool hooks for SQL QueryMemory |
-| `src/runtime/db_navigation_mempalace_hooks.py` | Pre-turn and post-tool hooks for MemPalace navigation |
-| `src/api/v1/query_memory.py` | User REST for drawers/SQL queries |
+| `src/memory/mnemos/` | Mnemos LTM backend (notes, recall, dream cycle) |
+| `src/runtime/mnemos_tools.py` | Native `memory_recall` / `memory_note` / `memory_forget` tools |
+| `src/api/v1/query_memory.py` | User REST for personal SQL queries (plus legacy project routes) |
+| `src/memory/sql_query_memory/database_key.py` | `database_key` of a SQL MCP server for a user; databases reachable by a profile |
 | `src/api/admin_query_memory.py` | Admin REST scope and settings |
 
 ## Related skills
 
-- `ltm_extraction.md` - Schema for LTM extraction
-- `session_search.md` - Tool for session search
+- `ltm_extraction.md` / `ltm_note_extraction.md` - Schema for LTM extraction
+- `memory_protocol.md` - Protocol for using Mnemos LTM
 - `sql_query_memory_protocol.md` - SQL QueryMemory protocol (Postgres)
-- `datasource_memory_protocol.md` - Extended protocol for SQL QueryMemory and MemPalace navigation
-- `mempalace_protocol.md` - Protocol for using LTM wings
+- `datasource_memory_protocol.md` - Two-layer protocol for SQL QueryMemory and Mnemos navigation notes
 
 ---
 

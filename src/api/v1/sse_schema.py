@@ -40,6 +40,18 @@ class SseToken(_Event):
     content: str
 
 
+class SseLlmStep(_Event):
+    """Start of agent step ``step`` (one LLM call of the agent loop, 1-based).
+
+    Reasoning, text and tool calls that follow belong to this step until the
+    next ``llm_step``. chat-ui shows it as a small "step N" label in the full
+    tools view; the persisted timeline stores it as ``llmStep`` on segments.
+    """
+
+    type: Literal["llm_step"]
+    step: int
+
+
 class SseReasoning(_Event):
     type: Literal["reasoning"]
     reasoning: str
@@ -150,8 +162,92 @@ class SseOrchestrationPlanPending(_Event):
     goal: Optional[str] = None
 
 
+# --- sub-agents (src/runtime/subagent_orchestrator.py) ---------------------
+# Progress of a ``delegate_to_agent`` call, relayed on the parent stream.
+# ``parent_tool_call_id`` is the ``id`` of the parent's tool_start event.
+
+
+class _SseSubagentBase(_Event):
+    parent_tool_call_id: Optional[str] = None
+    run_id: str
+    child_conversation_id: str
+    profile: str
+
+
+class SseSubagentStart(_SseSubagentBase):
+    """The child conversation exists and its turn is starting."""
+
+    type: Literal["subagent_start"]
+    profile_name: Optional[str] = None
+    task: Optional[str] = None
+
+
+class SseSubagentStep(_SseSubagentBase):
+    """A tool call of the sub-agent started or finished."""
+
+    type: Literal["subagent_step"]
+    step: Dict[str, Any] = Field(
+        description="{id, name, status: running|done|error}",
+    )
+
+
+class SseSubagentEnd(_SseSubagentBase):
+    """The sub-agent finished: done | error | cancelled | timeout."""
+
+    type: Literal["subagent_end"]
+    status: str
+    steps: Optional[int] = None
+    error: Optional[str] = None
+    result_preview: Optional[str] = None
+    files: Optional[List[str]] = None
+
+
+# --- MCP approvals (src/runtime/elicitation_wait_registry.py) ---------------
+# A remote MCP server (form elicitation) asks the user to approve a tool call.
+# The client answers with POST /v1/conversations/{id}/elicitations/{eid}.
+
+
+class SseMcpElicitationOption(BaseModel):
+    value: str
+    label: str
+
+
+class SseMcpElicitation(_Event):
+    """Approval card: show ``message`` (Markdown) and one button per option."""
+
+    type: Literal["mcp_elicitation"]
+    id: str
+    server: str
+    tool_name: str
+    title: Optional[str] = None
+    message: Optional[str] = None
+    field: str
+    options: List[SseMcpElicitationOption]
+    expires_at: Optional[float] = Field(None, description="Unix time of auto-cancel")
+
+
+class SseMcpElicitationResolved(_Event):
+    """The approval was answered, declined or expired."""
+
+    type: Literal["mcp_elicitation_resolved"]
+    id: str
+    status: Literal["answered", "declined", "expired"]
+    choice: Optional[str] = None
+    choice_label: Optional[str] = Field(None, description="Label of the chosen option")
+
+
 SseToolEventPayload = Annotated[
-    Union[SseToolStart, SseToolEnd, SseToolError, SseOrchestrationPlanPending],
+    Union[
+        SseToolStart,
+        SseToolEnd,
+        SseToolError,
+        SseOrchestrationPlanPending,
+        SseSubagentStart,
+        SseSubagentStep,
+        SseSubagentEnd,
+        SseMcpElicitation,
+        SseMcpElicitationResolved,
+    ],
     Field(discriminator="type"),
 ]
 
@@ -259,6 +355,7 @@ ChatStreamEvent = Annotated[
     Union[
         SseTurnStarted,
         SseToken,
+        SseLlmStep,
         SseReasoning,
         SseStreamEnd,
         SseTurnStatus,

@@ -97,7 +97,6 @@ export type TelegramBot = {
   mode: "personal" | "shared";
   profile_slug: string | null;
   profile_name: string | null;
-  project_slug: string | null;
   /** t.me link, only when the assistant is active. */
   url: string | null;
   created_at: string | null;

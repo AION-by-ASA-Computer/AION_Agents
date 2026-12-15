@@ -26,7 +26,9 @@ from __future__ import annotations
 import json
 import os
 import re
+import secrets
 import time
+import unicodedata
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
@@ -92,6 +94,25 @@ def identifier_for_slug(slug: str) -> str:
     return SERVICE_PREFIX + s
 
 
+def slug_from_name(display_name: Optional[str]) -> str:
+    """Derive a readable slug from the display name, or a random one.
+
+    The admin-ui no longer asks for the identifier: the backend generates it
+    so the audit log and the conversation owner still read like the account
+    ("Report notturno" -> ``report-notturno``). Accents are folded to ASCII
+    and anything outside :data:`SLUG_RE` becomes ``-``. A name with nothing
+    usable left (empty, only symbols, a single character) falls back to
+    ``sa-<8 hex>`` so creation never fails on the name.
+    """
+    folded = (
+        unicodedata.normalize("NFKD", display_name or "")
+        .encode("ascii", "ignore")
+        .decode()
+    )
+    s = re.sub(r"[^a-z0-9]+", "-", folded.lower()).strip("-")[:48].strip("-")
+    return s if SLUG_RE.match(s) else f"sa-{secrets.token_hex(4)}"
+
+
 def service_meta(user: User) -> Dict[str, Any]:
     """Return ``metadata["service"]`` with defaults (never raises on bad JSON)."""
     try:
@@ -124,7 +145,7 @@ def set_service_meta(user: User, **changes: Any) -> None:
 async def create_service_account(
     *,
     tenant_id: str,
-    slug: str,
+    slug: Optional[str],
     display_name: Optional[str],
     description: Optional[str],
     ltm_enabled: bool,
@@ -134,27 +155,46 @@ async def create_service_account(
 ) -> str:
     """Insert a service account and return its ``users.id``.
 
-    Reuses ``_insert_user`` for the (tenant, identifier) uniqueness check, so a
-    clash raises ``UserAlreadyExistsError``. Then marks the row as a service
-    account: API keys enabled (keys are created by admins only), exempt from
-    the SSO migration count, no password/email/roles.
+    ``slug`` given (extensions, API clients): the identifier is exactly
+    ``svc-<slug>`` and a clash raises ``UserAlreadyExistsError`` (uniqueness
+    checked by ``_insert_user``). ``slug=None`` (admin-ui): the slug is
+    generated from the display name by :func:`slug_from_name`, adding
+    ``-2``, ``-3``… on a clash and a random suffix as the last resort, so the
+    admin never deals with identifiers. Then marks the row as a service
+    account: exempt from the SSO migration count, no password/email/roles.
     """
-    identifier = identifier_for_slug(slug)
-    uid = await _insert_user(
-        tenant_id=tenant_id,
-        identifier=identifier,
-        password_hash=None,
-        display_name=(display_name or "").strip() or identifier,
-        email=None,
-        roles=[],
-        must_change_password=False,
-        session_maker=None,
-    )
+    if slug is not None:
+        candidates = [identifier_for_slug(slug)]
+    else:
+        base = slug_from_name(display_name)
+        candidates = [SERVICE_PREFIX + base] + [
+            f"{SERVICE_PREFIX}{base}-{n}" for n in range(2, 10)
+        ]
+        candidates.append(f"{SERVICE_PREFIX}{base}-{secrets.token_hex(3)}")
+    uid = None
+    for i, identifier in enumerate(candidates):
+        try:
+            uid = await _insert_user(
+                tenant_id=tenant_id,
+                identifier=identifier,
+                password_hash=None,
+                display_name=(display_name or "").strip() or identifier,
+                email=None,
+                roles=[],
+                must_change_password=False,
+                session_maker=None,
+            )
+            break
+        except UserAlreadyExistsError:
+            # Only the generated candidates are retried; an explicit slug
+            # (or the last candidate) surfaces the clash to the caller.
+            if i == len(candidates) - 1:
+                raise
+    assert uid is not None
     async with get_async_session_maker()() as session:
         u = await session.get(User, uid)
         assert u is not None  # just inserted
         u.account_type = ACCOUNT_TYPE_SERVICE
-        u.can_create_api_keys = True
         u.max_api_keys = max_api_keys
         u.api_key_max_ttl_days = min(api_key_max_ttl_days, MAX_KEY_TTL_DAYS)
         # Never "pending" in an SSO migration: it has nothing to link.
@@ -251,6 +291,7 @@ __all__ = [
     "create_service_account",
     "get_service_account",
     "identifier_for_slug",
+    "slug_from_name",
     "invalidate_ltm_cache",
     "is_reserved_identifier",
     "is_service",

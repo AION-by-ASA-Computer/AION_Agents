@@ -27,6 +27,27 @@ from src.api.admin import (
     uninstall_zero_endpoint,
 )
 from src.runtime.credential_store import get_credential
+from src.mcp_manager import mcp_manager
+
+
+@pytest.fixture(autouse=True)
+def _isolated_mcp_registry(tmp_path, monkeypatch):
+    """Point the local MCP registry at a temp file for every test of this module.
+
+    Why: install_zero_endpoint saves the overlay registry; without this the test
+    servers (e.g. ``googlecalendar``) ended up in config/mcp_registry.local.yaml
+    and showed in the admin MCP Hub after every test run.
+    """
+    monkeypatch.setattr(
+        mcp_manager, "local_registry_path", str(tmp_path / "mcp_registry.local.yaml")
+    )
+    mcp_manager.invalidate_registry_cache()
+    mcp_manager.load_registry(force=True)
+    yield
+    monkeypatch.undo()
+    # Drop the temp servers from memory: reload the real overlay.
+    mcp_manager.invalidate_registry_cache()
+    mcp_manager.load_registry(force=True)
 
 
 def test_parse_github_owner_repo():
@@ -135,65 +156,6 @@ def test_zero_install_and_uninstall_roundtrip(
             await get_credential("default", slug, "DATABASE_URL", tenant_id="default")
             is None
         )
-
-    asyncio.run(run_test())
-
-
-def test_zero_install_per_user_mode(monkeypatch: pytest.MonkeyPatch, tmp_path):
-    monkeypatch.setenv("AION_CREDENTIAL_ENCRYPTION_KEY", os.urandom(32).hex())
-    db_file = tmp_path / "zero_per_user_test.db"
-    url = f"sqlite+aiosqlite:///{db_file}"
-    monkeypatch.setenv("AION_DB_URL", url)
-
-    import src.data.engine as eng_mod
-    from src.data.engine import init_engine, get_async_session_maker
-    from src.data.bootstrap import ensure_bootstrap_schema
-    from src.data.models import McpServerConfig
-    from sqlalchemy import select
-    import asyncio
-
-    eng_mod._engine = None
-    eng_mod._session_factory = None
-    eng = init_engine(url)
-    asyncio.run(ensure_bootstrap_schema(eng))
-
-    slug = "test_agentql_per_user"
-    body = ZeroInstallRequest(
-        server_slug=slug,
-        display_name="AgentQL Personal",
-        description="AgentQL MCP server per user",
-        runner="npx",
-        package_url="agentql-mcp",
-        credential_mode="per_user",
-        envs={},
-        schema_fields=[
-            {
-                "key": "AGENTQL_API_KEY",
-                "label": "AgentQL API Key",
-                "required": True,
-                "is_secret": True,
-                "description": "Personal AgentQL key",
-            }
-        ],
-    )
-
-    async def run_test():
-        res = await install_zero_endpoint(body)
-        assert res["status"] == "success"
-        assert res["credential_mode"] == "per_user"
-
-        async with get_async_session_maker()() as session:
-            cfg = (
-                await session.execute(
-                    select(McpServerConfig).where(McpServerConfig.server_slug == slug)
-                )
-            ).scalar_one_or_none()
-            assert cfg is not None
-            assert cfg.credential_mode == "per_user"
-            assert cfg.requires_user_credentials is True
-            schema = json.loads(cfg.credential_schema_json)
-            assert len(schema) == 1
-            assert schema[0]["key"] == "AGENTQL_API_KEY"
 
     asyncio.run(run_test())
 

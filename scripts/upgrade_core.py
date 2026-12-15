@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -80,6 +81,37 @@ def _prune_junk_profile_files(*, dry_run: bool, report: Report) -> None:
             report.log_ok(f"Removed junk profile directory: {path.name}")
         except OSError as exc:
             report.log_warn(f"Could not remove directory {path.name}: {exc}")
+
+
+# Runtime MCP folders (synced from mcp_servers_std/) whose server was retired.
+# sync_mcp_servers.py only adds/updates folders, so stale copies are removed here.
+_RETIRED_MCP_SERVER_DIRS: tuple[str, ...] = (
+    # Replaced by the native delegate_to_agent tool (profile key ``subagents``).
+    "aion_subagents",
+)
+
+
+def _prune_retired_mcp_server_dirs(*, dry_run: bool, report: Report) -> None:
+    """Delete local ``mcp_servers/<slug>/`` copies of retired MCP servers.
+
+    The registry entries are removed by merge_mcp_registry_from_std.py and the
+    profile loader ignores the slugs, so this is housekeeping: it keeps a stale
+    server (which would import modules that no longer exist) off the disk.
+    """
+    import shutil
+
+    for name in _RETIRED_MCP_SERVER_DIRS:
+        path = ROOT / "mcp_servers" / name
+        if not path.is_dir():
+            continue
+        if dry_run:
+            report.log_warn(f"Would remove retired MCP server folder: mcp_servers/{name}")
+            continue
+        try:
+            shutil.rmtree(path)
+            report.log_ok(f"Removed retired MCP server folder: mcp_servers/{name}")
+        except OSError as exc:
+            report.log_warn(f"Could not remove mcp_servers/{name}: {exc}")
 
 
 def _ensure_skill_packages(
@@ -483,7 +515,6 @@ _CRON_ENV_DEFAULTS = {
 
 _SQL_QM_ENV_DEFAULTS: dict[str, str] = {
     "AION_SQL_QM_ENABLED": "1",
-    "AION_SQL_QM_DEFAULT_PROJECT": "default",
     "AION_SQL_QM_DEFAULT_SCOPE": "per_user",
     "AION_SQL_QM_SEARCH_THRESHOLD": "0.78",
     "AION_SQL_QM_DEDUP_THRESHOLD": "0.90",
@@ -519,7 +550,7 @@ _MCP_POOL_ENV_DEFAULTS: dict[str, str] = {
     "AION_MCP_USER_POOL": "1",
     "AION_MCP_SESSION_ENV_INJECT": "0",
     "AION_MCP_SESSION_SCOPED_SERVERS": (
-        "session_sandbox,promo_render,ocr,ocr_mcp,stt,skills_hub,aion_subagents"
+        "session_sandbox,promo_render,ocr,ocr_mcp,stt,skills_hub"
     ),
     "AION_MCP_STARTUP_WARM": "1",
     "AION_MCP_STARTUP_WARM_ASYNC": "0",
@@ -594,7 +625,7 @@ _AGENT_MODE_ENV_DEFAULTS = {
         "sandbox_write_workspace_file,sandbox_edit_workspace_file,"
         "sandbox_exec_allowlisted,sandbox_run_python_file,sandbox_run_node_file,"
         "sandbox_install_python_packages,sandbox_install_npm_packages,"
-        "mark_task_completed,complete_execution_plan,delegate_to_subagent,skill_view"
+        "mark_task_completed,complete_execution_plan,delegate_to_agent,skill_view"
     ),
     "AION_PLAN_MODE_MAX_RESEARCH_TOOLS": "2",
     "AION_PLAN_MODE_RESEARCH_TOOLS": (
@@ -1462,6 +1493,80 @@ def _confirm(question: str, yes: bool) -> bool:
     return ans in ("y", "yes")
 
 
+def _sandbox_engine(runtime: str) -> str | None:
+    """Container CLI that should hold the sandbox image.
+
+    The engine named by AION_CONTAINER_RUNTIME (a name or a full path such as
+    /usr/bin/podman) when it is installed here. Otherwise the other engine, if
+    present: e.g. a development PC with Docker Desktop that sets
+    AION_CONTAINER_RUNTIME=docker only in docker-compose.override.yml, while .env
+    keeps the podman default. None when neither CLI is on PATH.
+    """
+    if runtime and shutil.which(runtime):
+        return runtime
+    preferred = "docker" if "docker" in Path(runtime or "").stem.lower() else "podman"
+    for cli in (preferred, "podman" if preferred == "docker" else "docker"):
+        if shutil.which(cli):
+            return cli
+    return None
+
+
+def _upgrade_sandbox_image(
+    env_file: Path, *, docker_mode: bool, dry_run: bool, report: Report
+) -> None:
+    """Rebuild (or pull) the sandbox image used by the jails.
+
+    The jails (agent session sandbox, custom MCP servers) are not compose
+    services: the backend starts them on demand from AION_SANDBOX_CONTAINER_IMAGE,
+    and `docker compose build` skips that image (profile `sandbox-build`). Without
+    this step an upgrade keeps the old image, and features that need new content
+    in it (e.g. `aion-netjail` for custom MCP network allowlists) fail at start.
+
+    - local image (default `aion/sandbox:latest`): built from
+      docker/Dockerfile.sandbox with the engine of AION_CONTAINER_RUNTIME, so a
+      Podman host gets it in Podman's own store (no docker save/load needed);
+    - registry image (e.g. ghcr.io/...): pulled with that same engine.
+
+    Skipped when the sandbox does not run in containers (AION_SANDBOX_BACKEND,
+    default `container` in Docker mode, `subprocess` for a local install).
+    Never fatal: a failure is reported as a warning with the manual command.
+    """
+    env = {k: v for k, v, _ in _parse_env_simple(env_file)} if env_file.is_file() else {}
+    backend = (env.get("AION_SANDBOX_BACKEND") or ("container" if docker_mode else "subprocess")).strip().lower()
+    if backend != "container":
+        report.log_ok(f"Sandbox image: skipped (AION_SANDBOX_BACKEND={backend})")
+        return
+    image = (env.get("AION_SANDBOX_CONTAINER_IMAGE") or "").strip() or "aion/sandbox:latest"
+    runtime = (env.get("AION_CONTAINER_RUNTIME") or "").strip() or "podman"
+    engine = _sandbox_engine(runtime)
+    if engine is None:
+        report.log_warn(
+            f"Sandbox image: no container engine (docker/podman) on this host, image {image} not updated. "
+            f"Run on the engine host: {Path(runtime).stem} build -f docker/Dockerfile.sandbox -t {image} ."
+        )
+        return
+
+    # A first path segment with a dot or a port (ghcr.io/..., registry:5000/...) is a
+    # registry: pull the published image instead of building it.
+    first = image.split("/", 1)[0]
+    from_registry = "/" in image and ("." in first or ":" in first)
+    if from_registry:
+        cmd = [engine, "pull", image]
+        action = "pulled"
+    else:
+        cmd = [engine, "build", "-f", "docker/Dockerfile.sandbox", "-t", image]
+        py_ver = (env.get("PYTHON_VERSION") or "").strip()
+        if py_ver:
+            cmd += ["--build-arg", f"PYTHON_VERSION={py_ver}"]
+        cmd.append(".")
+        action = "built"
+    rc = _run(cmd, dry_run=dry_run, env=_docker_client_env(env_file if env_file.is_file() else None))
+    if rc != 0:
+        report.log_warn(f"Sandbox image {image} not updated ({' '.join(cmd)} failed)")
+        return
+    report.log_ok(f"Sandbox image {image} {action} with {Path(engine).stem}")
+
+
 def _docker_upgrade(args, report: Report) -> int:
     """Upgrade flow per deploy Docker Compose: rebuild + restart + healthcheck."""
     compose_file = ROOT / args.compose_file
@@ -1646,6 +1751,12 @@ def _docker_upgrade(args, report: Report) -> int:
         % docker_env.get("DOCKER_BUILDKIT", "1")
     )
 
+    # Jail image: not a compose service, so `compose build` above skips it.
+    if not args.skip_sandbox:
+        _upgrade_sandbox_image(env_file, docker_mode=True, dry_run=args.dry_run, report=report)
+    else:
+        report.log_warn("Sandbox image skipped by flag")
+
     # Restart con recreate (gestisce config drift)
     rc = _run(
         compose_cmd + ["up", "-d", "--remove-orphans"],
@@ -1719,6 +1830,11 @@ def main() -> int:
         "--skip-promo-playwright",
         action="store_true",
         help="Skip Playwright/Chromium install for promo_render MCP",
+    )
+    ap.add_argument(
+        "--skip-sandbox",
+        action="store_true",
+        help="Do not rebuild/pull the jail image (AION_SANDBOX_CONTAINER_IMAGE).",
     )
     ap.add_argument("--stale-lock-sec", type=int, default=7200)
     ap.add_argument(
@@ -1941,6 +2057,7 @@ def main() -> int:
             return rc
         report.log_ok("Upgrade env")
         _prune_junk_profile_files(dry_run=args.dry_run, report=report)
+        _prune_retired_mcp_server_dirs(dry_run=args.dry_run, report=report)
 
         rc = _run(
             [py_exec, str(ROOT / "scripts/init_unified_db.py")], dry_run=args.dry_run
@@ -2035,6 +2152,14 @@ def main() -> int:
             report.log_ok("Env coverage check")
         else:
             report.log_warn("Env coverage check reported drift")
+
+        # Jail image, when the local backend runs the sandbox in containers.
+        if not args.skip_sandbox:
+            _upgrade_sandbox_image(
+                Path(args.env_file), docker_mode=False, dry_run=args.dry_run, report=report
+            )
+        else:
+            report.log_warn("Sandbox image skipped by flag")
 
         _ver = _read_version()
         print(f"\n===== UPGRADE SUMMARY — AION {_ver} =====")

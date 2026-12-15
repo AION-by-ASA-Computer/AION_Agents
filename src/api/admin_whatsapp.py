@@ -55,7 +55,7 @@ async def put_whatsapp_config(body: WhatsAppConfigBody) -> Dict[str, Any]:
                 400,
                 detail={
                     "code": "profile_not_found",
-                    "message": f"Profile '{profile}' not found",
+                    "message": f"Agent '{profile}' not found",
                 },
             )
     # Reject unknown levels up front instead of silently storing one the

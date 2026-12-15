@@ -21,8 +21,8 @@ Required for managing conversations (`/v1/conversations/*`) and their related fi
   X-API-Key: aion_..._...
   ```
   *(or via `Authorization: Bearer aion_..._...`)*
-- Each key belongs to a user, who creates it from chat-ui → Settings → API keys (see [User API keys](#user-api-keys) and [API keys](../security/api-keys.md)). The key acts **as its owner**: same conversations, same allowed profiles, never the `admin` role.
-- Keys have scopes: `chat`, `conversations:read`, `conversations:write`, `files:read`, `files:write`. Access is **deny by default**: an endpoint that does not explicitly accept API keys answers `403 api_key_not_allowed`; a key without the endpoint's scope gets `403 missing_scope`. The endpoint-to-scope map is in [API keys → Scopes](../security/api-keys.md#scopes).
+- Each key belongs to a user, who creates it from chat-ui → Settings → API keys (see [User API keys](#user-api-keys) and [API keys](../security/api-keys.md)). The key acts **as its owner**: same conversations, same allowed agents, never the `admin` role.
+- Keys have scopes: `chat`, `conversations:read`, `conversations:write`, `files:read`, `files:write`, `tools:web`, `connections:read`, `connections:call`, `extensions:read`. Access is **deny by default**: an endpoint that does not explicitly accept API keys answers `403 api_key_not_allowed`; a key without the endpoint's scope gets `403 missing_scope`. The endpoint-to-scope map is in [API keys → Scopes](../security/api-keys.md#scopes).
 - Keys are validated even when `AION_CHAT_PASSWORD_AUTH=0`.
 
 ### 2. Chat Authentication (User and BFF)
@@ -47,28 +47,25 @@ Every endpoint that reads or writes a conversation, session, step or file checks
 
 ---
 
-## Management of `profile` and `project` Parameters
+## Management of `profile` (agent) and `project` Parameters
 
 The customization of the agent's behavior and the isolation of data are based on two fundamental concepts:
 
-### Profile (`profile`)
+### Agent (`profile` / `agent`)
+
+In the product the user picks an **agent** (profile + skills + MCP servers, see [Key concepts](../getting-started/key-concepts.md)); the API identifies it by the profile slug. Every body field below also accepts the `agent` name (`agent`, `agent_slug`, `agent_name`) as an alias: both spellings are equivalent and the `profile*` names stay supported.
 Identifies the agent's configuration (LLM model, system prompt, set of enabled MCP tools).
 - **Conversation Creation** (`POST /v1/conversations`): Sent in the JSON body as `"profile"` or `"profile_slug"`. Permanently associates the session with that profile.
 - **Chat and Streaming** (`POST /v1/chat/stream`, `POST /v1/chat/prepare`): Sent in the JSON body as `"profile"`, `"profile_slug"` or `"profile_name"`. If omitted, the default value is `aion_std`.
 - **OpenAI-compatible** (`POST /v1/chat/completions`): The `model` field is the profile slug. See [OpenAI-compatible facade](#openai-compatible-facade).
-- **Query Memory** (`GET/POST /v1/query-memory/projects`): Passed as `profile` query parameter to filter or associate projects.
+- **Query Memory** (`GET /v1/query-memory/queries?profile=<slug>`): Passed as `profile` query parameter to list only the saved SQL queries of the databases that profile reaches.
 
 ### Project (`project`)
-Identifies the SQL QueryMemory slot to share and catalog pre-validated queries or user preferences.
-- **Chat and Streaming** (`POST /v1/chat/stream`): Sent in the JSON body as `"sql_query_project"` (e.g. `"default"`, `"vendite"`, `"tecnico"`).
-- **Query Memory API** (`/v1/query-memory/*`): Passed as `project` query parameter (e.g. `?project=vendite`).
-- **Navigation Memory API** (`/v1/navigation-memory/*`): Passed as `project` query parameter or inside the JSON body as `"project"` for upserts.
+A chat belongs to a project only when it was opened inside a shared project workspace (`POST /v1/projects/{slug}/conversations`, see [Project workspaces](#project-workspaces)). The project of a turn always comes from the conversation itself (`conversations.project_id`); clients cannot choose it per message.
 
-#### SQL Project Resolution Flow
-When a message is sent in the chat, the active project is determined with the following priority:
-1. **Explicit request**: The value of `"sql_query_project"` present in the body of `POST /v1/chat/stream`.
-2. **Conversation metadata**: The value stored in the `Conversation` table (under `metadata_json -> sql_query_project`) generated at the previous turn or at creation.
-3. **System fallback**: The value of the environment variable `AION_SQL_QM_DEFAULT_PROJECT` set on the server (default: `"default"`).
+- **`sql_query_project` was removed** (projects phase 6) from the bodies of `POST /v1/chat/stream`, the legacy `POST /chat` and the scheduled-jobs API. Unknown fields are ignored, so an old client that still sends it keeps working with no effect; `PATCH /conversations/{id}/metadata` drops it. The old "SQL project resolution" no longer exists.
+- **Saved SQL queries are personal** (per user and per database), not per project: see [SQL QueryMemory](../memory/stm-ltm-and-query.md#querymemory-sql--postgres-select-cache).
+- **Project memory** (Mnemos notes shared by the members) is used only in project chats; classic chats use the personal and global memory only.
 
 ---
 
@@ -221,10 +218,22 @@ Allows partial modification of the session information.
 }
 ```
 
-### Delete/Archive Conversation
-`DELETE /v1/conversations/{conversation_id}` (Requires `conversations:write`)
+### Delete Conversation
+`DELETE /v1/conversations/{conversation_id}` (Requires `conversations:write`).
+chat-ui uses `DELETE /chat-ui/conversations/{id}`, which also returns `deleted_ids`.
 
-Performs a logical deletion (soft-delete by setting `archived_at`) and releases the allocated MCP Stdio connections in memory for that specific session.
+Permanent deletion, it cannot be undone (`src/runtime/conversation_purge.py`):
+
+- **What goes with it**: its branches (when the conversation is a root chat, not a
+  branch) and its side threads.
+- **Database**: the conversation, messages (and their full-text index entries),
+  tool steps, attachments, feedbacks, charts and execution plans.
+- **Files**: the session folder `data/sessions/<id>/` (uploads, workspace,
+  offloaded tool results) and storage objects under `<tenant>/conversations/<id>/`.
+- **Runtime**: MCP stdio workers and the sandbox container, the MCP session
+  context and the cached agents of the session.
+- **Kept**: long-term memory notes (user memory, managed from the memory panel),
+  audit logs, cron run history, WhatsApp/Telegram message logs.
 
 ---
 
@@ -262,6 +271,25 @@ Performs a logical deletion (soft-delete by setting `archived_at`) and releases 
 ```
 
 ---
+
+## Project workspaces
+
+Shared projects (owner, members, instructions, chats) live under
+`/v1/projects` and need the `projects` chat feature. The full route table,
+roles and error codes are in [Projects](../clients/projects.md#api).
+
+- A chat opened with `POST /v1/projects/{slug}/conversations` is bound to the
+  project for its whole life (`conversations.project_id`).
+- On every turn of a project chat, `POST /v1/chat/stream` and `POST /v1/chat`
+  check that the caller may still enter the project. The streaming endpoint
+  answers with an `error` SSE event, the synchronous one with
+  `403 project_access_denied`.
+- The project of the chat drives its project memory (Mnemos notes shared by
+  the members); no request field selects a project. Saved SQL
+  queries stay personal in every chat.
+- The project memory has its own routes under
+  `/v1/projects/{slug}/memory` (overview, notes, search, add, correct,
+  delete), listed in [Projects](../clients/projects.md#api).
 
 ## Chat and Streaming
 
@@ -358,8 +386,7 @@ Sends a message to the agent and receives a response in real time via **Server-S
   "profile": "aion_std",
   "reasoning_effort": "medium",
   "thinking_enabled": true,
-  "web_search_enabled": false,
-  "sql_query_project": "default"
+  "web_search_enabled": false
 }
 ```
 
@@ -378,6 +405,16 @@ Sends a cancellation signal to immediately stop the generation of the response i
 
 **Query Parameters:**
 - `conversation_id`: ID of the conversation to stop.
+
+---
+
+## Web search and fetch (integrations)
+
+Require an API key with the `tools:web` scope (personal or service account). They reuse the providers and settings the admin configured in AION Agents; see [Web search and fetch API](../configuration/web-search-and-fetch.md#integration-api-v1toolsweb).
+
+- `POST /v1/tools/web-search` — body `{query, max_results?, restrict_hosts?}` → `{provider, results: [{title, url, snippet, provider}]}`
+- `POST /v1/tools/web-fetch` — body `{url, max_chars?}` → `{url, mode, chars, truncated, text}`
+- `GET /v1/tools/web-search/availability` — `200` with the enabled providers, `404 web_search_not_configured` when none is configured
 
 ---
 
@@ -461,7 +498,7 @@ Personal keys are managed by the user with a chat token (`Authorization: Bearer 
 | `POST /v1/me/api-keys` | Body `{name, scopes, expires_in_days}` (expiration mandatory, ≤ the user's max). `201` with the key object plus `key` (shown only once). Errors: `403 api_keys_disabled`, `409 api_key_quota_exceeded`, `422 invalid_scopes`, `422 invalid_expiration` |
 | `DELETE /v1/me/api-keys/{id}` | Soft revoke (`revoked_at`); `404` if the key is not the caller's |
 
-The per-user policy (`can_create_api_keys`, `max_api_keys`, `api_key_max_ttl_days`) is set by the admin via `POST /admin/users` / `PUT /admin/users/{id}`. There are no `/admin/api-keys` endpoints.
+Whether a user may create keys is the `api_keys` chat permission (groups or personal permissions, `PUT /admin/users/{id}/rules`); the limits (`max_api_keys`, `api_key_max_ttl_days`) are set via `POST /admin/users` / `PUT /admin/users/{id}`. There are no `/admin/api-keys` endpoints.
 
 `POST /admin/users` creates password accounts only: with an SSO login mode active it returns `409 {"code": "sso_active_user_creation_disabled"}` unless the body sets `local_account: true`, which creates a deliberate username + password account (user role only: `422 {"code": "local_account_admin_forbidden"}` with `admin`). `GET /admin/users` returns `local_account` per user and `GET /auth/status` returns `local_login_available`. See [Local accounts](../security/sso-migration.md#local-accounts-third-parties-without-sso). Who can get an account at first SSO sign-in is set with `GET`/`PUT /admin/auth/signup-policy` (see [SSO migration](../security/sso-migration.md#3-new-accounts-in-sso-mode)).
 
@@ -521,6 +558,7 @@ AION SRE) can rely on them across releases. The list lives in
 | `GET` | `/sessions/{session_id}/charts` | `chat` | JSON |
 | `GET` | `/v1/conversations/{conversation_id}/steps` | `conversations:read` | JSON |
 | `GET` | `/profiles` | `chat` | JSON |
+| `GET` | `/agents` | `chat` | JSON |
 
 `GET /sessions/{session_id}/charts` is part of the contract and is **not**
 covered by the `Sunset` sent on the other `/sessions/*` routes.
@@ -574,7 +612,7 @@ The endpoints are protected by rate limiting. In case the set thresholds are exc
 | Code | Meaning | Typical Cause / Resolution |
 |---|---|---|
 | `401` | Unauthorized | API Key or Bearer Token missing, expired or invalid. For keys, `detail` is one of `api_key_invalid_format`, `api_key_invalid`, `api_key_revoked`, `api_key_expired`, `api_key_owner_disabled`. |
-| `403` | Forbidden | API Key used on an endpoint that does not accept keys (`api_key_not_allowed`), key lacking the endpoint's scope (`missing_scope`), profile not allowed for the key's owner (`profile_not_allowed`), or user not associated with the SQL project. |
+| `403` | Forbidden | API Key used on an endpoint that does not accept keys (`api_key_not_allowed`), key lacking the endpoint's scope (`missing_scope`), profile not allowed for the key's owner (`profile_not_allowed`), chat feature not allowed (`feature_not_allowed`), or an owner-only project action attempted by a member (`project_owner_only`, `project_memory_owner_only`). |
 | `404` | Not Found | Conversation, file or project does not exist or does not belong to the tenant. |
 | `429` | Too Many Requests | Exceeded the limit of allowed calls per minute. |
 | `503` | Service Unavailable | The unified SQLite database or Redis are offline. If the error indicates `Unified DB disabled`, you need to remove `AION_UNIFIED_DB=0` from the configurations to enable the v1 APIs. |

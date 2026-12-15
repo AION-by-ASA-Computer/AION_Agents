@@ -51,6 +51,7 @@ services:
       args:
         PYTHON_VERSION: ${PYTHON_VERSION:-3.13-slim}
         UV_VERSION: ${UV_VERSION:-latest}
+        STT_LOCAL_MODEL: ${STT_LOCAL_MODEL:-small}
     <<: *aion-dev-env
     ports:
       - "8001:8001"
@@ -92,6 +93,8 @@ services:
       - --reload
       - --reload-exclude
       - data/sessions
+      - --reload-exclude
+      - data/projects
     ulimits:
       nofile:
         soft: 65536

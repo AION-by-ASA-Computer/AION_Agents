@@ -11,7 +11,23 @@ export type ProfileRow = {
   native_tool_groups?: string[];
   skills?: string[];
   critical_skills?: string[];
+  /** The user's own private profile (`GET /profiles`, access control Phase 3). */
+  private?: boolean;
+  /**
+   * "Modelli LLM" defaults applied when the profile is selected: provider slug
+   * and reasoning level (`off|min|medium|max`); null = system default
+   * (see lib/chat/profile-llm-defaults.ts).
+   */
+  llm_provider?: string | null;
+  reasoning_level?: string | null;
 };
+
+/**
+ * `llm_provider_name` sent when the user explicitly picks the "default" model.
+ * The backend applies the profile's provider only when the request names none,
+ * so "default" needs its own value (src/runtime/profile_llm.py).
+ */
+export const DEFAULT_LLM_PROVIDER = "__default__";
 
 /**
  * Header comuni verso il backend. Con login attivo l'identita' viene SOLO dal
@@ -186,8 +202,6 @@ export type ChatRequestBody = {
   agent_mode?: string;
   plan_mode?: boolean;
   deep_research_mode?: boolean;
-  /** SQL QueryMemory project slug (cassetti). */
-  sql_query_project?: string;
   /** Tools view mode: compact, partial, full, hidden. */
   tools_view?: "compact" | "hidden" | "partial" | "full";
   compact_mode?: boolean;
@@ -453,6 +467,35 @@ export async function chatStop(sessionId: string, userId: string, token?: string
   });
 }
 
+/**
+ * Answer an MCP approval card (form elicitation, see ElicitationSegment).
+ * `choice` is one of the values the server offered; `decline` = "Don't allow".
+ * Throws with the backend error code (`expired`, `already_answered`, ...) so the
+ * card can tell the user why the click had no effect.
+ */
+export async function answerElicitation(
+  conversationId: string,
+  elicitationId: string,
+  answer: { action: "accept"; choice: string } | { action: "decline" },
+  userId: string,
+  token?: string | null,
+): Promise<void> {
+  const r = await fetch(
+    `${apiBase()}/v1/conversations/${encodeURIComponent(conversationId)}/elicitations/${encodeURIComponent(elicitationId)}`,
+    { method: "POST", headers: jsonHeaders(userId, token), body: JSON.stringify(answer) },
+  );
+  if (!r.ok) {
+    let code = `http_${r.status}`;
+    try {
+      const body = (await r.json()) as { detail?: unknown };
+      if (typeof body.detail === "string") code = body.detail;
+    } catch {
+      /* keep the HTTP code */
+    }
+    throw new Error(code);
+  }
+}
+
 export type ConversationSummary = {
   id: string;
   profile_slug: string;
@@ -464,6 +507,17 @@ export type ConversationSummary = {
   parent_conversation_id?: string | null;
   /** Number of live side threads opened from this conversation. */
   thread_count?: number;
+  /** Sidebar folder (`/chat-ui/folders`); null/absent = no folder ("Recent"). */
+  folder_id?: string | null;
+  /**
+   * Set on a branch (fork created by editing an older message): the chat it
+   * was forked from. The sidebar nests the branch under that chat.
+   */
+  forked_from_id?: string | null;
+  /** First chat of the branch tree (`BranchNavigator` variants); null on a root chat. */
+  root_conversation_id?: string | null;
+  /** Creation time: branches are listed in fork order under their parent. */
+  created_at?: string | null;
 };
 
 /** TextQuoteSelector-style anchor of a side thread inside its source assistant message. */
@@ -523,13 +577,135 @@ export async function createSideThread(
   return (await r.json()) as SideThreadSummary & { created: boolean };
 }
 
-export async function listChatUiConversations(userId: string, token?: string | null): Promise<ConversationSummary[]> {
-  const r = await fetch(`${apiBase()}/chat-ui/conversations?limit=80&exclude_scheduled=true`, {
+/**
+ * Sidebar conversation list.
+ *
+ * Without `opts.folderId` it returns the 80 most recent chats of every folder
+ * (Favorites + Recent). With a folder id it returns that folder's chats (up to
+ * 200, loaded when the folder is expanded, so older chats are not cut off by
+ * the 80-item window); `"none"` returns only chats without a folder.
+ */
+export async function listChatUiConversations(
+  userId: string,
+  token?: string | null,
+  opts?: { folderId?: string; signal?: AbortSignal },
+): Promise<ConversationSummary[]> {
+  const params = new URLSearchParams({
+    limit: opts?.folderId ? "200" : "80",
+    exclude_scheduled: "true",
+    // Chats of project workspaces live on their project page, not in the
+    // sidebar (PLAN_projects.md §11).
+    exclude_projects: "true",
+    // Branches are listed too, nested under the chat they were forked from
+    // (lib/sidebar/branch-tree.ts).
+    include_branches: "true",
+  });
+  if (opts?.folderId) params.set("folder_id", opts.folderId);
+  const r = await fetch(`${apiBase()}/chat-ui/conversations?${params.toString()}`, {
     headers: baseUserHeaders(userId, token),
+    signal: opts?.signal,
   });
   if (!r.ok) return [];
   const j = (await r.json()) as { data?: ConversationSummary[] };
   return j.data || [];
+}
+
+/** A user's sidebar folder (purely organisational, see docs/clients/chat-folders.md). */
+export type ChatFolder = {
+  id: string;
+  name: string;
+  /** Ascending sidebar order. */
+  position: number;
+  /** Chats in the folder (not archived, no side threads/branches). */
+  conversation_count: number;
+  created_at?: string | null;
+  updated_at?: string | null;
+};
+
+/** Error raised by folder mutations; `code` is the backend `detail` (e.g. `folder_name_taken`). */
+export class ChatFolderError extends Error {
+  constructor(
+    public readonly status: number,
+    public readonly code: string,
+  ) {
+    super(code);
+  }
+}
+
+/** Throws a {@link ChatFolderError} carrying the backend `detail` when `r` is not ok. */
+async function ensureFolderOk(r: Response): Promise<void> {
+  if (r.ok) return;
+  let code = `http_${r.status}`;
+  try {
+    const j = (await r.json()) as { detail?: unknown };
+    if (typeof j.detail === "string") code = j.detail;
+  } catch {
+    /* non-JSON error body */
+  }
+  throw new ChatFolderError(r.status, code);
+}
+
+/** Folders of the user in sidebar order; empty list on error (sidebar keeps working). */
+export async function listChatFolders(userId: string, token?: string | null): Promise<ChatFolder[]> {
+  try {
+    const r = await fetch(`${apiBase()}/chat-ui/folders`, { headers: baseUserHeaders(userId, token) });
+    if (!r.ok) return [];
+    const j = (await r.json()) as { data?: ChatFolder[] };
+    return j.data || [];
+  } catch {
+    return [];
+  }
+}
+
+/** Creates a folder at the end of the list. Throws `ChatFolderError` (409 `folder_name_taken`, 422…). */
+export async function createChatFolder(name: string, userId: string, token?: string | null): Promise<ChatFolder> {
+  const r = await fetch(`${apiBase()}/chat-ui/folders`, {
+    method: "POST",
+    headers: jsonHeaders(userId, token),
+    body: JSON.stringify({ name }),
+  });
+  await ensureFolderOk(r);
+  return (await r.json()) as ChatFolder;
+}
+
+/** Renames and/or repositions a folder. Throws `ChatFolderError`. */
+export async function updateChatFolder(
+  folderId: string,
+  patch: { name?: string; position?: number },
+  userId: string,
+  token?: string | null,
+): Promise<ChatFolder> {
+  const r = await fetch(`${apiBase()}/chat-ui/folders/${encodeURIComponent(folderId)}`, {
+    method: "PATCH",
+    headers: jsonHeaders(userId, token),
+    body: JSON.stringify(patch),
+  });
+  await ensureFolderOk(r);
+  return (await r.json()) as ChatFolder;
+}
+
+/** Deletes a folder; its chats are kept and go back to "no folder". Throws `ChatFolderError`. */
+export async function deleteChatFolder(folderId: string, userId: string, token?: string | null): Promise<void> {
+  const r = await fetch(`${apiBase()}/chat-ui/folders/${encodeURIComponent(folderId)}`, {
+    method: "DELETE",
+    headers: baseUserHeaders(userId, token),
+  });
+  await ensureFolderOk(r);
+}
+
+/** Moves a chat into `folderId`, or out of any folder with `null`. Throws `ChatFolderError`. */
+export async function moveConversationToFolder(
+  conversationId: string,
+  folderId: string | null,
+  userId: string,
+  token?: string | null,
+): Promise<void> {
+  const r = await fetch(`${apiBase()}/chat-ui/conversations/${encodeURIComponent(conversationId)}/folder`, {
+    method: "PUT",
+    headers: jsonHeaders(userId, token),
+    body: JSON.stringify({ folder_id: folderId }),
+  });
+  await ensureFolderOk(r);
 }
 
 export type ChatHistoryStep = {
@@ -649,6 +825,79 @@ export async function fetchStreamStatus(
   );
   if (!r.ok) return { active: false };
   return (await r.json()) as StreamStatusResponse;
+}
+
+/**
+ * Ids of the caller's chats with a turn running on the backend right now
+ * (`GET /chat-ui/conversations/stream-active`). Polled by the sidebar's
+ * "processing" indicator (lib/stream-activity.ts). Returns null on failure so
+ * the caller can keep its last known state instead of clearing it.
+ */
+export async function fetchActiveStreamConversations(
+  userId: string,
+  token?: string | null,
+  signal?: AbortSignal,
+): Promise<string[] | null> {
+  try {
+    const r = await fetch(`${apiBase()}/chat-ui/conversations/stream-active`, {
+      headers: baseUserHeaders(userId, token),
+      signal,
+      cache: "no-store",
+    });
+    if (!r.ok) return null;
+    const data = (await r.json()) as { conversation_ids?: unknown };
+    return Array.isArray(data.conversation_ids)
+      ? data.conversation_ids.filter((x): x is string => typeof x === "string")
+      : [];
+  } catch {
+    return null;
+  }
+}
+
+/** What the user picked in the export dialog (questions/answers are always in). */
+export type ChatExportOptions = {
+  includeReasoning: boolean;
+  includeTools: boolean;
+  /** UI language for the PDF labels (it, en, de, es, fr). */
+  lang: string;
+  /** IANA zone used to print dates, e.g. "Europe/Rome". */
+  timeZone: string;
+};
+
+/**
+ * The chat as a PDF Blob (`GET /chat-ui/conversations/{id}/export.pdf`,
+ * backend src/chat_export/). A link cannot carry the Bearer token, so the
+ * caller saves the Blob through an object URL (components/chat/ExportChatDialog).
+ * Throws on any non-2xx answer.
+ */
+export async function exportConversationPdf(
+  conversationId: string,
+  userId: string,
+  token: string | null | undefined,
+  opts: ChatExportOptions,
+  signal?: AbortSignal,
+): Promise<Blob> {
+  const q = new URLSearchParams({
+    include_reasoning: String(opts.includeReasoning),
+    include_tools: String(opts.includeTools),
+    lang: opts.lang,
+    tz: opts.timeZone,
+  });
+  const r = await fetch(
+    `${apiBase()}/chat-ui/conversations/${encodeURIComponent(conversationId)}/export.pdf?${q}`,
+    { headers: baseUserHeaders(userId, token), signal, cache: "no-store" },
+  );
+  if (r.status === 404) throw new ChatExportEmptyError();
+  if (!r.ok) throw new Error(`Export HTTP ${r.status}`);
+  return r.blob();
+}
+
+/** The chat has no saved row yet (new chat before its first message). */
+export class ChatExportEmptyError extends Error {
+  constructor() {
+    super("chat_export_empty");
+    this.name = "ChatExportEmptyError";
+  }
 }
 
 export type ConversationHistoryResult =
@@ -787,11 +1036,15 @@ export async function updateConversationTitle(
   return r.json();
 }
 
+/**
+ * Permanently deletes a chat with its branches, side threads, session files and data.
+ * `deleted_ids` lists every conversation removed (the chat itself first); null on failure.
+ */
 export async function deleteConversation(
   conversationId: string,
   userId: string,
   token?: string | null
-): Promise<{ success: boolean } | null> {
+): Promise<{ success: boolean; deleted_ids?: string[] } | null> {
   const r = await fetch(`${apiBase()}/chat-ui/conversations/${encodeURIComponent(conversationId)}`, {
     method: "DELETE",
     headers: baseUserHeaders(userId, token),
@@ -908,6 +1161,10 @@ export async function patchMessageTimeline(
 }
 
 
+/**
+ * A scheduled job ("automazione") of the caller. Personal jobs have no
+ * project; project jobs (projects phase 5) carry the project they run in.
+ */
 export type ScheduledJobRow = {
   job_id: string;
   name: string;
@@ -917,7 +1174,15 @@ export type ScheduledJobRow = {
   prompt: string;
   session_mode: string;
   session_id?: string | null;
-  sql_query_project?: string | null;
+  /** Project workspace of the job; null/absent for a personal job. */
+  project_id?: number | null;
+  project_slug?: string | null;
+  project_name?: string | null;
+  /**
+   * Why the system paused the job (`project_access_lost`,
+   * `schedules_not_allowed`); null when enabled or paused by hand.
+   */
+  pause_reason?: string | null;
   enabled: boolean;
   next_run_at?: string | null;
   last_run?: { status?: string; started_at?: string } | null;
@@ -934,13 +1199,39 @@ export type ScheduledRunRow = {
   conversation_id?: string;
 };
 
-async function cronApiErrorMessage(r: Response): Promise<string> {
-  try {
-    const j = (await r.json()) as { detail?: string };
-    return j.detail || r.statusText;
-  } catch {
-    return r.statusText || "Request failed";
+/**
+ * Error thrown by the scheduled-jobs client; `code` mirrors `detail.code` when
+ * the backend sends a structured detail (e.g. `feature_not_allowed` when the
+ * user's groups do not allow the `schedules` chat feature).
+ */
+export class CronApiError extends Error {
+  code?: string;
+  status: number;
+
+  constructor(message: string, status: number, code?: string) {
+    super(message);
+    this.name = "CronApiError";
+    this.status = status;
+    this.code = code;
   }
+}
+
+/** Build a `CronApiError` from a failed `/v1/cron-jobs*` response (string or object `detail`). */
+async function cronApiError(r: Response): Promise<CronApiError> {
+  try {
+    const j = (await r.json()) as { detail?: unknown };
+    const d = j.detail;
+    if (typeof d === "string" && d) return new CronApiError(d, r.status);
+    if (d && typeof d === "object" && !Array.isArray(d)) {
+      const obj = d as Record<string, unknown>;
+      const code = typeof obj.code === "string" ? obj.code : undefined;
+      const message = typeof obj.message === "string" ? obj.message : code || r.statusText;
+      return new CronApiError(message || `HTTP ${r.status}`, r.status, code);
+    }
+  } catch {
+    /* non-JSON error body */
+  }
+  return new CronApiError(r.statusText || "Request failed", r.status);
 }
 
 export type CronJobsStatus = {
@@ -959,13 +1250,20 @@ export async function fetchCronJobsStatus(): Promise<CronJobsStatus> {
   return r.json();
 }
 
+/**
+ * The caller's scheduled jobs of one scope: personal jobs (sidebar
+ * "Automazioni") when `projectSlug` is omitted, otherwise the caller's jobs of
+ * that project (project panel "Automazioni" tab). The two lists never mix.
+ */
 export async function listCronJobs(
   userId: string,
   token?: string | null,
+  projectSlug?: string | null,
 ): Promise<ScheduledJobRow[]> {
-  const r = await fetch(`${apiBase()}/v1/cron-jobs`, { headers: jsonHeaders(userId, token) });
+  const qs = projectSlug ? `?project=${encodeURIComponent(projectSlug)}` : "";
+  const r = await fetch(`${apiBase()}/v1/cron-jobs${qs}`, { headers: jsonHeaders(userId, token) });
   if (!r.ok) {
-    throw new Error(await cronApiErrorMessage(r));
+    throw await cronApiError(r);
   }
   const j = (await r.json()) as { jobs?: ScheduledJobRow[] };
   return j.jobs || [];
@@ -979,9 +1277,10 @@ export async function createCronJob(
     prompt: string;
     profile_slug?: string;
     session_mode?: string;
-    sql_query_project?: string | null;
     timezone?: string;
     enabled?: boolean;
+    /** Create the job inside this project (fixed at creation); omit for a personal job. */
+    project_slug?: string;
   },
   token?: string | null,
 ): Promise<ScheduledJobRow | null> {
@@ -991,7 +1290,7 @@ export async function createCronJob(
     body: JSON.stringify(body),
   });
   if (!r.ok) {
-    throw new Error(await cronApiErrorMessage(r));
+    throw await cronApiError(r);
   }
   return r.json();
 }
@@ -1008,6 +1307,26 @@ export async function patchCronJob(
     body: JSON.stringify(patch),
   });
   if (!r.ok) return null;
+  return r.json();
+}
+
+/**
+ * Same as `patchCronJob` but throws a `CronApiError` on failure, so callers
+ * can show why (e.g. `403 project_access_lost` when resuming a project job
+ * whose project the user can no longer enter).
+ */
+export async function patchCronJobOrThrow(
+  userId: string,
+  jobId: string,
+  patch: Record<string, unknown>,
+  token?: string | null,
+): Promise<ScheduledJobRow> {
+  const r = await fetch(`${apiBase()}/v1/cron-jobs/${encodeURIComponent(jobId)}`, {
+    method: "PATCH",
+    headers: jsonHeaders(userId, token),
+    body: JSON.stringify(patch),
+  });
+  if (!r.ok) throw await cronApiError(r);
   return r.json();
 }
 

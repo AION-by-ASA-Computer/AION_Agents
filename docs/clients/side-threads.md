@@ -1,14 +1,16 @@
 ---
-title: Side threads (chat-ui)
+title: Side threads
 sidebar_position: 3
-description: Child conversations opened from a highlighted passage of an assistant answer, shown in a side panel and persisted like any chat.
+description: Open a separate follow-up chat on a passage of an answer, in a side panel.
 ---
 
 # Side threads
 
-A **side thread** lets the user dig into a passage of an assistant answer without
-cluttering the main conversation. The user selects text in an answer, clicks
-**Approfondisci in un thread** and keeps chatting in a panel next to the main chat.
+A **side thread** lets you dig into a passage of an assistant answer without
+cluttering the main conversation. Select text in an answer, click
+**Approfondisci in un thread** ("Explore in a thread") and keep chatting in a panel next to the main chat.
+The first section ([User flow](#user-flow)) is for end users; the rest describes the API, storage and
+implementation for developers.
 
 A side thread is **not temporary**: it is a regular conversation with its own id,
 history, STM window, MCP session and stream. It can be reopened from the parent
@@ -46,7 +48,7 @@ sequenceDiagram
 - **Parallel streaming**: the thread has its own engine (`useSideThreadChat`), so it can
   stream while the parent streams. Closing the panel does not stop the run, and
   reopening reconnects with `getChatStreamReconnect`.
-- **Thread turns** always use `agent_mode: "normal"` (no plan / deep research). Profile,
+- **Thread turns** always use `agent_mode: "normal"` (no plan / deep research). Agent,
   model, reasoning effort, thinking and runtime tunings come from the parent.
 
 ## Where threads appear
@@ -56,7 +58,7 @@ sequenceDiagram
 | Parent feed | The passage is marked with the CSS Custom Highlight API (no DOM mutation): a soft brand wash plus a solid underline, stronger on hover and for the thread open in the panel. Clicking it opens the thread. |
 | Message actions | A chip with the thread count under the source answer. It always works, even when the passage cannot be located (regenerated or edited answer). |
 | Dock panel | New dock tab `"thread"`: quote (click to scroll to and flash the passage), title, switcher between the conversation's threads, "open as chat", messages, compact composer. Full-screen sheet on mobile. |
-| Sidebar | Threads are hidden from the main list and nested under their parent (chevron + count, lazily loaded). The parent of the open thread expands automatically. |
+| Sidebar | Threads are hidden from the main list and nested under their parent (chevron + count, lazily loaded). The parent of the open thread expands automatically. Branches of the same chat (see [Chat UI](./chat-ui.md#conversation-branches-in-the-sidebar)) share the same toggle (count = threads + branches) and are listed below the threads, as full chat rows with a corner arrow; threads are small quote rows on a hairline guide. |
 | Full page `/c/{threadId}` | Breadcrumb "Thread from *parent*" with the quote; the back link `/c/{parent}?thread={id}` reopens the thread in the panel. |
 | Admin UI `/conversations` | Threads are nested under their parent (collapsible, with tree connectors and the quote). Filters keep a matching thread's parent as dimmed context; sorting uses the latest activity of the whole family. The reader shows "Thread from *parent*" (opens the parent at the source message) and thread chips under each source answer. |
 
@@ -84,8 +86,8 @@ All endpoints use the usual chat-ui auth (`Authorization: Bearer <chat token>`; 
   Parent uploads are synced into the thread workspace.
 - `GET /chat-ui/conversations/{id}` — also returns `parent_conversation_id`,
   `parent_message_id`, `parent_title`, `anchor`.
-- `DELETE /chat-ui/conversations/{id}` — archives the child threads too and releases
-  their MCP sessions.
+- `DELETE /chat-ui/conversations/{id}` — permanently deletes the child threads too
+  (see [Deleting a conversation](../api-and-runtime/rest-api.md#delete-conversation)).
 - `POST /v1/chat/stream` — now rejects (`404`) an existing `session_id` owned by another user.
 
 ## Agent context

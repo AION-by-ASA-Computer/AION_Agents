@@ -1,10 +1,12 @@
 ---
 title: LongMemEval-V2 (Mnemos)
 sidebar_position: 3
-description: Integration stress test — Mnemos project-scope retrieval over LME trajectories (dev CLI only).
+description: Large-scale stress test of Mnemos memory recall using the public LongMemEval-V2 dataset.
 ---
 
 # LongMemEval-V2 + Mnemos
+
+This page describes how AION runs the public LongMemEval-V2 (LME) benchmark against Mnemos, its long-term memory (LTM) backend. It is a stress test that loads a large volume of recorded agent sessions into memory and checks whether the right facts can still be recalled; it is for developers who want to see how Mnemos behaves at scale. For everyday regression checks use [Mnemos Bench](./mnemos-bench.md) instead.
 
 [LongMemEval-V2](https://arxiv.org/abs/2605.12493) evaluates whether a memory system can internalize long web-agent trajectories and answer environment-specific questions.
 
@@ -80,7 +82,7 @@ native tools only (`mcp_servers: []`), readonly recall during eval
 
 - `AION_DEFAULT_TENANT_ID=benchmark`
 - `user_id=lme_v2_<run_id>` (via `eval_scope`)
-- `project_slug=lme_<run_id>` (via `sql_query_project` on `AgentPipeline.run_stream`)
+- `project_slug=lme_<run_id>` (the benchmark binds its session to the project with `bind_session_project` before `AgentPipeline.run_stream`; the project of a turn comes from the chat binding since projects phase 4)
 
 `apply_benchmark_isolation_env()` disables LTM extraction, wake injection, skill
 distillation, and STM pollution for benchmark turns.

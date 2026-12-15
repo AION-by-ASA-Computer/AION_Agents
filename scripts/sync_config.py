@@ -15,6 +15,11 @@ _REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+from src.runtime.profile_layout import (  # noqa: E402
+    is_valid_slug,
+    migrate_flat_profiles,
+    nested_yaml_path,
+)
 from src.runtime.profile_sync_state import (  # noqa: E402
     load_profile_sync_state,
     profile_rel_key,
@@ -49,6 +54,25 @@ def _read_version(root: Path) -> str:
 
 def _should_skip(rel: Path) -> bool:
     return any(part in _SKIP_DIR_NAMES for part in rel.parts)
+
+
+def _runtime_target(dst_dir: Path, rel_path: Path) -> Path:
+    """Where ``config_std/<rel_path>`` goes in ``config/``.
+
+    Profile templates are flat in ``config_std/profiles/<slug>.yaml`` but each
+    agent has its own folder at runtime (``config/profiles/<slug>/<slug>.yaml``,
+    next to its documents; see src/runtime/profile_layout.py). Everything else
+    keeps its relative path.
+    """
+    parts = rel_path.parts
+    if (
+        len(parts) == 2
+        and parts[0] == "profiles"
+        and rel_path.suffix == ".yaml"
+        and is_valid_slug(rel_path.stem)
+    ):
+        return nested_yaml_path(dst_dir / "profiles", rel_path.stem)
+    return dst_dir / rel_path
 
 
 def sync_config(
@@ -110,6 +134,11 @@ def sync_config(
     copied = 0
     skipped = 0
     overwritten = 0
+    # Older installs keep flat config/profiles/<slug>.yaml: move them into the
+    # per-agent folder first, so the comparisons below see the admin's copy.
+    moved = migrate_flat_profiles(dst_dir / "profiles")
+    if moved:
+        print(f"  [MIGRATE]   {moved} profili spostati in config/profiles/<slug>/")
     profile_state = load_profile_sync_state(dst_dir)
 
     for item in scan_root.rglob("*"):
@@ -122,7 +151,7 @@ def sync_config(
             rel_path = Path("skills") / rel_in_scan
         else:
             rel_path = rel_in_scan
-        target = dst_dir / rel_path
+        target = _runtime_target(dst_dir, rel_path)
 
         if item.is_dir():
             if not target.exists():
@@ -130,6 +159,7 @@ def sync_config(
         else:
             if not target.exists():
                 print(f"  [COPY]      {rel_path}")
+                target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(item, target)
                 copied += 1
             elif force and rel_path.as_posix() in _NEVER_FORCE_OVERWRITE:

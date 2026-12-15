@@ -25,6 +25,8 @@ const POLL_MS = 3000;
 function errorMessage(err: unknown, t: TFn): string {
   if (err instanceof WhatsAppError) {
     if (err.code === "whatsapp_channel_disabled") return t("settings.whatsapp.err.disabled");
+    // WhatsApp chat feature not allowed by the user's groups.
+    if (err.code === "feature_not_allowed") return t("features.not_allowed");
     return err.message || t("settings.whatsapp.err.generic");
   }
   if (err instanceof Error && err.message) return err.message;

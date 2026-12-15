@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiFetch } from "@/lib/api/headers";
 import { apiBase } from "@/lib/api";
 import { useT } from "@/lib/i18n/use-t";
+import { useIsSuperadmin } from "@/lib/auth/admin-access";
 import type { ToastState } from "@/components/PageToast";
 import { buildCredentialFields, matchConnectorRow } from "@/lib/mcpConnectorUi";
 import {
@@ -18,6 +19,7 @@ import type { McpIntegrityIssue } from "@/components/McpIntegrityBanner";
 import type { McpItemRow } from "@/components/hub/ServerList";
 import type { RemoteCatalogPreset } from "@/components/RemoteMcpInstallModal";
 import type { DynamicWizardTarget } from "@/components/DynamicWizardModal";
+import type { CustomMcpConfig } from "@/components/hub/CustomMcpUploadModal";
 import { oauthAdminSetupPending } from "@/lib/mcpOAuthSetup";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -35,6 +37,18 @@ export type OAuthConfig = {
   client_id_source?: string;
   /** The backend never returns the secret: this says one is stored. */
   client_secret_set?: boolean;
+  /**
+   * Scopes the admin added on top of the catalog ones (preinstalled connectors).
+   * Stored apart from `scopes` so catalog updates never drop them; the backend
+   * appends them at OAuth start (`with_extra_scopes` in src/mcp_connector_catalog.py).
+   */
+  extra_scopes?: string[];
+  /**
+   * Microsoft sign-in authority (`common`, `organizations`, `consumers`, tenant id or domain).
+   * Replaces `/common` in the catalog endpoints (`with_microsoft_tenant`); only the
+   * Microsoft 365 preinstalled dialog sets it.
+   */
+  tenant?: string;
 };
 
 /** Order-insensitive fingerprint of the fields that get persisted. */
@@ -107,6 +121,7 @@ export const STATUS_RANK: Record<ServerStatus, number> = { attention: 0, oauth: 
 
 export function useHub() {
   const t = useT();
+  const isSuper = useIsSuperadmin();
   const k = "admin_hub";
 
   const [tab, setTab] = useState<HubTab>("installed");
@@ -143,6 +158,8 @@ export function useHub() {
   const [manageToolsSlug, setManageToolsSlug] = useState<string | null>(null);
   const [remoteOpen, setRemoteOpen] = useState(false);
   const [remoteSeed, setRemoteSeed] = useState<{ url?: string; displayName?: string; connectorId?: string }>({});
+  const [customConfig, setCustomConfig] = useState<CustomMcpConfig | null>(null);
+  const [customUploadOpen, setCustomUploadOpen] = useState(false);
   const [deleteSlug, setDeleteSlug] = useState<string | null>(null);
   const [blockedBy, setBlockedBy] = useState<{ slug: string; profiles: string[] } | null>(null);
 
@@ -220,11 +237,23 @@ export function useHub() {
     }
   }, [connectorRows.length]);
 
+  const fetchCustomConfig = useCallback(async () => {
+    try {
+      const res = await apiFetch(`${apiBase()}/admin/mcp-custom/config`);
+      if (res.ok) {
+        setCustomConfig(await res.json());
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  }, []);
+
   const refreshAll = useCallback(() => {
     void fetchRegistry();
     void fetchIntegrations();
     void fetchIntegrity();
-  }, [fetchRegistry, fetchIntegrations, fetchIntegrity]);
+    void fetchCustomConfig();
+  }, [fetchRegistry, fetchIntegrations, fetchIntegrity, fetchCustomConfig]);
 
   useEffect(() => {
     void fetchRegistry();
@@ -232,6 +261,7 @@ export function useHub() {
     void fetchIntegrations();
     void fetchIntegrity();
     void ensureConnectorCatalog();
+    void fetchCustomConfig();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -262,20 +292,25 @@ export function useHub() {
   }, [tab]);
 
   // ───────── derived
+  // Delegated users (the "mcp" permission, not super-admin) see only the servers
+  // they may manage: registry entries carry `manageable` (Phase 6). The full
+  // registry stays in `installed` so the catalogue still recognises installed servers.
   const rows: McpItemRow[] = useMemo(
     () =>
-      Object.entries(installed).map(([name, config]) => ({
-        name,
-        config,
-        policy: integrationBySlug[name],
-        connector: matchConnectorRow(
+      Object.entries(installed)
+        .filter(([, config]) => isSuper || config?.manageable !== false)
+        .map(([name, config]) => ({
           name,
-          config.aion_connector_id || integrationBySlug[name]?.aion_connector_id || undefined,
-          connectorRows as Record<string, unknown>[],
-        ),
-        issues: integrityIssues.filter((i) => i.server_slug === name || i.from_slug === name),
-      })),
-    [installed, integrationBySlug, connectorRows, integrityIssues],
+          config,
+          policy: integrationBySlug[name],
+          connector: matchConnectorRow(
+            name,
+            config.aion_connector_id || integrationBySlug[name]?.aion_connector_id || undefined,
+            connectorRows as Record<string, unknown>[],
+          ),
+          issues: integrityIssues.filter((i) => i.server_slug === name || i.from_slug === name),
+        })),
+    [installed, integrationBySlug, connectorRows, integrityIssues, isSuper],
   );
 
   const counts = useMemo(() => {
@@ -376,12 +411,12 @@ export function useHub() {
     (item: any) =>
       installedLoaded
         ? findInstalled([
-            item.qualified_name,
-            item.id?.startsWith?.("smithery:") ? item.id.replace("smithery:", "") : item.id,
-            item.name,
-            item.deployment_url,
-            item.url && /^https?:\/\/.+/.test(item.url) && !/github\.com|smithery\.ai/.test(item.url) ? item.url : "",
-          ])
+          item.qualified_name,
+          item.id?.startsWith?.("smithery:") ? item.id.replace("smithery:", "") : item.id,
+          item.name,
+          item.deployment_url,
+          item.url && /^https?:\/\/.+/.test(item.url) && !/github\.com|smithery\.ai/.test(item.url) ? item.url : "",
+        ])
         : null,
     [findInstalled, installedLoaded],
   );
@@ -419,15 +454,15 @@ export function useHub() {
             prev.authorization_server && prev.client_id
               ? prev
               : {
-                  provider: prev.provider || data.discovery.remote_oauth_provider || "generic",
-                  authorization_server: prev.authorization_server || data.discovery.remote_oauth_server || "",
-                  token_url: prev.token_url || data.discovery.remote_oauth_token_url || "",
-                  client_id: prev.client_id || "",
-                  client_secret: prev.client_secret || "",
-                  scopes: prev.scopes?.length ? prev.scopes : [],
-                  client_id_source: prev.client_id_source,
-                  client_secret_set: prev.client_secret_set,
-                },
+                provider: prev.provider || data.discovery.remote_oauth_provider || "generic",
+                authorization_server: prev.authorization_server || data.discovery.remote_oauth_server || "",
+                token_url: prev.token_url || data.discovery.remote_oauth_token_url || "",
+                client_id: prev.client_id || "",
+                client_secret: prev.client_secret || "",
+                scopes: prev.scopes?.length ? prev.scopes : [],
+                client_id_source: prev.client_id_source,
+                client_secret_set: prev.client_secret_set,
+              },
           );
         }
       } catch (e) {
@@ -469,6 +504,8 @@ export function useHub() {
         scopes: oauth.scopes || [],
         client_id_source: oauth.client_id_source || "",
         client_secret_set: Boolean(oauth.client_secret_set),
+        extra_scopes: Array.isArray(oauth.extra_scopes) ? oauth.extra_scopes.map(String) : [],
+        tenant: typeof oauth.tenant === "string" ? oauth.tenant : "",
       });
       void loadPolicyPreview(name, policy?.credential_mode);
     },
@@ -511,6 +548,10 @@ export function useHub() {
         client_id: oauthConfig.client_id,
         client_secret: oauthConfig.client_secret,
         scopes: oauthConfig.scopes?.length ? oauthConfig.scopes : hints.scopes,
+        // Always sent (also empty) so removing the last extra scope is saved.
+        ...(oauthConfig.extra_scopes ? { extra_scopes: oauthConfig.extra_scopes } : {}),
+        // Sent also when empty, so switching away from a tenant clears it.
+        ...(oauthConfig.tenant !== undefined ? { tenant: oauthConfig.tenant } : {}),
       };
     } else {
       body.oauth_config = {};
@@ -518,19 +559,19 @@ export function useHub() {
     const json = { "Content-Type": "application/json" };
     const res = existing
       ? await apiFetch(`${apiBase()}/admin/mcp-integrations/${encodeURIComponent(slug)}`, {
-          method: "PATCH",
-          headers: json,
-          body: JSON.stringify(body),
-        })
+        method: "PATCH",
+        headers: json,
+        body: JSON.stringify(body),
+      })
       : await apiFetch(`${apiBase()}/admin/mcp-integrations`, {
-          method: "POST",
-          headers: json,
-          body: JSON.stringify({
-            server_slug: slug,
-            display_name: slug.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()),
-            ...body,
-          }),
-        });
+        method: "POST",
+        headers: json,
+        body: JSON.stringify({
+          server_slug: slug,
+          display_name: slug.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()),
+          ...body,
+        }),
+      });
     if (!res.ok) throw new Error(await res.text());
   };
 
@@ -704,6 +745,13 @@ export function useHub() {
 
   const openWizardFor = (name: string) => {
     const cfg = installed[name];
+    // Custom servers (uploaded package, launched with python) have no package to
+    // install: the zero-install wizard would re-register them as `npx -y <slug>` and
+    // drop the `aion_custom` entry. Route them to the configuration dialog instead.
+    if (cfg?.aion_custom) {
+      void openConfig(name, cfg as Record<string, unknown>);
+      return;
+    }
     const runner = cfg?.command === "uvx" ? "uvx" : "npx";
     const pkg = cfg?.zero_package || (cfg?.args?.length ? cfg.args[cfg.args.length - 1] : name);
     const required_envs = Object.entries(cfg?.env || {}).map(([key, v]) => {
@@ -897,6 +945,11 @@ export function useHub() {
     setBlockedBy,
     startDelete,
     confirmDelete,
+    // custom MCP
+    customConfig,
+    customUploadOpen,
+    setCustomUploadOpen,
+    fetchCustomConfig,
     // config
     editing,
     setEditing,

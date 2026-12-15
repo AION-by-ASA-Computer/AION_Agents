@@ -1,6 +1,6 @@
 ---
 name: datasource_memory_protocol
-description: Two-layer memory for SQL datasource assistants — QueryMemory SQL + Mnemos notes on the same project.
+description: Two-layer memory for SQL datasource assistants — personal QueryMemory SQL + Mnemos notes.
 tags: [memory, sql, mnemos, navigation, datasource]
 status: verified
 source: curated
@@ -9,16 +9,16 @@ version: 5
 
 # Datasource Memory Protocol
 
-SQL metadata profiles use **two layers on the same project slug**:
+SQL metadata profiles use **two memory layers**:
 
 | Layer | Tools | Stores |
 |-------|-------|--------|
-| **SQL QueryMemory** | `sql_memory_search`, `sql_memory_save`, … | Validated SELECT templates |
+| **SQL QueryMemory** | `sql_memory_search`, `sql_memory_save`, … | The user's own validated SELECT templates, per database |
 | **Mnemos LTM** | `memory_recall`, `memory_note` | Navigation lessons, pitfalls, decisions |
 
 ## Read path
 
-1. `sql_memory_search` for reusable SQL on the active project.
+1. `sql_memory_search` for the user's reusable SQL on this profile's databases.
 2. `memory_recall` for navigation context (JOIN paths, pitfalls, conventions).
 3. Run SQL via toolbox; verify results.
 
@@ -35,8 +35,8 @@ Do **not** duplicate full SQL text in Mnemos when QueryMemory already holds it.
 
 ## Scope
 
-- Project lessons → `scope=project` (automatic when a project is active).
-- Personal prefs → `scope=user`.
+- Project lessons → `scope=project`, only in a project chat (shared with the members).
+- Personal prefs, and every note in a classic chat → `scope=user`.
 - Org-wide facts → `scope=global` (rare).
 
 ## Remember now

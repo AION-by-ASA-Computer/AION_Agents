@@ -298,11 +298,6 @@ def _aion_mcp_tool_run(
     prepared, preflight_err = prepare_mcp_tool_arguments(tool_name, kwargs)
     tool_input = prepared if preflight_err is None else kwargs
 
-    from .runtime.sql_query_project_scope import (
-        apply_sql_query_project_scope,
-        block_project_list_tool,
-    )
-
     if loop is None or loop.is_closed():
         return format_exception_for_tool(
             tool_name,
@@ -359,15 +354,6 @@ def _aion_mcp_tool_run(
     settlement_err = settle_tool_call(tool_name, kwargs)
     if settlement_err:
         return _emit_tool_outcome(is_error=True, body=settlement_err)
-
-    list_block = block_project_list_tool(tool_name, session_id)
-    if list_block:
-        return _emit_tool_outcome(is_error=True, body=list_block)
-
-    prepared = apply_sql_query_project_scope(
-        tool_name, prepared if preflight_err is None else kwargs, session_id=session_id
-    )
-    tool_input = prepared if preflight_err is None else kwargs
 
     loop.call_soon_threadsafe(
         tool_event_bus.put_event,
@@ -568,6 +554,9 @@ def _aion_mcp_tool_run(
                             sql_text=sql_text,
                             schemas=extract_schemas_from_sql(sql_text),
                             tables=extract_tables_from_sql(sql_text),
+                            # The server decides the database_key of a later
+                            # sql_memory_save (personal queries, projects phase 4).
+                            server=server_name,
                         )
                     from .runtime.sql_query_memory_context import (
                         increment_cache_hits_sync,
@@ -936,6 +925,38 @@ async def _realign_session_profile(
     )
 
 
+async def evict_session_agents(session_id: str) -> int:
+    """Drop every in-process artefact built for a chat session.
+
+    Two callers:
+
+    * ``src/runtime/conversation_purge.py`` when a conversation is deleted;
+    * the sub-agent runner (``src.runtime.subagent_orchestrator``) once a child
+      conversation's single turn ends: those agents will never be reused.
+
+    Removes the cached agents of the session (all profiles) and the
+    module-level MCP wrapper functions registered for it. Without this the LRU
+    cache would keep the session's agent (and its tool closures) alive until
+    evicted by size, pushing live sessions out. In-flight builds are left
+    alone: their leader resolves and removes its own future (popping it here
+    would strand waiters). Returns the number of cached agents removed.
+    """
+    sid = (session_id or "").strip()
+    if not sid:
+        return 0
+    # Cache keys are "<session>\0<profile>\0<...>" (see get_agent).
+    prefix = f"{sid}\0"
+    async with _AGENT_CACHE_LOCK:
+        stale = [k for k in _AGENT_CACHE if k.startswith(prefix)]
+        for key in stale:
+            _AGENT_CACHE.pop(key, None)
+    _purge_aion_mcp_tool_functions(sid)
+    from .runtime.mnemos_tools import forget_session_flags
+
+    forget_session_flags(sid)
+    return len(stale)
+
+
 def clear_agent_cache() -> None:
     """Drop cached agents (e.g. after LLM provider or token limit changes)."""
     _AGENT_CACHE.clear()
@@ -1007,12 +1028,17 @@ async def build_all_tools(
     user_id: str = "default",
     timings: Optional[Dict[str, Any]] = None,
     agent_mode: Optional[str] = None,
+    llm_provider_name: Optional[str] = None,
 ):
-    """Build tools: delegation legacy, tool nativi da registry, poi MCP.
+    """Build tools: sub-agent delegation, tool nativi da registry, poi MCP.
 
     ``agent_mode`` is the resolved agent mode of the agent being built; it only
     affects the Deep Research tools, which Deep Research mode adds for every
     profile (``merge_builtin_deep_research_tools``).
+
+    ``llm_provider_name`` is the LLM provider of the chat building this agent;
+    it is handed to ``delegate_to_agent`` so sub-agents run on the same
+    provider as the parent instead of the env default.
     """
     from .runtime.orchestration_tools import (
         ORCHESTRATION_BUILTIN_SERVER,
@@ -1026,10 +1052,29 @@ async def build_all_tools(
     from src.runtime.tool_exposure import resident_mcp_servers
 
     resident_slugs = set(resident_mcp_servers(profile.mcp_servers or []))
-    if "aion_subagents" in resident_slugs:
-        from .runtime.subagent_tools import get_delegation_tool
 
-        all_tools.append(get_delegation_tool(session_id, user_id))
+    # Claude-style sub-agents: profiles with a ``subagents`` allowlist get the
+    # native ``delegate_to_agent`` tool. Child sessions (``sub_*``) never get
+    # it, which enforces delegation depth 1. See docs/agents/subagents.md.
+    from .runtime.subagent_orchestrator import is_subagent_session
+
+    if getattr(profile, "subagents", None) and not is_subagent_session(session_id):
+        try:
+            from .runtime.native_tools.factory_table import (
+                build_delegate_to_agent_tool,
+            )
+
+            all_tools.append(
+                build_delegate_to_agent_tool(
+                    session_id,
+                    user_id,
+                    profile,
+                    llm_provider_name=llm_provider_name,
+                )
+            )
+        except ValueError as e:
+            # No existing sub-agent profile left in the allowlist.
+            logger.info("delegate_to_agent not built for %s: %s", profile.slug, e)
 
     from .runtime.native_tools import load_native_tools
 
@@ -1039,50 +1084,13 @@ async def build_all_tools(
 
     all_tools.extend(build_settlement_tools())
 
-    from .data.engine import get_async_session_maker
-    from .data.models import McpServerConfig
-    from sqlalchemy import select
-
-    skip_slugs: set[str] = set()
-    try:
-        from .runtime.mcp_integration_helpers import (
-            get_user_mcp_preference_map,
-            user_mcp_effective_active,
-        )
-
-        tenant = (os.getenv("AION_DEFAULT_TENANT_ID") or "default").strip()
-        pref_map = await get_user_mcp_preference_map(user_id, tenant_id=tenant)
-        async with get_async_session_maker()() as session:
-            cfg_rows = (
-                (
-                    await session.execute(
-                        select(McpServerConfig).where(
-                            McpServerConfig.server_slug.in_(profile.mcp_servers or [])
-                        )
-                    )
-                )
-                .scalars()
-                .all()
-            )
-        policy_by_slug = {r.server_slug: r for r in cfg_rows}
-        for server_name in profile.mcp_servers or []:
-            pol = policy_by_slug.get(server_name)
-            if pol and not user_mcp_effective_active(
-                server_name,
-                pref_map=pref_map,
-                user_may_disable=bool(getattr(pol, "user_may_disable", True)),
-            ):
-                skip_slugs.add(server_name)
-    except Exception as ex:
-        logger.debug("MCP user preference filter skipped: %s", ex)
-
-    profile_slugs = resident_slugs
-
+    # Servers the user switched off are already removed from ``profile`` by
+    # ``src.access.mcp_filter.effective_profile_for_user`` (called in
+    # get_agent); direct callers (tests) get the profile as given.
     mcp_discover_names = [
         server_name
-        for server_name in profile_slugs
+        for server_name in resident_slugs
         if server_name not in (ORCHESTRATION_BUILTIN_SERVER, CRON_BUILTIN_SERVER)
-        and server_name not in skip_slugs
     ]
 
     async def _discover_mcp_server(server_name: str) -> list:
@@ -1154,6 +1162,34 @@ def _skills_content_hash(skill_names: list) -> str:
     return hashlib.md5("|".join(pieces).encode()).hexdigest()[:16]
 
 
+async def _memory_forget_allowed(
+    user_id: str,
+    tenant_id: str,
+    project_slug: Optional[str],
+) -> bool:
+    """Should ``memory_forget`` be built for this chat (decision D9)?
+
+    ``project_slug`` is the workspace project of the chat
+    (``conversations.project_id``). Classic chat: yes, the user manages
+    their personal memory as before. Project chat: only for the project
+    owner or a project admin
+    (``src.projects.service.can_edit_project_memory``). Fails closed
+    (no tool) if the check itself fails.
+    """
+    from src.memory.mnemos.scope import usable_project_slug
+
+    try:
+        project = usable_project_slug(project_slug)
+        if not project:
+            return True
+        from src.projects.service import can_edit_project_memory
+
+        return await can_edit_project_memory(user_id, project, tenant_id)
+    except Exception as exc:
+        logger.warning("memory_forget permission check failed: %s", exc)
+        return False
+
+
 async def get_agent(
     profile_name: str = "aion_std",
     session_id: str = "default",
@@ -1165,11 +1201,20 @@ async def get_agent(
     llm_provider_name: Optional[str] = None,
 ):
     """
+    The project of the chat comes only from ``conversations.project_id``
+    (``prime_session_root``): it adds the project prompt and decides whether
+    ``memory_forget`` is exposed (D9, ``_memory_forget_allowed``).
+
     Agent Factory: Carica il profilo, le skill e i tool MCP dinamicamente.
     Con AION_AGENT_CACHE=1 riusa agente + tool discovery per la stessa tripletta
     (session_id, profilo, user_id) cosÃ¬ i worker MCP restano caldi e non si ripete il log di init.
     """
     build_t0 = time.perf_counter()
+    # Project chats live in data/projects/<slug>/sessions/<id>/ (PLAN_projects.md
+    # §5): bind the session before tools, MCP workers or the sandbox touch it.
+    from .projects.sessions import prime_session_root
+
+    workspace_slug = await prime_session_root(session_id)
     logger.info(
         "agent_build_start profile=%s session=%s user=%s",
         profile_name,
@@ -1180,41 +1225,113 @@ async def get_agent(
 
     try:
         if user_id and user_id != "default":
-            from .api.profile_access import allowed_profile_slugs, user_row_id_for
+            from .access.policy import ProfileAccessDenied, resolve_profile_for
+            from .access.principal import load_principal_for
 
-            # ``user_profile_access.user_id`` è ``users.id``, non l'identificativo.
-            allowed_slugs = await allowed_profile_slugs(
-                await user_row_id_for(user_id, tenant_id)
-            )
-
-            if allowed_slugs:
-                try:
-                    resolved_p = profile_manager.resolve_profile(profile_name)
-                    resolved_slug = resolved_p.slug
-                except ProfileNotFoundError:
-                    resolved_slug = profile_name
-
-                if resolved_slug not in allowed_slugs:
-                    if resolved_slug == "aion_std":
-                        profile_name = allowed_slugs[0]
-                        logger.info(
-                            "Default profile aion_std not allowed. Falling back to %s for user %s",
-                            profile_name,
-                            user_id,
-                        )
-                    else:
-                        logger.warning(
-                            "User %s denied access to profile %s",
-                            user_id,
-                            resolved_slug,
-                        )
-                        raise ProfileNotFoundError(profile_name, allowed_slugs)
+            # Same rule as every HTTP endpoint (src.access): user_id may be the
+            # identifier or the row id; the default profile falls back to the
+            # first allowed one.
+            principal = await load_principal_for(user_id, tenant_id)
+            try:
+                profile_name = resolve_profile_for(principal, profile_name)
+            except ProfileAccessDenied as denied:
+                raise ProfileNotFoundError(profile_name, denied.allowed) from None
 
         profile = profile_manager.resolve_profile(profile_name)
     except ProfileNotFoundError:
         raise
 
+    # Per-user view of the MCP servers (integrations the user switched off),
+    # applied before profile_sig so it is part of the agent cache key and is
+    # honoured by resident, deferred and prompt-manifest paths alike.
+    from .access.mcp_filter import effective_profile_for_user
+
+    # Preferences are stored under the deployment tenant (as in
+    # /v1/integrations), not the per-call tenant_id.
+    profile = await effective_profile_for_user(
+        profile,
+        user_id,
+        (os.getenv("AION_DEFAULT_TENANT_ID") or "default").strip() or "default",
+    )
+
+    # Private profile (Phase 3): only its owner may run it, and only with the
+    # skills / MCP servers / native tools the owner's rules allow *now*
+    # (revocations apply at once). Global profiles are never filtered here.
+    if profile_manager.private_profile_owner(profile.slug) is not None:
+        from .access.policy import ProfileAccessDenied, resolve_profile_for
+        from .access.principal import load_principal_for
+        from .access.private_profiles import effective_private_profile
+
+        owner_principal = await load_principal_for(user_id, tenant_id)
+        try:
+            resolve_profile_for(owner_principal, profile.slug)
+        except ProfileAccessDenied as denied:
+            raise ProfileNotFoundError(profile.slug, denied.allowed) from None
+        profile = effective_private_profile(profile, owner_principal)
+
+    # LLM provider of the turn: the request wins; without one the profile's
+    # default ("Modelli LLM") applies, else the system default (None). The
+    # chat-ui sentinel ``__default__`` forces the system default. Resolved
+    # before ``cache_key`` so the agent cache follows the effective provider.
+    from .runtime.profile_llm import resolve_provider_for_profile
+
+    llm_provider_name = resolve_provider_for_profile(llm_provider_name, profile)
+
     skill_registry.reload_if_stale()
+
+    # Decision D9 (PLAN_projects.md): in a classic chat ``memory_forget`` works
+    # on the user's personal notes as always; in a project chat the shared
+    # project memory may be deleted only by the project owner, so the tool is
+    # built only for them. The chat's project comes from the request, else from
+    # the conversation metadata. The flag is part of the cache key, so a
+    # change of project or of ownership rebuilds the tools.
+    from .runtime.mnemos_tools import set_memory_forget_allowed
+
+    forget_allowed = await _memory_forget_allowed(user_id, tenant_id, workspace_slug)
+
+    # Project workspace chat: project section of the system prompt (name,
+    # read-only project/ context, SOUL.md, document list). Its hash is part of
+    # the cache key so an edit of SOUL.md or a new / ready document applies
+    # from the next turn (PLAN_projects.md §6).
+    project_prompt, project_prompt_sig = "", ""
+    if workspace_slug:
+        from .projects.documents import list_documents as _list_project_docs
+        from .projects.service import get_project as _get_project
+        from .projects.workspace import build_project_prompt
+
+        _wp = await _get_project(slug=workspace_slug, tenant_id=tenant_id)
+        if _wp is not None:
+            project_prompt, project_prompt_sig = build_project_prompt(
+                # ``display_name`` was dropped in phase 6 (w1t2z3r051): the
+                # slug is the fallback for rows whose name is still empty.
+                _wp.name or _wp.slug,
+                _wp.slug,
+                await _list_project_docs(_wp.id),
+            )
+    # Agent knowledge documents (global agents only, src/agent_documents.py):
+    # bind the read-only agent/ root of this session before any MCP worker or
+    # sandbox spawns (they get AION_AGENT_ROOT / the /agent mounts), and list
+    # the documents in the prompt. The list hash joins the cache key so a new,
+    # deleted or newly extracted document applies from the next turn.
+    agent_docs_prompt, agent_docs_sig = "", ""
+    try:
+        from . import agent_documents as _agent_docs
+        from .session_workspace import bind_session_agent
+
+        if _agent_docs.is_global_agent(profile.slug):
+            _agent_root = _agent_docs.ensure_agent_dirs(profile.slug)
+            bind_session_agent(session_id, _agent_root)
+            _adocs = await _agent_docs.list_documents(profile.slug)
+            agent_docs_prompt = _agent_docs.documents_prompt(_adocs)
+            agent_docs_sig = _agent_docs.documents_signature(_adocs)
+        else:
+            bind_session_agent(session_id, None)
+    except ValueError:
+        # Invalid session id / slug: no agent documents for this chat.
+        pass
+    except Exception as exc:  # noqa: BLE001 - documents must never break a chat
+        logger.warning("agent documents of %s not loaded: %s", profile.slug, exc)
+    set_memory_forget_allowed(session_id, user_id, forget_allowed)
 
     from src.runtime.user_language import load_user_ui_language
 
@@ -1232,8 +1349,14 @@ async def get_agent(
         + nt_groups
         + "|ntr:"
         + native_registry_content_hash()
+        # Sub-agent allowlist: the delegate_to_agent tool schema (enum +
+        # catalog) depends on it, so an edit must rebuild the agent.
+        + "|sub:"
+        + ",".join(getattr(profile, "subagents", None) or [])
     )
-    skills_hash = _skills_content_hash(profile.skills or [])
+    # Resolved list (globs + runtime system skills such as ``delegation``), so an
+    # edit to any skill body the prompt actually inlines rebuilds the agent.
+    skills_hash = _skills_content_hash(profile.resolved_skills())
     skill_prompt_mode = os.getenv("AION_SKILL_SYSTEM_PROMPT_MODE", "index").lower()
     critical_sig = ",".join(sorted(profile._resolved_critical_skill_names()))
 
@@ -1267,6 +1390,8 @@ async def get_agent(
         f"{session_id}\0{profile.slug}\0{profile_sig}\0{user_id}\0{tenant_id}"
         f"\0{gen_cache_sig}\0{skills_hash}\0{skill_prompt_mode}\0{critical_sig}"
         f"\0{user_lang or ''}\0{resolved_agent_mode}\0{llm_provider_name or ''}"
+        f"\0fg:{int(forget_allowed)}\0prj:{workspace_slug or ''}:{project_prompt_sig}"
+        f"\0adocs:{agent_docs_sig}"
     )
     build_waiter: Optional[asyncio.Future] = None
     build_leader = False
@@ -1318,6 +1443,9 @@ async def get_agent(
             gen_kw=gen_kw,
             skill_prompt_mode=skill_prompt_mode,
             llm_provider_name=llm_provider_name,
+            # Project section, then the agent knowledge documents list: both
+            # go right after the profile's own instructions.
+            project_prompt=project_prompt + agent_docs_prompt,
             phases={
                 "t0": build_t0,
                 "profile_ms": int(round((time.perf_counter() - build_t0) * 1000)),
@@ -1348,8 +1476,15 @@ async def _finish_get_agent_build(
     gen_kw: Dict[str, Any],
     skill_prompt_mode: str,
     llm_provider_name: Optional[str] = None,
+    project_prompt: str = "",
     phases: Optional[Dict[str, Any]] = None,
 ) -> Tuple[Any, str]:
+    """Build (or join the in-flight build of) the agent of ``get_agent``.
+
+    ``project_prompt``: project section of the system prompt for project
+    workspace chats (``src.projects.workspace.build_project_prompt``), empty
+    for classic chats.
+    """
     phases = phases or {}
     build_timings: Dict[str, Any] = {"list_tools_ms": {}, "wrapper_ms": 0}
     from src.runtime.tool_exposure import resident_mcp_servers
@@ -1371,6 +1506,7 @@ async def _finish_get_agent_build(
         user_id=user_id,
         timings=build_timings,
         agent_mode=resolved_agent_mode,
+        llm_provider_name=llm_provider_name,
     )
 
     # 5. Plan Mode: rimuovi fisicamente i tool mutanti dalla lista passata al LLM.
@@ -1438,13 +1574,12 @@ async def _finish_get_agent_build(
         native_sql_names = {
             "sql_memory_search",
             "sql_memory_save",
-            "sql_memory_list_projects",
             "sql_memory_list_saved",
         }
         mcp_sql_dupes = {
             "search_known_sql",
             "save_successful_sql",
-            "list_sql_projects",
+            "list_saved_sql",
             "mark_sql_query_successful",
         }
         has_native_sql = any(
@@ -1752,6 +1887,8 @@ async def _finish_get_agent_build(
         provider=_prompt_provider,
         model_id=_prompt_model,
     )
+    # Right after the profile's own instructions (PLAN_projects.md §6).
+    system_prompt += project_prompt
     if user_lang:
         from src.runtime.user_language import build_ui_language_prompt_section
 
@@ -1915,6 +2052,17 @@ async def _finish_get_agent_build(
 
         original_generator_run = chat_generator.run
 
+        def _llm_call_marker(tools: Any) -> Dict[str, Any]:
+            """Queue marker of an LLM call; ``agent_step`` numbers the steps of
+            the agent loop (calls with tools) for the chat-ui "step N" label."""
+            from src.runtime.max_steps_guard import next_agent_step
+
+            marker: Dict[str, Any] = {"type": "llm_call"}
+            step = next_agent_step(tools)
+            if step:
+                marker["agent_step"] = step
+            return marker
+
         @functools.wraps(original_generator_run)
         def telemetry_wrapped_run(*args, **kwargs):
             from src.runtime.turn_compaction import (
@@ -1930,7 +2078,7 @@ async def _finish_get_agent_build(
                     if loop and queue:
                         sync_live_turn_messages(str(rt.get("session_id") or "") or None)
                         loop.call_soon_threadsafe(
-                            queue.put_nowait, {"type": "llm_call"}
+                            queue.put_nowait, _llm_call_marker(kwargs.get("tools"))
                         )
                 except Exception:
                     pass
@@ -1958,7 +2106,8 @@ async def _finish_get_agent_build(
                                 str(rt.get("session_id") or "") or None
                             )
                             loop.call_soon_threadsafe(
-                                queue.put_nowait, {"type": "llm_call"}
+                                queue.put_nowait,
+                                _llm_call_marker(kwargs.get("tools")),
                             )
                     except Exception:
                         pass

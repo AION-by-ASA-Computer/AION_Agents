@@ -239,6 +239,25 @@ async def resolve_user(
         )
         session.add(new_identity)
 
+        # New SSO accounts join the tenant's default group, if the admin set
+        # one (its rules are the permissions of newcomers); otherwise they
+        # start with no group and no permissions. Same transaction as the
+        # user row. Super-admins never join a group.
+        if "admin" not in (provider_config.get("default_roles") or []):
+            from src.access.store import default_group_id_in
+            from src.data.models import UserGroupMember
+
+            group_id = await default_group_id_in(session, tenant_id)
+            if group_id is not None:
+                session.add(
+                    UserGroupMember(
+                        group_id=group_id,
+                        user_id=user_id,
+                        tenant_id=tenant_id,
+                        added_by="sso",
+                    )
+                )
+
         try:
             await session.commit()
         except IntegrityError:

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
 import shutil
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -30,9 +29,20 @@ def _session_cleanup_settings() -> tuple[int, int, bool]:
 
 
 def _delete_session_sandbox(session_id: str) -> bool:
-    """Safely delete sandbox workspace files on disk for the session."""
-    data_dir = Path(os.getenv("AION_DATA_DIR", "data"))
-    session_dir = data_dir / "sessions" / session_id
+    """Safely delete sandbox workspace files on disk for the session.
+
+    The folder comes from ``session_fs`` (classic chat: ``data/sessions/<id>``,
+    project chat: ``data/projects/<slug>/sessions/<id>``); callers prime the
+    binding first (``src.projects.sessions.prime_session_root``).
+    """
+    from src.session_workspace import _flat_session_mount, session_fs
+
+    if _flat_session_mount():
+        return False
+    try:
+        session_dir = Path(session_fs(session_id))
+    except ValueError:
+        return False  # not a session id: no folder can exist for it
     deleted = False
     if session_dir.exists() and session_dir.is_dir():
         try:
@@ -41,6 +51,21 @@ def _delete_session_sandbox(session_id: str) -> bool:
         except Exception as err:
             logger.warning("Error deleting sandbox dir %s: %s", session_dir, err)
     return deleted
+
+
+def _session_roots() -> List[Path]:
+    """Folders holding session folders: ``data/sessions`` and
+    ``data/projects/<slug>/sessions`` of every project (existing ones only)."""
+    from src.session_workspace import _flat_session_mount, data_root
+
+    if _flat_session_mount():
+        return []
+    root = data_root()
+    roots = [root / "sessions"]
+    projects = root / "projects"
+    if projects.is_dir():
+        roots.extend(sorted(p / "sessions" for p in projects.iterdir() if p.is_dir()))
+    return [r for r in roots if r.is_dir()]
 
 
 def _is_protected_conversation(conv: Conversation) -> bool:
@@ -81,8 +106,6 @@ async def cleanup_expired_sessions(
     cutoff = datetime.now(timezone.utc) - timedelta(days=days)
     processed: List[str] = []
     freed_bytes = 0
-    data_dir = Path(os.getenv("AION_DATA_DIR", "data"))
-
     async with get_async_session_maker()() as session:
         # Find active or non-cleaned conversations whose updated_at < cutoff
         query = select(Conversation).where(Conversation.updated_at < cutoff)
@@ -141,7 +164,11 @@ async def cleanup_expired_sessions(
                     freed_bytes += offload_freed
 
                 if is_hard:
-                    # Clean sandbox disk folder
+                    # Clean sandbox disk folder (bound to its project folder
+                    # while the row still exists).
+                    from src.projects.sessions import prime_session_root
+
+                    await prime_session_root(conv_id)
                     _delete_session_sandbox(conv_id)
 
                     # Hard delete DB record (cascade handles messages/steps/attachments)
@@ -163,13 +190,12 @@ async def cleanup_expired_sessions(
                 )
 
         if is_hard:
-            # Clean orphaned session folders on disk older than cutoff (not in DB or deleted earlier)
-            sessions_root = data_dir / "sessions"
-            if sessions_root.exists() and sessions_root.is_dir():
-                all_db_ids_res = await session.execute(select(Conversation.id))
-                active_db_ids = {
-                    str(r[0]).strip() for r in all_db_ids_res.all() if r[0]
-                }
+            # Clean orphaned session folders on disk older than cutoff (not in
+            # DB or deleted earlier), in data/sessions/ and in every project's
+            # sessions/ folder.
+            all_db_ids_res = await session.execute(select(Conversation.id))
+            active_db_ids = {str(r[0]).strip() for r in all_db_ids_res.all() if r[0]}
+            for sessions_root in _session_roots():
                 for item in sessions_root.iterdir():
                     if item.is_dir() and item.name not in active_db_ids:
                         try:

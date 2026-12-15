@@ -37,6 +37,10 @@ RUN corepack enable && corepack prepare pnpm@${PNPM_VERSION} --activate
 
 WORKDIR /app/chat-ui
 COPY --from=deps /app/chat-ui/node_modules ./node_modules
+# next.config.ts reads the release number from ../version.json (repo root) and
+# bakes it into NEXT_PUBLIC_AION_VERSION. Without this copy the build silently
+# falls back to "v1.0.0".
+COPY version.json /app/version.json
 COPY chat-ui/ ./
 RUN mkdir -p public && pnpm run build
 

@@ -1,10 +1,12 @@
 ---
 sidebar_position: 3
-title: Mnemos Architectural Hardening
-description: Report on the Mnemos hardening programme — auth, retrieval, provenance, dream cycle, and entity index gate.
+title: Mnemos hardening report
+description: What was improved in Mnemos (access control, retrieval quality, provenance, dream cycle) and how it was measured.
 ---
 
 # Mnemos Architectural Hardening
+
+Mnemos is AION's long-term memory (LTM) backend (see [Mnemos](./mnemos.md)). After its first release it went through a "hardening" programme: a series of phases that fixed access-control gaps, improved recall quality and added provenance tracking, each verified against a benchmark. This page is the report of that work, useful to developers who change Mnemos and want to know which guarantees must not regress, and to reviewers who want the measured results.
 
 This document records the architectural improvements delivered in the Mnemos hardening programme. Each phase has measurable exit criteria based on the adversarial benchmark suite (`config_std/benchmarks/mnemos_recall_adversarial.json`). The full regression dataset (`mnemos_recall_full.json`, 81 cases) must remain at **100%**.
 
@@ -36,6 +38,10 @@ This document records the architectural improvements delivered in the Mnemos har
 ---
 
 ## Phase 0 — Project authorization
+
+:::note
+Historical. The `/v1/project-memory/*` routes and `sql_query_memory.check_user_project_access` were removed in projects phase 6; the project memory is served by `/v1/projects/{slug}/memory*` with the project access rule (see [Projects](../clients/projects.md#api)).
+:::
 
 **Problem:** Any authenticated chat user who knew a project slug could read, write, or delete notes on `/v1/project-memory/*` with only `require_chat_auth`.
 

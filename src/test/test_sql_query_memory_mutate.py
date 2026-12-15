@@ -1,151 +1,118 @@
-"""SQL QueryMemory update/delete — user_id, project scope, error messages."""
+"""Personal SQL QueryMemory (projects phase 4): save, search, update, delete.
+
+Runs the real service on an isolated SQLite DB (helpers of
+``test_access_groups.py``) with a deterministic fake embedding. Covers:
+- a query belongs to its author: other users never see, update, delete or
+  touch it (``not_found``, like a missing id);
+- queries are tagged with their database; the search and the list are
+  filtered by the databases of the profile, rows of unknown database stay
+  visible everywhere;
+- the same SQL saved on two databases makes two rows; saved twice on the
+  same database it is refreshed, not duplicated;
+- super-admins (``admin=True``) can verify / delete any row of the tenant;
+- error messages for the agent.
+"""
 
 from __future__ import annotations
 
-from unittest.mock import AsyncMock, MagicMock, patch
+import hashlib
 
+import numpy as np
 import pytest
 
 from src.memory.sql_query_memory.service import SqlQueryMemoryService
+from test_access_groups import _setup
+
+DB_A = "toolbox-postgres:pg.local/sales"
+DB_B = "toolbox-postgres:pg.local/hr"
+
+
+def _fake_embedding(text):
+    """Bag-of-words vector: similar texts -> high cosine, no model needed."""
+    vec = np.zeros(64, dtype=np.float32)
+    for word in (text or "").lower().split():
+        vec[int(hashlib.md5(word.encode()).hexdigest(), 16) % 64] += 1.0
+    return vec if vec.any() else None
+
+
+@pytest.fixture()
+def fake_embeddings(monkeypatch):
+    import src.memory.sql_query_memory.service as svc_mod
+
+    monkeypatch.setattr(svc_mod, "get_embedding", _fake_embedding)
+    monkeypatch.setenv("AION_SQL_QM_ENABLED", "1")
 
 
 def test_format_mutation_error_not_found():
+    """The agent is told the id is not among *its* queries."""
     msg = SqlQueryMemoryService.format_mutation_error("not_found", entry_id=22)
     assert "id=22" in msg
     assert "not found" in msg.lower()
 
 
-def test_format_mutation_error_wrong_project():
-    msg = SqlQueryMemoryService.format_mutation_error(
-        "wrong_project",
-        entry_id=22,
-        project_slug="am_2_new",
-        entry_project="aion_am",
+@pytest.mark.anyio
+async def test_queries_are_personal_and_per_database(
+    monkeypatch, tmp_path, fake_embeddings
+):
+    """Anna's queries are hers only, split by database; Bruno sees none."""
+    await _setup(monkeypatch, tmp_path)
+    svc = SqlQueryMemoryService()
+    sql = "SELECT region, SUM(total) FROM orders GROUP BY region"
+    a1 = await svc.save(
+        request_text="sales by region", sql_text=sql, user_id="anna", database_key=DB_A
     )
-    assert "am_2_new" in msg
-    assert "aion_am" in msg
-    assert "sql_memory_list_saved" in msg
+    a2 = await svc.save(
+        request_text="sales by region", sql_text=sql, user_id="anna", database_key=DB_B
+    )
+    assert a1 != a2  # same SQL on another database: a separate row
+    again = await svc.save(
+        request_text="sales by region", sql_text=sql, user_id="anna", database_key=DB_A
+    )
+    assert again == a1  # same database: refreshed, not duplicated
+    unknown = await svc.save(
+        request_text="count customers",
+        sql_text="SELECT COUNT(*) FROM customers",
+        user_id="anna",
+    )
+
+    rows = await svc.list_queries(user_id="anna", database_keys=[DB_A])
+    assert {r["id"] for r in rows} == {a1, unknown}  # unknown database stays visible
+    assert {r["id"] for r in await svc.list_queries(user_id="anna")} == {
+        a1,
+        a2,
+        unknown,
+    }
+    assert await svc.list_queries(user_id="bruno") == []
+
+    hits = await svc.search(
+        request_text="sales by region", user_id="anna", database_keys=[DB_B]
+    )
+    assert hits and hits[0].id == a2 and hits[0].database_key == DB_B
+    assert await svc.search(request_text="sales by region", user_id="bruno") == []
 
 
 @pytest.mark.anyio
-async def test_delete_entry_passes_user_and_project_to_validator():
+async def test_only_the_owner_mutates_a_query(monkeypatch, tmp_path, fake_embeddings):
+    """Bruno cannot update / delete / touch Anna's query; Anna and a
+    super-admin can."""
+    await _setup(monkeypatch, tmp_path)
     svc = SqlQueryMemoryService()
-    mock_session = AsyncMock()
-    mock_row = MagicMock()
-    mock_session.get = AsyncMock(return_value=mock_row)
-    mock_session.execute = AsyncMock()
-    mock_session.commit = AsyncMock()
+    qid = await svc.save(
+        request_text="open invoices",
+        sql_text="SELECT * FROM invoices WHERE paid = 0",
+        user_id="anna",
+        database_key=DB_A,
+    )
+    assert await svc.update_entry(qid, sql_text="SELECT 1", user_id="bruno") == (
+        False,
+        "not_found",
+    )
+    assert await svc.delete_entry(qid, user_id="bruno") == (False, "not_found")
+    assert await svc.touch_used(qid, user_id="bruno") is False
 
-    with (
-        patch.object(svc, "session_maker") as sm,
-        patch.object(
-            svc, "_validate_entry_for_user", new_callable=AsyncMock
-        ) as validate,
-    ):
-        sm.return_value.__aenter__ = AsyncMock(return_value=mock_session)
-        sm.return_value.__aexit__ = AsyncMock(return_value=False)
-        validate.return_value = (mock_row, MagicMock(slug="am_2_new"), "")
-
-        ok, err = await svc.delete_entry(
-            22,
-            user_id="luca",
-            tenant_id="default",
-            profile_slug="mysql_metadata_assistant",
-            project_slug="am_2_new",
-        )
-
-    assert ok is True
-    assert err == ""
-    validate.assert_awaited_once()
-    call_kw = validate.await_args.kwargs
-    assert call_kw["user_id"] == "luca"
-    assert call_kw["project_slug"] == "am_2_new"
-
-
-@pytest.mark.anyio
-async def test_update_entry_returns_no_fields_when_empty():
-    svc = SqlQueryMemoryService()
-    ok, err = await svc.update_entry(22, user_id="luca")
-    assert ok is False
-    assert err == "no_fields"
-
-
-def test_mcp_delete_passes_user_context(monkeypatch):
-    import asyncio
-
-    import mcp_servers_std.query_memory.server as qm_server
-
-    captured: dict = {}
-
-    async def fake_delete(entry_id, **kwargs):
-        captured.update(kwargs)
-        return True, ""
-
-    async def fake_active():
-        return "am_2_new"
-
-    async def _run():
-        monkeypatch.setattr(qm_server.sql_query_memory, "delete_entry", fake_delete)
-        monkeypatch.setattr(qm_server, "_active_sql_project", fake_active)
-        monkeypatch.setenv("AION_CURRENT_USER_ID", "luca")
-        monkeypatch.setenv("AION_CURRENT_TENANT_ID", "default")
-        return await qm_server.delete_sql_memory_entry(24)
-
-    result = asyncio.run(_run())
-    assert "deleted" in result.lower()
-    assert captured["user_id"] == "luca"
-    assert captured["project_slug"] == "am_2_new"
-
-
-def test_mcp_delete_accepts_project_kwarg(monkeypatch):
-    import asyncio
-
-    import mcp_servers_std.query_memory.server as qm_server
-
-    captured: dict = {}
-
-    async def fake_delete(entry_id, **kwargs):
-        captured.update(kwargs)
-        return True, ""
-
-    async def _run():
-        monkeypatch.setattr(qm_server.sql_query_memory, "delete_entry", fake_delete)
-        return await qm_server.delete_sql_memory_entry(22, project="am_2_new")
-
-    result = asyncio.run(_run())
-    assert "deleted" in result.lower()
-    assert captured["project_slug"] == "am_2_new"
-
-
-def test_mcp_update_surfaces_wrong_project_message(monkeypatch):
-    import asyncio
-
-    import mcp_servers_std.query_memory.server as qm_server
-
-    async def fake_update(entry_id, **kwargs):
-        return False, "wrong_project"
-
-    async def fake_active():
-        return "am_2_new"
-
-    async def fake_resolve(code, *, entry_id, project_slug=None):
-        return SqlQueryMemoryService.format_mutation_error(
-            code,
-            entry_id=entry_id,
-            project_slug=project_slug,
-            entry_project="aion_am",
-        )
-
-    async def _run():
-        monkeypatch.setattr(qm_server.sql_query_memory, "update_entry", fake_update)
-        monkeypatch.setattr(qm_server, "_active_sql_project", fake_active)
-        monkeypatch.setattr(
-            qm_server.sql_query_memory,
-            "resolve_mutation_error_message",
-            fake_resolve,
-        )
-        return await qm_server.update_sql_memory_entry(22, sql="select 1")
-
-    result = asyncio.run(_run())
-    assert "aion_am" in result
-    assert "am_2_new" in result
+    ok, _ = await svc.update_entry(qid, is_verified=True, user_id="anna")
+    assert ok
+    assert await svc.touch_used(qid, user_id="anna") is True
+    ok, _ = await svc.delete_entry(qid, admin=True)
+    assert ok
+    assert await svc.list_queries(user_id="anna") == []

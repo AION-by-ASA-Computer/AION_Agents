@@ -45,7 +45,13 @@ async def answer_question_with_agent(
     raw_text = ""
     start = time.monotonic()
 
-    async for chunk in pipeline.run_stream(question, sql_query_project=project_slug):
+    # The project of a turn comes from the chat binding (projects phase 4):
+    # bind the benchmark session to the project that holds the ingested notes.
+    if project_slug:
+        from src.session_workspace import bind_session_project
+
+        bind_session_project(session_id, project_slug)
+    async for chunk in pipeline.run_stream(question):
         ctype = chunk.get("type")
         if ctype == "tool_event":
             evt = chunk.get("event") or {}

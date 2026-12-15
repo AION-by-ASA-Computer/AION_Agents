@@ -3,8 +3,16 @@ import asyncio
 import logging
 from pathlib import Path
 from typing import Dict
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
+
+from src.access.admin_areas import (
+    LEVEL_WRITE,
+    level_allows,
+    readable_setting,
+    setting_area,
+)
+from src.api.auth_login import ChatAuthIdentity, admin_caller_areas, require_admin_role
 
 from src.runtime.env_sync import (
     load_base_env,
@@ -129,15 +137,85 @@ class SettingsUpdate(BaseModel):
     settings: Dict[str, str]
 
 
+# Custom MCP server settings (Admin -> Settings -> MCPs). src/mcp_custom/settings.py
+# reads them from os.environ on every call, so after the in-process reload they apply
+# at once: a save that only touches these keys needs no backend restart.
+_HOT_RELOAD_PREFIX = "AION_CUSTOM_MCP_"
+
+# Never editable from the web panel: it runs uploaded code without the container
+# jail, i.e. inside the backend with its secrets and database. Only whoever controls
+# the server's .env may set it (development only).
+_ENV_ONLY_KEYS = ("AION_CUSTOM_MCP_ALLOW_UNSANDBOXED",)
+
+
+def _changed_keys(before: Dict[str, str], after: Dict[str, str]) -> set:
+    """Keys whose value differs between two env maps (missing counts as empty)."""
+    return {
+        k
+        for k in set(before) | set(after)
+        if (before.get(k) or "") != (after.get(k) or "")
+    }
+
+
+async def _restart_custom_mcp_workers() -> None:
+    """Restart the workers of every custom MCP server so new limits/kill switch apply."""
+    from src.mcp_custom.install import invalidate_runtime
+    from src.mcp_custom.paths import is_custom_config
+    from src.mcp_manager import mcp_manager
+
+    mcp_manager.load_registry()
+    for slug, cfg in list(mcp_manager._registry.items()):
+        if is_custom_config(cfg):
+            await invalidate_runtime(slug)
+
+
 @router.get("")
-async def get_settings():
-    """Retrieve current .env settings (segreti mascherati)."""
+async def get_settings(auth: ChatAuthIdentity = Depends(require_admin_role)):
+    """Retrieve current .env settings (segreti mascherati).
+
+    Open to every panel user (dashboard, Hub, Metrics read it), but a caller
+    who is not a super-admin only gets the keys of their own permissions plus a
+    few non-secret keys shown on the dashboard (``readable_setting``).
+    """
     env_dict = _parse_env()
     provider_type = _resolve_provider_type(env_dict)
+    areas = await admin_caller_areas(auth)
+    if areas is not None:
+        env_dict = {k: v for k, v in env_dict.items() if readable_setting(k, areas)}
     return {
         "settings": _mask_settings_for_get(env_dict),
         "provider_type": provider_type,
     }
+
+
+def _ensure_can_write_settings(
+    areas: Dict[str, str] | None, updates: Dict[str, str], existing: Dict[str, str]
+) -> None:
+    """403 unless the caller may write the permission of every *changed* key.
+
+    The Settings page re-sends all values it loaded, so unchanged keys are
+    ignored: only keys whose value differs from the current one count.
+    Observability keys need ``observability:write``, the scheduler switch
+    ``schedules``, the rest ``settings:write`` (``setting_area``).
+    """
+    if areas is None:
+        return
+    needed = {
+        setting_area(k)
+        for k, v in updates.items()
+        if (existing.get(k) or "") != (v or "")
+    }
+    denied = sorted(a for a in needed if not level_allows(areas.get(a), LEVEL_WRITE))
+    if denied:
+        raise HTTPException(
+            403,
+            detail={
+                "code": "permission_denied",
+                "message": "Admin permission required",
+                "areas": denied,
+                "action": LEVEL_WRITE,
+            },
+        )
 
 
 def _is_container_env() -> bool:
@@ -164,11 +242,22 @@ def _reload_env():
 
 
 @router.post("")
-async def update_settings(update: SettingsUpdate):
-    """Update .env settings."""
+async def update_settings(
+    update: SettingsUpdate, auth: ChatAuthIdentity = Depends(require_admin_role)
+):
+    """Update .env settings (each changed key checked against its area)."""
     try:
         existing_env = _parse_env()
         merged = _filter_settings_post(dict(update.settings), existing=existing_env)
+        _ensure_can_write_settings(
+            await admin_caller_areas(auth), dict(merged), existing_env
+        )
+        # Partial update: keys the client did not send keep their current
+        # value. ``write_admin_overrides`` drops every override missing from
+        # its input, so without this a page that sends only its own keys
+        # (observability dialog, scheduler switch, or any caller that got a
+        # per-area filtered GET) would wipe all other admin settings.
+        merged = {**existing_env, **merged}
         base = load_base_env(repo_root=_get_repo_root())
         for key, value in base.items():
             if key not in merged and key not in RUNTIME_STICKY_KEYS:
@@ -235,11 +324,29 @@ async def update_settings(update: SettingsUpdate):
                     detail="Session Cleanup Interval (AION_SESSION_CLEANUP_INTERVAL_SEC) must be a non-negative integer.",
                 )
 
+        changed = _changed_keys(existing_env, merged)
+        blocked = sorted(k for k in changed if k in _ENV_ONLY_KEYS)
+        if blocked:
+            raise HTTPException(
+                status_code=400,
+                detail=f"{', '.join(blocked)} can only be set in the server's .env file.",
+            )
+
         _write_env(merged)
         _reload_env()
 
+        # Only custom MCP settings changed: already live after the reload above, no
+        # restart; running custom servers restart so limits and kill switch apply.
+        hot_only = bool(changed) and all(
+            k.startswith(_HOT_RELOAD_PREFIX) for k in changed
+        )
+        if any(k.startswith(_HOT_RELOAD_PREFIX) for k in changed):
+            asyncio.create_task(_restart_custom_mcp_workers())
+
         restarting = False
-        if _is_container_env():
+        if hot_only:
+            pass
+        elif _is_container_env():
             restarting = True
             logger.info(
                 "Container environment detected. Scheduling container restart..."

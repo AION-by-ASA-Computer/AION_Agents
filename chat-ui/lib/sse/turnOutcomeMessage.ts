@@ -25,6 +25,9 @@ export function resolveTurnOutcomeMessage(
     reasoning_len: detailStr(outcomeDetails, "reasoning_len"),
     tool_calls: detailStr(outcomeDetails, "tool_calls", "0"),
     stop_reason: detailStr(outcomeDetails, "stop_reason", ""),
+    // Step limit of `step_limit_no_answer` (agent steps used / allowed).
+    llm_steps: detailStr(outcomeDetails, "llm_steps"),
+    max_agent_steps: detailStr(outcomeDetails, "max_agent_steps"),
   });
   return translated === key ? content : translated;
 }

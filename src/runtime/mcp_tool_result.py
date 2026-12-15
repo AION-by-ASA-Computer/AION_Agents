@@ -14,6 +14,40 @@ _SQL_ERROR_MARKERS = re.compile(
 )
 
 
+# Tools whose successful output is the *content* of a file, a page or a search
+# (source code, logs, documents): that text legitimately contains words such as
+# "syntax error", "permission denied" or "Traceback". Keyword heuristics are
+# never applied to them, otherwise reading e.g. a Python script that handles
+# errors is reported to the agent as a failed SQL query and the agent starts
+# working around a failure that never happened. They still report real errors
+# explicitly: JSON ``{"ok": false, ...}`` or text starting with ``Error:``.
+_CONTENT_TOOLS = frozenset(
+    {
+        "sandbox_read_text_file",
+        "sandbox_read_file_chunk",
+        "sandbox_read_p7m_xml",
+        "sandbox_grep_content",
+        "sandbox_fnmatch_glob",
+        "sandbox_list_files",
+        "sandbox_get_absolute_path",
+        "web_fetch_page",
+        "skill_view",
+        "skill_search",
+        "skill_list",
+    }
+)
+
+
+def _is_content_tool(tool_name: str) -> bool:
+    """True for tools returning file / page content (see ``_CONTENT_TOOLS``).
+    MCP names may be prefixed with the server (``session_sandbox-<tool>``)."""
+    tname = (tool_name or "").strip().lower()
+    base = tname.split("-")[-1] if tname else tname
+    return base in _CONTENT_TOOLS or any(
+        t in tname for t in ("skill_view", "skill_search", "skill_list")
+    )
+
+
 def format_mcp_raw_result(res: Any) -> str:
     """Extract text from MCP CallToolResult (or similar)."""
     if res is None:
@@ -94,12 +128,24 @@ def classify_tool_result_text(text: str, tool_name: str = "") -> Tuple[bool, str
     """
     raw = str(text or "")
 
-    # Skip keyword-based error heuristics for documentation/skill tools to avoid false positives
-    tname = (tool_name or "").strip().lower()
-    if "skill_view" in tname or "skill_search" in tname or "skill_list" in tname:
+    stripped = raw.strip()
+    # File / page / skill content: only explicit errors count (no keyword
+    # heuristics, see ``_CONTENT_TOOLS``).
+    if _is_content_tool(tool_name):
+        # Only the tool's own envelope ``{"ok": false}`` is an error: a JSON
+        # *file* that merely has an "error" field is content.
+        try:
+            envelope = json.loads(stripped) if stripped.startswith("{") else None
+        except json.JSONDecodeError:
+            envelope = None
+        if isinstance(envelope, dict) and envelope.get("ok") is False:
+            return _parse_json_error(stripped)
+        if stripped.startswith("Error:") or stripped.startswith("error:"):
+            return True, json.dumps(
+                {"ok": False, "error": stripped}, ensure_ascii=False
+            )
         return False, raw
 
-    stripped = raw.strip()
     if not stripped:
         base = tool_name.split("-")[-1] if tool_name else tool_name
         if base in ("query", "execute_sql", "run_sql", "sql_query"):

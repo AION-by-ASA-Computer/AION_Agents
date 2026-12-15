@@ -39,7 +39,7 @@ from .ownership import (
     claim_conversation_for_write,
     effective_user_id,
 )
-from .profile_access import enforce_profile_access
+from .profile_access import enforce_auth_profile_access
 from .web_search_params import normalize_web_search_restrict_hosts
 from src.version import __version__
 
@@ -241,6 +241,16 @@ async def _lifespan(app: FastAPI):
     except Exception:
         pass
     _cleanup_orphaned_mcp_remotes()
+    # Customer-built MCP servers: drop expired uploads and the files of servers that
+    # are no longer in the registry (only folders AION created; see src/mcp_custom/install.py).
+    try:
+        from src.mcp_custom.install import cleanup_orphans
+
+        _custom_cleanup = await asyncio.to_thread(cleanup_orphans)
+        if _custom_cleanup.get("servers") or _custom_cleanup.get("expired_uploads"):
+            logger.info("Custom MCP cleanup at startup: %s", _custom_cleanup)
+    except Exception as e:
+        logger.warning("Custom MCP cleanup at startup failed: %s", e)
     try:
         validate_settings_at_startup()
     except Exception as _cfg_err:
@@ -292,6 +302,43 @@ async def _lifespan(app: FastAPI):
                 logger.warning("Timeline backfill skipped: %s", tl_exc)
             await asyncio.sleep(0.1)
 
+            # Private profiles of end users live in the DB; mirror them in the
+            # profile manager so every lookup by slug finds them (Phase 3).
+            try:
+                from src.access.private_profiles import load_private_profiles
+
+                n_pp = await load_private_profiles()
+                logger.info("Private profiles loaded: %d", n_pp)
+            except Exception as pp_exc:  # noqa: BLE001
+                logger.warning("Private profiles not loaded: %s", pp_exc)
+
+            # Project documents left "processing" by a restart: extract them
+            # again in the background (PLAN_projects_phases.md, phase 3).
+            try:
+                from src.projects.documents import resume_pending_ingestions
+
+                n_docs = await resume_pending_ingestions()
+                if n_docs:
+                    logger.info(
+                        "Project documents re-queued for extraction: %d", n_docs
+                    )
+            except Exception as doc_exc:  # noqa: BLE001
+                logger.warning("Project documents not re-queued: %s", doc_exc)
+            # Same for agent knowledge documents (src/agent_documents.py);
+            # their children are stopped by shutdown_ingestions below too.
+            try:
+                from src.agent_documents import (
+                    resume_pending_ingestions as resume_agent_docs,
+                )
+
+                n_agent_docs = await resume_agent_docs()
+                if n_agent_docs:
+                    logger.info(
+                        "Agent documents re-queued for extraction: %d", n_agent_docs
+                    )
+            except Exception as doc_exc:  # noqa: BLE001
+                logger.warning("Agent documents not re-queued: %s", doc_exc)
+
             # Bootstrap admin di default (stile Grafana): garantisce che il
             # pannello /admin sia sempre raggiungibile al primo boot anche
             # se setup_aion_env.py non e' stato eseguito (es. setup
@@ -340,6 +387,24 @@ async def _lifespan(app: FastAPI):
         logger.info("PII hook registered.")
     except Exception as e:
         logger.warning("pii hook: %s", e)
+
+    # Audit chain: seal a genesis key still kept in clear (chains started before
+    # AION's public key was shipped). See src/audit_chain/store.py.
+    try:
+        from src.audit_chain.store import seal_pending_genesis
+
+        await seal_pending_genesis()
+    except Exception as e:
+        logger.error("audit chain: genesis key not sealed: %s", e)
+
+    # Preinstalled catalog connectors (Gmail): install them if missing, before
+    # the MCP warm-up so they are part of it. See src/mcp_preinstalled.py.
+    try:
+        from src.mcp_preinstalled import ensure_preinstalled_connectors
+
+        await ensure_preinstalled_connectors()
+    except Exception as e:
+        logger.warning("MCP preinstalled connectors: %s", e)
 
     try:
         from src.runtime.mcp_startup_warm import (
@@ -465,6 +530,14 @@ async def _lifespan(app: FastAPI):
     logger.info("Application startup sequence complete.")
     yield
     logger.info("Shutting down application...")
+    # Project document extractions run in child processes: kill them so the
+    # shutdown does not wait for a long OCR; they resume at the next start.
+    try:
+        from src.projects.documents import shutdown_ingestions
+
+        shutdown_ingestions()
+    except Exception as e:  # noqa: BLE001
+        logger.warning("project document extractions shutdown: %s", e)
     # Il gateway può essere stato riavviato dalle impostazioni admin: si ferma quello attivo.
     try:
         from src.channels.telegram import runtime as _tg_runtime
@@ -552,6 +625,13 @@ app.add_middleware(
     allow_headers=_cors.allow_headers,
 )
 
+# 2. Audit chain: caller details for every audit event, plus a generic event for
+# each successful change in the admin panel and for chat actions on profiles and
+# projects (src/audit_chain/middleware.py, docs/security/audit-chain.md).
+from src.audit_chain.middleware import AuditChainMiddleware
+
+app.add_middleware(AuditChainMiddleware)
+
 # Admin Dashboard Static Files
 os.makedirs("static/admin", exist_ok=True)
 app.mount(
@@ -577,8 +657,14 @@ from .admin_auth_mode import router as admin_auth_mode_router
 from .admin_smtp import router as admin_smtp_router
 from .admin_update import router as admin_update_router
 from .admin_smb import router as admin_smb_router
+from .admin_groups import router as admin_groups_router
+from .admin_branding import router as admin_branding_router
+from .branding import router as branding_router
 from .auth_password_setup import router as auth_password_setup_router
 from .chat_ui import router as chat_ui_router
+from .auth_app_identity import token_router as app_token_router
+from .auth_app_identity import verify_router as app_verify_router
+from .chat_folders import router as chat_folders_router
 
 app.include_router(auth_login_router)
 app.include_router(auth_mfa_router)
@@ -588,8 +674,17 @@ app.include_router(admin_auth_mode_router)
 app.include_router(admin_smtp_router)
 app.include_router(admin_update_router)
 app.include_router(admin_smb_router)
+# User groups + access rules (/admin/groups*, /admin/users/{id}/rules|groups|effective-access).
+app.include_router(admin_groups_router)
+app.include_router(admin_branding_router)
+# Public, pre-login: logo/colours for the login pages of chat-ui and admin-ui.
+app.include_router(branding_router)
 app.include_router(auth_password_setup_router)
+app.include_router(app_verify_router)
+app.include_router(app_token_router, prefix="/v1")
 app.include_router(chat_ui_router)
+# Sidebar folders (/chat-ui/folders*, PUT /chat-ui/conversations/{id}/folder).
+app.include_router(chat_folders_router)
 
 
 _SESSION_CHARTS_RE = re.compile(r"^/sessions/[^/]+/charts/?$")
@@ -619,33 +714,35 @@ async def chat_stop_compat(
 
 
 async def get_allowed_profiles_for_user(user_id: Optional[str]) -> List[dict]:
+    """Profiles the user (``users.id``) may use, for profile pickers.
+
+    Delegates to ``src.access`` so listing and enforcement never diverge.
+    The user's own private profiles (Phase 3) follow the allowed global ones,
+    marked ``"private": true``. Also used by ``/v1/models`` (``openai_compat``).
+    """
+    from src.access.policy import filter_profiles
+    from src.access.principal import load_principal
+    from src.access.private_profiles import list_owned, profile_to_dict
     from src.agent_profile import profile_manager
-    from src.data.engine import get_async_session_maker
-    from src.data.models import UserProfileAccess
-    from sqlalchemy import select
 
     all_profiles = profile_manager.list_profiles()
     if not user_id or user_id == "default":
         return all_profiles
-
-    async with get_async_session_maker()() as session:
-        q = select(UserProfileAccess.profile_slug).where(
-            UserProfileAccess.user_id == user_id
-        )
-        res = await session.execute(q)
-        allowed_slugs = [r[0] for r in res.all()]
-
-    if not allowed_slugs:
-        return all_profiles
-
-    return [p for p in all_profiles if p.get("slug") in allowed_slugs]
+    principal = await load_principal(user_id)
+    own = [profile_to_dict(r, principal) for r in await list_owned(principal)]
+    return filter_profiles(principal, all_profiles) + own
 
 
 @app.get("/profiles", response_model=List[ProfileSummary])
+@app.get("/agents", response_model=List[ProfileSummary])
 async def profiles_list_compat(
     _auth: ChatAuthIdentity = Depends(require_chat_scope(Scope.CHAT)),
 ):
-    """Compat: alcuni client chiamano /profiles invece di /admin/profiles."""
+    """Agents (profiles) the caller may use, for chat clients and API keys.
+
+    ``/agents`` is the user-facing name (an agent is a profile plus its skills
+    and MCP servers); ``/profiles`` is kept unchanged for existing clients.
+    """
     return await get_allowed_profiles_for_user(_auth.user_row_id)
 
 
@@ -665,7 +762,7 @@ async def debug_prompt(
 
     profile = profile_manager.get_profile(profile_name)
     if not profile:
-        return {"error": "Profile not found"}
+        return {"error": "Agent not found"}
     return {"prompt": profile.generate_system_prompt(user_id=user_id)}
 
 
@@ -705,7 +802,7 @@ class ChatRequest(BaseModel):
     session_id: str
     profile: str = Field(
         default="generic_assistant",
-        validation_alias=AliasChoices("profile", "profile_name"),
+        validation_alias=AliasChoices("profile", "profile_name", "agent", "agent_name"),
     )
     user_id: Optional[str] = None
     attachments: Optional[List[AttachmentRef]] = None
@@ -726,10 +823,6 @@ class ChatRequest(BaseModel):
     agent_mode: Optional[str] = "normal"
     plan_mode: Optional[bool] = None
     deep_research_mode: Optional[bool] = None
-    sql_query_project: Optional[str] = Field(
-        default=None,
-        description="Slug cassetto QueryMemory SQL per questa conversazione.",
-    )
     runtime: Optional[Dict[str, Any]] = Field(
         default=None,
         description="Allowlisted turn overrides (steps, sampling, thinking).",
@@ -759,7 +852,7 @@ async def chat(
     user_id = effective_user_id(
         auth, header_user_id=x_aion_user_id, body_user_id=request.user_id
     )
-    request.profile = await enforce_profile_access(auth.user_row_id, request.profile)
+    request.profile = await enforce_auth_profile_access(auth, request.profile)
 
     from src.runtime.agent_mode_resolve import resolve_agent_mode
 
@@ -769,9 +862,6 @@ async def chat(
         deep_research_mode=request.deep_research_mode,
         message_source=request.message_source,
     )
-
-    sql_project_resolved = (request.sql_query_project or "").strip() or None
-    conversation_project: str | None = None
 
     try:
         from opentelemetry import trace
@@ -807,8 +897,6 @@ async def chat(
                         meta["plan_mode"] = request.plan_mode
                     if request.deep_research_mode is not None:
                         meta["deep_research_mode"] = request.deep_research_mode
-                    if request.sql_query_project is not None:
-                        meta["sql_query_project"] = request.sql_query_project
 
                     tenant = (
                         os.getenv("AION_DEFAULT_TENANT_ID") or "default"
@@ -853,57 +941,23 @@ async def chat(
                     ):
                         meta["plan_mode"] = request.plan_mode
                         updated = True
-                    if (
-                        request.sql_query_project is not None
-                        and meta.get("sql_query_project") != request.sql_query_project
-                    ):
-                        meta["sql_query_project"] = request.sql_query_project
-                        updated = True
                     if updated:
                         r.metadata_json = json.dumps(meta)
                         r.updated_at = datetime.now(timezone.utc)
                         session.add(r)
                         await session.commit()
-                    conversation_project = (
-                        meta.get("sql_query_project") or ""
-                    ).strip() or None
         except Exception as e:
             logger.error("Error ensuring/updating conversation metadata in chat: %s", e)
     if conversation_owner_mismatch:
         raise HTTPException(status_code=404, detail="Conversation not found")
 
-    from src.runtime.sql_query_project_resolve import resolve_sql_query_project
+    # Project chats (``conversations.project_id``): the caller must still be
+    # allowed in the project on every turn (same rule as /v1/chat/stream).
+    from src.projects.workspace import project_for_turn
 
-    sql_project_resolved = resolve_sql_query_project(
-        request_project=request.sql_query_project,
-        conversation_project=conversation_project,
+    _, _project_access_err = await project_for_turn(
+        request.session_id, auth.user_row_id or user_id
     )
-    if sql_project_resolved:
-        logger.info(
-            "chat sql_query_project resolved=%s request=%s conversation=%s session=%s",
-            sql_project_resolved,
-            request.sql_query_project,
-            conversation_project,
-            request.session_id[:12],
-        )
-
-    _tenant_qm = (os.getenv("AION_DEFAULT_TENANT_ID") or "default").strip() or "default"
-    _project_access_err: str | None = None
-    try:
-        from src.runtime.query_memory_hooks import profile_has_memory_capability_by_slug
-        from src.runtime.sql_query_project_scope import verify_user_project_access
-
-        if sql_project_resolved and profile_has_memory_capability_by_slug(
-            request.profile
-        ):
-            _project_access_err = await verify_user_project_access(
-                project_slug=sql_project_resolved,
-                tenant_id=_tenant_qm,
-                user_id=user_id,
-                profile_slug=request.profile,
-            )
-    except Exception as access_exc:
-        logger.warning("sql project access check skipped: %s", access_exc)
 
     att = None
     if request.attachments:
@@ -974,7 +1028,6 @@ async def chat(
                 web_search_restrict_hosts=normalize_web_search_restrict_hosts(
                     request.web_search_restrict_hosts
                 ),
-                sql_query_project=sql_project_resolved,
                 runtime=clamped,
             ):
                 yield {"event": "message", "data": json.dumps(chunk)}
@@ -1031,9 +1084,14 @@ def _uvicorn_reload_exclude_paths() -> list[str]:
     """
     from src.session_workspace import data_root
 
-    sessions = data_root() / "sessions"
-    sessions.mkdir(parents=True, exist_ok=True)
-    return [str(sessions.resolve())]
+    # Classic chats in data/sessions/, project chats (and project documents)
+    # in data/projects/ (PLAN_projects.md §5).
+    out = []
+    for name in ("sessions", "projects"):
+        folder = data_root() / name
+        folder.mkdir(parents=True, exist_ok=True)
+        out.append(str(folder.resolve()))
+    return out
 
 
 if __name__ == "__main__":

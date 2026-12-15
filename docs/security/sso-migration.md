@@ -1,10 +1,12 @@
 ---
-title: SSO Migration & Authentication Modes
+title: Switching to SSO login
 sidebar_position: 2
-description: How the AION agent handles migration between local passwords and Single Sign-On (SSO) providers.
+description: How users move from AION passwords to Microsoft or Google sign-in, and what administrators need to do.
 ---
 
 # SSO Migration & Authentication Modes
+
+Single Sign-On (SSO) lets users sign in to AION with their company Microsoft or Google account instead of a separate AION password. This page explains what happens when an administrator switches AION from password login to SSO (or back), what each user sees during the switch and how new accounts are handled. It is for **administrators**; the user-facing steps are in [Migration Flow (User Perspective)](#1-migration-flow-user-perspective).
 
 This document explains how the AION platform handles the migration from local password-based authentication to external SSO providers (like Microsoft Entra ID or Google Workspace).
 
@@ -20,7 +22,7 @@ When AION is switched from "Password Mode" to "SSO Mode" (e.g., Microsoft or Goo
 
 When the administrator switches the system to "Microsoft" or "Google":
 
-1. The user visits the login page. The SSO button (e.g., "Accedi con Microsoft") is displayed.
+1. The user visits the login page. The SSO button (e.g., "Accedi con Microsoft", i.e. "Sign in with Microsoft") is displayed.
 2. If the user clicks the SSO button but they haven't linked their account yet, login fails with `sso_not_linked`: while the migration is active no new account is created from an unlinked identity (this avoids duplicate ghost accounts).
 3. Therefore, existing users must log in using the **username and password form**.
 4. Upon successful password login, the API detects that the system requires SSO and the user hasn't linked their account. The API returns `sso_link_required: true`.
@@ -99,7 +101,7 @@ An administrator can deliberately create a **username + password** account while
 
 - **Creation**: admin-ui → Users → *Add user* shows a risk warning and a mandatory acknowledgement, and sends `POST /admin/users {"local_account": true}`. There is no global switch: the choice is per user. The password is delivered like any other new account (email invite, or a temporary password without SMTP); the admin never sees or chooses it.
 - **Role**: always `user`. `local_account` together with the `admin` role is rejected at creation and on `PUT /admin/users/{id}` with `422 {"code": "local_account_admin_forbidden"}`.
-- **Storage**: `users.local_account = true` (migration `i7l8c9a037`). The API also sets `sso_migration_exempt = true`, so every existing migration filter (pending count, lists, simulate, SSO→SSO and SSO→password links) already ignores local accounts. The flag only unlocks password login; ordinary exempt users still get `sso_required`.
+- **Storage**: `users.local_account = true` (migration `e9a0f1c058`). The API also sets `sso_migration_exempt = true`, so every existing migration filter (pending count, lists, simulate, SSO→SSO and SSO→password links) already ignores local accounts. The flag only unlocks password login; ordinary exempt users still get `sso_required`.
 - **Login**: `POST /auth/login` skips the `password_login_disabled`, `sso_required` and `sso_link_required` gates for local accounts, during and after a migration. `GET /auth/status` returns `local_login_available` (SSO mode, at least one active local account); chat-ui's login page always shows the SSO button together with the username/password form, so no extra click is needed (non-local users who try the form still get `sso_required` / `password_login_disabled`). "Forgot password?" is available once a local account exists.
 - **Never linked to SSO**: `POST /auth/sso/link/start` answers `409 {"code": "local_account_no_sso"}` (linking would clear the password); migration links are refused; `POST /admin/auth/sso-migration/users/{id}/exempt` answers `409 {"code": "local_account_always_exempt"}`; auto-provisioning never links an identity to a local account by email. Re-sending a password link to a local account sends an `invite`/`reset` and does not reopen a completed migration.
 - **2FA**: TOTP applies only while `login_mode=password`, so local accounts have no second factor under SSO (follow-up).

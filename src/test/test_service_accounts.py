@@ -16,7 +16,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from src.test.test_api_endpoints import _reset_unified_db
-from src.test.test_api_keys import _bearer, _key, _make_user, _restrict_profiles
+from src.test.test_api_keys import _bearer, _key, _make_user
 
 
 async def _get_user(uid: str):
@@ -178,6 +178,30 @@ def test_create_validation(env):
     )
 
 
+def test_identifier_generated_from_name(env):
+    """Without ``slug`` (admin-ui) the backend derives the identifier from the
+    name, adds ``-2`` on a clash and falls back to a random slug when the name
+    has nothing usable; the slug-less create is never a 409."""
+    from src.data import service_accounts as svc
+
+    c = env["client"]
+
+    def create(name):
+        res = c.post(
+            "/admin/service-accounts",
+            headers=env["admin"],
+            json={"display_name": name},
+        )
+        assert res.status_code == 201, res.text
+        return res.json()["identifier"]
+
+    assert create("Report Notturno à") == "svc-report-notturno-a"
+    assert create("Report notturno à") == "svc-report-notturno-a-2"
+    assert svc.SLUG_RE.match(create("!!!")[len("svc-") :])
+    # A single character is below the slug minimum length: random fallback.
+    assert create("x").startswith("svc-sa-")
+
+
 def test_key_policy_enforced(env):
     """Expiry beyond the account max, unknown scopes and quota are refused."""
     acc = _create_account(env, max_api_keys=1, api_key_max_ttl_days=10).json()
@@ -300,20 +324,6 @@ def test_create_allowed_in_sso_mode(env):
     )
     assert res.status_code == 409
     assert _create_account(env).status_code == 201
-
-
-def test_profile_restriction_applies(env):
-    """Profile allowlists on the service account apply to its keys."""
-    acc = _create_account(env).json()
-    env["call"](lambda: _restrict_profiles(acc["id"], ["only_this"]))
-    secret = _create_key(env, acc["id"]).json()["key"]
-    res = env["client"].post(
-        "/v1/chat",
-        headers=_key(secret),
-        json={"message": "hi", "profile": "generic_assistant"},
-    )
-    assert res.status_code == 403
-    assert res.json()["detail"]["code"] == "profile_not_allowed"
 
 
 def test_delete_removes_account_and_keys(env):

@@ -21,7 +21,7 @@ import os
 import time
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from src.chat_auth import (
@@ -230,6 +230,16 @@ async def login(body: LoginBody):
         except Exception as _e:
             logger.warning("SSO login check failed: %s", _e)
 
+    # Admin panel login (Phase 5): refused early for "chat-ui only" users
+    # without any admin area, so the admin-ui can explain why instead of
+    # opening an empty panel. The token itself is the same as for the chat.
+    if body.client == "admin" and "admin" not in list(row.get("roles") or []):
+        from src.access.policy import can_enter_admin_panel
+        from src.access.principal import load_principal
+
+        if not can_enter_admin_panel(await load_principal(user_id_raw)):
+            raise HTTPException(403, detail={"code": "admin_panel_not_allowed"})
+
     # 2FA TOTP: password OK ma il token di sessione si emette solo dopo il codice.
     from src.auth.mfa import totp as _totp
 
@@ -311,6 +321,34 @@ async def me(authorization: Optional[str] = Header(None)):
     except Exception as _e:
         logger.warning("SSO me check failed: %s", _e)
 
+    # Effective permissions for the clients (show/hide UI; the backend always
+    # re-checks). Format "<resource_type>:<resource_id>:<action>".
+    from src.access.policy import (
+        admin_areas,
+        can_enter_admin_panel,
+        chat_features,
+        effective_permissions,
+    )
+    from src.access.principal import Principal, load_principal
+
+    principal = await load_principal(user_row_id)
+    if not principal.exists:
+        principal = Principal(
+            user_row_id=user_row_id, roles=tuple(parsed.get("roles") or [])
+        )
+    access_payload = {
+        "groups": list(principal.groups),
+        "permissions": effective_permissions(principal),
+        # Admin panel: may the user open it, and with which permissions
+        # ({"profiles": "write", ...}); the admin-ui builds menu and pages
+        # from these, the backend re-checks every /admin/* request.
+        "admin_access": can_enter_admin_panel(principal),
+        "admin_areas": admin_areas(principal),
+        # chat-ui functions the user may use (private profiles, own scheduled
+        # jobs, WhatsApp, Telegram); chat-ui hides the others.
+        "chat_features": chat_features(principal),
+    }
+
     async with get_async_session_maker()() as session:
         u = await session.get(User, user_row_id)
         # A local account is never "SSO linked": otherwise the exemption would
@@ -323,6 +361,7 @@ async def me(authorization: Optional[str] = Header(None)):
                 "user_id": uid,
                 "identifier": parsed["identifier"],
                 "metadata": {},
+                **access_payload,
                 "roles": parsed.get("roles", []),
                 "must_change_password": False,
                 "password_change_required": False,
@@ -351,6 +390,7 @@ async def me(authorization: Optional[str] = Header(None)):
             "email": u.email,
             "metadata": meta,
             "roles": get_roles(u),
+            **access_payload,
             "must_change_password": bool(getattr(u, "must_change_password", False))
             and not sso_linked,
             # Password temporanea: cambio obbligatorio, non rimandabile
@@ -595,11 +635,39 @@ class ChatAuthIdentity(BaseModel):
     # Solo per via="api_key": la chiave usata e i suoi scope (già filtrati).
     api_key_id: Optional[str] = None
     scopes: List[str] = Field(default_factory=list)
+    # Solo per via="app_obo" (issue #197): app terza che agisce per l'utente e
+    # profili che quell'app può raggiungere (``["*"]`` = nessun limite d'app).
+    app_id: Optional[str] = None
+    app_profiles: List[str] = Field(default_factory=list)
 
 
 # Lista di ruoli ottenuta dal contesto auth (le API key non hanno mai ruoli).
 def _resolve_roles(ctx: "ChatAuthIdentity") -> List[str]:
     return ctx.roles or []
+
+
+async def _current_roles(
+    user_row_id: Optional[str], token_roles: List[str]
+) -> List[str]:
+    """Roles of a chat-token user, read from the DB (cached in ``src.access``).
+
+    The roles embedded in the token are a snapshot taken at login; reading the
+    DB makes promotions and revocations effective without re-login. The token
+    roles are kept only when the user row does not exist (legacy tokens,
+    single-user setups) or the DB is unreachable, which is today's behaviour.
+    """
+    if not user_row_id:
+        return list(token_roles)
+    try:
+        from src.access.principal import load_principal
+
+        principal = await load_principal(user_row_id)
+    except Exception as e:
+        logger.warning("roles refresh failed for %s: %s", user_row_id, e)
+        return list(token_roles)
+    if not principal.exists:
+        return list(token_roles)
+    return list(principal.roles)
 
 
 async def require_chat_auth(
@@ -679,6 +747,28 @@ async def _resolve_chat_identity(
     x_api_key: Optional[str],
     x_chat_ui_secret: Optional[str],
     access_token: Optional[str],
+    **kwargs: Any,
+) -> ChatAuthIdentity:
+    """Resolve the caller and bind it to the request audit context.
+
+    Thin wrapper of ``_resolve_chat_identity_inner``: every audit event written
+    during the request (and the generic event of ``AuditChainMiddleware``) then
+    knows who made the change.
+    """
+    from src.audit_chain import context as audit_context
+
+    identity = await _resolve_chat_identity_inner(
+        authorization, x_api_key, x_chat_ui_secret, access_token, **kwargs
+    )
+    audit_context.bind_identity(identity)
+    return identity
+
+
+async def _resolve_chat_identity_inner(
+    authorization: Optional[str],
+    x_api_key: Optional[str],
+    x_chat_ui_secret: Optional[str],
+    access_token: Optional[str],
     *,
     enforce_user_gates: bool,
     api_key_scopes: tuple[str, ...] = (),
@@ -708,6 +798,15 @@ async def _resolve_chat_identity(
             api_key_raw = bearer
     if api_key_raw:
         return await _resolve_api_key_identity(api_key_raw, api_key_scopes)
+
+    # Token on-behalf-of di un'app terza (issue #197): validato SEMPRE (come le
+    # API key) e accettato solo da endpoint che dichiarano uno scope.
+    obo_raw = ""
+    if authorization and authorization.lower().startswith("bearer "):
+        obo_raw = authorization.split(" ", 1)[1].strip()
+    obo_raw = obo_raw or (access_token or "").strip()
+    if obo_raw.startswith("aionobo."):
+        return await _resolve_obo_identity(obo_raw, api_key_scopes)
 
     # 1. Auth NON richiesta -> identita' anonima (modalita' default user).
     if not password_auth_enabled():
@@ -754,7 +853,9 @@ async def _resolve_chat_identity(
         via="chat_token",
         user_row_id=parsed.get("user_row_id"),
         identifier=parsed.get("identifier"),
-        roles=parsed.get("roles") or [],
+        roles=await _current_roles(
+            parsed.get("user_row_id"), parsed.get("roles") or []
+        ),
     )
 
     # Fix 0.4 / §3.6: blocco sso_link_required per token chat.
@@ -863,28 +964,109 @@ async def _resolve_api_key_identity(
     )
 
 
+async def _resolve_obo_identity(
+    token: str, accepted_scopes: tuple[str, ...]
+) -> ChatAuthIdentity:
+    """Valida un token OBO di app terza (401) e lo scope richiesto (403).
+
+    Deny-by-default come le API key: gli endpoint senza scope dichiarato
+    (``require_chat_auth``, tutto ``/admin/*``) rispondono 403
+    ``app_token_not_allowed``. Vedi ``src/auth/app_identity.py``.
+    """
+    from src.auth import app_identity as ai
+
+    try:
+        principal = await ai.authenticate_obo(token)
+    except ai.AppAuthError as exc:
+        raise HTTPException(
+            exc.status, detail={"code": exc.code, "message": exc.message}
+        )
+    if not accepted_scopes:
+        raise HTTPException(
+            403,
+            detail={
+                "code": "app_token_not_allowed",
+                "message": "This endpoint does not accept app tokens",
+            },
+        )
+    if not any(sc in principal.scopes for sc in accepted_scopes):
+        raise HTTPException(
+            403,
+            detail={
+                "code": "missing_scope",
+                "scope": " | ".join(accepted_scopes),
+                "message": f"App token is missing scope {' or '.join(accepted_scopes)}",
+            },
+        )
+    return ChatAuthIdentity(
+        via="app_obo",
+        user_row_id=principal.user_row_id,
+        identifier=principal.identifier,
+        roles=[],  # l'app non eredita mai i ruoli (admin incluso) dell'utente
+        scopes=list(principal.scopes),
+        app_id=principal.app_id,
+        app_profiles=list(principal.profiles),
+    )
+
+
 # --- Admin role guard -------------------------------------------------------
 
 
-async def require_admin_role(
-    ctx: ChatAuthIdentity = Depends(require_chat_auth),
+async def _admin_identity(
+    authorization: Optional[str] = Header(None),
+    x_api_key: Optional[str] = Header(None, alias="X-Api-Key"),
+    x_chat_ui_secret: Optional[str] = Header(None, alias="X-AION-Chat-Ui-Secret"),
+    access_token: Optional[str] = Query(None),
 ) -> ChatAuthIdentity:
-    """Guard per ``/admin/*``: richiede ruolo ``admin``.
+    """Identity dependency of ``require_admin_role``.
 
-    - Se ``AION_ADMIN_PASSWORD_AUTH=0`` (escape-hatch dev) e nessun token e'
-      stato fornito, ``ctx.via == "anonymous"`` (vedi ``require_chat_auth``)
-      e il check viene saltato.
-    - Se ``AION_ADMIN_PASSWORD_AUTH=1`` (default): l'utente DEVE essere
-      autenticato (un Bearer token e' richiesto da ``require_chat_auth``) E
-      avere il ruolo ``admin``.
+    Like ``require_chat_auth`` with no accepted key scope: no API key (personal
+    or service account) ever reaches ``/admin/*``. A valid key gets
+    ``403 api_key_not_allowed``, an invalid one the usual ``401``.
     """
+    return await _resolve_chat_identity(
+        authorization,
+        x_api_key,
+        x_chat_ui_secret,
+        access_token,
+        enforce_user_gates=True,
+    )
+
+
+async def require_admin_role(
+    ctx: ChatAuthIdentity = Depends(_admin_identity),
+    request: Request = None,  # type: ignore[assignment]
+) -> ChatAuthIdentity:
+    """Guard of every ``/admin/*`` router (admin panel permissions, Phase 5).
+
+    The request's method and path are looked up in the route table of
+    ``src.access.admin_areas`` (area + ``read``/``write``, dashboard data for
+    every panel user, super-admin only routes); the caller's effective areas
+    are read from the DB (``src.access.policy.admin_areas``: sum of direct and
+    group rules, everything for the ``admin`` role). Unmapped routes are
+    super-admin only.
+
+    - ``AION_ADMIN_PASSWORD_AUTH=0`` (dev escape hatch): no check at all.
+    - Anonymous callers: 401.
+    - The internal BFF secret never inherits roles or areas. API keys are
+      refused before this point (``_admin_identity``); the check below is a
+      second line of defence.
+    - Called without a request (direct calls in tests / helpers): super-admin.
+
+    Endpoints also use it as a parameter dependency to get the caller's
+    identity; FastAPI runs it once per request.
+    """
+    from src.access.admin_areas import (
+        KIND_AREA,
+        KIND_PANEL,
+        Requirement,
+        route_requirement,
+    )
+
     if not admin_password_auth_enabled():
         return ctx
-
     if ctx.via == "anonymous":
-        # Nessun token presentato: ma password_auth chat era disattivata.
-        # Forziamo qui l'autenticazione perche' il pannello admin va comunque
-        # protetto secondo la policy "sempre attiva".
+        # No token: the admin panel is always protected (Grafana-style policy).
         raise HTTPException(
             401,
             detail=(
@@ -893,9 +1075,146 @@ async def require_admin_role(
             ),
         )
 
-    if "admin" not in (ctx.roles or []):
-        raise HTTPException(403, detail="Admin role required")
+    requirement: Optional[Requirement] = None
+    if request is not None:
+        path = request.scope.get("path") or request.url.path
+        root = request.scope.get("root_path") or ""
+        if root and path.startswith(root):
+            path = path[len(root) :]
+        requirement = route_requirement(request.method, path)
+
+    if ctx.via == "api_key":
+        raise HTTPException(
+            403,
+            detail={
+                "code": "api_key_not_allowed",
+                "message": "This endpoint does not accept API keys",
+            },
+        )
+
+    principal = await _admin_principal(ctx)
+    if _admin_allowed(principal, requirement):
+        return ctx
+    detail: Dict[str, Any] = {
+        "code": "permission_denied",
+        "message": "Admin permission required",
+    }
+    if requirement is not None and requirement.kind == KIND_AREA:
+        detail["areas"] = list(requirement.areas)
+        detail["action"] = requirement.action
+    elif requirement is not None and requirement.kind == KIND_PANEL:
+        detail["code"] = "admin_panel_not_allowed"
+    raise HTTPException(403, detail=detail)
+
+
+async def _admin_principal(ctx: ChatAuthIdentity):
+    """Principal used for admin checks: DB areas only for chat tokens.
+
+    Roles come from ``ctx`` (refreshed from the DB for chat tokens); API keys
+    and internal calls get an empty principal (no roles, no areas).
+    """
+    from dataclasses import replace
+
+    from src.access.principal import Principal, load_principal
+
+    if ctx.via != "chat_token" or not ctx.user_row_id:
+        return Principal(user_row_id=ctx.user_row_id, roles=tuple(ctx.roles or []))
+    return replace(await load_principal(ctx.user_row_id), roles=tuple(ctx.roles or []))
+
+
+async def admin_caller_areas(ctx: ChatAuthIdentity) -> Optional[Dict[str, str]]:
+    """Admin areas of the caller, for endpoints that check more finely than
+    the route table (e.g. ``/admin/settings`` per key).
+
+    ``None`` means unrestricted: super-admin, or admin auth disabled
+    (``AION_ADMIN_PASSWORD_AUTH=0``). Otherwise ``{area: level}``.
+    """
+    from src.access.policy import admin_areas
+
+    if not admin_password_auth_enabled():
+        return None
+    principal = await _admin_principal(ctx)
+    if principal.is_superadmin:
+        return None
+    return admin_areas(principal)
+
+
+def _admin_allowed(principal, requirement) -> bool:
+    """Decision for one admin request (see ``require_admin_role``)."""
+    from src.access.admin_areas import KIND_AREA, KIND_PANEL, level_allows
+    from src.access.policy import admin_areas, can_enter_admin_panel
+
+    if principal.is_superadmin:
+        return True
+    if requirement is None or requirement.kind not in (KIND_AREA, KIND_PANEL):
+        return False  # unmapped or super-admin only
+    if requirement.kind == KIND_PANEL:
+        return can_enter_admin_panel(principal)
+    areas = admin_areas(principal)
+    return any(
+        level_allows(areas.get(a), requirement.action) for a in requirement.areas
+    )
+
+
+async def _check_permission(
+    ctx: ChatAuthIdentity,
+    action: str,
+    resource_type: str,
+    resource_id: Optional[str],
+) -> ChatAuthIdentity:
+    """Body of ``require_permission``: one ``src.access.policy.can`` check.
+
+    Admin-section checks honour the ``AION_ADMIN_PASSWORD_AUTH=0`` dev escape
+    hatch and always require an authenticated caller. Roles come from ``ctx``
+    (already refreshed from the DB for chat tokens) and NOT from the user row,
+    so API keys and the internal BFF secret never inherit their owner's admin
+    role or areas.
+    """
+    from src.access.policy import RESOURCE_ADMIN_SECTION, can
+
+    is_admin_check = resource_type == RESOURCE_ADMIN_SECTION
+    if is_admin_check and not admin_password_auth_enabled():
+        return ctx
+    if ctx.via == "anonymous" and is_admin_check:
+        raise HTTPException(401, detail="Admin authentication required.")
+
+    if is_admin_check:
+        principal = await _admin_principal(ctx)
+    else:
+        from dataclasses import replace
+
+        from src.access.principal import load_principal
+
+        principal = replace(
+            await load_principal(ctx.user_row_id), roles=tuple(ctx.roles or [])
+        )
+    if not can(principal, action, resource_type, resource_id):
+        raise HTTPException(
+            403,
+            detail={
+                "code": "permission_denied",
+                "permission": f"{resource_type}:{resource_id or '*'}:{action}",
+            },
+        )
     return ctx
+
+
+def require_permission(
+    resource_type: str, action: str, resource_id: Optional[str] = "*"
+):
+    """FastAPI dependency factory: 403 unless the caller may ``action`` on
+    ``resource_type``/``resource_id`` (see ``src.access.policy.can``).
+
+    Example: ``Depends(require_permission("admin_section", "write", "agents"))``.
+    Returns the caller's ``ChatAuthIdentity``.
+    """
+
+    async def _dep(
+        ctx: ChatAuthIdentity = Depends(require_chat_auth),
+    ) -> ChatAuthIdentity:
+        return await _check_permission(ctx, action, resource_type, resource_id)
+
+    return _dep
 
 
 # --- Change password (richiede token valido) --------------------------------

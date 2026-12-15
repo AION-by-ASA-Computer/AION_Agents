@@ -19,7 +19,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 STD_SKILL = ROOT / "config_std" / "skills" / "sql_query_memory_protocol.md"
 LOCAL_SKILL = ROOT / "config" / "skills" / "sql_query_memory_protocol.md"
-LOCAL_PROFILE = ROOT / "config" / "profiles" / "postgres_metadata_assistant.yaml"
+# Agent folder layout (config/profiles/<slug>/<slug>.yaml); flat file on old installs.
+_PROFILES = ROOT / "config" / "profiles"
+LOCAL_PROFILE = (
+    _PROFILES / "postgres_metadata_assistant" / "postgres_metadata_assistant.yaml"
+    if (_PROFILES / "postgres_metadata_assistant").is_dir()
+    else _PROFILES / "postgres_metadata_assistant.yaml"
+)
 STD_PROFILE = ROOT / "config_std" / "profiles" / "postgres_metadata_assistant.yaml"
 LOCAL_CORE = ROOT / "config" / "skills" / "core_protocol.md"
 STD_CORE = ROOT / "config_std" / "skills" / "core_protocol.md"

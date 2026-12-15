@@ -175,16 +175,21 @@ def mcp_env_scrub_enabled() -> bool:
     return _truthy("AION_MCP_ENV_SCRUB", "1")
 
 
-def build_mcp_stdio_base_env(*, first_party: bool) -> Dict[str, str]:
+def build_mcp_stdio_base_env(
+    *, first_party: bool, always_scrub: bool = False
+) -> Dict[str, str]:
     """
     Ambiente di partenza per un server MCP stdio, prima delle variabili per server.
 
     - ``first_party`` (server Python del repository): ambiente del backend senza
       i segreti di firma, perché importano ``src.*`` e ne usano la configurazione.
     - terze parti: solo ``_MCP_THIRD_PARTY_ALLOWLIST`` (+ ``AION_MCP_ENV_ALLOWLIST``).
+    - ``always_scrub``: ignora l'interruttore di emergenza ``AION_MCP_ENV_SCRUB=0``.
+      Usato per i server MCP custom caricati dai clienti (``src/mcp_custom/runtime.py``),
+      che non devono mai ricevere l'ambiente completo del backend.
     """
     env = dict(os.environ)
-    if not mcp_env_scrub_enabled():
+    if not mcp_env_scrub_enabled() and not always_scrub:
         return env
     if first_party:
         for key in list(env):
@@ -201,6 +206,30 @@ def build_mcp_stdio_base_env(*, first_party: bool) -> Dict[str, str]:
         or k.startswith(_MCP_THIRD_PARTY_ALLOW_PREFIXES)
         or (os.name == "nt" and k.upper() in _WINDOWS_SYSTEM_KEYS)
     }
+
+
+def add_skill_scripts_path(
+    env: Dict[str, str], session_root: Path, script: str
+) -> None:
+    """Let a skill script import its sibling modules (``scripts/office/...``).
+
+    Sandbox runs set ``PYTHONSAFEPATH=1`` so a file the agent writes in
+    ``workspace/`` (e.g. ``inspect.py``) can never shadow a standard-library
+    module. That also stops Python from adding the script's own folder to
+    ``sys.path``, which skill scripts rely on: ``scripts/recalc.py`` does
+    ``from office.soffice import ...`` and failed with
+    ``No module named 'office'``. For scripts under ``scripts/`` (copied from
+    the skill packages, not written by the agent) the folder is added back
+    through ``PYTHONPATH``: the same behaviour plain Python has.
+    """
+    rel = (script or "").replace("\\", "/").lstrip("/")
+    if not rel.startswith("scripts/"):
+        return
+    scripts_dir = str((session_root / "scripts").resolve())
+    current = env.get("PYTHONPATH", "")
+    parts = [p for p in current.split(os.pathsep) if p]
+    if scripts_dir not in parts:
+        env["PYTHONPATH"] = os.pathsep.join([scripts_dir, *parts])
 
 
 def build_session_env(
@@ -224,6 +253,16 @@ def build_session_env(
         val = os.environ.get(key)
         if val is not None:
             env[key] = val
+
+    # NODE_PATH always reaches the session: it points at the global node_modules
+    # where the Docker images preinstall the office skill libraries (docx,
+    # pptxgenjs) and holds no secret. A custom AION_SANDBOX_ENV_ALLOWLIST that
+    # omits it (the value shipped in older .env.example files) used to make
+    # require("docx") fail in every session while sandbox_install_npm_packages
+    # answered "already preinstalled", trapping the agent in a retry loop.
+    node_path = os.environ.get("NODE_PATH")
+    if node_path:
+        env.setdefault("NODE_PATH", node_path)
 
     env.setdefault("LANG", "en_US.UTF-8")
     session_root_resolved = session_root.resolve()
@@ -260,6 +299,28 @@ def build_session_env(
             env[key] = val
     if session_id:
         env["AION_CHAT_SESSION_ID"] = session_id
+        # Project chats: where the read-only project context is
+        # (data/projects/<slug>/context/: SOUL.md, docs/, derived/; never the
+        # sibling sessions/). Readable only: the confinement adds it to the
+        # read list, never to the write list (PLAN_projects.md §5).
+        try:
+            from src.session_workspace import session_project_root
+
+            project_root = session_project_root(session_id)
+        except ValueError:
+            project_root = None
+        if project_root is not None:
+            env["AION_PROJECT_ROOT"] = str(project_root)
+        # Agent knowledge documents (config/profiles/<slug>/docs|derived):
+        # read-only too, same rule as the project context.
+        try:
+            from src.session_workspace import session_agent_root
+
+            agent_root = session_agent_root(session_id)
+        except ValueError:
+            agent_root = None
+        if agent_root is not None:
+            env["AION_AGENT_ROOT"] = str(agent_root)
 
     if extra:
         for key, val in extra.items():

@@ -92,6 +92,7 @@ says whether a turn is running.
 | `turn_started` | `user_message_id`, `assistant_message_id` | Always first. |
 | `token` | `content` | Chunk of the answer text. |
 | `reasoning` | `reasoning` | Chunk of model reasoning, when the model exposes it. |
+| `llm_step` | `step` | Start of agent step `step` (1-based LLM call of the agent loop). Reasoning, text and tool calls that follow belong to it; chat-ui shows a "step N" label in the full tools view. |
 | `stream_end` | `finish_reason` | End of one LLM call (`stop`, `length`, `tool_calls`, ...). |
 | `final` | `text` | Final answer of the turn. |
 | `turn_status` | `phase`, `message`, `tool`? | Informational notice (guards, memory tools, truncated output). |
@@ -111,6 +112,15 @@ says whether a turn is running.
 | `tool_end` | `id`, `name`, `input`, `output`, `tokens_in`, `tokens_out` (a skipped tool has `result` and `error: true` instead) |
 | `tool_error` | `id`, `name`, `input`, `error` |
 | `orchestration_plan_pending` | same fields as the top-level event below |
+| `subagent_start` | `parent_tool_call_id`, `run_id`, `child_conversation_id`, `profile`, `profile_name`, `task` |
+| `subagent_step` | same ids + `step`: `id`, `name`, `status` (`running` \| `done` \| `error`) |
+| `subagent_end` | same ids + `status` (`done` \| `error` \| `denied` \| `timeout` \| `cancelled`), `steps`, `error`, `result_preview`, `files` |
+| `mcp_elicitation` | `id`, `server`, `tool_name`, `title`, `message` (Markdown), `field`, `options` (`value`, `label`), `expires_at` |
+| `mcp_elicitation_resolved` | `id`, `status` (`answered` \| `declined` \| `expired`), `choice`, `choice_label` |
+
+`subagent_*` events report the progress of a `delegate_to_agent` call: `parent_tool_call_id` is the `id` of that call's `tool_start`, and clients attach the events to its tool card. See [Sub-agents](../agents/subagents.md).
+
+`mcp_elicitation` asks the user to approve a tool call of a remote MCP server (for example Gmail before reading emails). Show `message` and one button per option, then send the chosen `value` with `POST /v1/conversations/{id}/elicitations/{event id}` (body `{"action": "accept", "choice": "<value>"}`). The timeline stores only an `elicitation` segment with server, tool and outcome (`choice`, `choice_label`), never the message. See [Approvals for remote MCP servers](../mcp/native-http-elicitation.md).
 
 ### Artifacts
 
