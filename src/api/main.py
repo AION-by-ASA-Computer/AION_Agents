@@ -241,6 +241,16 @@ async def _lifespan(app: FastAPI):
     except Exception:
         pass
     _cleanup_orphaned_mcp_remotes()
+    # Customer-built MCP servers: drop expired uploads and the files of servers that
+    # are no longer in the registry (only folders AION created; see src/mcp_custom/install.py).
+    try:
+        from src.mcp_custom.install import cleanup_orphans
+
+        _custom_cleanup = await asyncio.to_thread(cleanup_orphans)
+        if _custom_cleanup.get("servers") or _custom_cleanup.get("expired_uploads"):
+            logger.info("Custom MCP cleanup at startup: %s", _custom_cleanup)
+    except Exception as e:
+        logger.warning("Custom MCP cleanup at startup failed: %s", e)
     try:
         validate_settings_at_startup()
     except Exception as _cfg_err:
@@ -377,6 +387,15 @@ async def _lifespan(app: FastAPI):
         logger.info("PII hook registered.")
     except Exception as e:
         logger.warning("pii hook: %s", e)
+
+    # Audit chain: seal a genesis key still kept in clear (chains started before
+    # AION's public key was shipped). See src/audit_chain/store.py.
+    try:
+        from src.audit_chain.store import seal_pending_genesis
+
+        await seal_pending_genesis()
+    except Exception as e:
+        logger.error("audit chain: genesis key not sealed: %s", e)
 
     # Preinstalled catalog connectors (Gmail): install them if missing, before
     # the MCP warm-up so they are part of it. See src/mcp_preinstalled.py.
@@ -605,6 +624,13 @@ app.add_middleware(
     allow_methods=_cors.allow_methods,
     allow_headers=_cors.allow_headers,
 )
+
+# 2. Audit chain: caller details for every audit event, plus a generic event for
+# each successful change in the admin panel and for chat actions on profiles and
+# projects (src/audit_chain/middleware.py, docs/security/audit-chain.md).
+from src.audit_chain.middleware import AuditChainMiddleware
+
+app.add_middleware(AuditChainMiddleware)
 
 # Admin Dashboard Static Files
 os.makedirs("static/admin", exist_ok=True)

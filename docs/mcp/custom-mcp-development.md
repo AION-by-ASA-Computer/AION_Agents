@@ -28,7 +28,7 @@ Current constraints:
 my-crm-server/
 ├── server.py            # the server code (required)
 ├── aion-mcp.yaml        # the manifest: the server's identity card (required for zip uploads)
-├── requirements.txt     # optional: external libraries, one per line
+├── requirements.txt     # recommended: every external library, one per line
 ├── crm_client/          # optional: other Python modules
 └── data/                # optional: data files (JSON, CSV…)
 ```
@@ -77,6 +77,8 @@ if __name__ == "__main__":
 ### Libraries
 
 You can use **any library**: list it in `requirements.txt` (or `pyproject.toml`) and AION installs it during the verification, in an isolated build container. Packages distributed as **wheels** are accepted — nearly all of PyPI. Packages that must be compiled from source are refused unless the administrator allows them. For databases prefer drivers with wheels, such as `pymssql` (SQL Server) or `psycopg` (PostgreSQL).
+
+Always ship a `requirements.txt`, even a short one, and **pin versions** (`requests==2.32.4`). AION checks every installed library against known vulnerabilities: if one is found, the administrator must accept the risk explicitly before activating your server. Keep the libraries up to date to avoid that step. A package without `requirements.txt` is still accepted: AION installs the libraries your code imports at their latest version (so the result can change from one upload to the next) and the administrator sees a warning.
 
 ## 3. Fill in `aion-mcp.yaml`
 

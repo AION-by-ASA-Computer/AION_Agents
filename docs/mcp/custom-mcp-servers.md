@@ -12,7 +12,7 @@ A **custom MCP server** is a small program written by your company's developers 
 1. Your developers write a Python MCP server and zip it with a small `aion-mcp.yaml` file that describes it.
 2. An administrator uploads the zip in **admin panel → MCP Hub → Upload MCP**.
 3. AION installs its dependencies and test-starts it in an isolated container, then shows the tools it found.
-4. The administrator activates it, enters credentials (or lets each user enter their own) and adds it to the agent profiles.
+4. The administrator installs and activates it, enters credentials (or lets each user enter their own) and adds it to the agent profiles.
 :::
 
 ## Who does what
@@ -52,19 +52,28 @@ In **MCP Hub → Upload MCP**, drop the file you received from the developers:
 
 The **Developer guide** button in the same window shows the developers' instructions and the templates, so you can share them with your team.
 
-### 3. Review and verification
+### 3. Analysis (nothing is installed yet)
 
-AION checks the package before anything is installed:
+Right after the upload AION analyses the package. **Nothing is installed at this stage.** The review window shows the checks as a list:
 
-- **files and manifest**: size limits, structure, required fields;
-- **variables check**: environment variables the code reads but the manifest does not declare (they would be empty at run time);
-- **verification in an isolated container**: AION installs the libraries listed in `requirements.txt`, starts the server once without credentials and asks it for its tools. You see the list of tools found, or the error together with the server log.
+- **package content**: size limits, structure, required fields of the manifest, environment variables the code reads but the manifest does not declare (they would be empty at run time);
+- **libraries and known vulnerabilities**: in an isolated container AION computes the complete list of libraries that would be installed (the indirect ones included, with exact versions) and checks it against the public [OSV](https://osv.dev) database (GitHub, PyPI and CVE advisories, plus the OpenSSF list of malicious packages). Only names and versions are sent, never code or data. You see the result: no known vulnerability, or the list with severity, advisory and the version that fixes each one. Packages reported as **malicious** are not blocked: they are shown first, in evidence, and like the other findings require your acceptance.
 
-If verification fails, give the log to the developers, let them fix the package and upload it again (or press **Run verification again** after fixing the details in the form).
+The package should contain a `requirements.txt` listing every external library. Without it the upload still goes on: AION uses the third-party libraries the code imports, at their latest version, checks them like declared ones and shows a warning asking for a `requirements.txt` with pinned versions.
 
-### 4. Activate
+If the analysis fails (for example a library does not exist), give the error to the developers, let them fix the package and upload it again, or press **Run verification again**.
 
-When the status is **Ready for activation**, press **Activate MCP server**. AION installs it as a regular connector of the MCP Hub and opens its configuration.
+### 4. Install and activate
+
+Press **Install and activate**. Only now AION:
+
+1. installs exactly the library versions that were checked, in an isolated container;
+2. starts the server once without credentials and asks it for its tools (test start);
+3. if the test start works, activates it as a regular connector of the MCP Hub and opens its configuration.
+
+You can follow each step in the same window. If a step fails, nothing is activated: the window shows the error and the log, and you can **Retry the installation** or discard the upload.
+
+If the libraries have **known vulnerabilities**, or the check could not be done (for example the OSV database is not reachable), the button stays disabled until you tick the **acceptance of responsibility**: the server is installed and activated under the sole responsibility of your organisation, and AION is not liable for those vulnerabilities. The acceptance is recorded in the [tamper-evident activity log](../security/audit-chain.md) (`mcp_custom.vulnerabilities_accepted`) at the moment you press the button, before anything is installed: who, when, from which IP address, the text you read, the package hash, the exact libraries and the vulnerabilities. If it cannot be recorded, nothing is installed. A summary is then stored with the server. The backend enforces the same rule, so no client can skip it. Better: ask the developers to update the libraries to the fixed versions and upload the package again.
 
 ### 5. Configure
 
@@ -100,7 +109,7 @@ AION does not try to judge the code it receives; it **runs it where it cannot do
 | **Fixed start command** | The command is the one recorded at activation; editing the registry cannot make AION start something else. |
 | **Network closed by default** | See below. |
 | **Safe dependency install** | Libraries are installed in a separate build container. By default only *wheel* packages are accepted: installing a wheel never runs code from the package. |
-| **Audit** | Uploads, activations, removals and configuration changes are written to the audit log (never with secret values). |
+| **Audit** | Uploads, activations, removals and configuration changes are written to the [activity log](../security/audit-chain.md) (never with secret values). |
 | **Emergency stop** | **Settings → MCPs → Emergency stop** stops all custom servers at once. |
 
 ### Network: closed by default {#network-closed-by-default}
@@ -137,6 +146,8 @@ Most limits can be changed from **Settings → MCPs** (applied without restart) 
 | `AION_CUSTOM_MCP_KEEP_VERSIONS` | `3` | Previous versions kept for rollback. |
 | `AION_CUSTOM_MCP_BUILD_TIMEOUT` | `300` | Seconds allowed to install dependencies. |
 | `AION_CUSTOM_MCP_PROBE_TIMEOUT` | `90` | Seconds allowed for the test start. |
+| `AION_CUSTOM_MCP_OSV_URL` | `https://api.osv.dev` | Vulnerability database used by the check (change it only for an internal OSV mirror). |
+| `AION_CUSTOM_MCP_OSV_TIMEOUT` | `20` | Seconds allowed for each request to the vulnerability database. |
 | `AION_CUSTOM_MCP_ALLOW_SOURCE_BUILDS` | `0` | Also accept libraries without a wheel (compiled from source, still inside the build container). |
 | `AION_CUSTOM_MCP_MEMORY` / `_CPUS` / `_PIDS` | `512m` / `1.0` / `128` | Resources of each server container. |
 | `AION_SANDBOX_CA_BUNDLE` | — | PEM file with the company CA (alternative to the upload in the panel). |
@@ -154,7 +165,7 @@ mcp_servers/custom/
 └── .deps/<key>/            installed libraries, shared between servers with identical requirements
 ```
 
-Back them up together with the data volume. Deleting a custom server from the MCP Hub also removes its files, versions and stored configuration.
+Back them up together with the data volume. Deleting a custom server from the MCP Hub also removes its files, versions and stored configuration, and the libraries installed for it: a library folder shared with another server (same `requirements.txt`) is kept until no server uses it. Discarding an upload frees the libraries of a failed installation in the same way.
 
 ## Admin API
 
@@ -166,10 +177,10 @@ The admin panel uses these endpoints (admin token required, API keys are refused
 | `GET /admin/mcp-custom` | Installed custom servers. |
 | `GET /admin/mcp-custom/guide-template`, `/manifest-schema` | Templates and JSON Schema of `aion-mcp.yaml`. |
 | `POST /admin/mcp-custom/uploads` | Upload a package (`.zip` or `.py`). |
-| `GET /admin/mcp-custom/uploads/{id}` | Review and verification status, with logs. |
+| `GET /admin/mcp-custom/uploads/{id}` | Analysis / installation status, with logs. |
 | `POST /admin/mcp-custom/uploads/{id}/verify` | Run the verification again. |
 | `PUT /admin/mcp-custom/uploads/{id}/manifest` | Fill in or correct the server details of an upload. |
-| `POST /admin/mcp-custom/uploads/{id}/activate` | Activate a verified upload. |
+| `POST /admin/mcp-custom/uploads/{id}/activate` | **Install and activate** an analysed upload: returns at once with status `installing`; poll `GET /uploads/{id}` until `installed` (with the activation result) or `install_failed`. Body `accept_vulnerabilities: true` is required when the dependencies have known vulnerabilities or could not be checked (otherwise `409 vulnerability_acceptance_required`). |
 | `DELETE /admin/mcp-custom/uploads/{id}` | Discard an upload. |
 | `PUT /admin/mcp-custom/servers/{slug}/network` | Change the reachable addresses. |
 | `GET/PUT/DELETE /admin/network/ca` | Company CA certificate. |

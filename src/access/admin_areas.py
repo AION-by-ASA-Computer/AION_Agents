@@ -201,6 +201,9 @@ _RULES: Tuple[
     (None, r"/admin/update(/.*)?", _SUPER, (), None),
     # Extension registry (pairing codes, service-account keys): never delegable.
     (None, r"/admin/extensions(/.*)?", _SUPER, (), None),
+    # Tamper-evident activity log: reading, verifying and exporting the full
+    # history of every admin is reserved to super-admins.
+    (None, r"/admin/audit-chain(/.*)?", _SUPER, (), None),
     # Installing / removing MCP servers (Hub, market, integrity repair,
     # integrations catalogue) is reserved to super-admins: a delegated user
     # only configures the servers already installed and allowed to them.
@@ -214,6 +217,8 @@ _RULES: Tuple[
     (("POST",), r"/admin/mcp/integrity/repair(-all)?", _SUPER, (), None),
     (("DELETE",), r"/admin/mcp/[^/]+", _SUPER, (), None),
     (None, r"/admin/market(/.*)?", _SUPER, (), None),
+    # Uploading / activating custom MCP servers is super-admin only (like market install).
+    (None, r"/admin/mcp-custom/uploads(/.*)?", _SUPER, (), None),
     # Removing an integration deletes the users' data of that server.
     (("POST",), r"/admin/mcp-integrations/sync-from-registry", _SUPER, (), None),
     (("DELETE",), r"/admin/mcp-integrations/[^/]+", _SUPER, (), None),
@@ -299,7 +304,13 @@ _RULES: Tuple[
     # --- agents (per-item scoping in the endpoints, src/access/manage.py) ---
     (None, r"/admin/(profiles|subagents)(/.*)?", KIND_AREA, (_PR,), None),
     (None, r"/admin/skills(/.*)?", KIND_AREA, (_SK,), None),
-    (None, r"/admin/(mcp|mcp-integrations|registry)(/.*)?", KIND_AREA, (_MC,), None),
+    (
+        None,
+        r"/admin/(mcp|mcp-custom|mcp-integrations|registry)(/.*)?",
+        KIND_AREA,
+        (_MC,),
+        None,
+    ),
     (None, r"/admin/cron-jobs(/.*)?", KIND_AREA, (_SC,), None),
     # --- channels ---
     (None, r"/admin/whatsapp(/.*)?", KIND_AREA, (_WA,), None),
@@ -308,7 +319,7 @@ _RULES: Tuple[
     # public read used by every page is ``GET /branding``, outside /admin) ---
     (
         None,
-        r"/admin/(settings|llm-providers|stt|smtp|smb|branding)(/.*)?",
+        r"/admin/(settings|llm-providers|stt|smtp|smb|branding|network)(/.*)?",
         KIND_AREA,
         (_ST,),
         None,
