@@ -57,7 +57,13 @@ async def get_audit_event(seq: int) -> Dict[str, Any]:
     """One event by its position in the chain (404 if absent)."""
     event = await store.get_event(seq)
     if event is None:
-        raise HTTPException(404, detail={"code": "audit_event_not_found", "message": f"event {seq} not found"})
+        raise HTTPException(
+            404,
+            detail={
+                "code": "audit_event_not_found",
+                "message": f"event {seq} not found",
+            },
+        )
     return event
 
 
@@ -81,5 +87,7 @@ async def export_audit_chain() -> Response:
     return Response(
         content=data,
         media_type="application/zip",
-        headers={"Content-Disposition": f'attachment; filename="aion-audit-chain-{stamp}.zip"'},
+        headers={
+            "Content-Disposition": f'attachment; filename="aion-audit-chain-{stamp}.zip"'
+        },
     )

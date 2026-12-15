@@ -57,7 +57,15 @@ CHAT_ACTIONS: Dict[Tuple[str, str], str] = {
 _ADMIN_SKIP_PREFIXES = ("/admin/audit-chain",)
 
 # Identifiers copied from a chat action's JSON response (scalars only).
-_RESPONSE_KEYS = ("id", "slug", "name", "display_name", "user_id", "role", "owner_user_id")
+_RESPONSE_KEYS = (
+    "id",
+    "slug",
+    "name",
+    "display_name",
+    "user_id",
+    "role",
+    "owner_user_id",
+)
 _MAX_CAPTURE = 64 * 1024
 
 
@@ -91,7 +99,9 @@ def _chat_action(scope) -> Optional[str]:
     endpoint = scope.get("endpoint")
     if endpoint is None:
         return None
-    return CHAT_ACTIONS.get((getattr(endpoint, "__module__", ""), getattr(endpoint, "__name__", "")))
+    return CHAT_ACTIONS.get(
+        (getattr(endpoint, "__module__", ""), getattr(endpoint, "__name__", ""))
+    )
 
 
 def _identifiers(body: bytes) -> Dict[str, Any]:
@@ -136,9 +146,13 @@ class AuditChainMiddleware:
                 status["code"] = message.get("status")
             elif message["type"] == "http.response.body":
                 if capture["on"] is None:
-                    capture["on"] = method in _MUTATING and _chat_action(scope) is not None
+                    capture["on"] = (
+                        method in _MUTATING and _chat_action(scope) is not None
+                    )
                 if capture["on"] and len(captured) < _MAX_CAPTURE:
-                    captured.extend(message.get("body", b"")[: _MAX_CAPTURE - len(captured)])
+                    captured.extend(
+                        message.get("body", b"")[: _MAX_CAPTURE - len(captured)]
+                    )
             await send(message)
 
         try:
@@ -153,7 +167,9 @@ class AuditChainMiddleware:
         except Exception as e:  # never break a response that was already sent
             logger.warning("audit middleware failed for %s %s: %s", method, path, e)
 
-    async def _record(self, scope, method: str, path: str, code: int, ctx, body: bytes) -> None:
+    async def _record(
+        self, scope, method: str, path: str, code: int, ctx, body: bytes
+    ) -> None:
         """Write the generic event of a successful change (see module docstring)."""
         from src.audit_chain.store import append, note_write_failure
 
@@ -164,9 +180,17 @@ class AuditChainMiddleware:
         chat_op = _chat_action(scope)
         if chat_op:
             ids = _identifiers(body)
-            resource_id = str(params.get("slug") or ids.get("slug") or ids.get("id") or "") or None
+            resource_id = (
+                str(params.get("slug") or ids.get("slug") or ids.get("id") or "")
+                or None
+            )
             operation, resource_type = chat_op, chat_op.split(".", 1)[0]
-            payload: Dict[str, Any] = {"route": template, "status": code, **params, **ids}
+            payload: Dict[str, Any] = {
+                "route": template,
+                "status": code,
+                **params,
+                **ids,
+            }
         elif path.startswith("/admin/") and not path.startswith(_ADMIN_SKIP_PREFIXES):
             if ctx.get("explicit"):
                 return

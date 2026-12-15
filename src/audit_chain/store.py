@@ -171,7 +171,11 @@ async def _start_chain(session) -> AuditChainState:
         )
     session.add(state)
     legacy = (
-        (await session.execute(select(AuditLog).where(AuditLog.seq.is_(None)).order_by(AuditLog.id)))
+        (
+            await session.execute(
+                select(AuditLog).where(AuditLog.seq.is_(None)).order_by(AuditLog.id)
+            )
+        )
         .scalars()
         .all()
     )
@@ -326,7 +330,9 @@ async def verify() -> Dict[str, Any]:
                             (
                                 await session.execute(
                                     select(AuditLog)
-                                    .where(AuditLog.seq > last, AuditLog.seq <= head_seq)
+                                    .where(
+                                        AuditLog.seq > last, AuditLog.seq <= head_seq
+                                    )
                                     .order_by(AuditLog.seq)
                                     .limit(_VERIFY_BATCH)
                                 )
@@ -352,9 +358,9 @@ async def verify() -> Dict[str, Any]:
                 if result["ok"]:
                     unchained = (
                         await session.execute(
-                            select(func.count()).select_from(AuditLog).where(
-                                (AuditLog.seq.is_(None)) | (AuditLog.seq > head_seq)
-                            )
+                            select(func.count())
+                            .select_from(AuditLog)
+                            .where((AuditLog.seq.is_(None)) | (AuditLog.seq > head_seq))
                         )
                     ).scalar_one()
                     if unchained:
@@ -396,7 +402,9 @@ async def status() -> Dict[str, Any]:
     """Head of the chain, last verification and write failures since start."""
     async with get_async_session_maker()() as session:
         state = await session.get(AuditChainState, _STATE_ID)
-        total = (await session.execute(select(func.count()).select_from(AuditLog))).scalar_one()
+        total = (
+            await session.execute(select(func.count()).select_from(AuditLog))
+        ).scalar_one()
     return {
         "started": state is not None,
         "started_at": state.started_at if state else None,
@@ -450,7 +458,11 @@ async def list_events(
     if until:
         q = q.where(AuditLog.occurred_at <= until)
     async with get_async_session_maker()() as session:
-        rows = (await session.execute(q.order_by(AuditLog.seq.desc()).limit(limit + 1))).scalars().all()
+        rows = (
+            (await session.execute(q.order_by(AuditLog.seq.desc()).limit(limit + 1)))
+            .scalars()
+            .all()
+        )
     page = rows[:limit]
     return {
         "events": [event_public(r) for r in page],
@@ -461,7 +473,9 @@ async def list_events(
 async def get_event(seq: int) -> Optional[Dict[str, Any]]:
     """One chained event by ``seq`` (None if absent)."""
     async with get_async_session_maker()() as session:
-        row = (await session.execute(select(AuditLog).where(AuditLog.seq == seq))).scalar_one_or_none()
+        row = (
+            await session.execute(select(AuditLog).where(AuditLog.seq == seq))
+        ).scalar_one_or_none()
     return event_public(row) if row else None
 
 
@@ -500,7 +514,13 @@ async def export_zip() -> bytes:
         async with session.begin():
             state = await session.get(AuditChainState, _STATE_ID)
             rows = (
-                (await session.execute(select(AuditLog).where(AuditLog.seq.is_not(None)).order_by(AuditLog.seq)))
+                (
+                    await session.execute(
+                        select(AuditLog)
+                        .where(AuditLog.seq.is_not(None))
+                        .order_by(AuditLog.seq)
+                    )
+                )
                 .scalars()
                 .all()
             )
@@ -508,7 +528,10 @@ async def export_zip() -> bytes:
     with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         zf.writestr(
             "events.jsonl",
-            "".join(json.dumps(row_event(r), ensure_ascii=False, sort_keys=True) + "\n" for r in rows),
+            "".join(
+                json.dumps(row_event(r), ensure_ascii=False, sort_keys=True) + "\n"
+                for r in rows
+            ),
         )
         zf.writestr(
             "head.json",
@@ -525,6 +548,8 @@ async def export_zip() -> bytes:
                 indent=2,
             ),
         )
-        zf.writestr("verify_chain.py", Path(crypto.__file__).read_text(encoding="utf-8"))
+        zf.writestr(
+            "verify_chain.py", Path(crypto.__file__).read_text(encoding="utf-8")
+        )
         zf.writestr("README.txt", _EXPORT_README)
     return buf.getvalue()

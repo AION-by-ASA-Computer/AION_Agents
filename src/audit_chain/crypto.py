@@ -71,9 +71,9 @@ def canonical_bytes(event: Dict[str, Any]) -> bytes:
     depend on how the database re-encodes it.
     """
     doc = {name: event.get(name) for name in HASHED_FIELDS}
-    return json.dumps(doc, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode(
-        "utf-8"
-    )
+    return json.dumps(
+        doc, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    ).encode("utf-8")
 
 
 def entry_hash(event: Dict[str, Any]) -> str:
@@ -107,7 +107,9 @@ def signatures_equal(a: str, b: str) -> bool:
     return hmac.compare_digest(a.encode("ascii"), b.encode("ascii"))
 
 
-def _broken(checked: int, seq: Optional[int], reason: str, detail: str) -> Dict[str, Any]:
+def _broken(
+    checked: int, seq: Optional[int], reason: str, detail: str
+) -> Dict[str, Any]:
     """Result of a verification that found the first broken point."""
     return {
         "ok": False,
@@ -145,21 +147,47 @@ def verify_events(
     for ev in events:
         seq = ev.get("seq")
         if seq != expected:
-            return _broken(checked, expected, "missing_seq", f"expected event {expected}, found {seq}")
+            return _broken(
+                checked,
+                expected,
+                "missing_seq",
+                f"expected event {expected}, found {seq}",
+            )
         if ev.get("prev_hash") != prev:
-            return _broken(checked, seq, "prev_mismatch", "the link to the previous event does not match")
+            return _broken(
+                checked,
+                seq,
+                "prev_mismatch",
+                "the link to the previous event does not match",
+            )
         if entry_hash(ev) != ev.get("entry_hash"):
-            return _broken(checked, seq, "hash_mismatch", "the content of the event was changed")
+            return _broken(
+                checked, seq, "hash_mismatch", "the content of the event was changed"
+            )
         if ev.get("key_index") != seq - 1:
-            return _broken(checked, seq, "key_index_mismatch", "the event was signed with the wrong key")
+            return _broken(
+                checked,
+                seq,
+                "key_index_mismatch",
+                "the event was signed with the wrong key",
+            )
         if key is not None:
-            if not signatures_equal(sign(key, ev["entry_hash"]), str(ev.get("signature") or "")):
-                return _broken(checked, seq, "signature_mismatch", "the signature does not match the chain key")
+            if not signatures_equal(
+                sign(key, ev["entry_hash"]), str(ev.get("signature") or "")
+            ):
+                return _broken(
+                    checked,
+                    seq,
+                    "signature_mismatch",
+                    "the signature does not match the chain key",
+                )
             key = evolve(key)
         prev = ev["entry_hash"]
         expected += 1
         checked += 1
-    if head_seq is not None and (checked != head_seq or prev != (head_hash or GENESIS_HASH)):
+    if head_seq is not None and (
+        checked != head_seq or prev != (head_hash or GENESIS_HASH)
+    ):
         return _broken(
             checked,
             checked + 1 if checked < head_seq else head_seq,
@@ -167,7 +195,12 @@ def verify_events(
             f"the chain head says {head_seq} events, {checked} found",
         )
     if current_key is not None and key is not None and key.hex() != current_key:
-        return _broken(checked, None, "key_mismatch", "the current chain key does not derive from K0")
+        return _broken(
+            checked,
+            None,
+            "key_mismatch",
+            "the current chain key does not derive from K0",
+        )
     return {
         "ok": True,
         "checked": checked,

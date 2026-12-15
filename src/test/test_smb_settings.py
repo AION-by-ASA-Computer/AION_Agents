@@ -105,12 +105,16 @@ async def _audit_ops(sm) -> List[tuple]:
     async with sm() as session:
         # The chain's own start event (src/audit_chain) is not an action under test.
         rows = (
-            await session.execute(
-                select(AuditLog)
-                .where(AuditLog.operation != "audit.chain_started")
-                .order_by(AuditLog.seq)
+            (
+                await session.execute(
+                    select(AuditLog)
+                    .where(AuditLog.operation != "audit.chain_started")
+                    .order_by(AuditLog.seq)
+                )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
     return [(r.operation, r.payload) for r in rows]
 
 

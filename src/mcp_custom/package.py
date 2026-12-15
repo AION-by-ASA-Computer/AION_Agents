@@ -727,11 +727,14 @@ def _review(staged: StagedUpload, src: Path) -> None:
         if staged.requirements:
             warnings.append(
                 "requirements.txt is missing: the libraries imported by the code are "
-                "installed at their latest version (" + ", ".join(staged.requirements)
+                "installed at their latest version ("
+                + ", ".join(staged.requirements)
                 + "); add a requirements.txt with pinned versions"
             )
         else:
-            warnings.append("requirements.txt is missing: no external library is imported")
+            warnings.append(
+                "requirements.txt is missing: no external library is imported"
+            )
     normalized = src / NORMALIZED_REQUIREMENTS
     if staged.requirements:
         normalized.write_text("\n".join(staged.requirements) + "\n", encoding="utf-8")

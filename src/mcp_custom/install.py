@@ -296,7 +296,9 @@ async def _current_version(slug: str) -> Optional[str]:
 
     mcp_manager.load_registry()
     previous = mcp_manager._registry.get(slug)
-    return previous["aion_custom"].get("version") if is_custom_config(previous) else None
+    return (
+        previous["aion_custom"].get("version") if is_custom_config(previous) else None
+    )
 
 
 async def start_install(
@@ -348,7 +350,9 @@ async def start_install(
                 "the package is still being analysed: wait for it to finish",
             )
         if staged.status == "installing":
-            raise ActivationError("install_in_progress", "the server is already being installed")
+            raise ActivationError(
+                "install_in_progress", "the server is already being installed"
+            )
         if staged.status not in ("ready", "install_failed"):
             raise ActivationError(
                 "verification_failed",
@@ -369,13 +373,20 @@ async def start_install(
                 "vulnerability_acceptance_required",
                 "the dependencies have known vulnerabilities or could not be checked: "
                 "accept the risk to install the server"
-                + (f" ({', '.join(vuln_summary['ids'][:10])})" if vuln_summary["ids"] else ""),
+                + (
+                    f" ({', '.join(vuln_summary['ids'][:10])})"
+                    if vuln_summary["ids"]
+                    else ""
+                ),
             )
 
         conflict = await asyncio.to_thread(slug_conflict, slug)
         if conflict:
             raise ActivationError("slug_conflict", conflict)
-        if await _current_version(slug) == manifest.version and not replace_same_version:
+        if (
+            await _current_version(slug) == manifest.version
+            and not replace_same_version
+        ):
             raise ActivationError(
                 "same_version",
                 f"version {manifest.version} is already installed: confirm to replace it, or bump 'version'",
@@ -389,7 +400,9 @@ async def start_install(
                 "accepted_at": _now_iso(),
                 "disclaimer_version": DISCLAIMER_VERSION,
                 "disclaimer_locale": (disclaimer_locale or "").strip()[:16] or None,
-                "disclaimer_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest() if text else None,
+                "disclaimer_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest()
+                if text
+                else None,
                 **vuln_summary,
             }
             # Critical event, written before anything is installed: who accepted
@@ -415,7 +428,8 @@ async def start_install(
                             for p in (vuln_result or {}).get("packages") or []
                             if isinstance(p, dict)
                         ],
-                        "vulnerabilities": (vuln_result or {}).get("vulnerabilities") or [],
+                        "vulnerabilities": (vuln_result or {}).get("vulnerabilities")
+                        or [],
                         "disclaimer_text": text or None,
                     },
                     critical=True,

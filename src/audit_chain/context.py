@@ -19,7 +19,9 @@ from __future__ import annotations
 from contextvars import ContextVar
 from typing import Any, Dict, Optional
 
-_REQUEST: ContextVar[Optional[Dict[str, Any]]] = ContextVar("aion_audit_request", default=None)
+_REQUEST: ContextVar[Optional[Dict[str, Any]]] = ContextVar(
+    "aion_audit_request", default=None
+)
 
 
 def open_request(*, client_ip: Optional[str], user_agent: Optional[str]):
@@ -57,7 +59,9 @@ def bind_identity(identity: Any) -> None:
     via = getattr(identity, "via", None)
     if via in (None, "anonymous", "internal"):
         return
-    ctx["actor"] = getattr(identity, "identifier", None) or getattr(identity, "user_row_id", None)
+    ctx["actor"] = getattr(identity, "identifier", None) or getattr(
+        identity, "user_row_id", None
+    )
     ctx["actor_user_id"] = getattr(identity, "user_row_id", None)
     ctx["actor_roles"] = sorted(getattr(identity, "roles", None) or [])
 

@@ -53,7 +53,9 @@ async def record_admin_action(
     except Exception as e:
         if critical:
             logger.error("critical audit event %s NOT recorded: %s", operation, e)
-            raise AuditWriteError(f"audit event {operation} could not be recorded: {e}") from e
+            raise AuditWriteError(
+                f"audit event {operation} could not be recorded: {e}"
+            ) from e
         note_write_failure(operation, e)
         logger.warning("audit %s non registrato: %s", operation, e)
         return None

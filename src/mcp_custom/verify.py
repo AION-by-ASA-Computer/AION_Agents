@@ -185,8 +185,15 @@ async def _resolve_deps(
             from .runtime import base_process_env
 
             argv = [
-                sys.executable, "-m", "pip", "install", "--no-input", "--dry-run",
-                "--ignore-installed", "--report", str(report),
+                sys.executable,
+                "-m",
+                "pip",
+                "install",
+                "--no-input",
+                "--dry-run",
+                "--ignore-installed",
+                "--report",
+                str(report),
             ]
             if not settings.allow_source_builds():
                 argv.append("--only-binary=:all:")
@@ -195,7 +202,10 @@ async def _resolve_deps(
         code, log = await _run(argv, env, settings.build_timeout_seconds())
         if code != 0:
             if not in_container and "No module named pip" in log:
-                return None, "pip not available locally: packages checked after the install."
+                return (
+                    None,
+                    "pip not available locally: packages checked after the install.",
+                )
             hint = ""
             if "only-binary" in log or "no matching distribution" in log.lower():
                 hint = (
@@ -495,7 +505,9 @@ async def run_verification(upload_id: str) -> None:
         )
 
 
-async def run_install(upload_id: str, *, actor: str, replace_same_version: bool) -> None:
+async def run_install(
+    upload_id: str, *, actor: str, replace_same_version: bool
+) -> None:
     """Install, probe and activate an analysed upload (started by ``install.start_install``).
 
     Steps: dependencies (pinned to the analysed versions, skipped when the identical
@@ -544,7 +556,8 @@ async def run_install(upload_id: str, *, actor: str, replace_same_version: bool)
             upload_id,
             status="install_failed",
             error=str(exc) if isinstance(exc, VerifyError) else exc.message,
-            log=getattr(exc, "log", "") or (load_staged(upload_id).build or {}).get("log", ""),
+            log=getattr(exc, "log", "")
+            or (load_staged(upload_id).build or {}).get("log", ""),
             finished_at=_now(),
         )
     except Exception as exc:  # unexpected: keep the upload reviewable

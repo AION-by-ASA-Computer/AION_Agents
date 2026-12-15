@@ -50,7 +50,9 @@ def key_id_for(public_key_line: str) -> str:
     if len(parts) < 2:
         raise SealingError("not an OpenSSH public key line")
     blob = base64.b64decode(parts[1])
-    return "SHA256:" + base64.b64encode(hashlib.sha256(blob).digest()).decode("ascii").rstrip("=")
+    return "SHA256:" + base64.b64encode(hashlib.sha256(blob).digest()).decode(
+        "ascii"
+    ).rstrip("=")
 
 
 def _load_public(text: str):
@@ -63,9 +65,13 @@ def _load_public(text: str):
     except Exception as exc:
         raise SealingError(f"invalid public key: {exc}") from exc
     if not isinstance(key, rsa.RSAPublicKey):
-        raise SealingError("the audit key must be RSA (ssh-keygen -t rsa -b 4096): Ed25519 keys cannot encrypt")
+        raise SealingError(
+            "the audit key must be RSA (ssh-keygen -t rsa -b 4096): Ed25519 keys cannot encrypt"
+        )
     if key.key_size < MIN_RSA_BITS:
-        raise SealingError(f"the audit key must have at least {MIN_RSA_BITS} bits, it has {key.key_size}")
+        raise SealingError(
+            f"the audit key must have at least {MIN_RSA_BITS} bits, it has {key.key_size}"
+        )
     return key
 
 
@@ -98,9 +104,18 @@ def seal(k0: bytes, key: Optional[Tuple[Any, str]] = None) -> Dict[str, Any]:
     pub, kid = key
     ct = pub.encrypt(
         k0,
-        padding.OAEP(mgf=padding.MGF1(algorithm=hashes.SHA256()), algorithm=hashes.SHA256(), label=None),
+        padding.OAEP(
+            mgf=padding.MGF1(algorithm=hashes.SHA256()),
+            algorithm=hashes.SHA256(),
+            label=None,
+        ),
     )
-    return {"v": ENVELOPE_VERSION, "alg": ENVELOPE_ALG, "key_id": kid, "ct": base64.b64encode(ct).decode("ascii")}
+    return {
+        "v": ENVELOPE_VERSION,
+        "alg": ENVELOPE_ALG,
+        "key_id": kid,
+        "ct": base64.b64encode(ct).decode("ascii"),
+    }
 
 
 def envelope_json(envelope: Dict[str, Any]) -> str:
@@ -108,7 +123,9 @@ def envelope_json(envelope: Dict[str, Any]) -> str:
     return json.dumps(envelope, sort_keys=True, separators=(",", ":"))
 
 
-def unseal(envelope: Dict[str, Any], private_key_pem: bytes, passphrase: Optional[bytes]) -> bytes:
+def unseal(
+    envelope: Dict[str, Any], private_key_pem: bytes, passphrase: Optional[bytes]
+) -> bytes:
     """Open an envelope with AION's private key (OpenSSH or PEM format); returns ``K0``.
 
     Used only by AION's internal tool (``scripts/aion_audit_unseal.py``); the
@@ -118,19 +135,31 @@ def unseal(envelope: Dict[str, Any], private_key_pem: bytes, passphrase: Optiona
     from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
     if envelope.get("v") != ENVELOPE_VERSION or envelope.get("alg") != ENVELOPE_ALG:
-        raise SealingError(f"unsupported envelope {envelope.get('v')}/{envelope.get('alg')}")
+        raise SealingError(
+            f"unsupported envelope {envelope.get('v')}/{envelope.get('alg')}"
+        )
     try:
         if private_key_pem.lstrip().startswith(b"-----BEGIN OPENSSH PRIVATE KEY-----"):
-            priv = serialization.load_ssh_private_key(private_key_pem, password=passphrase)
+            priv = serialization.load_ssh_private_key(
+                private_key_pem, password=passphrase
+            )
         else:
-            priv = serialization.load_pem_private_key(private_key_pem, password=passphrase)
+            priv = serialization.load_pem_private_key(
+                private_key_pem, password=passphrase
+            )
     except Exception as exc:
-        raise SealingError(f"cannot load the private key (wrong passphrase?): {exc}") from exc
+        raise SealingError(
+            f"cannot load the private key (wrong passphrase?): {exc}"
+        ) from exc
     if not isinstance(priv, rsa.RSAPrivateKey):
         raise SealingError("the private key is not RSA")
-    pub_line = priv.public_key().public_bytes(
-        serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH
-    ).decode("ascii")
+    pub_line = (
+        priv.public_key()
+        .public_bytes(
+            serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH
+        )
+        .decode("ascii")
+    )
     if key_id_for(pub_line) != envelope.get("key_id"):
         raise SealingError(
             f"this private key ({key_id_for(pub_line)}) did not seal the envelope ({envelope.get('key_id')})"
@@ -138,7 +167,11 @@ def unseal(envelope: Dict[str, Any], private_key_pem: bytes, passphrase: Optiona
     try:
         return priv.decrypt(
             base64.b64decode(envelope["ct"]),
-            padding.OAEP(mgf=padding.MGF1(algorithm=hashes.SHA256()), algorithm=hashes.SHA256(), label=None),
+            padding.OAEP(
+                mgf=padding.MGF1(algorithm=hashes.SHA256()),
+                algorithm=hashes.SHA256(),
+                label=None,
+            ),
         )
     except Exception as exc:
         raise SealingError(f"the envelope cannot be opened: {exc}") from exc

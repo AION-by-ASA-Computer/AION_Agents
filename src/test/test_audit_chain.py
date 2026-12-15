@@ -113,10 +113,18 @@ def test_first_event_starts_chain_and_links_earlier_rows(chain_db: Path):
     seq = _record("settings.update", field="x")
 
     con = sqlite3.connect(chain_db)
-    rows = con.execute("SELECT seq, operation, key_index FROM audit_log ORDER BY seq").fetchall()
-    state = con.execute("SELECT head_seq, genesis_key IS NOT NULL FROM audit_chain_state").fetchone()
+    rows = con.execute(
+        "SELECT seq, operation, key_index FROM audit_log ORDER BY seq"
+    ).fetchall()
+    state = con.execute(
+        "SELECT head_seq, genesis_key IS NOT NULL FROM audit_chain_state"
+    ).fetchone()
     con.close()
-    assert rows == [(1, "audit.chain_started", 0), (2, "legacy.op", 1), (3, "settings.update", 2)]
+    assert rows == [
+        (1, "audit.chain_started", 0),
+        (2, "legacy.op", 1),
+        (3, "settings.update", 2),
+    ]
     assert seq == 3 and state == (3, 1)
     result = _verify()
     assert result["ok"] and result["checked"] == 3 and result["signatures_checked"]
@@ -128,7 +136,11 @@ def test_edited_event_is_detected(chain_db: Path):
         _record(f"op.{i}")
     _root_sql(chain_db, "UPDATE audit_log SET actor='someone-else' WHERE seq=3")
     result = _verify()
-    assert not result["ok"] and result["first_broken_seq"] == 3 and result["reason"] == "hash_mismatch"
+    assert (
+        not result["ok"]
+        and result["first_broken_seq"] == 3
+        and result["reason"] == "hash_mismatch"
+    )
 
 
 def test_deleted_event_with_recomputed_hashes_fails_on_signatures(chain_db: Path):
@@ -147,7 +159,9 @@ def test_deleted_event_with_recomputed_hashes_fails_on_signatures(chain_db: Path
     con.row_factory = sqlite3.Row
     rows = con.execute("SELECT * FROM audit_log WHERE seq > 3 ORDER BY seq").fetchall()
     prev = con.execute("SELECT entry_hash FROM audit_log WHERE seq=2").fetchone()[0]
-    current_key = bytes.fromhex(con.execute("SELECT current_key FROM audit_chain_state").fetchone()[0])
+    current_key = bytes.fromhex(
+        con.execute("SELECT current_key FROM audit_chain_state").fetchone()[0]
+    )
     for r in rows:
         new_seq = r["seq"] - 1
         ev = {k: r[k] for k in r.keys()}
@@ -160,7 +174,9 @@ def test_deleted_event_with_recomputed_hashes_fails_on_signatures(chain_db: Path
             (new_seq, prev, h, new_seq - 1, crypto.sign(current_key, h), r["id"]),
         )
         prev = h
-    con.execute("UPDATE audit_chain_state SET head_seq=head_seq-1, head_hash=?", (prev,))
+    con.execute(
+        "UPDATE audit_chain_state SET head_seq=head_seq-1, head_hash=?", (prev,)
+    )
     con.commit()
     con.close()
 
@@ -179,7 +195,11 @@ def test_removed_tail_is_detected_by_the_head(chain_db: Path):
         _record(f"op.{i}")
     _root_sql(chain_db, "DELETE FROM audit_log WHERE seq >= 4")
     result = _verify()
-    assert not result["ok"] and result["reason"] == "head_mismatch" and result["first_broken_seq"] == 4
+    assert (
+        not result["ok"]
+        and result["reason"] == "head_mismatch"
+        and result["first_broken_seq"] == 4
+    )
 
 
 def test_rows_outside_the_chain_are_reported(chain_db: Path):
@@ -204,7 +224,9 @@ def test_triggers_make_the_log_append_only(chain_db: Path):
     con.close()
 
 
-def test_critical_events_fail_closed_others_are_counted(chain_db: Path, monkeypatch: pytest.MonkeyPatch):
+def test_critical_events_fail_closed_others_are_counted(
+    chain_db: Path, monkeypatch: pytest.MonkeyPatch
+):
     """A critical event that cannot be written raises; an ordinary one is counted."""
     from src.audit_chain import store
     from src.data import audit
@@ -215,8 +237,15 @@ def test_critical_events_fail_closed_others_are_counted(chain_db: Path, monkeypa
 
     monkeypatch.setattr(audit, "append", broken_append)
     with pytest.raises(AuditWriteError):
-        _run(record_admin_action(tenant_id="default", actor="a", operation="x.critical", critical=True))
-    assert _run(record_admin_action(tenant_id="default", actor="a", operation="x.normal")) is None
+        _run(
+            record_admin_action(
+                tenant_id="default", actor="a", operation="x.critical", critical=True
+            )
+        )
+    assert (
+        _run(record_admin_action(tenant_id="default", actor="a", operation="x.normal"))
+        is None
+    )
     assert store._WRITE_FAILURES["count"] == 1
 
 
@@ -226,7 +255,10 @@ def test_concurrent_appends_get_gap_free_sequence(chain_db: Path):
 
     async def burst():
         return await asyncio.gather(
-            *(record_admin_action(tenant_id="default", actor="a", operation=f"op.{i}") for i in range(25))
+            *(
+                record_admin_action(tenant_id="default", actor="a", operation=f"op.{i}")
+                for i in range(25)
+            )
         )
 
     seqs = _run(burst())
@@ -234,7 +266,9 @@ def test_concurrent_appends_get_gap_free_sequence(chain_db: Path):
     assert _verify()["ok"]
 
 
-def test_middleware_records_admin_changes_and_chat_actions(chain_db: Path, monkeypatch: pytest.MonkeyPatch):
+def test_middleware_records_admin_changes_and_chat_actions(
+    chain_db: Path, monkeypatch: pytest.MonkeyPatch
+):
     """Generic event for an admin change (with caller details), skipped when the
     endpoint recorded an explicit one; named event for a chat action; reads and
     failed requests are not recorded."""
@@ -260,7 +294,9 @@ def test_middleware_records_admin_changes_and_chat_actions(chain_db: Path, monke
     @app.post("/admin/explicit")
     async def explicit():
         context.bind_identity(_Identity())
-        await record_admin_action(tenant_id="default", actor=None, operation="detail.event")
+        await record_admin_action(
+            tenant_id="default", actor=None, operation="detail.event"
+        )
         return {"ok": True}
 
     @app.get("/admin/settings")
@@ -277,15 +313,21 @@ def test_middleware_records_admin_changes_and_chat_actions(chain_db: Path, monke
         return {"slug": "alpha", "name": "Alpha", "secret_note": "not copied"}
 
     monkeypatch.setitem(
-        middleware.CHAT_ACTIONS, (create_project.__module__, "create_project"), "project.create"
+        middleware.CHAT_ACTIONS,
+        (create_project.__module__, "create_project"),
+        "project.create",
     )
 
     async def scenario():
         from httpx import ASGITransport, AsyncClient
 
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as client:
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://t"
+        ) as client:
             headers = {"x-forwarded-for": "203.0.113.9", "user-agent": "pytest-agent"}
-            assert (await client.post("/admin/settings/smtp", headers=headers)).status_code == 200
+            assert (
+                await client.post("/admin/settings/smtp", headers=headers)
+            ).status_code == 200
             assert (await client.post("/admin/explicit")).status_code == 200
             assert (await client.get("/admin/settings")).status_code == 200
             assert (await client.post("/admin/fails")).status_code == 400
@@ -299,9 +341,18 @@ def test_middleware_records_admin_changes_and_chat_actions(chain_db: Path, monke
         "FROM audit_log WHERE seq > 1 ORDER BY seq"
     ).fetchall()
     con.close()
-    assert [r["operation"] for r in rows] == ["admin.change", "detail.event", "project.create"]
+    assert [r["operation"] for r in rows] == [
+        "admin.change",
+        "detail.event",
+        "project.create",
+    ]
     change = rows[0]
-    assert (change["actor"], change["actor_user_id"], change["client_ip"], change["user_agent"]) == (
+    assert (
+        change["actor"],
+        change["actor_user_id"],
+        change["client_ip"],
+        change["user_agent"],
+    ) == (
         "mario",
         "u1",
         "203.0.113.9",
@@ -311,11 +362,17 @@ def test_middleware_records_admin_changes_and_chat_actions(chain_db: Path, monke
     assert json.loads(change["payload"])["route"] == "/admin/settings/{key}"
     assert rows[1]["actor"] == "mario"
     project = json.loads(rows[2]["payload"])
-    assert rows[2]["resource_id"] == "alpha" and project["name"] == "Alpha" and "secret_note" not in project
+    assert (
+        rows[2]["resource_id"] == "alpha"
+        and project["name"] == "Alpha"
+        and "secret_note" not in project
+    )
     assert _verify()["ok"]
 
 
-def test_export_verifier_runs_stand_alone(chain_db: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def test_export_verifier_runs_stand_alone(
+    chain_db: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
     """The exported zip verifies with its own script; an edited line is caught."""
     from src.audit_chain import crypto, store
 
@@ -324,10 +381,19 @@ def test_export_verifier_runs_stand_alone(chain_db: Path, tmp_path: Path, monkey
     data = _run(store.export_zip())
     out = tmp_path / "export"
     zipfile.ZipFile(io.BytesIO(data)).extractall(out)
-    assert {p.name for p in out.iterdir()} == {"events.jsonl", "head.json", "verify_chain.py", "README.txt"}
+    assert {p.name for p in out.iterdir()} == {
+        "events.jsonl",
+        "head.json",
+        "verify_chain.py",
+        "README.txt",
+    }
     monkeypatch.chdir(out)
     assert crypto.main([]) == 0
-    k0 = sqlite3.connect(chain_db).execute("SELECT genesis_key FROM audit_chain_state").fetchone()[0]
+    k0 = (
+        sqlite3.connect(chain_db)
+        .execute("SELECT genesis_key FROM audit_chain_state")
+        .fetchone()[0]
+    )
     assert crypto.main(["--k0", k0]) == 0
 
     lines = (out / "events.jsonl").read_text(encoding="utf-8").splitlines()
@@ -349,9 +415,13 @@ def _rsa_keypair(tmp_path: Path, bits: int = 3072, passphrase: bytes = b"s3cret"
     from src.audit_chain import sealing
 
     priv = rsa.generate_private_key(public_exponent=65537, key_size=bits)
-    pub_line = priv.public_key().public_bytes(
-        serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH
-    ).decode("ascii")
+    pub_line = (
+        priv.public_key()
+        .public_bytes(
+            serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH
+        )
+        .decode("ascii")
+    )
     key_file = tmp_path / f"aion_audit_key_{bits}"
     key_file.write_bytes(
         priv.private_bytes(
@@ -363,12 +433,15 @@ def _rsa_keypair(tmp_path: Path, bits: int = 3072, passphrase: bytes = b"s3cret"
     return (sealing._load_public(pub_line), sealing.key_id_for(pub_line)), key_file
 
 
-def _unseal_tool(monkeypatch, export: Path, key_file: Path, passphrase: str, capsys) -> tuple:
+def _unseal_tool(
+    monkeypatch, export: Path, key_file: Path, passphrase: str, capsys
+) -> tuple:
     """Run scripts/aion_audit_unseal.py on an export; returns (exit code, JSON output)."""
     import importlib.util
 
     spec = importlib.util.spec_from_file_location(
-        "aion_audit_unseal", Path(__file__).resolve().parents[2] / "scripts" / "aion_audit_unseal.py"
+        "aion_audit_unseal",
+        Path(__file__).resolve().parents[2] / "scripts" / "aion_audit_unseal.py",
     )
     tool = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(tool)
@@ -398,9 +471,13 @@ def test_new_chain_keeps_only_the_sealed_genesis_key(
     for i in range(3):
         _record(f"op.{i}")
 
-    row = sqlite3.connect(chain_db).execute(
-        "SELECT genesis_key, genesis_sealed, sealed_key_id FROM audit_chain_state"
-    ).fetchone()
+    row = (
+        sqlite3.connect(chain_db)
+        .execute(
+            "SELECT genesis_key, genesis_sealed, sealed_key_id FROM audit_chain_state"
+        )
+        .fetchone()
+    )
     assert row[0] is None and row[2] == key[1]
     assert json.loads(row[1])["alg"] == sealing.ENVELOPE_ALG
     local = _verify()
@@ -427,8 +504,12 @@ def test_recomputed_chain_passes_locally_but_not_for_aion(
     con.execute("DROP TRIGGER audit_log_no_delete")
     con.execute("DELETE FROM audit_log WHERE seq=2")
     prev = con.execute("SELECT entry_hash FROM audit_log WHERE seq=1").fetchone()[0]
-    current_key = bytes.fromhex(con.execute("SELECT current_key FROM audit_chain_state").fetchone()[0])
-    for r in con.execute("SELECT * FROM audit_log WHERE seq > 2 ORDER BY seq").fetchall():
+    current_key = bytes.fromhex(
+        con.execute("SELECT current_key FROM audit_chain_state").fetchone()[0]
+    )
+    for r in con.execute(
+        "SELECT * FROM audit_log WHERE seq > 2 ORDER BY seq"
+    ).fetchall():
         new_seq = r["seq"] - 1
         ev = {k: r[k] for k in r.keys()}
         ev.update(seq=new_seq, prev_hash=prev, key_index=new_seq - 1)
@@ -440,13 +521,19 @@ def test_recomputed_chain_passes_locally_but_not_for_aion(
             (new_seq, prev, h, new_seq - 1, crypto.sign(current_key, h), r["id"]),
         )
         prev = h
-    con.execute("UPDATE audit_chain_state SET head_seq=head_seq-1, head_hash=?", (prev,))
+    con.execute(
+        "UPDATE audit_chain_state SET head_seq=head_seq-1, head_hash=?", (prev,)
+    )
     con.commit()
     con.close()
 
     assert _verify()["ok"]
     code, out = _unseal_tool(monkeypatch, _export(tmp_path), key_file, "s3cret", capsys)
-    assert code == 1 and out["reason"] == "signature_mismatch" and out["first_broken_seq"] == 2
+    assert (
+        code == 1
+        and out["reason"] == "signature_mismatch"
+        and out["first_broken_seq"] == 2
+    )
 
 
 def test_chain_started_in_clear_is_sealed_when_the_key_arrives(
@@ -457,14 +544,22 @@ def test_chain_started_in_clear_is_sealed_when_the_key_arrives(
     from src.audit_chain import sealing, store
 
     _record("op.dev")
-    clear_k0 = sqlite3.connect(chain_db).execute("SELECT genesis_key FROM audit_chain_state").fetchone()[0]
+    clear_k0 = (
+        sqlite3.connect(chain_db)
+        .execute("SELECT genesis_key FROM audit_chain_state")
+        .fetchone()[0]
+    )
     assert clear_k0
 
     key, key_file = _rsa_keypair(tmp_path)
     monkeypatch.setattr(sealing, "public_key", lambda: key)
     assert _run(store.seal_pending_genesis()) is True
     assert _run(store.seal_pending_genesis()) is False  # nothing left to seal
-    row = sqlite3.connect(chain_db).execute("SELECT genesis_key, sealed_key_id FROM audit_chain_state").fetchone()
+    row = (
+        sqlite3.connect(chain_db)
+        .execute("SELECT genesis_key, sealed_key_id FROM audit_chain_state")
+        .fetchone()
+    )
     assert row == (None, key[1])
     _record("op.after")
     code, out = _unseal_tool(monkeypatch, _export(tmp_path), key_file, "s3cret", capsys)
@@ -483,7 +578,11 @@ def test_envelope_opens_only_with_the_right_key_and_passphrase(
     _record("op.a")
     export = _export(tmp_path)
     code, out = _unseal_tool(monkeypatch, export, other_file, "s3cret", capsys)
-    assert code == 2 and out["reason"] == "unseal_failed" and "did not seal" in out["detail"]
+    assert (
+        code == 2
+        and out["reason"] == "unseal_failed"
+        and "did not seal" in out["detail"]
+    )
     code, out = _unseal_tool(monkeypatch, export, key_file, "wrong", capsys)
     assert code == 2 and out["reason"] == "unseal_failed"
 
@@ -496,9 +595,17 @@ def test_only_strong_rsa_public_keys_are_accepted():
     from src.audit_chain import sealing
 
     def line(pub) -> str:
-        return pub.public_bytes(serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH).decode()
+        return pub.public_bytes(
+            serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH
+        ).decode()
 
     with pytest.raises(sealing.SealingError, match="must be RSA"):
         sealing._load_public(line(ed25519.Ed25519PrivateKey.generate().public_key()))
     with pytest.raises(sealing.SealingError, match="at least 3072"):
-        sealing._load_public(line(rsa.generate_private_key(public_exponent=65537, key_size=2048).public_key()))
+        sealing._load_public(
+            line(
+                rsa.generate_private_key(
+                    public_exponent=65537, key_size=2048
+                ).public_key()
+            )
+        )

@@ -43,7 +43,9 @@ logger = logging.getLogger("aion.mcp_custom.vulnscan")
 STATUS_CLEAN = "clean"
 STATUS_VULNERABLE = "vulnerable"
 STATUS_UNKNOWN = "unknown"  # the database could not be queried (offline, error)
-STATUS_NO_PACKAGES = "no_packages"  # nothing installed: the package declares no dependencies
+STATUS_NO_PACKAGES = (
+    "no_packages"  # nothing installed: the package declares no dependencies
+)
 
 # Statuses for which the install needs an explicit risk acceptance.
 ACCEPTANCE_REQUIRED = frozenset({STATUS_VULNERABLE, STATUS_UNKNOWN})
@@ -170,7 +172,11 @@ def _severity(vuln: Dict[str, Any]) -> str:
     if _is_malicious(str(vuln.get("id") or ""), vuln):
         return "MALICIOUS"
     label = str((vuln.get("database_specific") or {}).get("severity") or "").upper()
-    return label if label in ("LOW", "MODERATE", "MEDIUM", "HIGH", "CRITICAL") else "UNKNOWN"
+    return (
+        label
+        if label in ("LOW", "MODERATE", "MEDIUM", "HIGH", "CRITICAL")
+        else "UNKNOWN"
+    )
 
 
 def _fixed_versions(vuln: Dict[str, Any], package: str) -> List[str]:
@@ -249,7 +255,9 @@ async def _query_osv(packages: List[Tuple[str, str]]) -> List[Dict[str, Any]]:
                 "package": name,
                 "version": version,
                 "summary": str(rec.get("summary") or rec.get("details") or "")[:300],
-                "aliases": [a for a in rec.get("aliases") or [] if isinstance(a, str)][:10],
+                "aliases": [a for a in rec.get("aliases") or [] if isinstance(a, str)][
+                    :10
+                ],
                 "severity": _severity(rec),
                 "malicious": _is_malicious(vid, rec),
                 "fixed": _fixed_versions(rec, name),
@@ -310,6 +318,9 @@ def summary(result: Optional[Dict[str, Any]]) -> Dict[str, Any]:
             }
         ),
         "affected": sorted(
-            {f"{v['package']}=={v['version']}" for v in result.get("vulnerabilities") or []}
+            {
+                f"{v['package']}=={v['version']}"
+                for v in result.get("vulnerabilities") or []
+            }
         ),
     }
