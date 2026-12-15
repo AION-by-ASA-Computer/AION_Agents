@@ -13,7 +13,10 @@ import src.api.admin  # noqa: F401
 import src.api.admin_auth_mode  # noqa: F401
 import src.api.admin_smtp  # noqa: F401
 import src.auth.password_setup as ps
-import src.data.audit as audit
+
+# Audit events are written by the audit chain store (``src.data.audit`` only
+# delegates to it), so that is the module whose session maker must be patched.
+import src.audit_chain.store as audit
 import src.notifications.smtp_settings as smtp_settings
 
 TOKEN_RE = re.compile(r"/set-password#token=([A-Za-z0-9_\-]+)")

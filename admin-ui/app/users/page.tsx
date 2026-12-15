@@ -13,6 +13,7 @@ import { Dialog } from "@/components/profiles/Dialog";
 import { dangerBtn, ghostBtn, inputCls, outlineBtn, solidBtn } from "@/components/ui/classes";
 import { SearchField } from "@/components/ui/SearchField";
 import { Tag } from "@/components/ui/Tag";
+import { Note } from "@/components/settings/ui";
 import { ColumnFilter, type ColumnFilterLabels } from "@/components/ui/ColumnFilter";
 import { DeleteDialog } from "@/components/ui/ConfirmDialogs";
 import { SsoMigrationPanel } from "@/components/sso/SsoMigrationPanel";
@@ -58,6 +59,8 @@ interface UserRow {
   login_method?: string | null;
   sso_providers?: string[];
   sso_migration_exempt?: boolean;
+  /** Username+password account created on purpose while SSO is active (third party without SSO). Always user role, never migrated. */
+  local_account?: boolean;
   migration_pending?: boolean;
   roles?: string[];
   /** Groups the user belongs to (access control), in membership order. */
@@ -82,8 +85,9 @@ const isSsoUser = (u: UserRow) => !!u.login_method && u.login_method !== "passwo
 /** The single method the account signs in with right now (computed by the backend; stale identities from previous providers are ignored). */
 const methodsOf = (u: UserRow) => (u.login_method ? [u.login_method] : []);
 
-type MigrationState = "pending" | "exempt" | "migrated" | "";
-const migrationOf = (u: UserRow): MigrationState => (u.migration_pending ? "pending" : u.sso_migration_exempt ? "exempt" : u.login_method && u.login_method !== "password" ? "migrated" : "");
+type MigrationState = "pending" | "exempt" | "migrated" | "local" | "";
+const migrationOf = (u: UserRow): MigrationState =>
+  u.local_account ? "local" : u.migration_pending ? "pending" : u.sso_migration_exempt ? "exempt" : u.login_method && u.login_method !== "password" ? "migrated" : "";
 
 type T = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -92,6 +96,8 @@ type FormValues = {
   displayName: string;
   email: string;
   admin: boolean;
+  /** True when the account is created as a local (non-SSO) account; only sent for new users. */
+  local_account?: boolean;
   /**
    * Groups of a new user; ignored on edit. `null` = let the backend use the
    * default group (caller without the "groups" permission), `[]` = no group.
@@ -148,6 +154,12 @@ function Avatar({ user }: { user: UserRow }) {
  */
 function UserStatusTags({ user: u, t }: { user: UserRow; t: T }) {
   const tags: React.ReactNode[] = [];
+  if (u.local_account)
+    tags.push(
+      <Tag key="local" tone="warning" title={t(`${k}.badge.local_title`)}>
+        {t(`${k}.badge.local`)}
+      </Tag>,
+    );
   if (u.temp_password_pending)
     tags.push(
       <Tag key="temp" tone="warning" icon={RectangleEllipsis} title={u.temp_password_expires_at ? t(`${k}.badge.link_expires`, { date: formatDate(u.temp_password_expires_at) }) : undefined}>
@@ -331,10 +343,16 @@ function ApiKeyPolicy({ maxKeys, onMaxKeys, maxDays, onMaxDays, t }: { maxKeys: 
   );
 }
 
-function RolePicker({ admin, onChange, t }: { admin: boolean; onChange: (v: boolean) => void; t: T }) {
+/** `adminLocked` disables the admin choice (local accounts are always plain users) and explains why. */
+function RolePicker({ admin, onChange, t, adminLocked = false }: { admin: boolean; onChange: (v: boolean) => void; t: T; adminLocked?: boolean }) {
   const options = [
     { value: false, label: t(`${k}.form.role_user`), hint: t(`${k}.form.role_user_hint`), Icon: UserRound },
-    { value: true, label: t(`${k}.form.admin`), hint: t(`${k}.form.admin_hint`), Icon: ShieldCheck },
+    {
+      value: true,
+      label: t(`${k}.form.admin`),
+      hint: adminLocked ? t(`${k}.form.local_admin_disabled`) : t(`${k}.form.admin_hint`),
+      Icon: ShieldCheck,
+    },
   ];
   return (
     <fieldset className="flex flex-col gap-1.5">
@@ -342,15 +360,18 @@ function RolePicker({ admin, onChange, t }: { admin: boolean; onChange: (v: bool
       <div className="grid gap-2 sm:grid-cols-2">
         {options.map(({ value, label, hint, Icon }) => {
           const on = admin === value;
+          const locked = adminLocked && value === true;
           return (
             <label
               key={label}
               className={cn(
-                "flex cursor-pointer items-start gap-3 rounded-xl border px-3 py-2.5 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring/50 has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-background",
-                on ? "border-foreground/50 bg-secondary/70" : "border-border hover:border-foreground/25 hover:bg-secondary/40",
+                "flex items-start gap-3 rounded-xl border px-3 py-2.5 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring/50 has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-background",
+                locked ? "cursor-not-allowed opacity-50" : "cursor-pointer",
+                on ? "border-foreground/50 bg-secondary/70" : "border-border",
+                !on && !locked && "hover:border-foreground/25 hover:bg-secondary/40",
               )}
             >
-              <input type="radio" name="user-form-role" checked={on} onChange={() => onChange(value)} className="sr-only" />
+              <input type="radio" name="user-form-role" checked={on} disabled={locked} onChange={() => onChange(value)} className="sr-only" />
               <Icon className={cn("mt-0.5 h-4 w-4 shrink-0", on ? "text-foreground" : "text-muted-foreground")} aria-hidden />
               <span className="min-w-0">
                 <span className="block text-sm font-medium">{label}</span>
@@ -431,6 +452,8 @@ function UserFormDialog({
   const [identifier, setIdentifier] = useState(user?.identifier ?? "");
   // Until the admin types a username, keep suggesting one from the name.
   const [identifierTouched, setIdentifierTouched] = useState(editing);
+  // Local accounts are always plain users: the admin role stays locked.
+  const adminLocked = !!user?.local_account;
   const [admin, setAdmin] = useState(!!user && isAdmin(user));
   // Groups and personal permissions are edited from the "Access" dialog.
   const initialMaxKeys = user?.max_api_keys ?? API_KEYS_LIMIT.default;
@@ -457,7 +480,7 @@ function UserFormDialog({
             identifier: ident.trim(),
             displayName: displayName.trim(),
             email: email.trim(),
-            admin,
+            admin: adminLocked ? false : admin,
             groupIds: null,
             max_api_keys: maxKeysValue ?? initialMaxKeys,
             api_key_max_ttl_days: maxDaysValue ?? initialMaxDays,
@@ -538,7 +561,7 @@ function UserFormDialog({
 
         {canSetAdmin && (
           <div className="mt-6 border-t border-border/60 pt-5">
-            <RolePicker admin={admin} onChange={setAdmin} t={t} />
+            <RolePicker admin={adminLocked ? false : admin} onChange={setAdmin} t={t} adminLocked={adminLocked} />
           </div>
         )}
 
@@ -586,6 +609,7 @@ function NewUserDialog({
   smtpMissing,
   canSetAdmin,
   canAssignGroups,
+  ssoMode,
   t,
   onSubmit,
   onClose,
@@ -600,6 +624,8 @@ function NewUserDialog({
   canSetAdmin: boolean;
   /** Super-admin or "groups" permission: may pick groups and personal permissions. */
   canAssignGroups: boolean;
+  /** An SSO login mode is active: the account created here is a local (username + password) account. */
+  ssoMode: boolean;
   t: T;
   onSubmit: (v: FormValues) => Promise<boolean>;
   onClose: () => void;
@@ -610,7 +636,13 @@ function NewUserDialog({
   const [identifier, setIdentifier] = useState("");
   // Until the admin types a username, keep suggesting one from the name.
   const [identifierTouched, setIdentifierTouched] = useState(false);
-  const [admin, setAdmin] = useState(false);
+  // With SSO active the account is a local one: the admin must acknowledge the
+  // risk before going on, and the role is locked to "user" (the backend refuses
+  // a local admin with ``local_account_admin_forbidden``).
+  const creatingLocal = ssoMode;
+  const [localAck, setLocalAck] = useState(false);
+  const [adminPick, setAdmin] = useState(false);
+  const admin = creatingLocal ? false : adminPick;
   // Groups: the default group until the admin changes the selection. Derived
   // (not initial state) because `groups` may arrive after the dialog opens.
   const [pickedGroupIds, setGroupIds] = useState<string[] | null>(null);
@@ -624,7 +656,7 @@ function NewUserDialog({
   const ident = identifierTouched ? identifier : suggestIdentifier(displayName, email);
   // With SMTP the invitation goes by email, so the address is required.
   const emailOk = smtpMissing ? !email.trim() || looksLikeEmail(email) : looksLikeEmail(email);
-  const stepOneOk = !!ident.trim() && emailOk;
+  const stepOneOk = !!ident.trim() && emailOk && (!creatingLocal || localAck);
   const maxKeysValue = parseInRange(maxKeys, API_KEYS_LIMIT);
   const maxDaysValue = parseInRange(maxDays, API_KEY_DAYS);
   const apiKeysOk = maxKeysValue !== null && maxDaysValue !== null;
@@ -673,6 +705,7 @@ function NewUserDialog({
             displayName: displayName.trim(),
             email: email.trim(),
             admin,
+            local_account: creatingLocal,
             // null: the backend picks the default group (no "groups" permission).
             groupIds: admin ? [] : full ? groupIds : null,
             rules: full && edited.size ? rulesPayload(rules, edited, catalog) : undefined,
@@ -705,6 +738,15 @@ function NewUserDialog({
 
         {current === "info" && (
           <div className="flex flex-col gap-4">
+            {creatingLocal && (
+              <div className="flex flex-col gap-3">
+                <Note tone="warn">{t(`${k}.form.local_warning`)}</Note>
+                <label className="flex cursor-pointer items-start gap-2.5 text-sm">
+                  <input type="checkbox" checked={localAck} onChange={(e) => setLocalAck(e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0 accent-foreground" />
+                  <span>{t(`${k}.form.local_ack`)}</span>
+                </label>
+              </div>
+            )}
             <Field label={t(`${k}.wizard.name`)} htmlFor="new-user-name" optional t={t}>
               <input
                 id="new-user-name"
@@ -745,7 +787,7 @@ function NewUserDialog({
                 className={cn(inputCls, "font-mono")}
               />
             </Field>
-            {canSetAdmin && <RolePicker admin={admin} onChange={setAdmin} t={t} />}
+            {canSetAdmin && <RolePicker admin={admin} onChange={setAdmin} t={t} adminLocked={creatingLocal} />}
           </div>
         )}
 
@@ -951,8 +993,8 @@ export default function UsersPage() {
   const showMigration = canSignin && (loginMode !== "password" || users.some((u) => migrationOf(u) !== ""));
   // TOTP is a classic-login feature: with SSO the provider's own 2FA applies.
   const showSecurity = loginMode === "password";
-  // With SSO, accounts are created at first sign-in (see the new-account policy), never here.
-  const canCreate = loginMode === "password";
+  // With SSO, regular accounts are still created at first sign-in (see the new-account policy); what admins can add here are local accounts (username + password) for third parties without SSO.
+  const ssoMode = loginMode !== "password";
   // Phase 6: the "accounts" permission manages accounts, and the anti-escalation
   // rule of the backend: a non-super-admin never edits their own account or a
   // super-admin (those rows only keep read-only actions).
@@ -1018,6 +1060,8 @@ export default function UsersPage() {
         // Omitted: the backend uses the default group. Super-admins get neither groups nor rules.
         if (!v.admin && v.groupIds !== null) payload.group_ids = v.groupIds;
         if (!v.admin && v.rules) payload.rules = v.rules;
+        // Tells the backend this is a deliberate non-SSO account (allowed while SSO is active).
+        if (v.local_account) payload.local_account = true;
       }
       const res = await apiFetch(editing ? `${apiBase()}/admin/users/${(formUser as UserRow).id}` : `${apiBase()}/admin/users`, {
         method: editing ? "PUT" : "POST",
@@ -1035,7 +1079,15 @@ export default function UsersPage() {
         }
         throw new Error(code || "409");
       }
-      if (!res.ok) throw new Error(await errorDetail(res, String(res.status)));
+      if (!res.ok) {
+        const code = await errorDetail(res, String(res.status));
+        // Local accounts can never be admins: surface the rule instead of a raw code.
+        if (code === "local_account_admin_forbidden") {
+          setToast({ message: t(`${k}.toast.local_account_admin_forbidden`), variant: "error" });
+          return false;
+        }
+        throw new Error(code);
+      }
       setFormUser(null);
       if (editing) {
         setToast({ message: t(`${k}.toast.updated`), variant: "success" });
@@ -1150,20 +1202,21 @@ export default function UsersPage() {
           <h1 className="text-balance text-2xl font-semibold tracking-[-0.02em] sm:text-[28px]">{t(`${k}.title`)}</h1>
           <p className="mt-1 max-w-[60ch] text-sm text-muted-foreground">{t(`${k}.subtitle`)}</p>
         </div>
-        {canCreate && !canWrite ? null : canCreate ? (
-          <button type="button" className={solidBtn} onClick={() => setFormUser("new")}>
-            <Plus className="h-4 w-4" aria-hidden />
-            {t(`${k}.add`)}
-          </button>
-        ) : (
-          listState === "ready" && (
-            <p className="max-w-[34ch] text-sm text-muted-foreground sm:text-right">
-              {t(`${k}.sso_add_hint`)}{" "}
-              <button type="button" className="focus-ring rounded font-medium text-foreground underline underline-offset-4" onClick={() => setTab("signin")}>
-                {t(`${k}.sso_add_manage`)}
-              </button>
-            </p>
-          )
+        {canWrite && (
+          <div className="flex flex-col items-start gap-2 sm:items-end">
+            <button type="button" className={solidBtn} onClick={() => setFormUser("new")}>
+              <Plus className="h-4 w-4" aria-hidden />
+              {t(`${k}.add`)}
+            </button>
+            {ssoMode && listState === "ready" && (
+              <p className="max-w-[34ch] text-sm text-muted-foreground sm:text-right">
+                {t(`${k}.sso_add_hint`)}{" "}
+                <button type="button" className="focus-ring rounded font-medium text-foreground underline underline-offset-4" onClick={() => setTab("signin")}>
+                  {t(`${k}.sso_add_manage`)}
+                </button>
+              </p>
+            )}
+          </div>
         )}
       </header>
 
@@ -1235,8 +1288,8 @@ export default function UsersPage() {
             {listState === "ready" && users.length === 0 && (
               <div className="flex flex-col items-center rounded-3xl border border-dashed border-border px-6 py-20 text-center">
                 <h2 className="text-lg font-semibold tracking-[-0.015em]">{t(`${k}.empty.title`)}</h2>
-                <p className="mt-1.5 max-w-[46ch] text-sm text-muted-foreground">{t(canCreate ? `${k}.empty.body` : `${k}.empty.sso_body`)}</p>
-                {canCreate && (
+                <p className="mt-1.5 max-w-[46ch] text-sm text-muted-foreground">{t(ssoMode ? `${k}.empty.sso_body` : `${k}.empty.body`)}</p>
+                {canWrite && (
                   <button type="button" className={cn(solidBtn, "mt-6")} onClick={() => setFormUser("new")}>
                     <Plus className="h-4 w-4" aria-hidden />
                     {t(`${k}.add`)}
@@ -1439,7 +1492,7 @@ export default function UsersPage() {
       </div>
 
       {/* Creation: short two-step dialog; editing keeps the full form. */}
-      {formUser === "new" && canCreate && (
+      {formUser === "new" && canWrite && (
         <NewUserDialog
           groups={allGroups}
           catalog={catalog}
@@ -1447,6 +1500,7 @@ export default function UsersPage() {
           smtpMissing={smtpMissing}
           canSetAdmin={isSuper}
           canAssignGroups={canGroups}
+          ssoMode={ssoMode}
           t={t}
           onSubmit={saveUser}
           onClose={() => !saving && setFormUser(null)}

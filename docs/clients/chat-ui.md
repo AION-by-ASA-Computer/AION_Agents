@@ -75,7 +75,7 @@ Backend (`.env`): `AION_CORS_ORIGINS` can list `http://localhost:8003`; default 
 - `GET /sessions/{id}/events/stream` — session Redis events (plan approval)
 - `POST /chat/stop` — stream interruption
 - `GET /profiles` (the agent list; `GET /agents` is the same endpoint)
-- `POST /auth/login`, `GET /auth/me` — password login (requires `AION_CHAT_PASSWORD_AUTH=1`)
+- `POST /auth/login`, `GET /auth/me` — password login (requires `AION_CHAT_PASSWORD_AUTH=1`). With SSO active the login page always shows the SSO button together with the username/password form (local accounts sign in with the latter; other users are redirected to SSO by the backend)
 - `GET|POST /chat-ui/conversations` — list/create conversations on the unified DB (`folder_id` filter; `exclude_projects=true` keeps project chats out of the sidebar)
 - `/v1/projects*` — project workspaces: list, page, instructions, members, chats of a project ([Projects](./projects.md))
 - `GET|POST /chat-ui/folders`, `PATCH|DELETE /chat-ui/folders/{id}`, `PUT /chat-ui/conversations/{id}/folder` — sidebar folders ([Chat folders](./chat-folders.md))
