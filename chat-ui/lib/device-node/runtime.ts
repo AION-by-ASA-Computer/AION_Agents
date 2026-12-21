@@ -7,7 +7,7 @@
  * the privacy pause always wins over whatever the Gateway asked.
  */
 
-import { NodeConnection, type LinkStatus } from "./connection.ts";
+import { backoffMs, NodeConnection, type LinkStatus } from "./connection.ts";
 import { EventHub } from "./events.ts";
 import { GatewayError, generateNodeKey, openSession, pairNode, uploadMedia, type FetchLike } from "./http.ts";
 import type { CameraHandle, Detector, DetectorFactory, DetectorStatus, Facing, MediaBackend } from "./media.ts";
@@ -30,6 +30,8 @@ const DISPLAY_TIMEOUT_SEC = 60;
 const SNAPSHOT_MAX_WIDTH = 1920;
 const EVENT_SNAPSHOT_WIDTH = 1280;
 const CAMERA_RETRY_MS = 5_000;
+/** A longer `Retry-After` than this fails the capture instead of holding it. */
+const MAX_UPLOAD_WAIT_MS = 10_000;
 /** Link states in which nothing the camera sees could ever be delivered. */
 const UNUSABLE: ReadonlySet<LinkStatus> = new Set(["pending_approval", "replaced", "revoked", "unknown_node"]);
 
@@ -502,7 +504,7 @@ export class PhoneNode implements DeviceHost {
         const mediaId = await this.upload(target, shot.blob, controller.signal);
         media.push({ mediaId, mime: shot.blob.type, role: "snapshot" });
       } catch {
-        mediaError = "upload_failed";
+        mediaError = "media_upload_failed";
       } finally {
         this.operations.delete(controller);
         this.update({ capture: null });
@@ -618,19 +620,39 @@ export class PhoneNode implements DeviceHost {
     this.guard(target);
   }
 
+  /**
+   * Uploads a capture. An expired ticket is renewed once; "too many requests" and
+   * "temporarily off" are retried after a short wait, within the tool call's patience.
+   */
   private async upload(target: ChildId, blob: Blob, signal: AbortSignal): Promise<string> {
-    if (!this.identity || !this.connection) throw new AdlError("offline");
-    const ticket = await this.connection.getTicket();
-    signal.throwIfAborted();
-    const { mediaId } = await uploadMedia(
-      this.deps.fetchImpl,
-      this.identity.apiBase,
-      ticket,
-      target,
-      blob,
-      signal,
-    );
-    return mediaId;
+    let renewed = false;
+    for (let attempt = 0; ; attempt++) {
+      if (!this.identity || !this.connection) throw new AdlError("offline");
+      const ticket = await this.connection.getTicket();
+      signal.throwIfAborted();
+      try {
+        const { mediaId } = await uploadMedia(
+          this.deps.fetchImpl,
+          this.identity.apiBase,
+          ticket,
+          target,
+          blob,
+          signal,
+        );
+        return mediaId;
+      } catch (error) {
+        if (!(error instanceof GatewayError)) throw error;
+        if (error.code === "invalid_ticket" && !renewed) {
+          renewed = true;
+          this.connection?.dropTicket();
+          continue;
+        }
+        const wait = error.retryAfterMs ?? backoffMs(attempt);
+        if ((error.status !== 429 && error.status !== 503) || attempt >= 2 || wait > MAX_UPLOAD_WAIT_MS) throw error;
+        await new Promise((resolve) => setTimeout(resolve, wait));
+        signal.throwIfAborted();
+      }
+    }
   }
 
   private async snapshot(

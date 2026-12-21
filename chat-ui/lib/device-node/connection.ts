@@ -108,6 +108,11 @@ export class NodeConnection {
     return this.ticketRequest;
   }
 
+  /** Forgets a ticket the Gateway no longer accepts. */
+  dropTicket(): void {
+    this.ticket = null;
+  }
+
   private setStatus(status: LinkStatus) {
     this.status = status;
     this.options.onStatus(status);
@@ -118,9 +123,10 @@ export class NodeConnection {
     this.timer = setTimeout(() => void this.connect(generation), delayMs);
   }
 
-  private retry(generation: number) {
+  /** Backs off, never sooner than the Gateway's `Retry-After`. */
+  private retry(generation: number, retryAfterMs = 0) {
     this.setStatus("waiting");
-    this.schedule(generation, backoffMs(this.attempt++));
+    this.schedule(generation, Math.max(backoffMs(this.attempt++), retryAfterMs));
   }
 
   private async connect(generation: number): Promise<void> {
@@ -140,7 +146,7 @@ export class NodeConnection {
         return this.schedule(generation, delay);
       }
       if (code === "revoked" || code === "unknown_node") return this.stop(code);
-      return this.retry(generation);
+      return this.retry(generation, error instanceof GatewayError ? error.retryAfterMs : 0);
     }
     if (generation !== this.generation) return;
 

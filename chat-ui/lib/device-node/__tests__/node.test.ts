@@ -134,6 +134,8 @@ describe("phone node", () => {
     const call = gateway.call("camera.snapshot", { target: "camera-back" }, "granted");
     await until(() => node.getState().prompt?.kind === "consent");
     assert.equal(fake.open, 0, "camera stays closed until the person agrees");
+    // The first upload is refused as expired: the node renews the ticket and retries once.
+    gateway.expireNextUpload = true;
     node.answer(true);
     const result = output(await call);
     assert.equal(result.mime, "image/jpeg");

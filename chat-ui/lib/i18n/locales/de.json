@@ -1879,6 +1879,7 @@
       "no_code": "Es fehlt der Kopplungscode. Scannen Sie den QR-Code erneut.",
       "replaces": "Dieses Telefon ist bereits gekoppelt. Eine neue Kopplung ersetzt die bisherige.",
       "invalid": "Der Code ist ungültig oder abgelaufen. Erstellen Sie einen neuen.",
+      "disabled": "Geräte sind auf diesem Server deaktiviert. Wenden Sie sich an Ihren Administrator.",
       "rate": "Zu viele Versuche. Warten Sie einen Moment und versuchen Sie es erneut.",
       "failed": "Kopplung fehlgeschlagen. Prüfen Sie die Verbindung und versuchen Sie es erneut."
     },

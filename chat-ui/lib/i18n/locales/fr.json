@@ -1879,6 +1879,7 @@
       "no_code": "Il manque le code d'association. Scannez à nouveau le code QR.",
       "replaces": "Ce téléphone est déjà associé. Une nouvelle association remplace la précédente.",
       "invalid": "Ce code n'est pas valide ou a expiré. Créez-en un nouveau.",
+      "disabled": "Les appareils sont désactivés sur ce serveur. Contactez votre administrateur.",
       "rate": "Trop de tentatives. Patientez un instant puis réessayez.",
       "failed": "L'association a échoué. Vérifiez la connexion et réessayez."
     },

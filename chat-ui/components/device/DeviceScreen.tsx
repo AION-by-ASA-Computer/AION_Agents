@@ -71,7 +71,8 @@ function Running({ node, state }: { node: PhoneNode; state: NodeState }) {
       const result = await node.checkApproval();
       if (cancelled) return;
       setApproval(result);
-      if (result === "pending") timer = setTimeout(check, 4000);
+      // "unreachable" may be a flaky network or a rate limit: keep asking.
+      if (result === "pending" || result === "unreachable") timer = setTimeout(check, 4000);
     };
     void check();
     return () => {

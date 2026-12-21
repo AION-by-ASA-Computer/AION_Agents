@@ -9,7 +9,7 @@ import { base64url, decodeFrame, encodeFrame, fromHex, signingHost, signingInput
 import { backoffMs } from "../connection.ts";
 import { Analyzer, EdgeDetector } from "../detection/analyzer.ts";
 import { EVENT_BUFFER_SIZE, EventHub } from "../events.ts";
-import { checkApiBase, generateNodeKey } from "../http.ts";
+import { checkApiBase, GatewayError, generateNodeKey, pairNode } from "../http.ts";
 import type { JsonRpcMessage } from "../protocol.ts";
 import { MemoryNodeStore } from "../store.ts";
 import { encodeWav } from "../wav.ts";
@@ -138,4 +138,15 @@ test("wav encoder", () => {
   assert.equal(view.getUint32(24, true), 16_000);
   assert.equal(view.getUint32(40, true), 6);
   assert.equal(view.getInt16(46, true), 0x7fff);
+});
+
+// A pair response must not move the Node to another origin; Retry-After is read from errors.
+test("pair response stays on the origin that was called", async () => {
+  const reply = (status: number, body: unknown, headers = {}) => async () =>
+    new Response(JSON.stringify(body), { status, headers });
+  const request = { code: "c", nodeName: "n" } as Parameters<typeof pairNode>[2];
+  const moved = reply(200, { nodeId: "n1", confirmationCode: "123456", apiBase: "https://evil.example/api" });
+  await assert.rejects(pairNode(moved, "https://host/api", request), { code: "origin_mismatch" });
+  const busy = reply(429, { detail: { code: "rate_limited" } }, { "Retry-After": "7" });
+  await assert.rejects(pairNode(busy, "https://host/api", request), (e: GatewayError) => e.retryAfterMs === 7000);
 });

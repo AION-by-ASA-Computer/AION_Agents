@@ -12,8 +12,11 @@ import type { Identity } from "./store.ts";
 export class GatewayError extends Error {
   readonly status: number;
   readonly code: string;
-  constructor(status: number, code: string, message?: string) {
+  /** From `Retry-After` on 429 / 503, when the Gateway sends it. */
+  readonly retryAfterMs: number | undefined;
+  constructor(status: number, code: string, message?: string, retryAfterMs?: number) {
     super(message ?? code);
+    this.retryAfterMs = retryAfterMs;
     this.name = "GatewayError";
     this.status = status;
     this.code = code;
@@ -45,7 +48,13 @@ async function call(fetchImpl: FetchLike, url: string, init: RequestInit): Promi
   const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
   if (!response.ok) {
     const detail = (body.detail ?? {}) as { code?: string; message?: string };
-    throw new GatewayError(response.status, detail.code ?? `http_${response.status}`, detail.message);
+    const retryAfter = Number(response.headers.get("Retry-After"));
+    throw new GatewayError(
+      response.status,
+      detail.code ?? `http_${response.status}`,
+      detail.message,
+      retryAfter > 0 ? retryAfter * 1000 : undefined,
+    );
   }
   return body;
 }
@@ -68,12 +77,11 @@ export async function pairNode(
 ): Promise<{ nodeId: string; confirmationCode: string; apiBase: string }> {
   const base = checkApiBase(apiBase);
   const body = await postJson(fetchImpl, `${base}/v1/devices/pair`, request);
-  return {
-    nodeId: String(body.nodeId),
-    confirmationCode: String(body.confirmationCode),
-    // The Gateway's public base is the one it verifies signatures against.
-    apiBase: typeof body.apiBase === "string" && body.apiBase ? checkApiBase(body.apiBase) : base,
-  };
+  // The Gateway's public base is the one it verifies signatures against. It must stay on
+  // the origin we called, so that an answer can never bind this Node somewhere else.
+  const paired = typeof body.apiBase === "string" && body.apiBase ? checkApiBase(body.apiBase) : base;
+  if (new URL(paired).origin !== new URL(base).origin) throw new GatewayError(0, "origin_mismatch");
+  return { nodeId: String(body.nodeId), confirmationCode: String(body.confirmationCode), apiBase: paired };
 }
 
 /** Challenge → signature → ticket. Throws `pending_approval`, `revoked`, `unknown_node`. */

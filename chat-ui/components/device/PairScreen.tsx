@@ -82,8 +82,9 @@ export function PairScreen() {
       setStep("waiting");
     } catch (cause) {
       const code = cause instanceof GatewayError ? cause.code : "";
+      const status = cause instanceof GatewayError ? cause.status : 0;
       const key =
-        code === "invalid_pairing_code" ? "invalid" : cause instanceof GatewayError && cause.status === 429 ? "rate" : "failed";
+        code === "invalid_pairing_code" ? "invalid" : code === "devices_disabled" ? "disabled" : status === 429 ? "rate" : "failed";
       setError(t(`device.pair.${key}`));
       setStep("form");
     }

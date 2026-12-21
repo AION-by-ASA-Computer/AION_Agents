@@ -35,6 +35,8 @@ export class MockGateway {
   apiBase = "";
 
   private nonces = new Map<string, string>();
+  /** Tests set this to make the next upload answer 401 invalid_ticket. */
+  expireNextUpload = false;
   private tickets = new Map<string, string>();
   private pending = new Map<string, (message: JsonRpcMessage) => void>();
   private waiters: { match: (m: JsonRpcMessage) => boolean; resolve: (m: JsonRpcMessage) => void }[] = [];
@@ -147,7 +149,10 @@ export class MockGateway {
 
     if (req.url === "/v1/devices/media") {
       const ticket = req.headers.authorization?.replace("Bearer ", "") ?? "";
-      if (!this.tickets.has(ticket)) return fail(401, "bad_ticket");
+      if (!this.tickets.has(ticket) || this.expireNextUpload) {
+        this.expireNextUpload = false;
+        return fail(401, "invalid_ticket");
+      }
       if (createHash("sha256").update(raw).digest("hex") !== req.headers["x-adl-sha256"]) {
         return fail(400, "hash_mismatch");
       }
@@ -194,7 +199,7 @@ export class MockGateway {
         }
         const valid = await this.verify(node, body.nonce, body.signature);
         this.nonces.delete(node.nodeId);
-        if (!valid) return fail(401, "bad_signature");
+        if (!valid) return fail(401, "invalid_signature");
         const ticket = `adlt_${randomBytes(24).toString("base64url")}`;
         this.tickets.set(ticket, node.nodeId);
         return reply(200, { ticket, expiresInSec: 600 });

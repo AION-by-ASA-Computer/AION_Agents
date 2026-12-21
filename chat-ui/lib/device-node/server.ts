@@ -130,11 +130,14 @@ export class NodeServer {
     const manifest = this.host.getManifest();
     return {
       supportedVersions: [MCP_VERSION],
-      serverInfo: manifest.software,
       capabilities: {
         tools: {},
         extensions: { [EVENTS_EXTENSION]: {}, [DEVICE_EXTENSION]: manifest },
       },
+      // Devices change with the person's choices: never cache, never share.
+      ttlMs: 0,
+      cacheScope: "private",
+      _meta: { "io.modelcontextprotocol/serverInfo": manifest.software },
     };
   }
 
@@ -169,6 +172,11 @@ export class NodeServer {
           attach: { type: "string", enum: ["snapshot"] },
         },
         required: ["target"],
+      },
+      payloadSchema: {
+        type: "object",
+        properties: { target: { type: "string" }, media: { type: "array" }, mediaError: { type: "string" } },
+        required: ["target", "media"],
       },
     }));
   }

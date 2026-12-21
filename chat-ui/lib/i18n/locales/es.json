@@ -1879,6 +1879,7 @@
       "no_code": "Falta el código de vinculación. Escanea de nuevo el código QR.",
       "replaces": "Este teléfono ya está vinculado. Una nueva vinculación sustituye a la anterior.",
       "invalid": "El código no es válido o ha caducado. Crea uno nuevo.",
+      "disabled": "Los dispositivos están desactivados en este servidor. Consulta a tu administrador.",
       "rate": "Demasiados intentos. Espera un momento y vuelve a intentarlo.",
       "failed": "No se ha podido vincular. Comprueba la conexión y vuelve a intentarlo."
     },

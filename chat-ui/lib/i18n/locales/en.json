@@ -1879,6 +1879,7 @@
       "no_code": "There is no pairing code. Scan the QR code again.",
       "replaces": "This phone is already paired. Pairing again replaces the old pairing.",
       "invalid": "This code is not valid or has expired. Create a new one.",
+      "disabled": "Devices are switched off on this server. Ask your administrator.",
       "rate": "Too many attempts. Wait a moment and try again.",
       "failed": "Pairing failed. Check the connection and try again."
     },
