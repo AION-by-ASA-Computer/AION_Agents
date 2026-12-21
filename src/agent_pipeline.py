@@ -1890,6 +1890,7 @@ class AgentPipeline:
                     plan_controller=plan_controller,
                     profile_name=self.profile_name,
                     web_search_enabled=_wse,
+                    message_source=message_source,
                 )
                 set_turn_runtime(
                     session_id=self.session_id,
@@ -2006,6 +2007,7 @@ class AgentPipeline:
                     plan_controller=plan_controller,
                     profile_name=self.profile_name,
                     web_search_enabled=_wse,
+                    message_source=message_source,
                 )
                 set_turn_runtime(
                     session_id=self.session_id,

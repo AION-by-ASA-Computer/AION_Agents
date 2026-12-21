@@ -26,6 +26,8 @@ from . import (
     telegram_webhook,
     tools_web,
     extensions,
+    devices,
+    me_devices,
 )
 from src.api.cron_user import router as cron_user_router
 
@@ -65,3 +67,6 @@ api_v1_router.include_router(me_telegram.router)
 api_v1_router.include_router(telegram_webhook.router)
 # Extension pairing (public, rate limited) and navigation feed.
 api_v1_router.include_router(extensions.router)
+# Device gateway: node endpoints (node tickets only) and the owner's devices.
+api_v1_router.include_router(devices.router)
+api_v1_router.include_router(me_devices.router)

@@ -1,0 +1,397 @@
+"""Live Node connections.
+
+Owns every WebSocket of ``/v1/devices/connect``: authentication by ticket,
+limits, one connection per node (the newest wins), discovery of what the node
+offers, event subscriptions, and the calls made by the agent tools.
+
+State is in process memory, which is why the backend runs with one worker.
+WebSocket pings (liveness) are sent by uvicorn (``--ws-ping-interval``).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from typing import Any, Dict, Optional, Set, Tuple
+
+from mcp import types as mcp_types
+from starlette.websockets import WebSocket, WebSocketState
+
+from src.data.engine import get_async_session_maker
+from src.data.models import Device, User
+from src.devices import events_store, pairing, registry
+from src.devices import settings as device_settings
+from src.devices.errors import DeviceError
+from src.devices.protocol import events as events_protocol
+from src.devices.protocol import frames
+from src.devices.protocol.manifest import (
+    EVENTS_EXTENSION_KEY,
+    EXTENSION_KEY,
+    validate_manifest,
+)
+from src.devices.session import DeviceMcpSession
+
+logger = logging.getLogger("aion.devices.gateway")
+
+DEVICE_CHANGED = "notifications/com.aion-asa/device_changed"
+# Per connection, per minute. Far above normal use: a broken or hostile node.
+MAX_MESSAGES_PER_MINUTE = 1200
+MAX_EVENTS_PER_MINUTE = 120
+# How long a call waits for a free slot before ``capability_busy``.
+BUSY_WAIT_SEC = 10.0
+
+
+class _Window:
+    """Fixed one-minute counter."""
+
+    def __init__(self, limit: int) -> None:
+        self.limit = limit
+        self.start = time.monotonic()
+        self.count = 0
+
+    def allow(self) -> bool:
+        now = time.monotonic()
+        if now - self.start >= 60:
+            self.start, self.count = now, 0
+        self.count += 1
+        return self.count <= self.limit
+
+
+class Connection:
+    """One open socket of one node."""
+
+    def __init__(self, ws: WebSocket, node: Device) -> None:
+        self.ws = ws
+        self.node_id = node.id
+        self.tenant = node.tenant_id
+        self.closed = False
+        self.session = DeviceMcpSession(self.send, client_version=_version())
+        self.tools: Set[str] = set()
+        self.slots = asyncio.Semaphore(4)
+        # subscription id -> (child row id, child key, event name)
+        self.subscriptions: Dict[str, Tuple[str, str, str]] = {}
+        self.ready = asyncio.Event()
+        self._send_lock = asyncio.Lock()
+        self._sync_task: Optional[asyncio.Task] = None
+        self._sync_again = False
+        self.messages = _Window(MAX_MESSAGES_PER_MINUTE)
+        self.events = _Window(MAX_EVENTS_PER_MINUTE)
+
+    async def send(self, message: Dict[str, Any]) -> None:
+        if self.closed:
+            raise DeviceError("offline", 409, "The device is offline")
+        async with self._send_lock:
+            await self.ws.send_json(message)
+
+    async def close(self, code: int) -> None:
+        """Stop using the socket at once, then close it."""
+        if self.closed:
+            return
+        self.closed = True
+        self.session.close()
+        if self._sync_task:
+            self._sync_task.cancel()
+        try:
+            if self.ws.application_state == WebSocketState.CONNECTED:
+                await self.ws.close(code)
+        except Exception as exc:  # noqa: BLE001 - already closed by the peer
+            logger.debug("close of %s failed: %s", self.node_id, exc)
+
+
+def _version() -> str:
+    from src.mcp_native_http import _aion_version
+
+    return _aion_version()
+
+
+class DeviceGateway:
+    """Registry of live connections (one per node)."""
+
+    def __init__(self) -> None:
+        self._connections: Dict[str, Connection] = {}
+        self.loop: Optional[asyncio.AbstractEventLoop] = None
+
+    # -- queries --------------------------------------------------------------
+
+    def is_online(self, node_id: str) -> bool:
+        return node_id in self._connections
+
+    def get(self, node_id: str) -> Optional[Connection]:
+        return self._connections.get(node_id)
+
+    # -- connection life cycle ------------------------------------------------
+
+    async def serve(self, ws: WebSocket) -> None:
+        """Handle one ``/v1/devices/connect`` socket until it closes."""
+        self.loop = asyncio.get_running_loop()
+        offered = list(ws.scope.get("subprotocols") or [])
+        subprotocol = frames.SUBPROTOCOL if frames.SUBPROTOCOL in offered else None
+        ticket = next(
+            (
+                p[len(frames.TICKET_SUBPROTOCOL_PREFIX) :]
+                for p in offered
+                if p.startswith(frames.TICKET_SUBPROTOCOL_PREFIX)
+            ),
+            "",
+        )
+        node, refusal = None, frames.CLOSE_BAD_TICKET
+        if subprotocol:
+            try:
+                node = await pairing.node_for_ticket(ticket)
+                await device_settings.require_enabled(node.tenant_id)
+            except DeviceError as exc:
+                node = None
+                if exc.code == "devices_disabled":
+                    refusal = frames.CLOSE_MAINTENANCE
+        # Accept first so that a browser can read the close code.
+        await ws.accept(subprotocol=subprotocol)
+        if node is None:
+            await ws.close(refusal)
+            return
+        if (
+            node.id not in self._connections
+            and len(self._connections) >= device_settings.max_connections()
+        ):
+            await ws.close(frames.CLOSE_RATE_LIMITED)
+            return
+
+        conn = Connection(ws, node)
+        previous = self._connections.get(node.id)
+        self._connections[node.id] = conn
+        if previous is not None:
+            await previous.close(frames.CLOSE_REPLACED)
+        await registry.touch(node.id)
+        self.schedule_sync(conn)
+        try:
+            await self._read(conn)
+        finally:
+            if self._connections.get(node.id) is conn:
+                del self._connections[node.id]
+            conn.closed = True
+            conn.session.close()
+            if conn._sync_task:
+                conn._sync_task.cancel()
+            await registry.touch(node.id)
+
+    async def _read(self, conn: Connection) -> None:
+        while not conn.closed:
+            try:
+                frame = await conn.ws.receive()
+            except RuntimeError:  # received after the disconnect message
+                return
+            if frame["type"] == "websocket.disconnect":
+                return
+            if conn.closed:
+                return
+            if not conn.messages.allow():
+                await conn.close(frames.CLOSE_RATE_LIMITED)
+                return
+            text = frame.get("text")
+            if text is None:
+                # Audio frames have no consumer yet: only enforce the limit.
+                if len(frame.get("bytes") or b"") > frames.MAX_BINARY_BYTES:
+                    await conn.close(frames.CLOSE_TOO_BIG)
+                    return
+                continue
+            if len(text.encode("utf-8", "replace")) > frames.MAX_TEXT_BYTES:
+                await conn.close(frames.CLOSE_TOO_BIG)
+                return
+            message = frames.parse_message(text)
+            if message is None:
+                continue
+            try:
+                await self._dispatch(conn, message)
+            except Exception:  # noqa: BLE001 - one bad message, not the socket
+                logger.warning("message of %s failed", conn.node_id, exc_info=True)
+
+    async def _dispatch(self, conn: Connection, message: Dict[str, Any]) -> None:
+        method = message.get("method")
+        if method is None:
+            if (
+                not conn.session.handle_response(message)
+                and message.get("error") is not None
+            ):
+                # An event stream the node refused.
+                conn.subscriptions.pop(str(message.get("id")), None)
+            return
+        if "id" in message:
+            # A node can never invoke anything on the gateway.
+            await conn.send(
+                {
+                    "jsonrpc": "2.0",
+                    "id": message["id"],
+                    "error": {"code": -32601, "message": "Method not found"},
+                }
+            )
+            return
+        params = message.get("params")
+        params = params if isinstance(params, dict) else {}
+        if method == events_protocol.NOTIFY_EVENT:
+            await self._on_event(conn, params)
+        elif method == events_protocol.NOTIFY_TERMINATED:
+            # Forget the stream so that the next resync may open it again.
+            meta = params.get("_meta")
+            if isinstance(meta, dict):
+                sub_id = meta.get(events_protocol.SUBSCRIPTION_META)
+                conn.subscriptions.pop(str(sub_id), None)
+        elif method == DEVICE_CHANGED:
+            self.schedule_sync(conn)
+
+    async def _on_event(self, conn: Connection, params: Dict[str, Any]) -> None:
+        event = events_protocol.parse_event(params)
+        if event is None or not conn.events.allow():
+            return
+        sub = conn.subscriptions.get(event.subscription_id)
+        # Only what was asked for: subscribed child, name and target.
+        if sub is None or event.name != sub[2] or event.data.get("target") != sub[1]:
+            return
+        await events_store.record(conn.tenant, sub[0], event)
+
+    # -- discovery and subscriptions ------------------------------------------
+
+    def schedule_sync(self, conn: Connection) -> None:
+        """(Re)run discovery; requests arriving meanwhile are coalesced."""
+        if conn._sync_task and not conn._sync_task.done():
+            conn._sync_again = True
+            return
+        conn._sync_task = asyncio.create_task(self._sync(conn))
+
+    async def _sync(self, conn: Connection) -> None:
+        while True:
+            conn._sync_again = False
+            try:
+                discovered = await conn.session.discover()
+                extensions = (discovered.get("capabilities") or {}).get(
+                    "extensions"
+                ) or {}
+                manifest = validate_manifest(extensions.get(EXTENSION_KEY))
+                listed = await conn.session.list_tools()
+                if EVENTS_EXTENSION_KEY in extensions:
+                    await conn.session.list_events()
+                conn.tools = {t.name for t in listed.tools}
+                conn.slots = asyncio.Semaphore(manifest["limits"]["maxConcurrentCalls"])
+                await registry.apply_manifest(
+                    conn.node_id, manifest, sorted(conn.tools)
+                )
+                await self._subscribe(conn)
+                conn.ready.set()
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001 - keep the socket, log why
+                logger.warning("discovery of %s failed: %s", conn.node_id, exc)
+            if not conn._sync_again:
+                return
+            await asyncio.sleep(1)  # a node that keeps changing is throttled
+
+    async def _subscribe(self, conn: Connection) -> None:
+        """Align the streams with the granted events of the approved children."""
+        wanted: Dict[Tuple[str, str, str], None] = {}
+        if await self._may_listen(conn.node_id):
+            for child in await registry.list_children(conn.node_id):
+                if child.approval_state != registry.APPROVED:
+                    continue
+                declared = set(registry.manifest_of(child).get("events") or [])
+                for name in registry.granted_of(child)["events"]:
+                    if name in declared:
+                        wanted[(child.id, child.child_key, name)] = None
+        active = set(conn.subscriptions.values())
+        for sub_id, key in list(conn.subscriptions.items()):
+            if key not in wanted:
+                del conn.subscriptions[sub_id]
+                await conn.session.close_stream(sub_id)
+        for key in wanted:
+            if key in active:
+                continue
+            cursor = await events_store.last_cursor(key[0], key[2])
+            sub_id = await conn.session.open_stream(
+                events_protocol.stream_params(key[2], key[1], cursor)
+            )
+            conn.subscriptions[sub_id] = key
+
+    async def _may_listen(self, node_id: str) -> bool:
+        """A personal node's events are collected only while its owner may
+        use devices."""
+        async with get_async_session_maker()() as session:
+            node = await session.get(Device, node_id)
+        if node is None or node.approval_state != registry.APPROVED:
+            return False
+        if not node.owner_user_id:
+            return True
+        from src.access.policy import FEATURE_DEVICES, can_use_feature
+        from src.access.principal import load_principal
+
+        principal = await load_principal(node.owner_user_id, node.tenant_id)
+        return principal.exists and can_use_feature(principal, FEATURE_DEVICES)
+
+    # -- actions --------------------------------------------------------------
+
+    async def call(
+        self,
+        node_id: str,
+        child_key: str,
+        tool: str,
+        arguments: Dict[str, Any],
+        *,
+        consent: str,
+        timeout: float,
+    ) -> mcp_types.CallToolResult:
+        """``tools/call`` on one child. The caller has done every check."""
+        conn = self._connections.get(node_id)
+        if conn is None:
+            raise DeviceError("offline", 409, "The device is offline")
+        try:
+            await asyncio.wait_for(conn.ready.wait(), 5)
+        except asyncio.TimeoutError:
+            raise DeviceError("offline", 409, "The device is still connecting")
+        if tool not in conn.tools:
+            raise DeviceError("unsupported", 409, f"The device has no {tool}")
+        slots = conn.slots
+        try:
+            await asyncio.wait_for(slots.acquire(), BUSY_WAIT_SEC)
+        except asyncio.TimeoutError:
+            raise DeviceError("capability_busy", 409, "The device is busy")
+        try:
+            return await conn.session.call_tool(
+                tool,
+                # ``target`` last: nothing in the arguments can redirect it.
+                {**arguments, "target": child_key},
+                consent=consent,
+                timeout=timeout,
+            )
+        finally:
+            slots.release()
+
+    async def disconnect(self, node_id: str, code: int) -> None:
+        conn = self._connections.pop(node_id, None)
+        if conn is not None:
+            await conn.close(code)
+
+    async def resync(self, node_id: str) -> None:
+        """After an approval or change: refresh subscriptions."""
+        conn = self._connections.get(node_id)
+        if conn is not None:
+            self.schedule_sync(conn)
+
+    async def close_all(self, code: int = frames.CLOSE_MAINTENANCE) -> None:
+        for node_id in list(self._connections):
+            await self.disconnect(node_id, code)
+
+    async def revalidate(self) -> None:
+        """Drop connections that lost their right to exist (periodic)."""
+        for node_id, conn in list(self._connections.items()):
+            async with get_async_session_maker()() as session:
+                node = await session.get(Device, node_id)
+                owner_gone = bool(
+                    node
+                    and node.owner_user_id
+                    and await session.get(User, node.owner_user_id) is None
+                )
+            if node is None or node.revoked_at is not None or owner_gone:
+                pairing.drop_tickets(node_id)
+                await self.disconnect(node_id, frames.CLOSE_REVOKED)
+            elif not await device_settings.is_enabled(conn.tenant):
+                await self.disconnect(node_id, frames.CLOSE_MAINTENANCE)
+
+
+gateway = DeviceGateway()

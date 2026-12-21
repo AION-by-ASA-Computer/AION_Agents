@@ -1,0 +1,235 @@
+"""What an agent turn may do with devices.
+
+Every operation re-checks, at the moment of the call: feature enabled, port
+bound to this agent, approval, user access, granted capability and consent.
+Used by the native tools in ``src/runtime/native_tools/device_tools.py``.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import shutil
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any, Dict, List, Optional
+
+from mcp.shared.exceptions import McpError
+
+from src.access.principal import Principal, load_principal_for
+from src.data.audit import record_admin_action
+from src.devices import bindings, consent, events_store, media, registry
+from src.devices import settings as device_settings
+from src.devices.errors import DeviceError
+from src.devices.gateway import gateway
+from src.devices.protocol import vocabulary as v
+from src.session_workspace import session_fs
+
+logger = logging.getLogger("aion.devices.actions")
+
+
+@dataclass(frozen=True)
+class Turn:
+    """Who is asking, from where."""
+
+    session_id: str
+    user_id: str
+    profile_slug: str
+    attended: bool
+
+
+async def _ports(turn: Turn) -> tuple[List[bindings.Port], Principal]:
+    tenant = device_settings.tenant_id()
+    await device_settings.require_enabled(tenant)
+    principal = await load_principal_for(turn.user_id, tenant)
+    ports = await bindings.usable_ports(tenant, turn.profile_slug, principal)
+    return ports, principal
+
+
+def _describe(port: bindings.Port) -> Dict[str, Any]:
+    """What the agent may know about a port. No manufacturer labels."""
+    online = gateway.is_online(port.node.id) and port.child.state != "offline"
+    return {
+        "device": port.name,
+        "name": port.child.name,
+        "class": port.child.device_class,
+        "location": port.child.location,
+        "online": online,
+        "capabilities": registry.effective_capabilities(port.child),
+    }
+
+
+async def list_devices(
+    turn: Turn, location: Optional[str] = None, capability: Optional[str] = None
+) -> List[Dict[str, Any]]:
+    ports, _ = await _ports(turn)
+    out = [_describe(p) for p in ports]
+    if location:
+        wanted = location.casefold()
+        out = [d for d in out if wanted in (d["location"] or "").casefold()]
+    if capability:
+        out = [d for d in out if capability in d["capabilities"]]
+    return out
+
+
+async def resolve(turn: Turn, device: str, capabilities: tuple) -> bindings.Port:
+    """The port ``device`` names (port name, else device name).
+
+    Never guesses between several devices: the candidates are returned in the
+    error so the agent can ask which one.
+    """
+    ports, _ = await _ports(turn)
+    wanted = " ".join(str(device or "").split()).casefold()
+    matches = [p for p in ports if p.name == wanted] or [
+        p for p in ports if p.child.name.casefold() == wanted
+    ]
+    if not matches:
+        names = ", ".join(p.name for p in ports) or "none"
+        raise DeviceError(
+            "device_not_connected",
+            404,
+            f"No device '{device}' is connected to this agent (available: {names})",
+        )
+    if len(matches) > 1:
+        names = ", ".join(p.name for p in matches)
+        raise DeviceError(
+            "ambiguous_device", 409, f"Several devices match, pick one of: {names}"
+        )
+    port = matches[0]
+    if capabilities and not set(capabilities) & set(
+        registry.effective_capabilities(port.child)
+    ):
+        raise DeviceError(
+            "unsupported",
+            409,
+            f"'{port.name}' cannot do that ({' or '.join(capabilities)} not granted)",
+        )
+    return port
+
+
+async def invoke(
+    turn: Turn,
+    port: bindings.Port,
+    tool: str,
+    arguments: Dict[str, Any],
+    *,
+    timeout: float = 15.0,
+) -> Dict[str, Any]:
+    """Run one tool on the device and return its ``structuredContent``."""
+    if tool not in registry.effective_capabilities(port.child):
+        raise DeviceError("unsupported", 409, f"'{port.name}' was not granted {tool}")
+    policy = consent.effective_policy(
+        port.child.consent_policy, port.binding.consent_policy
+    )
+    answer = consent.decide(
+        tool,
+        policy,
+        attended=turn.attended,
+        session_id=turn.session_id,
+        device_id=port.child.id,
+    )
+    if consent.needs_consent(tool):
+        # Metadata only, written before capturing: no record, no capture.
+        await record_admin_action(
+            tenant_id=port.child.tenant_id,
+            actor=turn.user_id,
+            operation="device.capture",
+            resource_type="device",
+            resource_id=port.child.id,
+            payload={
+                "capability": tool,
+                "profile": turn.profile_slug,
+                "session_id": turn.session_id,
+                "attended": turn.attended,
+                "consent": answer,
+            },
+            critical=True,
+        )
+    try:
+        result = await gateway.call(
+            port.node.id,
+            port.child.child_key,
+            tool,
+            arguments,
+            consent=answer,
+            # A question on the device needs time for a person to read it.
+            timeout=timeout + (45 if answer == consent.ASK else 0),
+        )
+    except McpError as exc:
+        data = exc.error.data if isinstance(exc.error.data, dict) else {}
+        code = str(data.get("adlCode") or "device_error")[:64]
+        raise DeviceError(code, 409, f"The device refused: {code}")
+    except DeviceError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - malformed answer from the node
+        logger.warning("call %s on %s failed: %s", tool, port.child.id, exc)
+        raise DeviceError("device_error", 502, "The device sent an invalid answer")
+    structured = result.structuredContent or {}
+    if result.isError:
+        code = str(structured.get("adlCode") or "device_error")[:64]
+        raise DeviceError(code, 409, f"The device reported an error: {code}")
+    consent.confirmed(tool, policy, turn.session_id, port.child.id)
+    if not structured:
+        text = "\n".join(
+            c.text for c in result.content if getattr(c, "type", "") == "text"
+        )
+        return {"text": text[:4000]}
+    return structured
+
+
+async def fetch_media(
+    turn: Turn, port: bindings.Port, media_id: Any, kind: str
+) -> tuple[str, str, bytes]:
+    """Copy an upload of *this* device into the session workspace.
+
+    Returns ``(relative path, mime, bytes)``. A media id of another device is
+    treated as missing: a node cannot hand over someone else's picture.
+    """
+    row = await media.get_media(str(media_id or ""), port.child.tenant_id)
+    if row is None or row.device_id != port.child.id:
+        raise DeviceError("media_upload_failed", 502, "The capture did not arrive")
+    if not row.mime.startswith(f"{kind}/"):
+        raise DeviceError("media_upload_failed", 502, "Unexpected media type")
+    source = media.file_of(row)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    name = f"{port.child.child_key}-{stamp}-{row.id[-6:]}{source.suffix}"
+    relative = f"derived/devices/{name}"
+    target = session_fs(turn.session_id, relative)
+
+    def _copy() -> bytes:
+        from pathlib import Path
+
+        Path(target).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, target)
+        return source.read_bytes()
+
+    return relative, row.mime, await asyncio.to_thread(_copy)
+
+
+async def history(
+    turn: Turn,
+    device: Optional[str] = None,
+    since: Optional[datetime] = None,
+    name: Optional[str] = None,
+    limit: int = 30,
+) -> List[Dict[str, Any]]:
+    """Events of the devices bound to this agent."""
+    if device:
+        ports = [await resolve(turn, device, ())]
+    else:
+        ports, _ = await _ports(turn)
+    names = {p.child.id: p.name for p in ports}
+    rows = await events_store.list_events(
+        list(names), since=since, name=name, limit=limit
+    )
+    return [{**r, "device": names[r.pop("device_id")]} for r in rows]
+
+
+def vendor_tool(name: str) -> str:
+    """``device_call`` accepts only vendor names, so it cannot bypass the
+    checks of the standard tools."""
+    if name in v.STANDARD_TOOLS:
+        raise DeviceError(
+            "unsupported", 409, f"Use the dedicated device tool instead of {name}"
+        )
+    return name

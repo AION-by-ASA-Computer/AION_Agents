@@ -22,6 +22,12 @@ DEFAULT_PLAN_MODE_BLOCKED_TOOLS: FrozenSet[str] = frozenset(
         "delegate_to_agent",
         # Full skill bodies are large; load them in post-approval tasks only.
         "skill_view",
+        # Device tools that capture or act in the physical world.
+        "device_look",
+        "device_listen",
+        "device_say",
+        "device_ask",
+        "device_call",
     }
 )
 

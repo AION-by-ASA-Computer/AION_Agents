@@ -1,0 +1,68 @@
+"""Shared pieces of the three device routers (node, user, admin).
+
+``DeviceError`` becomes the usual ``{"detail": {"code", "message"}}`` body.
+The request models are used by ``v1/me_devices.py`` and ``admin_devices.py``.
+"""
+
+from __future__ import annotations
+
+from functools import wraps
+from typing import Any, Awaitable, Callable, List, Optional
+
+from fastapi import HTTPException
+from pydantic import BaseModel, Field
+
+from src.devices.errors import DeviceError
+
+
+def http_error(exc: DeviceError) -> HTTPException:
+    return HTTPException(exc.status, detail={"code": exc.code, "message": exc.message})
+
+
+def device_errors(endpoint: Callable[..., Awaitable[Any]]):
+    """Decorator of an endpoint: translate domain errors to HTTP."""
+
+    @wraps(endpoint)
+    async def _wrapped(*args: Any, **kwargs: Any) -> Any:
+        try:
+            return await endpoint(*args, **kwargs)
+        except DeviceError as exc:
+            raise http_error(exc)
+
+    return _wrapped
+
+
+class ApproveNodeBody(BaseModel):
+    # The number the person reads on the device.
+    confirmation_code: str = Field(..., min_length=6, max_length=6)
+    name: Optional[str] = Field(None, max_length=120)
+    location: Optional[str] = Field(None, max_length=120)
+
+
+class ApproveChildBody(BaseModel):
+    capabilities: List[str] = Field(default_factory=list, max_length=64)
+    events: List[str] = Field(default_factory=list, max_length=64)
+    name: Optional[str] = Field(None, max_length=120)
+    location: Optional[str] = Field(None, max_length=120)
+    consent_policy: Optional[str] = None
+
+
+class UpdateDeviceBody(BaseModel):
+    name: Optional[str] = Field(None, max_length=120)
+    location: Optional[str] = Field(None, max_length=120)
+    consent_policy: Optional[str] = None
+
+
+class PortBody(BaseModel):
+    device_id: str = Field(..., min_length=1, max_length=64)
+    consent_policy: Optional[str] = None
+
+
+def profile_slug_or_404(name: str) -> str:
+    """Canonical slug of an agent (``404 agent_not_found``)."""
+    from src.agent_profile import ProfileNotFoundError, profile_manager
+
+    try:
+        return profile_manager.resolve_profile(name).slug
+    except ProfileNotFoundError:
+        raise HTTPException(404, detail={"code": "agent_not_found"})

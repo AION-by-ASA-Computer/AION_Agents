@@ -2161,3 +2161,213 @@ class BrandingAsset(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+
+class Device(Base):
+    """A paired Node or one of its child devices (migration f0b1a2d059).
+
+    Nodes (``parent_id`` NULL) hold the public key and authenticate; children
+    are the physical devices a Node declares in its manifest and stay
+    ``pending`` until a person approves them. ``owner_user_id`` NULL means a
+    company (shared) device. Written by ``src/devices/registry.py``.
+    """
+
+    __tablename__ = "devices"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("tenants.id"), nullable=False
+    )
+    owner_user_id: Mapped[Optional[str]] = mapped_column(
+        String(64), ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    parent_id: Mapped[Optional[str]] = mapped_column(
+        String(64), ForeignKey("devices.id", ondelete="CASCADE"), index=True
+    )
+    # Child id inside the Node's manifest (``cam-1``); NULL on nodes.
+    child_key: Mapped[Optional[str]] = mapped_column(String(64))
+    # Chosen by the approver; the only name agents ever see.
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    location: Mapped[Optional[str]] = mapped_column(String(128))
+    device_class: Mapped[str] = mapped_column(String(16), nullable=False)
+    platform: Mapped[Optional[str]] = mapped_column(String(32))
+    bus: Mapped[Optional[str]] = mapped_column(String(16))
+    stable_id: Mapped[Optional[str]] = mapped_column(String(16))
+    # P-256 JWK of the node, NULL on children.
+    public_key: Mapped[Optional[str]] = mapped_column(Text)
+    # Validated manifest: whole node manifest, or one child entry.
+    manifest_json: Mapped[str] = mapped_column("manifest", Text, default="{}")
+    # Node only: tool names from the last ``tools/list``.
+    tools_json: Mapped[str] = mapped_column("tools", Text, default="[]")
+    # Child only: {"capabilities": [...], "events": [...]} granted at approval.
+    granted_json: Mapped[str] = mapped_column("granted", Text, default="{}")
+    consent_policy: Mapped[str] = mapped_column(String(16), default="ask")
+    # pending | approved | disabled | revoked
+    approval_state: Mapped[str] = mapped_column(String(16), default="pending")
+    # Last state reported by the node for a child: online | offline | error.
+    state: Mapped[Optional[str]] = mapped_column(String(16))
+    # Six digits shown on the node and to the approver, cleared on approval.
+    confirmation_code: Mapped[Optional[str]] = mapped_column(String(8))
+    approved_by: Mapped[Optional[str]] = mapped_column(String(64))
+    approved_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    last_seen_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        UniqueConstraint("parent_id", "child_key", name="uq_devices_parent_child"),
+    )
+
+
+class DevicePairingCode(Base):
+    """Single-use code that lets one Node pair (only the secret's hash is stored)."""
+
+    __tablename__ = "device_pairing_codes"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("tenants.id"), nullable=False
+    )
+    prefix: Mapped[str] = mapped_column(String(16), nullable=False, unique=True)
+    code_hash: Mapped[str] = mapped_column(String(128), nullable=False)
+    # ``users.id`` (or admin identifier) that created the code.
+    created_by: Mapped[Optional[str]] = mapped_column(String(256))
+    # Owner of the node being paired; NULL = company device.
+    owner_user_id: Mapped[Optional[str]] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    used_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    max_attempts: Mapped[int] = mapped_column(Integer, default=5, nullable=False)
+    node_id: Mapped[Optional[str]] = mapped_column(String(64))
+
+
+class DeviceBinding(Base):
+    """A named port of an agent wired to a child device.
+
+    ``scope`` is ``""`` for company bindings (admins) or the ``users.id`` of the
+    owner for a personal device, so two people can each plug their own phone
+    into a port with the same name. Written by ``src/devices/bindings.py``.
+    """
+
+    __tablename__ = "device_bindings"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("tenants.id"), nullable=False
+    )
+    profile_slug: Mapped[str] = mapped_column(String(128), nullable=False)
+    port_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    device_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("devices.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    scope: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    # Optional override, only ever stricter than the device's own policy.
+    consent_policy: Mapped[Optional[str]] = mapped_column(String(16))
+    created_by: Mapped[Optional[str]] = mapped_column(String(256))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id",
+            "profile_slug",
+            "port_name",
+            "scope",
+            name="uq_device_bindings_port",
+        ),
+    )
+
+
+class DeviceMedia(Base):
+    """A photo / clip uploaded by a node, deleted at ``expires_at``."""
+
+    __tablename__ = "device_media"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("tenants.id"), nullable=False
+    )
+    device_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("devices.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    mime: Mapped[str] = mapped_column(String(32), nullable=False)
+    bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    # Relative to the data directory.
+    path: Mapped[str] = mapped_column(String(512), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
+
+
+class DeviceEvent(Base):
+    """One event received from a child device (untrusted payload).
+
+    The unique key makes retransmissions harmless. Not part of the audit chain:
+    rows are deleted after the retention period.
+    """
+
+    __tablename__ = "device_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("tenants.id"), nullable=False
+    )
+    device_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("devices.id", ondelete="CASCADE"), nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    event_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    observed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    received_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    # Opaque replay position sent back on the next subscription.
+    cursor: Mapped[Optional[str]] = mapped_column(String(256))
+    data_json: Mapped[str] = mapped_column("data", Text, default="{}")
+
+    __table_args__ = (
+        UniqueConstraint("device_id", "name", "event_id", name="uq_device_events_key"),
+        Index("ix_device_events_device_received", "device_id", "received_at"),
+    )
+
+
+class DeviceSettings(Base):
+    """Per-tenant switches and limits of the device feature (off by default)."""
+
+    __tablename__ = "device_settings"
+
+    tenant_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("tenants.id"), primary_key=True
+    )
+    enabled: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="0", nullable=False
+    )
+    public_api_url: Mapped[Optional[str]] = mapped_column(String(512))
+    # Slug of an ``llm_providers`` row used to look at pictures; NULL = agent's.
+    vision_provider_slug: Mapped[Optional[str]] = mapped_column(String(128))
+    media_retention_hours: Mapped[int] = mapped_column(Integer, default=24)
+    events_retention_days: Mapped[int] = mapped_column(Integer, default=30)
+    max_devices_per_user: Mapped[int] = mapped_column(Integer, default=5)
+    updated_by: Mapped[Optional[str]] = mapped_column(String(256))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )

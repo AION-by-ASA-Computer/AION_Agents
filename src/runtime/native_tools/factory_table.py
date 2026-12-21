@@ -19,6 +19,7 @@ from src.runtime.native_tool_events import (
 from src.runtime.turn_compaction import maybe_compact_after_tool
 from src.runtime.web_search_context import get_web_search_request_context
 
+from .device_tools import DEVICE_TOOL_FACTORIES
 from .web_providers import run_web_fetch_page, run_web_search
 
 NativeToolBuilder = Callable[..., Tool]
@@ -525,4 +526,6 @@ NATIVE_TOOL_FACTORIES: Dict[str, NativeToolBuilder] = {
     "memory_forget": build_memory_forget_tool,
     "trigger_research": build_trigger_research_tool,
     "manage_research": build_manage_research_tool,
+    # Physical devices (src/runtime/native_tools/device_tools.py).
+    **DEVICE_TOOL_FACTORIES,
 }

@@ -14,6 +14,8 @@ Phase 6):
 - ``projects``          page Progetti: every project of the tenant, its
                         members and (phase 6) the project limits
                         (``PLAN_projects.md``);
+- ``devices``           page Dispositivi: company devices, device settings and
+                        the ports of agents (``src/api/admin_devices.py``);
 - ``schedules``         page Job pianificati (all jobs, scheduler switch);
 - ``whatsapp``          page WhatsApp;
 - ``telegram``          page Telegram;
@@ -58,6 +60,7 @@ AREA_PROFILES = "profiles"
 AREA_SKILLS = "skills"
 AREA_MCP = "mcp"
 AREA_PROJECTS = "projects"
+AREA_DEVICES = "devices"
 AREA_SCHEDULES = "schedules"
 AREA_WHATSAPP = "whatsapp"
 AREA_TELEGRAM = "telegram"
@@ -73,6 +76,7 @@ AREAS: Tuple[str, ...] = (
     AREA_SKILLS,
     AREA_MCP,
     AREA_PROJECTS,
+    AREA_DEVICES,
     AREA_SCHEDULES,
     AREA_WHATSAPP,
     AREA_TELEGRAM,
@@ -225,6 +229,14 @@ _RULES: Tuple[
     # Projects (page Progetti, src/api/admin_projects.py): workspaces,
     # members, memory moderation and the per-tenant limits.
     (None, r"/admin/(projects|project-settings)(/.*)?", KIND_AREA, (_PJ,), None),
+    # Device gateway (page Dispositivi and the Ports section of the agent).
+    (
+        None,
+        r"/admin/(devices|device-settings)(/.*)?",
+        KIND_AREA,
+        (AREA_DEVICES,),
+        None,
+    ),
     # Memory debug endpoints without a page (LTM notes of every user and
     # project, STM consolidation, every cached SQL query): super-admin only
     # since the "Memoria" page became the page Progetti.

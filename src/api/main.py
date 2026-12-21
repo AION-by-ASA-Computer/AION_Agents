@@ -519,6 +519,17 @@ async def _lifespan(app: FastAPI):
     except Exception as e:
         logger.warning("MCP integration sync on startup failed: %s", e)
 
+    # Device gateway: expired captures, old events and stale pending nodes.
+    _device_maintenance_task = None
+    try:
+        from src.devices.maintenance import maintenance_loop
+
+        _device_maintenance_task = asyncio.create_task(
+            maintenance_loop(), name="device-maintenance"
+        )
+    except Exception as e:
+        logger.warning("device maintenance loop: %s", e)
+
     _telegram_gateway = None
     try:
         from src.channels.telegram import start_gateway_if_enabled
@@ -550,6 +561,15 @@ async def _lifespan(app: FastAPI):
             await _telegram_gateway.stop()
         except Exception as e:
             logger.warning("telegram gateway shutdown: %s", e)
+    # Nodes reconnect with backoff: tell them this is a restart, not a refusal.
+    try:
+        from src.devices.gateway import gateway as _device_gateway
+
+        if _device_maintenance_task is not None:
+            _device_maintenance_task.cancel()
+        await _device_gateway.close_all(code=1012)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("device gateway shutdown: %s", e)
     _cleanup_orphaned_mcp_remotes()
     _cleanup_orphaned_mcp_remotes()
     if _offload_cleanup_task is not None:
@@ -657,6 +677,7 @@ from .admin_auth_mode import router as admin_auth_mode_router
 from .admin_smtp import router as admin_smtp_router
 from .admin_update import router as admin_update_router
 from .admin_smb import router as admin_smb_router
+from .admin_devices import router as admin_devices_router
 from .admin_groups import router as admin_groups_router
 from .admin_branding import router as admin_branding_router
 from .branding import router as branding_router
@@ -674,6 +695,8 @@ app.include_router(admin_auth_mode_router)
 app.include_router(admin_smtp_router)
 app.include_router(admin_update_router)
 app.include_router(admin_smb_router)
+# Device gateway: settings, company devices and agent ports.
+app.include_router(admin_devices_router)
 # User groups + access rules (/admin/groups*, /admin/users/{id}/rules|groups|effective-access).
 app.include_router(admin_groups_router)
 app.include_router(admin_branding_router)

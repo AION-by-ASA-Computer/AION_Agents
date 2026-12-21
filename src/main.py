@@ -1332,6 +1332,10 @@ async def get_agent(
     except Exception as exc:  # noqa: BLE001 - documents must never break a chat
         logger.warning("agent documents of %s not loaded: %s", profile.slug, exc)
     set_memory_forget_allowed(session_id, user_id, forget_allowed)
+    # device_look falls back to the agent's own model for vision.
+    from .devices.turn import set_session_provider
+
+    set_session_provider(session_id, llm_provider_name)
 
     from src.runtime.user_language import load_user_ui_language
 

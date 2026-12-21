@@ -10,7 +10,8 @@ display name and a description:
 - ``mcp_server``: servers of the merged MCP registry (``mcp_manager``),
 - ``native_tool_group``: bundles of the native tool registry,
 - ``admin_section``: admin panel permissions (``profiles``, ``accounts``…),
-- ``chat_feature``: chat-ui functions (``private_profiles``, ``schedules``…).
+- ``chat_feature``: chat-ui functions (``private_profiles``, ``schedules``…),
+- ``device``: approved children of company devices.
 
 Names of the last two come from the admin-ui translations.
 
@@ -93,6 +94,13 @@ def _native_tool_groups() -> List[Dict[str, str]]:
     ]
 
 
+def _devices() -> List[Dict[str, str]]:
+    """Approved children of company devices (the only devices with rules)."""
+    from src.devices.catalog import company_devices
+
+    return company_devices()
+
+
 def _admin_sections() -> List[Dict[str, str]]:
     """Ids of the admin panel permissions (names from i18n)."""
     from src.access.admin_areas import grant_ids
@@ -114,6 +122,7 @@ _LOADERS = {
     "native_tool_group": _native_tool_groups,
     "admin_section": _admin_sections,
     "chat_feature": _chat_features,
+    "device": _devices,
 }
 
 # Types whose order is meaningful (rows of the "Autorizzazioni" tab): not
