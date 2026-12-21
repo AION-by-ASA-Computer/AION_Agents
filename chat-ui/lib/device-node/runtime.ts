@@ -173,7 +173,6 @@ export class PhoneNode implements DeviceHost {
   }
 
   getManifest(): Manifest {
-    const station = this.state.settings.mode === "station";
     return {
       adlVersion: ADL_VERSION,
       revision: this.state.settings.revision,
@@ -188,10 +187,10 @@ export class PhoneNode implements DeviceHost {
         stableId: "builtin",
         state: this.childState(id),
         capabilities: { ...CAPABILITIES[id], "device.status": {} },
-        events:
-          station && id === this.state.settings.stationCamera
-            ? ["vision.motion", "vision.person_entered", "vision.person_left"]
-            : [],
+        // What the camera can report, whatever the mode: the owner grants events in
+        // advance and keeps them across mode changes. They are only ever sent while
+        // Station mode watches with this camera.
+        events: isCamera(id) ? ["vision.motion", "vision.person_entered", "vision.person_left"] : [],
       })),
     };
   }

@@ -126,7 +126,11 @@ describe("phone node", () => {
       "speaker.say",
       "display.show",
     ]);
-    assert.deepEqual(((await gateway.request("events/list")).result as { events: unknown[] }).events, []);
+    // Cameras declare their events in Personal mode too, so they can be granted in advance.
+    const vision = ["vision.motion", "vision.person_entered", "vision.person_left"];
+    const listed = (await gateway.request("events/list")).result as { events: { name: string }[] };
+    assert.deepEqual(listed.events.map((e) => e.name), vision);
+    assert.deepEqual(found.children.map((c) => (c as unknown as { events: string[] }).events), [vision, vision, [], [], []]);
   });
 
   // Personal mode asks on the phone even with consent already granted, then uploads.
