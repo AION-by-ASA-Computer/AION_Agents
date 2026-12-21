@@ -391,6 +391,7 @@
     }
   },
   "sidebar": {
+    "devices": "Dispositivi",
     "branches_expand": "Mostra i rami",
     "branches_collapse": "Nascondi i rami",
     "branches_count": "Rami: {{count}}",
@@ -1966,5 +1967,124 @@
     "forget_confirm": "Dimenticare questo telefono? Per associarlo di nuovo servirà un nuovo codice QR.",
     "forget_yes": "Dimentica",
     "cancel": "Annulla"
+  },
+  "devicesPage": {
+    "title": "Dispositivi",
+    "subtitle": "Telefoni e altri dispositivi che i tuoi agenti possono usare",
+    "loading": "Caricamento dei dispositivi…",
+    "add": "Aggiungi dispositivo",
+    "approve": "Approva",
+    "name": "Nome",
+    "location": "Posizione",
+    "rename_title": "Rinomina dispositivo",
+    "last_seen": "Visto l’ultima volta: {{time}}",
+    "empty_title": "Nessun dispositivo",
+    "empty_hint": "Aggiungi un telefono: inquadri un codice QR e scegli cosa può fare.",
+    "pair": {
+      "title": "Aggiungi un dispositivo",
+      "description": "Inquadra il codice con la fotocamera del telefono.",
+      "qr_label": "Codice QR di abbinamento",
+      "expires": "Il codice scade tra {{time}}",
+      "copy": "Copia il link",
+      "copied": "Link copiato",
+      "next": "Poi il telefono mostra un numero: lo scriverai qui per confermare. Non condividere il codice o il link.",
+      "expired": "Il codice è scaduto.",
+      "new_code": "Nuovo codice",
+      "arrived": "«{{name}}» è stato abbinato: confermalo con il suo numero."
+    },
+    "confirm": {
+      "label": "Numero mostrato sul dispositivo",
+      "hint": "Sei cifre. Se non riconosci il dispositivo, revocalo.",
+      "submit": "Conferma dispositivo"
+    },
+    "status": {
+      "online": "Online",
+      "offline": "Offline",
+      "error": "Errore",
+      "pending": "Da approvare",
+      "disabled": "Disattivato",
+      "revoked": "Revocato"
+    },
+    "revoke": {
+      "action": "Revoca",
+      "title": "Revocare «{{name}}»?",
+      "description": "Si disconnette subito e perde i collegamenti agli agenti. Per usarlo di nuovo va riabbinato."
+    },
+    "part": {
+      "none": "Il dispositivo non ha ancora dichiarato nulla: lascia aperta la sua pagina.",
+      "approve_title": "Approva «{{name}}»",
+      "edit_title": "Permessi di «{{name}}»",
+      "description": "Concedi solo quello che serve.",
+      "capabilities": "Cosa può fare un agente",
+      "events": "Cosa può segnalare il dispositivo",
+      "change": "Modifica",
+      "disable": "Disattiva",
+      "status_only": "Solo stato",
+      "events_hint": "Un telefono li invia solo in modalità Postazione, dalla fotocamera con cui sta osservando."
+    },
+    "consent": {
+      "label": "Consenso per foto e registrazioni",
+      "station": "Senza chiedere",
+      "station_hint": "Per una postazione annunciata. Il dispositivo può comunque chiedere.",
+      "session": "Chiedi una volta per chat",
+      "session_hint": "Dopo il primo sì, non richiede più nella stessa chat.",
+      "ask": "Chiedi ogni volta",
+      "ask_hint": "Ogni acquisizione va confermata sul dispositivo.",
+      "never": "Mai",
+      "never_hint": "Foto e registrazioni sono bloccate."
+    },
+    "capability": {
+      "camera_snapshot": "Scattare foto",
+      "camera_clip": "Registrare brevi video",
+      "mic_record": "Registrare l’audio",
+      "speaker_say": "Parlare",
+      "speaker_play": "Riprodurre audio",
+      "display_show": "Mostrare messaggi e domande",
+      "sensor_read": "Leggere il sensore",
+      "location_get": "Leggere la posizione",
+      "audio_open": "Aprire un canale audio",
+      "audio_flush": "Svuotare il canale audio",
+      "audio_close": "Chiudere il canale audio"
+    },
+    "event": {
+      "vision_motion": "Movimento",
+      "vision_person_entered": "Persona arrivata",
+      "vision_person_left": "Persona andata via",
+      "input_pressed": "Pulsante premuto"
+    },
+    "ports": {
+      "inactive": "Non attivo",
+      "title": "Collegamenti agli agenti",
+      "description": "Un agente usa solo le parti che colleghi qui.",
+      "empty": "Nessun collegamento.",
+      "need_part": "Approva prima una parte di un dispositivo.",
+      "agent": "Agente",
+      "device": "Parte del dispositivo",
+      "name": "Nome del collegamento",
+      "name_hint": "Come l’agente la chiama, per esempio «ingresso».",
+      "choose": "Scegli…",
+      "inherit": "Come sul dispositivo",
+      "connect": "Collega",
+      "disconnect": "Scollega",
+      "replaces": "Questo nome è già usato: sostituisce il collegamento a {{device}}."
+    },
+    "events": {
+      "title": "Eventi recenti",
+      "empty": "Nessun evento ricevuto."
+    },
+    "error": {
+      "devices_disabled": "L’amministratore ha disattivato i dispositivi: puoi solo rimuoverli.",
+      "feature_not_allowed": "Il tuo gruppo non consente questa funzione.",
+      "device_limit_reached": "Hai raggiunto il numero massimo di dispositivi: revocane uno.",
+      "public_url_not_configured": "Manca l’indirizzo pubblico dell’API: contatta l’amministratore.",
+      "wrong_confirmation_code": "Il numero non corrisponde. Ricontrolla sul dispositivo.",
+      "not_pending": "Il dispositivo è già stato confermato.",
+      "device_not_found": "Il dispositivo non esiste più.",
+      "device_not_approved": "Approva prima questa parte del dispositivo.",
+      "agent_not_found": "Agente non disponibile.",
+      "invalid_port_name": "Nome non valido: niente «/», al massimo 64 caratteri.",
+      "network_error": "Server non raggiungibile.",
+      "generic": "Operazione non riuscita. Riprova."
+    }
   }
 }

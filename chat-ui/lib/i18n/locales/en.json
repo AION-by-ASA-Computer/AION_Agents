@@ -391,6 +391,7 @@
     }
   },
   "sidebar": {
+    "devices": "Devices",
     "branches_expand": "Show branches",
     "branches_collapse": "Hide branches",
     "branches_count": "Branches: {{count}}",
@@ -1966,5 +1967,124 @@
     "forget_confirm": "Forget this phone? You will need a new QR code to pair it again.",
     "forget_yes": "Forget",
     "cancel": "Cancel"
+  },
+  "devicesPage": {
+    "title": "Devices",
+    "subtitle": "Phones and other devices your agents can use",
+    "loading": "Loading devices…",
+    "add": "Add device",
+    "approve": "Approve",
+    "name": "Name",
+    "location": "Location",
+    "rename_title": "Rename device",
+    "last_seen": "Last seen: {{time}}",
+    "empty_title": "No devices yet",
+    "empty_hint": "Add a phone: scan a QR code and choose what it may do.",
+    "pair": {
+      "title": "Add a device",
+      "description": "Scan the code with the phone’s camera.",
+      "qr_label": "Pairing QR code",
+      "expires": "The code expires in {{time}}",
+      "copy": "Copy link",
+      "copied": "Link copied",
+      "next": "The phone then shows a number: type it here to confirm. Do not share the code or the link.",
+      "expired": "The code has expired.",
+      "new_code": "New code",
+      "arrived": "“{{name}}” has paired: confirm it with its number."
+    },
+    "confirm": {
+      "label": "Number shown on the device",
+      "hint": "Six digits. If you do not recognise the device, revoke it.",
+      "submit": "Confirm device"
+    },
+    "status": {
+      "online": "Online",
+      "offline": "Offline",
+      "error": "Error",
+      "pending": "To approve",
+      "disabled": "Disabled",
+      "revoked": "Revoked"
+    },
+    "revoke": {
+      "action": "Revoke",
+      "title": "Revoke “{{name}}”?",
+      "description": "It disconnects at once and loses its connections to agents. To use it again, pair it again."
+    },
+    "part": {
+      "none": "The device has not reported anything yet: keep its page open.",
+      "approve_title": "Approve “{{name}}”",
+      "edit_title": "Permissions of “{{name}}”",
+      "description": "Grant only what is needed.",
+      "capabilities": "What an agent may do",
+      "events": "What the device may report",
+      "change": "Change",
+      "disable": "Disable",
+      "status_only": "Status only",
+      "events_hint": "A phone sends them only in Station mode, from the camera it is watching with."
+    },
+    "consent": {
+      "label": "Consent for photos and recordings",
+      "station": "Without asking",
+      "station_hint": "For an announced station. The device may still ask.",
+      "session": "Ask once per chat",
+      "session_hint": "After the first yes, it does not ask again in the same chat.",
+      "ask": "Ask every time",
+      "ask_hint": "Each capture must be confirmed on the device.",
+      "never": "Never",
+      "never_hint": "Photos and recordings are blocked."
+    },
+    "capability": {
+      "camera_snapshot": "Take photos",
+      "camera_clip": "Record short videos",
+      "mic_record": "Record audio",
+      "speaker_say": "Speak",
+      "speaker_play": "Play audio",
+      "display_show": "Show messages and questions",
+      "sensor_read": "Read the sensor",
+      "location_get": "Read the location",
+      "audio_open": "Open an audio channel",
+      "audio_flush": "Flush the audio channel",
+      "audio_close": "Close the audio channel"
+    },
+    "event": {
+      "vision_motion": "Movement",
+      "vision_person_entered": "Person arrived",
+      "vision_person_left": "Person left",
+      "input_pressed": "Button pressed"
+    },
+    "ports": {
+      "inactive": "Inactive",
+      "title": "Connections to agents",
+      "description": "An agent uses only the parts you connect here.",
+      "empty": "No connections yet.",
+      "need_part": "Approve a part of a device first.",
+      "agent": "Agent",
+      "device": "Device part",
+      "name": "Connection name",
+      "name_hint": "What the agent calls it, for example “entrance”.",
+      "choose": "Choose…",
+      "inherit": "As on the device",
+      "connect": "Connect",
+      "disconnect": "Disconnect",
+      "replaces": "This name is in use: it replaces the connection to {{device}}."
+    },
+    "events": {
+      "title": "Recent events",
+      "empty": "No events received."
+    },
+    "error": {
+      "devices_disabled": "Your administrator has turned devices off: you can only remove them.",
+      "feature_not_allowed": "Your group does not allow this function.",
+      "device_limit_reached": "You have reached the maximum number of devices: revoke one.",
+      "public_url_not_configured": "The public API address is not set: contact your administrator.",
+      "wrong_confirmation_code": "The number does not match. Check it on the device.",
+      "not_pending": "The device is already confirmed.",
+      "device_not_found": "The device no longer exists.",
+      "device_not_approved": "Approve this part of the device first.",
+      "agent_not_found": "Agent not available.",
+      "invalid_port_name": "Invalid name: no “/”, at most 64 characters.",
+      "network_error": "The server cannot be reached.",
+      "generic": "That did not work. Try again."
+    }
   }
 }

@@ -391,6 +391,7 @@
     }
   },
   "sidebar": {
+    "devices": "Geräte",
     "branches_expand": "Zweige anzeigen",
     "branches_collapse": "Zweige ausblenden",
     "branches_count": "Zweige: {{count}}",
@@ -1966,5 +1967,124 @@
     "forget_confirm": "Dieses Telefon vergessen? Zum erneuten Koppeln benötigen Sie einen neuen QR-Code.",
     "forget_yes": "Vergessen",
     "cancel": "Abbrechen"
+  },
+  "devicesPage": {
+    "title": "Geräte",
+    "subtitle": "Telefone und andere Geräte, die deine Agenten nutzen können",
+    "loading": "Geräte werden geladen…",
+    "add": "Gerät hinzufügen",
+    "approve": "Genehmigen",
+    "name": "Name",
+    "location": "Standort",
+    "rename_title": "Gerät umbenennen",
+    "last_seen": "Zuletzt gesehen: {{time}}",
+    "empty_title": "Noch keine Geräte",
+    "empty_hint": "Füge ein Telefon hinzu: QR-Code scannen und festlegen, was es darf.",
+    "pair": {
+      "title": "Gerät hinzufügen",
+      "description": "Scanne den Code mit der Kamera des Telefons.",
+      "qr_label": "QR-Code zum Koppeln",
+      "expires": "Der Code läuft in {{time}} ab",
+      "copy": "Link kopieren",
+      "copied": "Link kopiert",
+      "next": "Danach zeigt das Telefon eine Nummer an: Gib sie hier zur Bestätigung ein. Teile den Code und den Link nicht.",
+      "expired": "Der Code ist abgelaufen.",
+      "new_code": "Neuer Code",
+      "arrived": "„{{name}}“ wurde gekoppelt: Bestätige es mit seiner Nummer."
+    },
+    "confirm": {
+      "label": "Auf dem Gerät angezeigte Nummer",
+      "hint": "Sechs Ziffern. Wenn du das Gerät nicht kennst, widerrufe es.",
+      "submit": "Gerät bestätigen"
+    },
+    "status": {
+      "online": "Online",
+      "offline": "Offline",
+      "error": "Fehler",
+      "pending": "Freigabe offen",
+      "disabled": "Deaktiviert",
+      "revoked": "Widerrufen"
+    },
+    "revoke": {
+      "action": "Widerrufen",
+      "title": "„{{name}}“ widerrufen?",
+      "description": "Es wird sofort getrennt und verliert seine Verbindungen zu Agenten. Zur erneuten Nutzung muss es neu gekoppelt werden."
+    },
+    "part": {
+      "none": "Das Gerät hat noch nichts gemeldet: Lass seine Seite geöffnet.",
+      "approve_title": "„{{name}}“ genehmigen",
+      "edit_title": "Berechtigungen von „{{name}}“",
+      "description": "Erlaube nur das Nötige.",
+      "capabilities": "Was ein Agent tun darf",
+      "events": "Was das Gerät melden darf",
+      "change": "Ändern",
+      "disable": "Deaktivieren",
+      "status_only": "Nur Status",
+      "events_hint": "Ein Telefon sendet sie nur im Stationsmodus, und zwar von der Kamera, mit der es beobachtet."
+    },
+    "consent": {
+      "label": "Zustimmung für Fotos und Aufnahmen",
+      "station": "Ohne Nachfrage",
+      "station_hint": "Für eine angekündigte Station. Das Gerät kann trotzdem nachfragen.",
+      "session": "Einmal pro Chat fragen",
+      "session_hint": "Nach dem ersten Ja wird im selben Chat nicht erneut gefragt.",
+      "ask": "Jedes Mal fragen",
+      "ask_hint": "Jede Aufnahme muss auf dem Gerät bestätigt werden.",
+      "never": "Nie",
+      "never_hint": "Fotos und Aufnahmen sind gesperrt."
+    },
+    "capability": {
+      "camera_snapshot": "Fotos aufnehmen",
+      "camera_clip": "Kurze Videos aufnehmen",
+      "mic_record": "Audio aufnehmen",
+      "speaker_say": "Sprechen",
+      "speaker_play": "Audio abspielen",
+      "display_show": "Meldungen und Fragen anzeigen",
+      "sensor_read": "Sensor auslesen",
+      "location_get": "Standort auslesen",
+      "audio_open": "Audiokanal öffnen",
+      "audio_flush": "Audiokanal leeren",
+      "audio_close": "Audiokanal schließen"
+    },
+    "event": {
+      "vision_motion": "Bewegung",
+      "vision_person_entered": "Person erschienen",
+      "vision_person_left": "Person gegangen",
+      "input_pressed": "Taste gedrückt"
+    },
+    "ports": {
+      "inactive": "Inaktiv",
+      "title": "Verbindungen zu Agenten",
+      "description": "Ein Agent nutzt nur die Teile, die du hier verbindest.",
+      "empty": "Noch keine Verbindungen.",
+      "need_part": "Genehmige zuerst ein Teil eines Geräts.",
+      "agent": "Agent",
+      "device": "Geräteteil",
+      "name": "Name der Verbindung",
+      "name_hint": "So nennt der Agent sie, zum Beispiel „Eingang“.",
+      "choose": "Auswählen…",
+      "inherit": "Wie beim Gerät",
+      "connect": "Verbinden",
+      "disconnect": "Trennen",
+      "replaces": "Dieser Name ist vergeben: Die Verbindung zu {{device}} wird ersetzt."
+    },
+    "events": {
+      "title": "Letzte Ereignisse",
+      "empty": "Keine Ereignisse empfangen."
+    },
+    "error": {
+      "devices_disabled": "Dein Administrator hat Geräte deaktiviert: Du kannst sie nur entfernen.",
+      "feature_not_allowed": "Deine Gruppe erlaubt diese Funktion nicht.",
+      "device_limit_reached": "Du hast die maximale Anzahl an Geräten erreicht: Widerrufe eines.",
+      "public_url_not_configured": "Die öffentliche API-Adresse fehlt: Wende dich an deinen Administrator.",
+      "wrong_confirmation_code": "Die Nummer stimmt nicht. Prüfe sie auf dem Gerät.",
+      "not_pending": "Das Gerät ist bereits bestätigt.",
+      "device_not_found": "Das Gerät existiert nicht mehr.",
+      "device_not_approved": "Genehmige zuerst diesen Teil des Geräts.",
+      "agent_not_found": "Agent nicht verfügbar.",
+      "invalid_port_name": "Ungültiger Name: kein „/“, höchstens 64 Zeichen.",
+      "network_error": "Der Server ist nicht erreichbar.",
+      "generic": "Das hat nicht geklappt. Versuche es erneut."
+    }
   }
 }

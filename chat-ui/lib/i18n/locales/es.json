@@ -391,6 +391,7 @@
     }
   },
   "sidebar": {
+    "devices": "Dispositivos",
     "branches_expand": "Mostrar ramas",
     "branches_collapse": "Ocultar ramas",
     "branches_count": "Ramas: {{count}}",
@@ -1966,5 +1967,124 @@
     "forget_confirm": "¿Olvidar este teléfono? Necesitarás un nuevo código QR para vincularlo otra vez.",
     "forget_yes": "Olvidar",
     "cancel": "Cancelar"
+  },
+  "devicesPage": {
+    "title": "Dispositivos",
+    "subtitle": "Teléfonos y otros dispositivos que tus agentes pueden usar",
+    "loading": "Cargando dispositivos…",
+    "add": "Añadir dispositivo",
+    "approve": "Aprobar",
+    "name": "Nombre",
+    "location": "Ubicación",
+    "rename_title": "Cambiar el nombre del dispositivo",
+    "last_seen": "Visto por última vez: {{time}}",
+    "empty_title": "Todavía no hay dispositivos",
+    "empty_hint": "Añade un teléfono: escanea un código QR y elige qué puede hacer.",
+    "pair": {
+      "title": "Añadir un dispositivo",
+      "description": "Escanea el código con la cámara del teléfono.",
+      "qr_label": "Código QR de emparejamiento",
+      "expires": "El código caduca en {{time}}",
+      "copy": "Copiar enlace",
+      "copied": "Enlace copiado",
+      "next": "Después el teléfono muestra un número: escríbelo aquí para confirmar. No compartas el código ni el enlace.",
+      "expired": "El código ha caducado.",
+      "new_code": "Nuevo código",
+      "arrived": "«{{name}}» se ha emparejado: confírmalo con su número."
+    },
+    "confirm": {
+      "label": "Número que muestra el dispositivo",
+      "hint": "Seis dígitos. Si no reconoces el dispositivo, revócalo.",
+      "submit": "Confirmar dispositivo"
+    },
+    "status": {
+      "online": "En línea",
+      "offline": "Sin conexión",
+      "error": "Error",
+      "pending": "Por aprobar",
+      "disabled": "Desactivado",
+      "revoked": "Revocado"
+    },
+    "revoke": {
+      "action": "Revocar",
+      "title": "¿Revocar «{{name}}»?",
+      "description": "Se desconecta de inmediato y pierde sus conexiones con los agentes. Para volver a usarlo, hay que emparejarlo de nuevo."
+    },
+    "part": {
+      "none": "El dispositivo aún no ha declarado nada: deja su página abierta.",
+      "approve_title": "Aprobar «{{name}}»",
+      "edit_title": "Permisos de «{{name}}»",
+      "description": "Concede solo lo necesario.",
+      "capabilities": "Qué puede hacer un agente",
+      "events": "Qué puede comunicar el dispositivo",
+      "change": "Cambiar",
+      "disable": "Desactivar",
+      "status_only": "Solo estado",
+      "events_hint": "Un teléfono solo los envía en modo Estación, desde la cámara con la que está observando."
+    },
+    "consent": {
+      "label": "Consentimiento para fotos y grabaciones",
+      "station": "Sin preguntar",
+      "station_hint": "Para un puesto anunciado. El dispositivo aún puede preguntar.",
+      "session": "Preguntar una vez por chat",
+      "session_hint": "Tras el primer sí, no vuelve a preguntar en el mismo chat.",
+      "ask": "Preguntar cada vez",
+      "ask_hint": "Cada captura debe confirmarse en el dispositivo.",
+      "never": "Nunca",
+      "never_hint": "Las fotos y grabaciones están bloqueadas."
+    },
+    "capability": {
+      "camera_snapshot": "Hacer fotos",
+      "camera_clip": "Grabar vídeos cortos",
+      "mic_record": "Grabar audio",
+      "speaker_say": "Hablar",
+      "speaker_play": "Reproducir audio",
+      "display_show": "Mostrar mensajes y preguntas",
+      "sensor_read": "Leer el sensor",
+      "location_get": "Leer la ubicación",
+      "audio_open": "Abrir un canal de audio",
+      "audio_flush": "Vaciar el canal de audio",
+      "audio_close": "Cerrar el canal de audio"
+    },
+    "event": {
+      "vision_motion": "Movimiento",
+      "vision_person_entered": "Persona detectada",
+      "vision_person_left": "La persona se ha ido",
+      "input_pressed": "Botón pulsado"
+    },
+    "ports": {
+      "inactive": "Inactiva",
+      "title": "Conexiones con agentes",
+      "description": "Un agente solo usa las partes que conectes aquí.",
+      "empty": "Todavía no hay conexiones.",
+      "need_part": "Primero aprueba una parte de un dispositivo.",
+      "agent": "Agente",
+      "device": "Parte del dispositivo",
+      "name": "Nombre de la conexión",
+      "name_hint": "Cómo la llama el agente, por ejemplo «entrada».",
+      "choose": "Elegir…",
+      "inherit": "Como en el dispositivo",
+      "connect": "Conectar",
+      "disconnect": "Desconectar",
+      "replaces": "Este nombre ya se usa: sustituye la conexión con {{device}}."
+    },
+    "events": {
+      "title": "Eventos recientes",
+      "empty": "No se han recibido eventos."
+    },
+    "error": {
+      "devices_disabled": "Tu administrador ha desactivado los dispositivos: solo puedes quitarlos.",
+      "feature_not_allowed": "Tu grupo no permite esta función.",
+      "device_limit_reached": "Has llegado al número máximo de dispositivos: revoca uno.",
+      "public_url_not_configured": "Falta la dirección pública de la API: contacta con tu administrador.",
+      "wrong_confirmation_code": "El número no coincide. Compruébalo en el dispositivo.",
+      "not_pending": "El dispositivo ya está confirmado.",
+      "device_not_found": "El dispositivo ya no existe.",
+      "device_not_approved": "Primero aprueba esta parte del dispositivo.",
+      "agent_not_found": "Agente no disponible.",
+      "invalid_port_name": "Nombre no válido: sin «/», 64 caracteres como máximo.",
+      "network_error": "No se puede contactar con el servidor.",
+      "generic": "No se ha podido completar. Inténtalo de nuevo."
+    }
   }
 }

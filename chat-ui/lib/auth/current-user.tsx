@@ -56,7 +56,7 @@ export type CurrentUser = {
  * plan). Mirrors `CHAT_FEATURES` in `src/access/policy.py`; the backend answers
  * `403 feature_not_allowed` when one is used without permission.
  */
-export const CHAT_FEATURES = ["private_profiles", "schedules", "whatsapp", "telegram", "projects"] as const;
+export const CHAT_FEATURES = ["private_profiles", "schedules", "whatsapp", "telegram", "projects", "devices"] as const;
 export type ChatFeature = (typeof CHAT_FEATURES)[number];
 
 /**

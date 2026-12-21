@@ -1,0 +1,145 @@
+/**
+ * Client for the signed-in user's own devices (`/v1/me/devices*`), used by the
+ * "Devices" page (`components/devices/*`). Not related to `lib/device-node`,
+ * which is the Node side and never carries the user's token.
+ *
+ * Base URL, headers and `fetch` are injected so that the module stays free of
+ * path aliases and can run under `node --test`.
+ */
+
+export type ConsentPolicy = "station" | "session" | "ask" | "never";
+
+export type ChildDevice = {
+  id: string;
+  key: string;
+  name: string;
+  label: string | null;
+  location: string | null;
+  class: string;
+  state: "online" | "offline" | "error" | null;
+  indicator: string | null;
+  approval_state: "pending" | "approved" | "disabled" | "revoked";
+  consent_policy: ConsentPolicy;
+  declared_capabilities: string[];
+  declared_events: string[];
+  granted_capabilities: string[];
+  granted_events: string[];
+};
+
+/** One paired device (the "node") with the parts it offers. */
+export type DeviceNode = {
+  id: string;
+  class: string | null;
+  platform: string | null;
+  approval_state: "pending" | "approved" | "revoked";
+  online: boolean;
+  created_at: string | null;
+  last_seen_at: string | null;
+  name: string;
+  location: string | null;
+  software?: { name?: string; version?: string };
+  children: ChildDevice[];
+};
+
+export type DeviceList = { enabled: boolean; allowed: boolean; items: DeviceNode[] };
+
+export type PairingCode = { code: string; pair_url: string; api_base: string; expires_at: string };
+
+/** A named connection between an agent and a child device. */
+export type DevicePort = {
+  port: string;
+  profile_slug: string;
+  device_id: string;
+  node_id: string;
+  device_name: string;
+  node_name: string;
+  class: string;
+  location: string | null;
+  consent_policy: ConsentPolicy | null;
+  personal: boolean;
+};
+
+export type DeviceEvent = {
+  device_id: string;
+  name: string;
+  event_id: string;
+  at: string;
+  data: Record<string, unknown>;
+};
+
+/** Refusal of the backend; `code` mirrors `detail.code`. */
+export class DeviceApiError extends Error {
+  status: number;
+  code: string;
+
+  constructor(status: number, code: string, message?: string) {
+    super(message || code);
+    this.name = "DeviceApiError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+type Config = {
+  base: string;
+  headers: Record<string, string>;
+  fetchImpl?: typeof fetch;
+};
+
+export function createDevicesApi({ base, headers, fetchImpl }: Config) {
+  async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+    let response: Response;
+    try {
+      response = await (fetchImpl ?? fetch)(`${base}/v1/me/devices${path}`, {
+        method,
+        headers: body === undefined ? headers : { ...headers, "Content-Type": "application/json" },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        cache: "no-store",
+      });
+    } catch {
+      throw new DeviceApiError(0, "network_error");
+    }
+    const payload = (await response.json().catch(() => null)) as unknown;
+    if (!response.ok) {
+      const detail = (payload as { detail?: unknown } | null)?.detail;
+      // Domain refusals are {code, message}; validation errors (422) are a list.
+      const info = detail && typeof detail === "object" && !Array.isArray(detail) ? detail : {};
+      const { code, message } = info as { code?: string; message?: string };
+      throw new DeviceApiError(response.status, code ?? `http_${response.status}`, message);
+    }
+    return payload as T;
+  }
+
+  const id = encodeURIComponent;
+  const port = (agent: string, name: string) => `/ports/${id(agent)}/${id(name)}`;
+
+  return {
+    list: () => call<DeviceList>("GET", ""),
+    createPairingCode: () => call<PairingCode>("POST", "/pairing-codes"),
+    approveNode: (node: string, body: { confirmation_code: string; name?: string; location?: string }) =>
+      call<DeviceNode>("POST", `/${id(node)}/approve`, body),
+    rename: (node: string, body: { name?: string; location?: string }) =>
+      call<DeviceNode>("PATCH", `/${id(node)}`, body),
+    revoke: (node: string) => call<{ ok: boolean }>("POST", `/${id(node)}/revoke`),
+    approveChild: (
+      node: string,
+      child: string,
+      body: {
+        capabilities: string[];
+        events: string[];
+        consent_policy: ConsentPolicy;
+        name?: string;
+        location?: string;
+      },
+    ) => call<ChildDevice>("POST", `/${id(node)}/children/${id(child)}/approve`, body),
+    disableChild: (node: string, child: string) =>
+      call<ChildDevice>("POST", `/${id(node)}/children/${id(child)}/disable`),
+    listPorts: () => call<{ items: DevicePort[] }>("GET", "/ports"),
+    setPort: (agent: string, name: string, body: { device_id: string; consent_policy?: ConsentPolicy }) =>
+      call<DevicePort>("PUT", port(agent, name), body),
+    deletePort: (agent: string, name: string) => call<{ ok: boolean }>("DELETE", port(agent, name)),
+    listEvents: (limit = 20) => call<{ items: DeviceEvent[] }>("GET", `/events?limit=${limit}`),
+  };
+}
+
+export type DevicesApi = ReturnType<typeof createDevicesApi>;

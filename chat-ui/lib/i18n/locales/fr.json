@@ -391,6 +391,7 @@
     }
   },
   "sidebar": {
+    "devices": "Appareils",
     "branches_expand": "Afficher les branches",
     "branches_collapse": "Masquer les branches",
     "branches_count": "Branches : {{count}}",
@@ -1966,5 +1967,124 @@
     "forget_confirm": "Oublier ce téléphone ? Il faudra un nouveau code QR pour l'associer de nouveau.",
     "forget_yes": "Oublier",
     "cancel": "Annuler"
+  },
+  "devicesPage": {
+    "title": "Appareils",
+    "subtitle": "Téléphones et autres appareils que vos agents peuvent utiliser",
+    "loading": "Chargement des appareils…",
+    "add": "Ajouter un appareil",
+    "approve": "Approuver",
+    "name": "Nom",
+    "location": "Emplacement",
+    "rename_title": "Renommer l’appareil",
+    "last_seen": "Vu pour la dernière fois : {{time}}",
+    "empty_title": "Aucun appareil",
+    "empty_hint": "Ajoutez un téléphone : scannez un code QR et choisissez ce qu’il peut faire.",
+    "pair": {
+      "title": "Ajouter un appareil",
+      "description": "Scannez le code avec l’appareil photo du téléphone.",
+      "qr_label": "Code QR d’appairage",
+      "expires": "Le code expire dans {{time}}",
+      "copy": "Copier le lien",
+      "copied": "Lien copié",
+      "next": "Le téléphone affiche ensuite un numéro : saisissez-le ici pour confirmer. Ne partagez ni le code ni le lien.",
+      "expired": "Le code a expiré.",
+      "new_code": "Nouveau code",
+      "arrived": "« {{name}} » est appairé : confirmez-le avec son numéro."
+    },
+    "confirm": {
+      "label": "Numéro affiché sur l’appareil",
+      "hint": "Six chiffres. Si vous ne reconnaissez pas l’appareil, révoquez-le.",
+      "submit": "Confirmer l’appareil"
+    },
+    "status": {
+      "online": "En ligne",
+      "offline": "Hors ligne",
+      "error": "Erreur",
+      "pending": "À approuver",
+      "disabled": "Désactivé",
+      "revoked": "Révoqué"
+    },
+    "revoke": {
+      "action": "Révoquer",
+      "title": "Révoquer « {{name}} » ?",
+      "description": "Il se déconnecte immédiatement et perd ses liaisons avec les agents. Pour le réutiliser, appairez-le à nouveau."
+    },
+    "part": {
+      "none": "L’appareil n’a encore rien déclaré : laissez sa page ouverte.",
+      "approve_title": "Approuver « {{name}} »",
+      "edit_title": "Autorisations de « {{name}} »",
+      "description": "N’accordez que le nécessaire.",
+      "capabilities": "Ce qu’un agent peut faire",
+      "events": "Ce que l’appareil peut signaler",
+      "change": "Modifier",
+      "disable": "Désactiver",
+      "status_only": "État seulement",
+      "events_hint": "Un téléphone ne les envoie qu’en mode Station, depuis la caméra avec laquelle il observe."
+    },
+    "consent": {
+      "label": "Consentement pour les photos et enregistrements",
+      "station": "Sans demander",
+      "station_hint": "Pour un poste signalé. L’appareil peut tout de même demander.",
+      "session": "Demander une fois par discussion",
+      "session_hint": "Après le premier oui, plus de demande dans la même discussion.",
+      "ask": "Demander à chaque fois",
+      "ask_hint": "Chaque capture doit être confirmée sur l’appareil.",
+      "never": "Jamais",
+      "never_hint": "Les photos et enregistrements sont bloqués."
+    },
+    "capability": {
+      "camera_snapshot": "Prendre des photos",
+      "camera_clip": "Enregistrer de courtes vidéos",
+      "mic_record": "Enregistrer le son",
+      "speaker_say": "Parler",
+      "speaker_play": "Lire de l’audio",
+      "display_show": "Afficher des messages et des questions",
+      "sensor_read": "Lire le capteur",
+      "location_get": "Lire la position",
+      "audio_open": "Ouvrir un canal audio",
+      "audio_flush": "Vider le canal audio",
+      "audio_close": "Fermer le canal audio"
+    },
+    "event": {
+      "vision_motion": "Mouvement",
+      "vision_person_entered": "Personne arrivée",
+      "vision_person_left": "Personne partie",
+      "input_pressed": "Bouton pressé"
+    },
+    "ports": {
+      "inactive": "Inactive",
+      "title": "Liaisons avec les agents",
+      "description": "Un agent n’utilise que les éléments reliés ici.",
+      "empty": "Aucune liaison.",
+      "need_part": "Approuvez d’abord un élément d’un appareil.",
+      "agent": "Agent",
+      "device": "Élément de l’appareil",
+      "name": "Nom de la liaison",
+      "name_hint": "Le nom utilisé par l’agent, par exemple « entrée ».",
+      "choose": "Choisir…",
+      "inherit": "Comme sur l’appareil",
+      "connect": "Relier",
+      "disconnect": "Délier",
+      "replaces": "Ce nom est déjà utilisé : la liaison avec {{device}} sera remplacée."
+    },
+    "events": {
+      "title": "Événements récents",
+      "empty": "Aucun événement reçu."
+    },
+    "error": {
+      "devices_disabled": "Votre administrateur a désactivé les appareils : vous pouvez seulement les retirer.",
+      "feature_not_allowed": "Votre groupe n’autorise pas cette fonction.",
+      "device_limit_reached": "Vous avez atteint le nombre maximal d’appareils : révoquez-en un.",
+      "public_url_not_configured": "L’adresse publique de l’API n’est pas définie : contactez votre administrateur.",
+      "wrong_confirmation_code": "Le numéro ne correspond pas. Vérifiez-le sur l’appareil.",
+      "not_pending": "L’appareil est déjà confirmé.",
+      "device_not_found": "L’appareil n’existe plus.",
+      "device_not_approved": "Approuvez d’abord cet élément de l’appareil.",
+      "agent_not_found": "Agent indisponible.",
+      "invalid_port_name": "Nom non valide : pas de « / », 64 caractères maximum.",
+      "network_error": "Le serveur est inaccessible.",
+      "generic": "L’opération a échoué. Réessayez."
+    }
   }
 }
