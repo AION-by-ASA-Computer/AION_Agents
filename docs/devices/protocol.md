@@ -6,7 +6,7 @@ description: The wire contract (ADL 1.0 draft) between a node and the AION backe
 
 # Device protocol
 
-This reference is for developers who write a node (contract draft 1.0-draft.4). The protocol is called ADL (AION Device Link). A node is an [MCP](../integrations/mcp.md) **server** and AION is the **client**, over a WebSocket that the node opens. It uses stateless MCP `2026-07-28` JSON-RPC with the MCP Events extension in push mode.
+This reference is for developers who write a node. The protocol is called ADL (AION Device Link). A node is an [MCP](../integrations/mcp.md) **server** and AION is the **client**, over a WebSocket that the node opens. It uses stateless MCP `2026-07-28` JSON-RPC with the MCP Events extension in push mode.
 
 ## HTTP endpoints
 
@@ -23,7 +23,7 @@ JSON bodies are camelCase. Errors are `{"detail":{"code","message"}}`. Only node
 | `POST /v1/devices/session` | `nodeId`, `nonce`, `signature` | `ticket`, `expiresInSec` (600) |
 | `POST /v1/devices/media` | raw body; headers below | `mediaId`, `expiresAt` |
 
-The pairing link is `https://host/devices/pair#code=…`. A node stays pending until a person approves it, comparing the `confirmationCode`.
+The pairing link is `https://host/devices/pair#code=…`. A node stays pending until a person approves it by typing the `confirmationCode` the node shows. Only the pair response carries that number: AION never returns it to the approver, and five wrong attempts revoke the pending node. This follows contract draft 1.0-draft.5.
 
 **Signature:** ECDSA P-256 / SHA-256 over the UTF-8 bytes `adl.v1\n<nodeId>\n<host>\n<nonce>`, sent as raw `r||s` in base64url without padding. `host` is the lowercase authority of the API base, with the port only if it is not the default.
 

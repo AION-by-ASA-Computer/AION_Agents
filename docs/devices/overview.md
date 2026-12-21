@@ -24,7 +24,7 @@ The feature is **off** until you enable it.
 1. Admin panel → **Devices** → *Settings*: enable it. Set the **public API URL** if nodes reach the backend at a different address than `AION_PUBLIC_API_URL`. It must use `https` outside `localhost`.
 2. Grant access: in **Users** → group or user rules, allow the `devices` authorisation (column *Chat*) to people who may use devices, and allow each company device in the **Devices** tab.
 3. **Pair a company node**: the page shows a link that works once, for ten minutes. Open it on the node.
-4. Check that the node shows the same six-digit number as the page, then **approve** it.
+4. Type the six-digit number the node shows, then **approve** it. The number is never shown in AION, so approving needs a look at the device. Five wrong numbers revoke the node.
 5. **Approve each device** and choose what it may do (capabilities), which events are collected and its consent policy. Until then agents cannot reach it.
 6. Open the agent → **Ports** tab and connect the device under a name such as `front door`. An agent sees only the devices connected to it.
 7. Give the agent the `devices` tool group.

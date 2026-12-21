@@ -49,7 +49,6 @@ export interface DeviceNode {
   pending_children: number;
   name?: string;
   location?: string | null;
-  confirmation_code?: string;
   children?: Child[];
 }
 

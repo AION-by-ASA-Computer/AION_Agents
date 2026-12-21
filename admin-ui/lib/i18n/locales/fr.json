@@ -4184,7 +4184,7 @@
     "personal": "Appareil personnel de {{owner}}",
     "personal_hint": "Privé ({{count}} appareils). Vous pouvez seulement le révoquer.",
     "approve": "Approuver",
-    "approve_hint": "Vérifiez que l'appareil affiche ce numéro, puis approuvez.",
+    "approve_hint": "Saisissez le numéro à six chiffres affiché sur l'appareil.",
     "nothing_granted": "Aucune autorisation",
     "state": {
       "pending": "En attente d'approbation",
@@ -4269,7 +4269,11 @@
       "node_not_approved": "Approuvez d'abord le nœud",
       "device_not_found": "Appareil introuvable",
       "device_not_approved": "Approuvez d'abord l'appareil",
-      "invalid_port_name": "Nom de port non valide"
-    }
+      "invalid_port_name": "Nom de port non valide",
+      "wrong_confirmation_code": "Le numéro ne correspond pas à celui de l'appareil",
+      "too_many_attempts": "Trop de tentatives : le nœud a été révoqué, associez-le à nouveau",
+      "not_pending": "Le nœud n'attend plus d'approbation"
+    },
+    "code_label": "Numéro sur l'appareil"
   }
 }

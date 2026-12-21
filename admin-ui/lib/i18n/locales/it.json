@@ -4184,7 +4184,7 @@
     "personal": "Dispositivo personale di {{owner}}",
     "personal_hint": "Privato del proprietario ({{count}} dispositivi). Puoi solo revocarlo.",
     "approve": "Approva",
-    "approve_hint": "Controlla che il dispositivo mostri questo numero, poi approva.",
+    "approve_hint": "Scrivi il numero a sei cifre mostrato sul dispositivo.",
     "nothing_granted": "Nessun permesso",
     "state": {
       "pending": "In attesa di approvazione",
@@ -4269,7 +4269,11 @@
       "node_not_approved": "Approva prima il nodo",
       "device_not_found": "Dispositivo non trovato",
       "device_not_approved": "Approva prima il dispositivo",
-      "invalid_port_name": "Nome della porta non valido"
-    }
+      "invalid_port_name": "Nome della porta non valido",
+      "wrong_confirmation_code": "Il numero non corrisponde a quello del dispositivo",
+      "too_many_attempts": "Troppi tentativi: il nodo è stato revocato, abbinalo di nuovo",
+      "not_pending": "Il nodo non è più in attesa di approvazione"
+    },
+    "code_label": "Numero sul dispositivo"
   }
 }

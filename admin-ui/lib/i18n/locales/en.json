@@ -4184,7 +4184,7 @@
     "personal": "Personal device of {{owner}}",
     "personal_hint": "Private to its owner ({{count}} devices). You can only revoke it.",
     "approve": "Approve",
-    "approve_hint": "Check that the device shows this number, then approve.",
+    "approve_hint": "Type the six-digit number shown on the device.",
     "nothing_granted": "Nothing granted",
     "state": {
       "pending": "Waiting for approval",
@@ -4269,7 +4269,11 @@
       "node_not_approved": "Approve the node first",
       "device_not_found": "Device not found",
       "device_not_approved": "Approve the device first",
-      "invalid_port_name": "Invalid port name"
-    }
+      "invalid_port_name": "Invalid port name",
+      "wrong_confirmation_code": "The number does not match the one on the device",
+      "too_many_attempts": "Too many attempts: the node was revoked, pair it again",
+      "not_pending": "The node is no longer waiting for approval"
+    },
+    "code_label": "Number on the device"
   }
 }

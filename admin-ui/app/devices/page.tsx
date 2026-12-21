@@ -94,6 +94,8 @@ export default function DevicesPage() {
       const out = await adminCall<T>(path, method, body);
       if (!("data" in out)) {
         setToast({ message: errorText(t, out), variant: "error" });
+        // A refusal can change the list too (a node revoked after five wrong numbers).
+        reload();
         return null;
       }
       if (okKey) setToast({ message: t(`${k}.toast.${okKey}`), variant: "success" });
@@ -288,6 +290,41 @@ function SettingsCard({ settings, busy, t, call }: { settings: Settings; busy: b
   );
 }
 
+/**
+ * Approval of a pending node: the admin types the number read on the device.
+ * The API never returns it, so approving proves someone looked at the device.
+ */
+function PendingApproval({ node, busy, t, call }: { node: DeviceNode; busy: boolean; t: ReturnType<typeof useT>; call: Call }) {
+  const [number, setNumber] = useState("");
+  return (
+    <form
+      className="mt-3 flex flex-wrap items-end gap-3 rounded-xl border border-border bg-background px-3.5 py-3"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        const out = await call(`/admin/devices/${node.id}/approve`, "POST", { confirmation_code: number }, "approved");
+        if (!out) setNumber("");
+      }}
+    >
+      <p className="min-w-0 basis-full text-sm text-muted-foreground">{t(`${k}.approve_hint`)}</p>
+      <label className="block text-sm font-medium">
+        {t(`${k}.code_label`)}
+        <input
+          className={cn(inputCls, "mt-1.5 block w-40 font-mono text-lg tracking-[0.2em]")}
+          value={number}
+          inputMode="numeric"
+          autoComplete="off"
+          maxLength={6}
+          onChange={(e) => setNumber(e.target.value.replace(/\D/g, ""))}
+        />
+      </label>
+      <button type="submit" className={solidBtn} disabled={busy || number.length !== 6}>
+        <Check className="h-4 w-4" aria-hidden />
+        {t(`${k}.approve`)}
+      </button>
+    </form>
+  );
+}
+
 /** One node with its approval step and its child devices. */
 function NodeCard({
   node,
@@ -317,21 +354,7 @@ function NodeCard({
       </div>
       {node.private && <p className="mt-1 text-sm text-muted-foreground">{t(`${k}.personal_hint`, { count: node.children_count })}</p>}
 
-      {!node.private && node.approval_state === "pending" && node.confirmation_code && (
-        <div className="mt-3 flex flex-wrap items-center gap-3 rounded-xl border border-border bg-background px-3.5 py-3">
-          <code className="font-mono text-2xl tracking-[0.2em]">{node.confirmation_code}</code>
-          <p className="min-w-0 flex-1 text-sm text-muted-foreground">{t(`${k}.approve_hint`)}</p>
-          <button
-            type="button"
-            className={solidBtn}
-            disabled={busy}
-            onClick={() => void call(`/admin/devices/${node.id}/approve`, "POST", { confirmation_code: node.confirmation_code }, "approved")}
-          >
-            <Check className="h-4 w-4" aria-hidden />
-            {t(`${k}.approve`)}
-          </button>
-        </div>
-      )}
+      {!node.private && node.approval_state === "pending" && <PendingApproval node={node} busy={busy} t={t} call={call} />}
 
       <ul className="mt-3 divide-y divide-border/60">
         {node.children?.map((child) => (

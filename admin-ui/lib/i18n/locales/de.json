@@ -4184,7 +4184,7 @@
     "personal": "Persönliches Gerät von {{owner}}",
     "personal_hint": "Privat ({{count}} Geräte). Sie können es nur widerrufen.",
     "approve": "Freigeben",
-    "approve_hint": "Prüfen Sie, ob das Gerät diese Nummer anzeigt, und geben Sie es dann frei.",
+    "approve_hint": "Geben Sie die sechsstellige Nummer ein, die das Gerät anzeigt.",
     "nothing_granted": "Nichts erlaubt",
     "state": {
       "pending": "Wartet auf Freigabe",
@@ -4269,7 +4269,11 @@
       "node_not_approved": "Geben Sie zuerst den Knoten frei",
       "device_not_found": "Gerät nicht gefunden",
       "device_not_approved": "Geben Sie zuerst das Gerät frei",
-      "invalid_port_name": "Ungültiger Portname"
-    }
+      "invalid_port_name": "Ungültiger Portname",
+      "wrong_confirmation_code": "Die Nummer stimmt nicht mit der auf dem Gerät überein",
+      "too_many_attempts": "Zu viele Versuche: Der Knoten wurde gesperrt, koppeln Sie ihn erneut",
+      "not_pending": "Der Knoten wartet nicht mehr auf Freigabe"
+    },
+    "code_label": "Nummer auf dem Gerät"
   }
 }
