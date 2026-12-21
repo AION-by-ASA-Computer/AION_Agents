@@ -77,6 +77,10 @@ class FakeNode:
         self.calls: List[Dict[str, Any]] = []
         # subscription id -> event name
         self.streams: Dict[str, str] = {}
+        # params of every ``events/stream`` received, in order
+        self.stream_requests: List[Dict[str, Any]] = []
+        # sent in ``notifications/events/active``
+        self.active_cursor: Optional[str] = None
         self.handlers: Dict[str, Callable[[dict], dict]] = {
             "camera.snapshot": self._snapshot
         }
@@ -200,6 +204,19 @@ class FakeNode:
             }
         )
 
+    def notify(self, kind: str, sub: str, **params) -> None:
+        """One ``notifications/events/<kind>`` of the stream ``sub``."""
+        self.send(
+            {
+                "jsonrpc": "2.0",
+                "method": f"notifications/events/{kind}",
+                "params": {
+                    **params,
+                    "_meta": {"io.modelcontextprotocol/subscriptionId": sub},
+                },
+            }
+        )
+
     def _serve(self, ws) -> None:
         while True:
             try:
@@ -239,6 +256,8 @@ class FakeNode:
             result = {"events": []}
         elif method == "events/stream":
             self.streams[req_id] = params["name"]
+            self.stream_requests.append(params)
+            self.notify("active", req_id, cursor=self.active_cursor, truncated=False)
             return
         elif method == "tools/call":
             self.calls.append(params)

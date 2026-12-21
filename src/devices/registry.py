@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.data.engine import get_async_session_maker
 from src.data.models import Device, DeviceBinding
+from src.devices import events_store
 from src.devices.errors import DeviceError
 from src.devices.protocol import vocabulary as v
 from src.devices.protocol.manifest import clean_text
@@ -263,6 +264,7 @@ async def approve_child(
             {"capabilities": sorted(set(capabilities)), "events": sorted(set(events))}
         )
         child.approval_state = APPROVED
+        events_store.keep_cursors(child, events)
         child.approved_by = approved_by
         child.approved_at = _now()
         child.consent_policy = consent_policy or child.consent_policy
@@ -277,6 +279,7 @@ async def disable_child(node: Device, child_id: str) -> Device:
         child = await _child_of(session, node, child_id)
         child.approval_state = DISABLED
         child.granted_json = "{}"
+        events_store.keep_cursors(child, ())
         await session.commit()
         return child
 

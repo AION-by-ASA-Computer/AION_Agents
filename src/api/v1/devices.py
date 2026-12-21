@@ -12,6 +12,7 @@ are camelCase because the contract is. See ``docs/devices/protocol.md``.
 
 from __future__ import annotations
 
+import time
 from datetime import timezone
 from typing import Any, Dict, Optional
 
@@ -40,9 +41,12 @@ MEDIA_LIMIT = (60, 60)
 
 
 async def _limit(bucket: str, limit: tuple) -> None:
-    allowed, *_ = await rate_limiter_check(bucket, limit[0], limit[1])
+    allowed, _, reset, _ = await rate_limiter_check(bucket, limit[0], limit[1])
     if not allowed:
-        raise http_error(DeviceError("rate_limited", 429, "Too many requests"))
+        wait = max(1, int(reset - time.time()))
+        raise http_error(
+            DeviceError("rate_limited", 429, "Too many requests", retry_after=wait)
+        )
 
 
 class PairBody(BaseModel):

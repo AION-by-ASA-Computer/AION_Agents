@@ -561,3 +561,68 @@ def test_unknown_capability_cannot_be_granted(env):
         json={"capabilities": ["mic.record"]},
     )
     assert res.status_code == 422
+
+
+def test_stream_position_survives_a_reconnect_without_events(env):
+    """ADL 6: the cursor of ``active`` / ``heartbeat`` is replayed from, and a
+    removed grant forgets it."""
+    node = _approved_node(env)
+    child = _approve_child(env, node, events=["vision.person_entered"])
+    node.active_cursor = "c-start"
+    node.session()
+    node.connect()
+    node.wait(lambda: node.stream_requests)
+    assert node.stream_requests[0]["cursor"] is None
+    sub = next(iter(node.streams))
+    node.notify("heartbeat", sub, cursor="c-later")
+    node.wait(lambda: _cursor(env, child) == "c-later")
+
+    node.active_cursor = None
+    node.connect()  # newest connection wins
+    node.wait(lambda: len(node.stream_requests) == 2)
+    assert node.stream_requests[1]["cursor"] == "c-later"
+
+    res = env.client.post(
+        f"{_base('alice')}/{node.node_id}/children/{child}/disable",
+        headers=env.h["alice"],
+    )
+    assert res.status_code == 200
+    node.notify("heartbeat", sub, cursor="c-late")
+    time.sleep(0.2)
+    assert _cursor(env, child) is None
+
+
+def _cursor(env, child_id, name="vision.person_entered"):
+    from src.devices import events_store
+
+    return env.client.portal.call(events_store.last_cursor, child_id, name)
+
+
+def test_rate_limit_and_disabled_answers_say_when_to_retry(env, monkeypatch):
+    """ADL 2: 429 and 503 carry ``Retry-After``, readable across origins."""
+    from src.api.v1 import devices as devices_api
+
+    node = _approved_node(env)
+    monkeypatch.setattr(devices_api, "SESSION_LIMIT", (0, 60))
+    res = node.challenge()
+    assert res.status_code == 429 and 1 <= int(res.headers["retry-after"]) <= 60
+    monkeypatch.setattr(devices_api, "SESSION_LIMIT", (100, 60))
+    monkeypatch.setenv("AION_DEVICES_FORCE_DISABLE", "1")
+    res = env.client.post(
+        "/v1/devices/session/challenge",
+        json={"nodeId": node.node_id},
+        headers={"Origin": "http://localhost:8003"},
+    )
+    assert res.status_code == 503 and res.headers["retry-after"] == "60"
+    assert "Retry-After" in res.headers["access-control-expose-headers"]
+
+
+def test_capture_allowed_by_policy_is_sent_as_granted(env):
+    """ADL 5: a Node treats a missing consent value as ``ask``."""
+    node = _approved_node(env)
+    child = _approve_child(env, node, consent_policy="station")
+    _bind(env, child)
+    node.session()
+    node.connect()
+    _snapshot(env, _turn(env, attended=False))
+    assert node.calls[0]["_meta"]["com.aion-asa/consent"] == "granted"

@@ -15,7 +15,8 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 
 from src.data.engine import get_async_session_maker
-from src.data.models import DeviceEvent
+from src.data.models import Device, DeviceEvent
+from src.devices.protocol import events as events_protocol
 from src.devices.protocol.events import IncomingEvent
 
 
@@ -42,19 +43,58 @@ async def record(tenant: str, device_id: str, event: IncomingEvent) -> bool:
     return True
 
 
+def _cursors(device: Device) -> Dict[str, str]:
+    try:
+        data = json.loads(device.cursors_json or "{}")
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
 async def last_cursor(device_id: str, name: str) -> Optional[str]:
-    """Where a new subscription resumes from."""
+    """Where a new subscription resumes from (``None``: from now, no replay)."""
     async with get_async_session_maker()() as session:
-        return await session.scalar(
-            select(DeviceEvent.cursor)
-            .where(
-                DeviceEvent.device_id == device_id,
-                DeviceEvent.name == name,
-                DeviceEvent.cursor.is_not(None),
-            )
-            .order_by(DeviceEvent.id.desc())
-            .limit(1)
-        )
+        device = await session.get(Device, device_id)
+    return _cursors(device).get(name) if device else None
+
+
+async def save_cursor(device_id: str, name: str, cursor: Optional[str]) -> None:
+    """Remember a stream position, also when no event came with it: otherwise
+    the next subscription starts from now and buffered events are lost.
+    """
+    if not cursor or len(cursor) > events_protocol.MAX_CURSOR_CHARS:
+        return
+    async with get_async_session_maker()() as session:
+        device = await session.get(Device, device_id)
+        # A late heartbeat must not bring back the position of a removed grant.
+        if device is None or device.approval_state != "approved":
+            return
+        granted = json.loads(device.granted_json or "{}")
+        if name not in (granted.get("events") or []):
+            return
+        cursors = _cursors(device)
+        if cursors.get(name) == cursor:
+            return
+        device.cursors_json = json.dumps({**cursors, name: cursor})
+        await session.commit()
+
+
+def keep_cursors(device: Device, names: Sequence[str]) -> None:
+    """Forget the positions of events no longer collected (caller commits).
+
+    Replaying from an old position would collect what happened while
+    collection was not granted.
+    """
+    cursors = _cursors(device)
+    device.cursors_json = json.dumps({n: c for n, c in cursors.items() if n in names})
+
+
+async def drop_cursors(device_id: str, keep: Sequence[str]) -> None:
+    async with get_async_session_maker()() as session:
+        device = await session.get(Device, device_id)
+        if device is not None:
+            keep_cursors(device, keep)
+            await session.commit()
 
 
 async def list_events(

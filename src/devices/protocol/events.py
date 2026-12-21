@@ -17,6 +17,7 @@ METHOD_LIST = "events/list"
 METHOD_STREAM = "events/stream"
 NOTIFY_ACTIVE = "notifications/events/active"
 NOTIFY_EVENT = "notifications/events/event"
+NOTIFY_HEARTBEAT = "notifications/events/heartbeat"
 NOTIFY_TERMINATED = "notifications/events/terminated"
 SUBSCRIPTION_META = "io.modelcontextprotocol/subscriptionId"
 
@@ -24,6 +25,7 @@ SUBSCRIPTION_META = "io.modelcontextprotocol/subscriptionId"
 MAX_AGE_MS = 24 * 3600 * 1000
 # Payload stored per event; events are small facts, media travel separately.
 MAX_DATA_BYTES = 8 * 1024
+MAX_CURSOR_CHARS = 256
 
 
 @dataclass(frozen=True)
@@ -73,7 +75,7 @@ def parse_event(params: Mapping[str, Any]) -> Optional[IncomingEvent]:
     if len(json.dumps(data)) > MAX_DATA_BYTES:
         return None
     cursor = params.get("cursor")
-    if not isinstance(cursor, str) or len(cursor) > 256:
+    if not isinstance(cursor, str) or len(cursor) > MAX_CURSOR_CHARS:
         cursor = None
     return IncomingEvent(
         subscription_id=str(sub),

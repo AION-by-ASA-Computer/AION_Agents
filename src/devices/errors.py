@@ -10,8 +10,16 @@ from __future__ import annotations
 class DeviceError(Exception):
     """A refused or failed device operation."""
 
-    def __init__(self, code: str, status: int = 400, message: str = "") -> None:
+    def __init__(
+        self,
+        code: str,
+        status: int = 400,
+        message: str = "",
+        retry_after: int | None = None,
+    ) -> None:
         super().__init__(message or code)
+        # Seconds for ``Retry-After`` on 429 / 503 answers.
+        self.retry_after = retry_after
         self.code = code
         self.status = status
         self.message = message or code
