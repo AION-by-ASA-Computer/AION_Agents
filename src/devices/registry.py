@@ -8,11 +8,12 @@ the API layer (``gateway.resync`` / ``gateway.disconnect``).
 
 from __future__ import annotations
 
+import hmac
 import json
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.data.engine import get_async_session_maker
@@ -26,6 +27,8 @@ PENDING = "pending"
 APPROVED = "approved"
 DISABLED = "disabled"
 REVOKED = "revoked"
+# Wrong numbers accepted before a pending node is revoked (ADL 2.1).
+MAX_APPROVAL_ATTEMPTS = 5
 
 
 def _now() -> datetime:
@@ -210,6 +213,30 @@ async def _child_of(session: AsyncSession, node: Device, child_id: str) -> Devic
     return child
 
 
+async def _claim_attempt(node_id: str) -> Optional[str]:
+    """Use one approval attempt; the stored code, or ``None`` if none is left.
+
+    A single conditional UPDATE, committed before comparing, so parallel
+    requests can never try more than ``MAX_APPROVAL_ATTEMPTS`` numbers.
+    """
+    async with get_async_session_maker()() as session:
+        claimed = await session.execute(
+            update(Device)
+            .where(
+                Device.id == node_id,
+                Device.approval_state == PENDING,
+                Device.confirmation_attempts < MAX_APPROVAL_ATTEMPTS,
+            )
+            .values(confirmation_attempts=Device.confirmation_attempts + 1)
+        )
+        if not claimed.rowcount:
+            return None
+        row = await session.get(Device, node_id)
+        code = row.confirmation_code or ""
+        await session.commit()
+    return code
+
+
 async def approve_node(
     node: Device,
     *,
@@ -218,21 +245,42 @@ async def approve_node(
     name: Optional[str] = None,
     location: Optional[str] = None,
 ) -> Device:
-    """Activate a pending node once the approver typed the number it shows."""
+    """Activate a pending node once the approver typed the number it shows.
+
+    ``too_many_attempts`` tells the caller to revoke the node.
+    """
+    spent = DeviceError("too_many_attempts", 410, "Pair the device again")
+    stored = await _claim_attempt(node.id)
     async with get_async_session_maker()() as session:
         row = await session.get(Device, node.id)
         if row.approval_state != PENDING:
             raise DeviceError("not_pending", 409)
-        if (row.confirmation_code or "") != str(confirmation_code or "").strip():
+        if stored is None:
+            raise spent
+        typed = str(confirmation_code or "").strip()
+        if not stored or not hmac.compare_digest(stored.encode(), typed.encode()):
+            if row.confirmation_attempts >= MAX_APPROVAL_ATTEMPTS:
+                raise spent
             raise DeviceError("wrong_confirmation_code", 400)
-        row.approval_state = APPROVED
-        row.confirmation_code = None
-        row.approved_by = approved_by
-        row.approved_at = _now()
+        values: Dict[str, Any] = {
+            "approval_state": APPROVED,
+            "confirmation_code": None,
+            "approved_by": approved_by,
+            "approved_at": _now(),
+            "location": clean_text(location) or row.location,
+        }
         if clean_text(name):
-            row.name = clean_text(name)
-        row.location = clean_text(location) or row.location
+            values["name"] = clean_text(name)
+        # Conditional: a revocation racing with this approval must win.
+        done = await session.execute(
+            update(Device)
+            .where(Device.id == node.id, Device.approval_state == PENDING)
+            .values(**values)
+        )
+        if not done.rowcount:
+            raise DeviceError("not_pending", 409)
         await session.commit()
+        await session.refresh(row)
         return row
 
 
@@ -394,6 +442,4 @@ def node_view(
                 "children": [child_view(c) for c in children],
             }
         )
-        if node.approval_state == PENDING:
-            view["confirmation_code"] = node.confirmation_code
     return view

@@ -626,3 +626,79 @@ def test_capture_allowed_by_policy_is_sent_as_granted(env):
     node.connect()
     _snapshot(env, _turn(env, attended=False))
     assert node.calls[0]["_meta"]["com.aion-asa/consent"] == "granted"
+
+
+def _pending_node(env, who="alice") -> FakeNode:
+    node = FakeNode(env.client)
+    assert node.pair(_code(env, who)).status_code == 200
+    return node
+
+
+def _wrong(node) -> str:
+    return f"{(int(node.confirmation) + 1) % 1_000_000:06d}"
+
+
+def _try(env, node, number, who="alice"):
+    return env.client.post(
+        f"{_base(who)}/{node.node_id}/approve",
+        headers=env.h[who],
+        json={"confirmation_code": number},
+    )
+
+
+@pytest.mark.parametrize("who", ["alice", "boss"])
+def test_confirmation_number_is_never_returned_to_the_approver(env, who):
+    """ADL 2.1: only the pair response carries it, so it has to be read on the
+    device."""
+    node = _pending_node(env, who)
+    seen = [
+        env.client.get(_base(who), headers=env.h[who]),
+        env.client.get(f"{_base(who)}/{node.node_id}", headers=env.h[who]),
+        _try(env, node, _wrong(node), who),
+        _try(env, node, node.confirmation, who),
+        _try(env, node, node.confirmation, who),  # not_pending
+    ]
+    assert [r.status_code for r in seen] == [200, 200, 400, 200, 409]
+    for res in seen:
+        assert node.confirmation not in res.text
+        assert 'confirmation_code":' not in res.text
+    assert node.confirmation not in " ".join(p for _, p in _audit(env))
+
+
+def test_five_wrong_numbers_revoke_the_pending_node(env):
+    """The fifth wrong attempt revokes; the right number is then refused."""
+    node = _pending_node(env)
+    codes = [_try(env, node, _wrong(node)).json()["detail"]["code"] for _ in range(5)]
+    assert codes == ["wrong_confirmation_code"] * 4 + ["too_many_attempts"]
+    late = _try(env, node, node.confirmation)
+    assert late.status_code == 404 and node.confirmation not in late.text
+    assert node.challenge().status_code == 410
+    assert "device.revoke" in [op for op, _ in _audit(env)]
+
+
+def test_parallel_wrong_numbers_cannot_exceed_five(env):
+    """The attempt counter is claimed atomically before comparing."""
+    from src.devices import registry, settings
+
+    node = _pending_node(env)
+
+    async def run():
+        row = await registry.get_device(node.node_id, settings.tenant_id())
+
+        async def one():
+            try:
+                await registry.approve_node(
+                    row, confirmation_code=_wrong(node), approved_by="x"
+                )
+            except Exception as exc:  # noqa: BLE001 - the code is what counts
+                return getattr(exc, "code", type(exc).__name__)
+
+        codes = await asyncio.gather(*(one() for _ in range(20)))
+        return codes, (
+            await registry.get_device(node.node_id, settings.tenant_id())
+        ).confirmation_attempts
+
+    codes, attempts = env.call(run)
+    assert attempts == 5
+    assert codes.count("wrong_confirmation_code") <= 4
+    assert set(codes) <= {"wrong_confirmation_code", "too_many_attempts"}
