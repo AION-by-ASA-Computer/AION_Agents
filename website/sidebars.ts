@@ -158,6 +158,11 @@ const sidebars: SidebarsConfig = {
     },
     {
       type: 'category',
+      label: 'Devices',
+      items: ['devices/overview', 'devices/protocol'],
+    },
+    {
+      type: 'category',
       label: 'Messaging channels',
       collapsed: true,
       items: ['integrations/whatsapp', 'telegram/RUNBOOK'],

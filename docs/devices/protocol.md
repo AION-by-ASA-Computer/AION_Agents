@@ -1,0 +1,83 @@
+---
+title: Device protocol
+sidebar_position: 2
+description: The wire contract (ADL 1.0 draft) between a node and the AION backend.
+---
+
+# Device protocol
+
+This reference is for developers who write a node. The protocol is called ADL (AION Device Link). A node is an [MCP](../integrations/mcp.md) **server** and AION is the **client**, over a WebSocket that the node opens. It uses stateless MCP `2026-07-28` JSON-RPC with the MCP Events extension in push mode.
+
+## HTTP endpoints
+
+JSON bodies are camelCase. Errors are `{"detail":{"code","message"}}`. Only node credentials work here; user tokens and API keys do not.
+
+| Endpoint | Request | Response |
+|---|---|---|
+| `POST /v1/devices/pair` | `code`, `publicKey` (P-256 JWK), `nodeName`, `manifest` | `nodeId`, `status`, `confirmationCode`, `apiBase` |
+| `POST /v1/devices/session/challenge` | `nodeId` | `nonce`, `expiresInSec` (60) |
+| `POST /v1/devices/session` | `nodeId`, `nonce`, `signature` | `ticket`, `expiresInSec` (600) |
+| `POST /v1/devices/media` | raw body; headers below | `mediaId`, `expiresAt` |
+
+The pairing link is `https://host/devices/pair#code=…`. A node stays pending until a person approves it, comparing the `confirmationCode`.
+
+**Signature:** ECDSA P-256 / SHA-256 over the UTF-8 bytes `adl.v1\n<nodeId>\n<host>\n<nonce>`, sent as raw `r||s` in base64url without padding. `host` is the lowercase authority of the API base, with the port only if it is not the default.
+
+**Media:** `Authorization: Bearer <ticket>`, `Content-Type`, `X-ADL-SHA256` (hex), `X-ADL-Target` (child id). Allowed: JPEG, PNG, WebP (5 MB), WAV, Ogg, WebM, MP4 (25 MB).
+
+| Code | Status | Meaning |
+|---|---|---|
+| `invalid_pairing_code` | 400 | Unknown, expired or used code |
+| `invalid_public_key`, `invalid_manifest` | 422 | Rejected pairing data |
+| `unknown_node` / `pending_approval` / `revoked` | 404 / 409 / 410 | Node state |
+| `invalid_nonce`, `invalid_signature`, `invalid_ticket` | 401 | Authentication |
+| `unknown_target` / `target_not_approved` | 404 / 403 | `X-ADL-Target` |
+| `media_too_large` / `media_type_not_allowed` / `hash_mismatch` | 413 / 415 / 400 | Upload checks |
+| `rate_limited` | 429 | Slow down |
+| `devices_disabled` | 503 | Feature off; retry with backoff |
+
+## WebSocket
+
+`GET /v1/devices/connect` with `Sec-WebSocket-Protocol: adl.v1, adl.ticket.<ticket>`; the server selects `adl.v1`. Text frames carry one JSON-RPC message of at most 256 KiB, binary frames at most 64 KiB.
+
+| Close code | Meaning |
+|---|---|
+| `1009` | Frame too large |
+| `4401` | Bad or expired ticket |
+| `4403` | Revoked |
+| `4409` | Replaced by a newer connection: do not reconnect automatically |
+| `4429` | Too many messages or connections |
+| `4503` | Feature off |
+
+After connecting, the server sends `server/discover`, `tools/list`, `events/list` and one `events/stream` per subscribed event. `events/stream` is long-lived: no response is sent until it ends. When devices or tools change, the node sends `notifications/com.aion-asa/device_changed`.
+
+## Manifest
+
+`server/discover` returns `capabilities.extensions["com.aion-asa/device"]`:
+
+```json
+{
+  "adlVersion": "1.0",
+  "revision": 1,
+  "class": "node",
+  "platform": "linux",
+  "software": { "name": "example-node", "version": "0.1.0" },
+  "limits": { "maxConcurrentCalls": 4 },
+  "children": [
+    {
+      "id": "cam-1", "class": "camera", "label": "Front door",
+      "bus": "usb", "stableId": "serial", "state": "online", "indicator": "none",
+      "capabilities": { "camera.snapshot": {} },
+      "events": ["vision.person_entered"]
+    }
+  ]
+}
+```
+
+## Tools and events
+
+Every tool call and subscription names a child with `target`. `_meta["com.aion-asa/consent"]` is `granted` or `ask`; with `ask` the node must ask the person on the device. `actuator.set` is reserved and never called. Refusals are JSON-RPC errors with `data.adlCode` (`permission_denied`, `user_declined`, `capability_busy`, `not_in_foreground`, `privacy_mode`, `low_battery`, …).
+
+Events arrive as `notifications/events/event` with `eventId`, `name`, `timestamp`, `cursor`, `data.target` and the subscription id in `_meta`. They must be transitions, not repeated states. Duplicates (same node, target, name and `eventId`) are ignored, and undelivered events are replayed after `cursor`.
+
+Binary audio frames are not consumed yet.

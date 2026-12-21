@@ -647,6 +647,20 @@ with a custom logo, "Powered by AION" (link to aion-asa.com) is always shown
 under every logo and in the email footer. Never make it optional. See
 `docs/configuration/branding.md`.
 
+### Devices (physical senses)
+
+Nodes (programs next to cameras, microphones, sensors) open one outbound
+WebSocket to the backend, which is their MCP client (`src/devices/`, node API
+`src/api/v1/devices.py`, user `src/api/v1/me_devices.py`, admin
+`src/api/admin_devices.py`). Node → child devices; agents reach a child only
+through a named port (`device_bindings`) and the 8 native tools `device_*`
+(group `devices`); every call checks port, approval, access, capability and
+consent (`src/devices/actions.py`). Chat feature and admin area `devices`,
+resource type `device`; off until enabled, kill switch
+`AION_DEVICES_FORCE_DISABLE`. Live connections are in process (one worker).
+Never put device labels or payloads in the system prompt or the audit chain.
+See `docs/devices/`.
+
 ### Documentation
 - Single source of truth: `docs/` directory
 - Rendered site: `website/` (Docusaurus)
