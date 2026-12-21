@@ -38,7 +38,8 @@
     "no_access_title": "No tienes acceso a esta sección",
     "no_access_body": "Pide a un administrador el permiso para esta sección del panel.",
     "read_only": "Solo lectura: puedes consultar esta sección pero no modificarla.",
-    "audit": "Registro de actividad"
+    "audit": "Registro de actividad",
+    "devices": "Dispositivos"
   },
   "admin_dashboard": {
     "title": "Resumen",
@@ -311,7 +312,8 @@
       "delete": "Eliminar agente",
       "discard_draft": "Descartar borrador",
       "tab_llm": "Modelos LLM",
-      "tab_documents": "Documentos"
+      "tab_documents": "Documentos",
+      "tab_ports": "Puertos"
     },
     "ai": {
       "toggle": "Refinar con IA",
@@ -3605,6 +3607,10 @@
       "chat_feature": {
         "tab": "Autorizaciones",
         "title": "Chat"
+      },
+      "device": {
+        "tab": "Dispositivos",
+        "title": "Dispositivos de empresa"
       }
     },
     "access": {
@@ -3773,6 +3779,11 @@
       "api_keys": {
         "name": "Claves API",
         "chat": "Crear claves API personales desde los ajustes del chat."
+      },
+      "devices": {
+        "name": "Dispositivos",
+        "admin": "Página Dispositivos: empareja, aprueba y revoca dispositivos y los conecta a los agentes.",
+        "chat": "Empareja sus dispositivos y permite que los agentes los usen."
       }
     },
     "default_badge": "Predeterminado",
@@ -4158,6 +4169,107 @@
     "op_families": {
       "data_bridge": "Puente de datos",
       "admin": "Panel de administración"
+    }
+  },
+  "admin_devices": {
+    "title": "Dispositivos",
+    "subtitle": "Cámaras, micrófonos, altavoces y sensores que los agentes pueden usar. Cada uno se conecta mediante un nodo, un programa que se ejecuta a su lado.",
+    "pair": "Emparejar un nodo de empresa",
+    "loading": "Cargando",
+    "cancel": "Cancelar",
+    "close": "Cerrar",
+    "online": "En línea",
+    "offline": "Sin conexión",
+    "last_seen": "visto el {{when}}",
+    "personal": "Dispositivo personal de {{owner}}",
+    "personal_hint": "Privado de su propietario ({{count}} dispositivos). Solo puede revocarlo.",
+    "approve": "Aprobar",
+    "approve_hint": "Compruebe que el dispositivo muestra este número y apruébelo.",
+    "nothing_granted": "Sin permisos",
+    "state": {
+      "pending": "Pendiente de aprobación",
+      "approved": "Aprobado",
+      "disabled": "Desactivado",
+      "revoked": "Revocado"
+    },
+    "settings": {
+      "title": "Ajustes",
+      "hint": "Los dispositivos permanecen apagados hasta que los active.",
+      "enabled": "Activados",
+      "force_disabled": "Apagados por el servidor (AION_DEVICES_FORCE_DISABLE).",
+      "public_api_url": "URL pública de la API",
+      "public_api_url_hint": "Dirección a la que se conectan los nodos. Fuera de localhost se requiere HTTPS.",
+      "vision": "Modelo de visión",
+      "vision_default": "El modelo del agente",
+      "vision_hint": "Modelo que responde preguntas sobre imágenes. Debe admitir imágenes.",
+      "media_retention_hours": "Conservar capturas (horas)",
+      "events_retention_days": "Conservar eventos (días)",
+      "max_devices_per_user": "Nodos personales por usuario",
+      "save": "Guardar"
+    },
+    "empty": {
+      "title": "Aún no hay dispositivos",
+      "body": "Active la función y empareje un nodo con un enlace de un solo uso."
+    },
+    "child": {
+      "approve": "Aprobar",
+      "edit": "Editar",
+      "disable": "Desactivar",
+      "title": "Permisos de {{name}}",
+      "name": "Nombre",
+      "location": "Ubicación",
+      "capabilities": "Lo que pueden hacer los agentes",
+      "events": "Eventos a recoger",
+      "save": "Guardar"
+    },
+    "consent": {
+      "label": "Consentimiento antes de capturar",
+      "station": "Sin preguntar (puesto señalizado)",
+      "session": "Preguntar una vez por chat",
+      "ask": "Preguntar cada vez",
+      "never": "No capturar nunca"
+    },
+    "code": {
+      "title": "Enlace de emparejamiento",
+      "body": "Abra este enlace en el dispositivo o páselo al programa del nodo. Sirve una sola vez y solo se muestra ahora.",
+      "expires": "Válido hasta el {{when}}",
+      "copy": "Copiar enlace",
+      "copied": "Copiado",
+      "done": "Listo"
+    },
+    "revoke": {
+      "title": "¿Revocar este nodo?",
+      "body": "Se desconecta de inmediato y sus dispositivos se quitan de todos los agentes. Para volver a usarlo habrá que emparejarlo de nuevo.",
+      "cta": "Revocar"
+    },
+    "ports": {
+      "hint": "Un agente solo alcanza los dispositivos conectados aquí, con el nombre que les dé. Los usuarios necesitan además una regla que permita el dispositivo.",
+      "empty": "Ningún dispositivo conectado a este agente.",
+      "name": "Nombre del puerto",
+      "device": "Dispositivo",
+      "choose": "Elija un dispositivo",
+      "device_policy": "El del dispositivo",
+      "connect": "Conectar",
+      "remove": "Desconectar {{port}}",
+      "save_first": "Guarde primero el agente."
+    },
+    "toast": {
+      "saved": "Ajustes guardados",
+      "approved": "Nodo aprobado",
+      "child_approved": "Permisos guardados",
+      "child_disabled": "Dispositivo desactivado",
+      "revoked": "Nodo revocado"
+    },
+    "errors": {
+      "load_failed": "No se pudieron cargar los dispositivos",
+      "devices_disabled": "Los dispositivos no están activados",
+      "public_url_not_configured": "Defina primero la URL pública de la API",
+      "invalid_public_url": "La URL pública de la API debe usar https",
+      "unknown_llm_provider": "Modelo desconocido",
+      "node_not_approved": "Apruebe primero el nodo",
+      "device_not_found": "Dispositivo no encontrado",
+      "device_not_approved": "Apruebe primero el dispositivo",
+      "invalid_port_name": "Nombre de puerto no válido"
     }
   }
 }

@@ -32,10 +32,11 @@ import { PickerList, type PickerItem } from "@/components/profiles/PickerList";
 import { NATIVE_TOOL_BUNDLES, profileSlug, useProfiles } from "@/components/profiles/useProfiles";
 import { ProfileLlmSection } from "@/components/profiles/ProfileLlmSection";
 import { ProfileDocumentsSection } from "@/components/profiles/ProfileDocumentsSection";
+import { AgentPortsSection } from "@/components/devices/AgentPortsSection";
 import { useAdminAccess, useCanWrite } from "@/lib/auth/admin-access";
 import { canUseResource } from "@/lib/auth/permissions";
 
-type Tab = "instructions" | "skills" | "tools" | "subagents" | "llm" | "documents";
+type Tab = "instructions" | "skills" | "tools" | "subagents" | "llm" | "documents" | "ports";
 
 /** All / attached segmented control shared by the skills and tools pickers. */
 function AttachedFilter({
@@ -309,6 +310,8 @@ export default function ProfilesPage() {
     { id: "llm", label: t(`${k}.editor.tab_llm`) },
     // Knowledge documents every chat of the agent can read (src/agent_documents.py).
     { id: "documents", label: t(`${k}.editor.tab_documents`), count: docCount ?? undefined },
+    // Physical devices this agent can reach (docs/devices/).
+    { id: "ports", label: t(`${k}.editor.tab_ports`) },
   ];
 
   const showEmpty = p.listLoaded && p.profiles.length === 0 && !selected;
@@ -760,6 +763,16 @@ export default function ProfilesPage() {
                         persisted={isPersisted}
                         readOnly={!canWrite}
                         onCount={setDocCount}
+                      />
+                    )}
+
+                    {/* "Ports": named connections to company devices. */}
+                    {tab === "ports" && (
+                      <AgentPortsSection
+                        key={profileSlug(selected)}
+                        slug={profileSlug(selected)}
+                        persisted={isPersisted}
+                        readOnly={!canWrite}
                       />
                     )}
                   </div>

@@ -38,7 +38,8 @@
     "no_access_title": "You do not have access to this section",
     "no_access_body": "Ask an administrator to grant you the permission for this section of the panel.",
     "read_only": "Read only: you can view this section but not change it.",
-    "audit": "Activity log"
+    "audit": "Activity log",
+    "devices": "Devices"
   },
   "admin_dashboard": {
     "title": "Overview",
@@ -311,7 +312,8 @@
       "delete": "Delete agent",
       "discard_draft": "Discard draft",
       "tab_llm": "LLM models",
-      "tab_documents": "Documents"
+      "tab_documents": "Documents",
+      "tab_ports": "Ports"
     },
     "ai": {
       "toggle": "Refine with AI",
@@ -3605,6 +3607,10 @@
       "chat_feature": {
         "tab": "Authorizations",
         "title": "Chat"
+      },
+      "device": {
+        "tab": "Devices",
+        "title": "Company devices"
       }
     },
     "access": {
@@ -3773,6 +3779,11 @@
       "api_keys": {
         "name": "API keys",
         "chat": "Create personal API keys from the chat settings."
+      },
+      "devices": {
+        "name": "Devices",
+        "admin": "Devices page: pairs, approves and revokes devices and connects them to agents.",
+        "chat": "Pairs their own devices and lets agents use them."
       }
     },
     "default_badge": "Default",
@@ -4158,6 +4169,107 @@
     "op_families": {
       "data_bridge": "Data bridge",
       "admin": "Admin panel"
+    }
+  },
+  "admin_devices": {
+    "title": "Devices",
+    "subtitle": "Cameras, microphones, speakers and sensors that agents can use. Each one connects through a node, a program running next to it.",
+    "pair": "Pair a company node",
+    "loading": "Loading",
+    "cancel": "Cancel",
+    "close": "Close",
+    "online": "Online",
+    "offline": "Offline",
+    "last_seen": "last seen {{when}}",
+    "personal": "Personal device of {{owner}}",
+    "personal_hint": "Private to its owner ({{count}} devices). You can only revoke it.",
+    "approve": "Approve",
+    "approve_hint": "Check that the device shows this number, then approve.",
+    "nothing_granted": "Nothing granted",
+    "state": {
+      "pending": "Waiting for approval",
+      "approved": "Approved",
+      "disabled": "Disabled",
+      "revoked": "Revoked"
+    },
+    "settings": {
+      "title": "Settings",
+      "hint": "Devices stay off until you enable them.",
+      "enabled": "Enabled",
+      "force_disabled": "Turned off by the server (AION_DEVICES_FORCE_DISABLE).",
+      "public_api_url": "Public API URL",
+      "public_api_url_hint": "The address nodes connect to. HTTPS is required outside localhost.",
+      "vision": "Vision model",
+      "vision_default": "The agent's own model",
+      "vision_hint": "Model that answers questions about pictures. It must accept images.",
+      "media_retention_hours": "Keep captures (hours)",
+      "events_retention_days": "Keep events (days)",
+      "max_devices_per_user": "Personal nodes per user",
+      "save": "Save"
+    },
+    "empty": {
+      "title": "No devices yet",
+      "body": "Enable the feature, then pair a node with a one-time link."
+    },
+    "child": {
+      "approve": "Approve",
+      "edit": "Edit",
+      "disable": "Disable",
+      "title": "Permissions of {{name}}",
+      "name": "Name",
+      "location": "Location",
+      "capabilities": "What agents may do",
+      "events": "Events to collect",
+      "save": "Save"
+    },
+    "consent": {
+      "label": "Consent before capturing",
+      "station": "No question (announced station)",
+      "session": "Ask once per chat",
+      "ask": "Ask every time",
+      "never": "Never capture"
+    },
+    "code": {
+      "title": "Pairing link",
+      "body": "Open this link on the device, or give it to the node program. It works once and is shown only now.",
+      "expires": "Valid until {{when}}",
+      "copy": "Copy link",
+      "copied": "Copied",
+      "done": "Done"
+    },
+    "revoke": {
+      "title": "Revoke this node?",
+      "body": "It disconnects at once and its devices are removed from every agent. To use it again you must pair it again.",
+      "cta": "Revoke"
+    },
+    "ports": {
+      "hint": "An agent reaches only the devices connected here, by the name you give. Users also need a rule allowing the device.",
+      "empty": "No device connected to this agent.",
+      "name": "Port name",
+      "device": "Device",
+      "choose": "Choose a device",
+      "device_policy": "The device's own",
+      "connect": "Connect",
+      "remove": "Disconnect {{port}}",
+      "save_first": "Save the agent first."
+    },
+    "toast": {
+      "saved": "Settings saved",
+      "approved": "Node approved",
+      "child_approved": "Permissions saved",
+      "child_disabled": "Device disabled",
+      "revoked": "Node revoked"
+    },
+    "errors": {
+      "load_failed": "Could not load devices",
+      "devices_disabled": "Devices are not enabled",
+      "public_url_not_configured": "Set the public API URL first",
+      "invalid_public_url": "The public API URL must use https",
+      "unknown_llm_provider": "Unknown model",
+      "node_not_approved": "Approve the node first",
+      "device_not_found": "Device not found",
+      "device_not_approved": "Approve the device first",
+      "invalid_port_name": "Invalid port name"
     }
   }
 }

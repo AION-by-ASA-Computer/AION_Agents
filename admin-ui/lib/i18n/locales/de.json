@@ -38,7 +38,8 @@
     "no_access_title": "Kein Zugriff auf diesen Bereich",
     "no_access_body": "Bitten Sie einen Administrator um die Berechtigung für diesen Bereich des Panels.",
     "read_only": "Nur Lesen: Sie können diesen Bereich ansehen, aber nicht ändern.",
-    "audit": "Aktivitätsprotokoll"
+    "audit": "Aktivitätsprotokoll",
+    "devices": "Geräte"
   },
   "admin_dashboard": {
     "title": "Übersicht",
@@ -311,7 +312,8 @@
       "delete": "Agent löschen",
       "discard_draft": "Entwurf verwerfen",
       "tab_llm": "LLM-Modelle",
-      "tab_documents": "Dokumente"
+      "tab_documents": "Dokumente",
+      "tab_ports": "Ports"
     },
     "ai": {
       "toggle": "Mit KI verfeinern",
@@ -3605,6 +3607,10 @@
       "chat_feature": {
         "tab": "Autorisierungen",
         "title": "Chat"
+      },
+      "device": {
+        "tab": "Geräte",
+        "title": "Firmengeräte"
       }
     },
     "access": {
@@ -3773,6 +3779,11 @@
       "api_keys": {
         "name": "API-Schlüssel",
         "chat": "Persönliche API-Schlüssel in den Chat-Einstellungen erstellen."
+      },
+      "devices": {
+        "name": "Geräte",
+        "admin": "Seite Geräte: koppelt, gibt frei, widerruft Geräte und verbindet sie mit Agenten.",
+        "chat": "Koppelt eigene Geräte und lässt Agenten sie nutzen."
       }
     },
     "default_badge": "Standard",
@@ -4158,6 +4169,107 @@
     "op_families": {
       "data_bridge": "Datenbrücke",
       "admin": "Admin-Bereich"
+    }
+  },
+  "admin_devices": {
+    "title": "Geräte",
+    "subtitle": "Kameras, Mikrofone, Lautsprecher und Sensoren, die Agenten nutzen können. Jedes verbindet sich über einen Knoten, ein Programm direkt daneben.",
+    "pair": "Firmenknoten koppeln",
+    "loading": "Wird geladen",
+    "cancel": "Abbrechen",
+    "close": "Schließen",
+    "online": "Online",
+    "offline": "Offline",
+    "last_seen": "zuletzt gesehen {{when}}",
+    "personal": "Persönliches Gerät von {{owner}}",
+    "personal_hint": "Privat ({{count}} Geräte). Sie können es nur widerrufen.",
+    "approve": "Freigeben",
+    "approve_hint": "Prüfen Sie, ob das Gerät diese Nummer anzeigt, und geben Sie es dann frei.",
+    "nothing_granted": "Nichts erlaubt",
+    "state": {
+      "pending": "Wartet auf Freigabe",
+      "approved": "Freigegeben",
+      "disabled": "Deaktiviert",
+      "revoked": "Widerrufen"
+    },
+    "settings": {
+      "title": "Einstellungen",
+      "hint": "Geräte bleiben aus, bis Sie sie aktivieren.",
+      "enabled": "Aktiviert",
+      "force_disabled": "Vom Server abgeschaltet (AION_DEVICES_FORCE_DISABLE).",
+      "public_api_url": "Öffentliche API-URL",
+      "public_api_url_hint": "Adresse, zu der sich Knoten verbinden. Außerhalb von localhost ist HTTPS nötig.",
+      "vision": "Bildmodell",
+      "vision_default": "Das Modell des Agenten",
+      "vision_hint": "Modell, das Fragen zu Bildern beantwortet. Es muss Bilder verarbeiten.",
+      "media_retention_hours": "Aufnahmen behalten (Stunden)",
+      "events_retention_days": "Ereignisse behalten (Tage)",
+      "max_devices_per_user": "Persönliche Knoten pro Benutzer",
+      "save": "Speichern"
+    },
+    "empty": {
+      "title": "Noch keine Geräte",
+      "body": "Aktivieren Sie die Funktion und koppeln Sie einen Knoten mit einem Einmal-Link."
+    },
+    "child": {
+      "approve": "Freigeben",
+      "edit": "Bearbeiten",
+      "disable": "Deaktivieren",
+      "title": "Berechtigungen von {{name}}",
+      "name": "Name",
+      "location": "Standort",
+      "capabilities": "Was Agenten tun dürfen",
+      "events": "Zu erfassende Ereignisse",
+      "save": "Speichern"
+    },
+    "consent": {
+      "label": "Zustimmung vor Aufnahmen",
+      "station": "Keine Rückfrage (gekennzeichnete Station)",
+      "session": "Einmal pro Chat fragen",
+      "ask": "Jedes Mal fragen",
+      "never": "Nie aufnehmen"
+    },
+    "code": {
+      "title": "Kopplungslink",
+      "body": "Öffnen Sie den Link auf dem Gerät oder übergeben Sie ihn dem Knotenprogramm. Er gilt einmal und wird nur jetzt angezeigt.",
+      "expires": "Gültig bis {{when}}",
+      "copy": "Link kopieren",
+      "copied": "Kopiert",
+      "done": "Fertig"
+    },
+    "revoke": {
+      "title": "Diesen Knoten widerrufen?",
+      "body": "Er wird sofort getrennt und seine Geräte werden aus allen Agenten entfernt. Zur erneuten Nutzung muss er neu gekoppelt werden.",
+      "cta": "Widerrufen"
+    },
+    "ports": {
+      "hint": "Ein Agent erreicht nur die hier verbundenen Geräte unter dem vergebenen Namen. Benutzer brauchen zusätzlich eine Regel, die das Gerät erlaubt.",
+      "empty": "Kein Gerät mit diesem Agenten verbunden.",
+      "name": "Portname",
+      "device": "Gerät",
+      "choose": "Gerät wählen",
+      "device_policy": "Die des Geräts",
+      "connect": "Verbinden",
+      "remove": "{{port}} trennen",
+      "save_first": "Speichern Sie zuerst den Agenten."
+    },
+    "toast": {
+      "saved": "Einstellungen gespeichert",
+      "approved": "Knoten freigegeben",
+      "child_approved": "Berechtigungen gespeichert",
+      "child_disabled": "Gerät deaktiviert",
+      "revoked": "Knoten widerrufen"
+    },
+    "errors": {
+      "load_failed": "Geräte konnten nicht geladen werden",
+      "devices_disabled": "Geräte sind nicht aktiviert",
+      "public_url_not_configured": "Legen Sie zuerst die öffentliche API-URL fest",
+      "invalid_public_url": "Die öffentliche API-URL muss https verwenden",
+      "unknown_llm_provider": "Unbekanntes Modell",
+      "node_not_approved": "Geben Sie zuerst den Knoten frei",
+      "device_not_found": "Gerät nicht gefunden",
+      "device_not_approved": "Geben Sie zuerst das Gerät frei",
+      "invalid_port_name": "Ungültiger Portname"
     }
   }
 }

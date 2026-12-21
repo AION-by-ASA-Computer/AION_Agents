@@ -38,7 +38,8 @@
     "no_access_title": "Vous n'avez pas accès à cette section",
     "no_access_body": "Demandez à un administrateur l'autorisation pour cette section du panneau.",
     "read_only": "Lecture seule : vous pouvez consulter cette section mais pas la modifier.",
-    "audit": "Journal d'activité"
+    "audit": "Journal d'activité",
+    "devices": "Appareils"
   },
   "admin_dashboard": {
     "title": "Vue d'ensemble",
@@ -311,7 +312,8 @@
       "delete": "Supprimer l'agent",
       "discard_draft": "Abandonner le brouillon",
       "tab_llm": "Modèles LLM",
-      "tab_documents": "Documents"
+      "tab_documents": "Documents",
+      "tab_ports": "Ports"
     },
     "ai": {
       "toggle": "Affiner avec l’IA",
@@ -3605,6 +3607,10 @@
       "chat_feature": {
         "tab": "Autorisations",
         "title": "Chat"
+      },
+      "device": {
+        "tab": "Appareils",
+        "title": "Appareils d'entreprise"
       }
     },
     "access": {
@@ -3773,6 +3779,11 @@
       "api_keys": {
         "name": "Clés API",
         "chat": "Créer des clés API personnelles depuis les paramètres du chat."
+      },
+      "devices": {
+        "name": "Appareils",
+        "admin": "Page Appareils : associe, approuve et révoque les appareils et les connecte aux agents.",
+        "chat": "Associe ses propres appareils et les laisse utiliser par les agents."
       }
     },
     "default_badge": "Par défaut",
@@ -4158,6 +4169,107 @@
     "op_families": {
       "data_bridge": "Passerelle de données",
       "admin": "Panneau d'administration"
+    }
+  },
+  "admin_devices": {
+    "title": "Appareils",
+    "subtitle": "Caméras, microphones, haut-parleurs et capteurs utilisables par les agents. Chacun se connecte via un nœud, un programme exécuté à côté.",
+    "pair": "Associer un nœud d'entreprise",
+    "loading": "Chargement",
+    "cancel": "Annuler",
+    "close": "Fermer",
+    "online": "En ligne",
+    "offline": "Hors ligne",
+    "last_seen": "vu le {{when}}",
+    "personal": "Appareil personnel de {{owner}}",
+    "personal_hint": "Privé ({{count}} appareils). Vous pouvez seulement le révoquer.",
+    "approve": "Approuver",
+    "approve_hint": "Vérifiez que l'appareil affiche ce numéro, puis approuvez.",
+    "nothing_granted": "Aucune autorisation",
+    "state": {
+      "pending": "En attente d'approbation",
+      "approved": "Approuvé",
+      "disabled": "Désactivé",
+      "revoked": "Révoqué"
+    },
+    "settings": {
+      "title": "Paramètres",
+      "hint": "Les appareils restent désactivés tant que vous ne les activez pas.",
+      "enabled": "Activés",
+      "force_disabled": "Désactivés par le serveur (AION_DEVICES_FORCE_DISABLE).",
+      "public_api_url": "URL publique de l'API",
+      "public_api_url_hint": "Adresse à laquelle les nœuds se connectent. HTTPS obligatoire hors localhost.",
+      "vision": "Modèle de vision",
+      "vision_default": "Le modèle de l'agent",
+      "vision_hint": "Modèle qui répond aux questions sur les images. Il doit accepter les images.",
+      "media_retention_hours": "Conserver les captures (heures)",
+      "events_retention_days": "Conserver les événements (jours)",
+      "max_devices_per_user": "Nœuds personnels par utilisateur",
+      "save": "Enregistrer"
+    },
+    "empty": {
+      "title": "Aucun appareil",
+      "body": "Activez la fonction, puis associez un nœud avec un lien à usage unique."
+    },
+    "child": {
+      "approve": "Approuver",
+      "edit": "Modifier",
+      "disable": "Désactiver",
+      "title": "Autorisations de {{name}}",
+      "name": "Nom",
+      "location": "Emplacement",
+      "capabilities": "Ce que les agents peuvent faire",
+      "events": "Événements à collecter",
+      "save": "Enregistrer"
+    },
+    "consent": {
+      "label": "Consentement avant capture",
+      "station": "Aucune question (poste signalé)",
+      "session": "Demander une fois par conversation",
+      "ask": "Demander à chaque fois",
+      "never": "Ne jamais capturer"
+    },
+    "code": {
+      "title": "Lien d'association",
+      "body": "Ouvrez ce lien sur l'appareil ou transmettez-le au programme du nœud. Il ne sert qu'une fois et n'est affiché que maintenant.",
+      "expires": "Valable jusqu'au {{when}}",
+      "copy": "Copier le lien",
+      "copied": "Copié",
+      "done": "Terminé"
+    },
+    "revoke": {
+      "title": "Révoquer ce nœud ?",
+      "body": "Il est déconnecté immédiatement et ses appareils sont retirés de tous les agents. Pour le réutiliser, il faudra l'associer à nouveau.",
+      "cta": "Révoquer"
+    },
+    "ports": {
+      "hint": "Un agent n'atteint que les appareils connectés ici, sous le nom choisi. Les utilisateurs ont aussi besoin d'une règle autorisant l'appareil.",
+      "empty": "Aucun appareil connecté à cet agent.",
+      "name": "Nom du port",
+      "device": "Appareil",
+      "choose": "Choisir un appareil",
+      "device_policy": "Celui de l'appareil",
+      "connect": "Connecter",
+      "remove": "Déconnecter {{port}}",
+      "save_first": "Enregistrez d'abord l'agent."
+    },
+    "toast": {
+      "saved": "Paramètres enregistrés",
+      "approved": "Nœud approuvé",
+      "child_approved": "Autorisations enregistrées",
+      "child_disabled": "Appareil désactivé",
+      "revoked": "Nœud révoqué"
+    },
+    "errors": {
+      "load_failed": "Impossible de charger les appareils",
+      "devices_disabled": "Les appareils ne sont pas activés",
+      "public_url_not_configured": "Définissez d'abord l'URL publique de l'API",
+      "invalid_public_url": "L'URL publique de l'API doit utiliser https",
+      "unknown_llm_provider": "Modèle inconnu",
+      "node_not_approved": "Approuvez d'abord le nœud",
+      "device_not_found": "Appareil introuvable",
+      "device_not_approved": "Approuvez d'abord l'appareil",
+      "invalid_port_name": "Nom de port non valide"
     }
   }
 }
