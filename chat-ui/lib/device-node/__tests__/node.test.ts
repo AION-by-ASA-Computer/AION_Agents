@@ -1,0 +1,240 @@
+// End to end: the real Node client against the mock gateway over localhost, with fake media.
+
+import assert from "node:assert/strict";
+import { after, before, beforeEach, describe, test } from "node:test";
+
+import type { CameraHandle, DetectorFactory, MediaBackend } from "../media.ts";
+import type { JsonRpcMessage, Manifest } from "../protocol.ts";
+import { PhoneNode } from "../runtime.ts";
+import { MemoryNodeStore } from "../store.ts";
+import { MockGateway } from "../testing/mock-gateway.ts";
+
+type Fake = {
+  media: MediaBackend;
+  open: number;
+  lose: () => void;
+  emit: (name: string, data: Record<string, unknown>) => void;
+  detector: DetectorFactory;
+  /** While set, recordings hang until aborted. */
+  holdRecording: boolean;
+};
+
+/** Fake camera, microphone, speaker and person detector. */
+function fakeDevices(): Fake {
+  const fake = { open: 0, holdRecording: false, lose: () => {}, emit: () => {} } as unknown as Fake;
+  const jpeg = () => new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], { type: "image/jpeg" });
+  const openCamera = async (): Promise<CameraHandle> => {
+    fake.open++;
+    return {
+      stream: {},
+      snapshot: async () => ({ blob: jpeg(), width: 640, height: 480 }),
+      frame: async () => ({}) as ImageBitmap,
+      onLost: (callback) => (fake.lose = callback),
+      stop: () => void fake.open--,
+    };
+  };
+  fake.media = {
+    support: () => ({ camera: true, microphone: true, speaker: true }),
+    requestPermission: async () => {},
+    permissionState: async () => "granted",
+    openCamera,
+    record: (_seconds, signal) =>
+      new Promise((resolve, reject) => {
+        if (!fake.holdRecording) return resolve(new Blob(["RIFF"], { type: "audio/wav" }));
+        signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+      }),
+    say: async () => {},
+    unlockSpeech: () => {},
+  };
+  fake.detector = (_camera, callbacks) => {
+    fake.emit = callbacks.onEvent;
+    callbacks.onStatus("running");
+    return { stop: () => (fake.emit = () => {}) };
+  };
+  return fake;
+}
+
+const until = async (condition: () => boolean) => {
+  for (let i = 0; i < 300 && !condition(); i++) await new Promise((r) => setTimeout(r, 10));
+  assert.ok(condition(), "condition not met in time");
+};
+
+const errorCode = (message: JsonRpcMessage) => (message.error?.data as { adlCode?: string } | undefined)?.adlCode;
+const output = (message: JsonRpcMessage) =>
+  (message.result as { structuredContent: Record<string, unknown> }).structuredContent;
+const changed = (m: JsonRpcMessage) => m.method === "notifications/com.aion-asa/device_changed";
+
+describe("phone node", () => {
+  let gateway: MockGateway;
+  let fake: Fake;
+  let node: PhoneNode;
+  let store: MemoryNodeStore;
+
+  const manifest = async () => {
+    const reply = await gateway.request("server/discover");
+    const result = reply.result as { capabilities: { extensions: Record<string, Manifest> } };
+    return result.capabilities.extensions["com.aion-asa/device"];
+  };
+  const childState = async (id: string) => (await manifest()).children.find((c) => c.id === id)?.state;
+
+  before(async () => {
+    gateway = new MockGateway();
+    await gateway.listen();
+  });
+  after(async () => {
+    node.stopLive();
+    await gateway.close();
+  });
+
+  // Every test starts from a freshly paired, approved and connected node in personal mode.
+  beforeEach(async () => {
+    node?.stopLive();
+    await until(() => !gateway.socket);
+    gateway.received.length = 0;
+    fake = fakeDevices();
+    store = new MemoryNodeStore();
+    node = new PhoneNode({
+      store,
+      media: fake.media,
+      detectorFactory: fake.detector,
+      fetchImpl: fetch,
+      software: { name: "aion-phone", version: "test" },
+      platform: "web",
+    });
+    await node.load();
+    for (const id of ["camera-back", "camera-front", "mic", "speaker", "display"] as const) {
+      await node.setEnabled(id, true);
+    }
+    const code = await node.pair(gateway.pairingCode, "Test phone", gateway.apiBase);
+    assert.match(code, /^\d{6}$/);
+    assert.equal(await node.checkApproval(), "pending");
+    gateway.approve();
+    assert.equal(await node.checkApproval(), "approved");
+    await node.start();
+    await until(() => !!gateway.socket && node.getState().link === "online");
+  });
+
+  // Discovery lists the allowed children and only the tools they support.
+  test("discover, tools and events", async () => {
+    const found = await manifest();
+    assert.deepEqual(found.children.map((c) => c.id), ["camera-back", "camera-front", "mic", "speaker", "display"]);
+    const tools = (await gateway.request("tools/list")).result as { tools: { name: string }[] };
+    assert.deepEqual(tools.tools.map((t) => t.name), [
+      "device.status",
+      "camera.snapshot",
+      "mic.record",
+      "speaker.say",
+      "display.show",
+    ]);
+    assert.deepEqual(((await gateway.request("events/list")).result as { events: unknown[] }).events, []);
+  });
+
+  // Personal mode asks on the phone even with consent already granted, then uploads.
+  test("snapshot asks first and uploads the photo", async () => {
+    const call = gateway.call("camera.snapshot", { target: "camera-back" }, "granted");
+    await until(() => node.getState().prompt?.kind === "consent");
+    assert.equal(fake.open, 0, "camera stays closed until the person agrees");
+    node.answer(true);
+    const result = output(await call);
+    assert.equal(result.mime, "image/jpeg");
+    assert.equal(gateway.media.at(-1)!.mediaId, result.mediaId);
+    assert.equal(fake.open, 0);
+  });
+
+  // A refusal is reported as user_declined and nothing is recorded.
+  test("declined recording", async () => {
+    const call = gateway.call("mic.record", { target: "mic", seconds: 2 }, "ask");
+    await until(() => !!node.getState().prompt);
+    node.answer(false);
+    assert.equal(errorCode(await call), "user_declined");
+  });
+
+  // Speaking, showing a question and reading the status.
+  test("speaker, display and status", async () => {
+    assert.deepEqual(output(await gateway.call("speaker.say", { target: "speaker", text: "ciao" })), { spoken: true });
+    const call = gateway.call("display.show", { target: "display", text: "Ok?", options: ["Yes", "No"] });
+    await until(() => node.getState().prompt?.kind === "display");
+    node.answer(true, "No");
+    assert.deepEqual(output(await call), { choice: "No", dismissed: false });
+    assert.equal(output(await gateway.call("device.status", { target: "mic" })).state, "online");
+    assert.equal(errorCode(await gateway.call("mic.record", { target: "speaker" })), "unknown_target");
+  });
+
+  // Privacy pause interrupts a running recording, refuses new captures and reports offline.
+  test("privacy pause wins", async () => {
+    await node.setMode("station");
+    fake.holdRecording = true;
+    const call = gateway.call("mic.record", { target: "mic", seconds: 30 }, "granted");
+    await until(() => node.getState().capture?.kind === "audio");
+    await node.setPaused(true);
+    assert.equal(errorCode(await call), "privacy_mode");
+    assert.equal(fake.open, 0, "station camera released");
+    assert.equal(errorCode(await gateway.call("camera.snapshot", { target: "camera-back" }, "granted")), "privacy_mode");
+    assert.equal(await childState("camera-back"), "offline");
+    assert.ok(gateway.received.some(changed));
+    await node.setPaused(false);
+    assert.equal(await childState("camera-back"), "online");
+  });
+
+  // Leaving the foreground releases the camera and never leaves a child looking active.
+  test("hidden page reports offline", async () => {
+    await node.setMode("station");
+    assert.equal(fake.open, 1);
+    await node.setVisible(false);
+    assert.equal(fake.open, 0);
+    assert.equal(await childState("camera-back"), "offline");
+    assert.equal(
+      errorCode(await gateway.call("speaker.say", { target: "speaker", text: "x" })),
+      "not_in_foreground",
+    );
+    await node.setVisible(true);
+    assert.equal(fake.open, 1);
+    assert.equal(await childState("camera-back"), "online");
+  });
+
+  // A dead camera track turns the child into an error and tells the gateway.
+  test("lost camera reports error", async () => {
+    await node.setMode("station");
+    gateway.received.length = 0;
+    fake.lose();
+    await gateway.waitFor(changed);
+    assert.equal(await childState("camera-back"), "error");
+    assert.equal(await childState("camera-front"), "offline");
+  });
+
+  // Station events reach the subscription with a snapshot uploaded before emission.
+  test("person events carry a snapshot and replay after reconnect", async () => {
+    await node.setMode("station");
+    const params = { name: "vision.person_entered", arguments: { target: "camera-back", attach: "snapshot" } };
+    void gateway.request("events/stream", { ...params, cursor: null }, "sub-1");
+    await gateway.waitFor((m) => m.method === "notifications/events/active");
+    fake.emit("vision.person_entered", { count: 1, confidence: 0.8 });
+    const event = await gateway.waitFor((m) => m.method === "notifications/events/event");
+    const data = event.params!.data as { media: { mediaId: string }[] };
+    assert.equal(data.media[0].mediaId, gateway.media.at(-1)!.mediaId);
+
+    // Emitted while nobody is subscribed: delivered on the next stream, after the cursor.
+    gateway.socket!.close(4401);
+    await until(() => !gateway.socket);
+    fake.emit("vision.person_entered", { count: 2, confidence: 0.9 });
+    await until(() => !!gateway.socket && node.getState().link === "online");
+    gateway.received.length = 0;
+    void gateway.request("events/stream", { ...params, cursor: event.params!.cursor }, "sub-2");
+    const replayed = await gateway.waitFor((m) => m.method === "notifications/events/event");
+    assert.equal((replayed.params!.data as { count: number }).count, 2);
+  });
+
+  // Close codes: replaced stays down, revoked ends the pairing's life.
+  test("replaced and revoked do not reconnect", async () => {
+    await node.setMode("station");
+    assert.equal(fake.open, 1);
+    gateway.socket!.close(4409);
+    await until(() => node.getState().link === "replaced");
+    assert.equal(fake.open, 0, "a replaced node stops watching");
+    node.restartConnection();
+    await until(() => node.getState().link === "online" && fake.open === 1);
+    gateway.revoke();
+    await until(() => node.getState().link === "revoked");
+    assert.equal(fake.open, 0, "a revoked node stops watching");
+  });
+});

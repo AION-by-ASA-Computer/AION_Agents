@@ -1865,5 +1865,105 @@
       "collapse": "Hide threads",
       "count": "{{count}} threads"
     }
+  },
+  "device": {
+    "title": "Phone device",
+    "insecure": "Camera and microphone need a secure connection (HTTPS or localhost). Open this page over HTTPS.",
+    "unsupported": "This browser cannot run a device.",
+    "pair": {
+      "heading": "Pair this phone",
+      "intro": "This phone will become eyes, ears and voice for your agents. Choose what it may use.",
+      "name": "Device name",
+      "name_default": "My phone",
+      "submit": "Pair this phone",
+      "no_code": "There is no pairing code. Scan the QR code again.",
+      "replaces": "This phone is already paired. Pairing again replaces the old pairing.",
+      "invalid": "This code is not valid or has expired. Create a new one.",
+      "rate": "Too many attempts. Wait a moment and try again.",
+      "failed": "Pairing failed. Check the connection and try again."
+    },
+    "confirm": {
+      "title": "Compare this code",
+      "text": "Approve the phone only if the approval screen shows the same code.",
+      "waiting": "Waiting for approval…",
+      "rejected": "The pairing was refused or removed."
+    },
+    "unpaired": {
+      "title": "Not paired",
+      "text": "Scan the pairing QR code with this phone's camera."
+    },
+    "start": "Start",
+    "start_hint": "Tap to connect. The phone only works while this page stays open and visible.",
+    "stop": "Disconnect",
+    "reconnect": "Use here",
+    "link": {
+      "stopped": "Not connected",
+      "connecting": "Connecting…",
+      "online": "Connected",
+      "waiting": "Reconnecting…",
+      "pending_approval": "Waiting for approval",
+      "replaced": "Opened somewhere else",
+      "revoked": "Access revoked",
+      "unknown_node": "Unknown device"
+    },
+    "mode": {
+      "label": "Mode",
+      "personal": "Personal",
+      "personal_hint": "Every photo or recording asks you first.",
+      "station": "Station",
+      "station_hint": "The phone stays on and watches. Keep it plugged in."
+    },
+    "station": {
+      "camera": "Watching with",
+      "watching": "Camera on: watching",
+      "off": "Not watching",
+      "person": "Person detected",
+      "motion": "Movement",
+      "loading": "Loading person detection…",
+      "failed": "Person detection could not start. Photos still work.",
+      "no_wakelock": "This browser cannot keep the screen on. Turn off auto-lock.",
+      "enable": "Turn on this camera below to start watching.",
+      "privacy": "Video stays on this phone. Only requested photos and event snapshots are sent."
+    },
+    "capture": {
+      "photo": "Taking a photo",
+      "audio": "Recording audio: {{seconds}} s left"
+    },
+    "pause": "Privacy pause",
+    "resume": "Resume",
+    "paused_title": "Privacy pause is on",
+    "paused_text": "Nothing is captured, played or shown until you resume.",
+    "devices_title": "What agents may use",
+    "child": {
+      "camera-back": "Back camera",
+      "camera-front": "Front camera",
+      "mic": "Microphone",
+      "speaker": "Speaker",
+      "display": "Screen messages"
+    },
+    "state": {
+      "online": "Available",
+      "offline": "Offline",
+      "error": "Problem",
+      "off": "Off",
+      "unsupported": "Not supported here",
+      "denied": "Access blocked in the browser"
+    },
+    "permission_error": "The browser did not give access to: {{device}}. Check the site settings.",
+    "prompt": {
+      "photo_title": "Take a photo?",
+      "photo_text": "An agent asks for one photo ({{device}}).",
+      "audio_title": "Record audio?",
+      "audio_text": "An agent asks to record {{seconds}} seconds from the microphone.",
+      "allow": "Allow",
+      "deny": "Don't allow",
+      "message_title": "Message from an agent",
+      "ok": "OK",
+      "close": "Close"
+    },
+    "forget": "Forget this phone",
+    "forget_confirm": "Forget this phone? You will need a new QR code to pair it again.",
+    "forget_yes": "Forget",
+    "cancel": "Cancel"
   }
 }

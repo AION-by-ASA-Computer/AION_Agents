@@ -1,0 +1,130 @@
+/**
+ * The four HTTP calls a Node makes to the Gateway (ADL section 2): pair,
+ * challenge, session and media upload. These are the only endpoints the Node
+ * ever invokes, and they carry no cookie and no chat token: the Node identity is
+ * separate from the person's account.
+ */
+
+import { base64url, sha256Hex, signingHost, signingInput } from "./codec.ts";
+import type { Manifest } from "./protocol.ts";
+import type { Identity } from "./store.ts";
+
+export class GatewayError extends Error {
+  readonly status: number;
+  readonly code: string;
+  constructor(status: number, code: string, message?: string) {
+    super(message ?? code);
+    this.name = "GatewayError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
+
+const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/** Normalises an API base and enforces TLS everywhere but loopback. */
+export function checkApiBase(apiBase: string): string {
+  const url = new URL(apiBase);
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && LOOPBACK.has(url.hostname))) {
+    throw new GatewayError(0, "insecure_origin");
+  }
+  return url.href.replace(/\/$/, "");
+}
+
+async function call(fetchImpl: FetchLike, url: string, init: RequestInit): Promise<Record<string, unknown>> {
+  let response: Response;
+  try {
+    // `redirect: "error"` keeps tickets, signatures and media on the paired origin.
+    response = await fetchImpl(url, { ...init, cache: "no-store", credentials: "omit", redirect: "error" });
+  } catch (error) {
+    if ((error as Error)?.name === "AbortError") throw error;
+    throw new GatewayError(0, "network_error");
+  }
+  const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!response.ok) {
+    const detail = (body.detail ?? {}) as { code?: string; message?: string };
+    throw new GatewayError(response.status, detail.code ?? `http_${response.status}`, detail.message);
+  }
+  return body;
+}
+
+function postJson(fetchImpl: FetchLike, url: string, body: unknown) {
+  return call(fetchImpl, url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+/** Public JWK with only the members the Gateway accepts (never `d`). */
+export type PublicJwk = { kty: "EC"; crv: "P-256"; x: string; y: string };
+
+export async function pairNode(
+  fetchImpl: FetchLike,
+  apiBase: string,
+  request: { code: string; publicKey: PublicJwk; nodeName: string; manifest: Manifest },
+): Promise<{ nodeId: string; confirmationCode: string; apiBase: string }> {
+  const base = checkApiBase(apiBase);
+  const body = await postJson(fetchImpl, `${base}/v1/devices/pair`, request);
+  return {
+    nodeId: String(body.nodeId),
+    confirmationCode: String(body.confirmationCode),
+    // The Gateway's public base is the one it verifies signatures against.
+    apiBase: typeof body.apiBase === "string" && body.apiBase ? checkApiBase(body.apiBase) : base,
+  };
+}
+
+/** Challenge → signature → ticket. Throws `pending_approval`, `revoked`, `unknown_node`. */
+export async function openSession(
+  fetchImpl: FetchLike,
+  identity: Identity,
+): Promise<{ ticket: string; expiresInSec: number }> {
+  const challenge = await postJson(fetchImpl, `${identity.apiBase}/v1/devices/session/challenge`, {
+    nodeId: identity.nodeId,
+  });
+  const nonce = String(challenge.nonce);
+  // WebCrypto already returns the raw r||s form ADL asks for.
+  const signature = await crypto.subtle.sign(
+    { name: "ECDSA", hash: "SHA-256" },
+    identity.privateKey,
+    signingInput(identity.nodeId, signingHost(identity.apiBase), nonce),
+  );
+  const session = await postJson(fetchImpl, `${identity.apiBase}/v1/devices/session`, {
+    nodeId: identity.nodeId,
+    nonce,
+    signature: base64url(new Uint8Array(signature)),
+  });
+  return { ticket: String(session.ticket), expiresInSec: Number(session.expiresInSec) || 600 };
+}
+
+export async function uploadMedia(
+  fetchImpl: FetchLike,
+  apiBase: string,
+  ticket: string,
+  target: string,
+  blob: Blob,
+  signal?: AbortSignal,
+): Promise<{ mediaId: string }> {
+  const bytes = await blob.arrayBuffer();
+  const body = await call(fetchImpl, `${apiBase}/v1/devices/media`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${ticket}`,
+      "Content-Type": blob.type,
+      "X-ADL-SHA256": await sha256Hex(bytes),
+      "X-ADL-Target": target,
+    },
+    body: bytes,
+    signal,
+  });
+  return { mediaId: String(body.mediaId) };
+}
+
+/** Non-extractable P-256 key pair; only the public half can be exported. */
+export async function generateNodeKey(): Promise<{ privateKey: CryptoKey; publicJwk: PublicJwk }> {
+  const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
+  const jwk = await crypto.subtle.exportKey("jwk", pair.publicKey);
+  return { privateKey: pair.privateKey, publicJwk: { kty: "EC", crv: "P-256", x: jwk.x!, y: jwk.y! } };
+}

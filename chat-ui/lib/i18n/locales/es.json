@@ -1865,5 +1865,105 @@
       "collapse": "Ocultar hilos",
       "count": "{{count}} hilos"
     }
+  },
+  "device": {
+    "title": "Teléfono como dispositivo",
+    "insecure": "La cámara y el micrófono necesitan una conexión segura (HTTPS o localhost). Abre esta página con HTTPS.",
+    "unsupported": "Este navegador no puede funcionar como dispositivo.",
+    "pair": {
+      "heading": "Vincular este teléfono",
+      "intro": "Este teléfono será los ojos, los oídos y la voz de tus agentes. Elige qué pueden usar.",
+      "name": "Nombre del dispositivo",
+      "name_default": "Mi teléfono",
+      "submit": "Vincular este teléfono",
+      "no_code": "Falta el código de vinculación. Escanea de nuevo el código QR.",
+      "replaces": "Este teléfono ya está vinculado. Una nueva vinculación sustituye a la anterior.",
+      "invalid": "El código no es válido o ha caducado. Crea uno nuevo.",
+      "rate": "Demasiados intentos. Espera un momento y vuelve a intentarlo.",
+      "failed": "No se ha podido vincular. Comprueba la conexión y vuelve a intentarlo."
+    },
+    "confirm": {
+      "title": "Compara este código",
+      "text": "Aprueba el teléfono solo si la pantalla de aprobación muestra el mismo código.",
+      "waiting": "Esperando la aprobación…",
+      "rejected": "La vinculación se ha rechazado o eliminado."
+    },
+    "unpaired": {
+      "title": "Sin vincular",
+      "text": "Escanea el código QR de vinculación con la cámara de este teléfono."
+    },
+    "start": "Iniciar",
+    "start_hint": "Toca para conectar. El teléfono solo funciona mientras esta página esté abierta y visible.",
+    "stop": "Desconectar",
+    "reconnect": "Usar aquí",
+    "link": {
+      "stopped": "Sin conexión",
+      "connecting": "Conectando…",
+      "online": "Conectado",
+      "waiting": "Reconectando…",
+      "pending_approval": "Esperando la aprobación",
+      "replaced": "Abierto en otro lugar",
+      "revoked": "Acceso revocado",
+      "unknown_node": "Dispositivo desconocido"
+    },
+    "mode": {
+      "label": "Modo",
+      "personal": "Personal",
+      "personal_hint": "Cada foto o grabación te pide permiso antes.",
+      "station": "Puesto fijo",
+      "station_hint": "El teléfono permanece encendido y observa. Mantenlo enchufado."
+    },
+    "station": {
+      "camera": "Observar con",
+      "watching": "Cámara encendida: observando",
+      "off": "Sin observar",
+      "person": "Persona detectada",
+      "motion": "Movimiento",
+      "loading": "Cargando la detección de personas…",
+      "failed": "No se ha podido iniciar la detección de personas. Las fotos siguen funcionando.",
+      "no_wakelock": "Este navegador no puede mantener la pantalla encendida. Desactiva el bloqueo automático.",
+      "enable": "Activa esta cámara más abajo para empezar a observar.",
+      "privacy": "El vídeo se queda en este teléfono. Solo se envían las fotos solicitadas y las de los eventos."
+    },
+    "capture": {
+      "photo": "Tomando una foto",
+      "audio": "Grabando audio: quedan {{seconds}} s"
+    },
+    "pause": "Pausa de privacidad",
+    "resume": "Reanudar",
+    "paused_title": "La pausa de privacidad está activa",
+    "paused_text": "No se capta, reproduce ni muestra nada hasta que reanudes.",
+    "devices_title": "Qué pueden usar los agentes",
+    "child": {
+      "camera-back": "Cámara trasera",
+      "camera-front": "Cámara delantera",
+      "mic": "Micrófono",
+      "speaker": "Altavoz",
+      "display": "Mensajes en pantalla"
+    },
+    "state": {
+      "online": "Disponible",
+      "offline": "Sin conexión",
+      "error": "Problema",
+      "off": "Apagado",
+      "unsupported": "No compatible aquí",
+      "denied": "Acceso bloqueado en el navegador"
+    },
+    "permission_error": "El navegador no ha dado acceso a: {{device}}. Revisa los ajustes del sitio.",
+    "prompt": {
+      "photo_title": "¿Tomar una foto?",
+      "photo_text": "Un agente pide una foto ({{device}}).",
+      "audio_title": "¿Grabar audio?",
+      "audio_text": "Un agente pide grabar {{seconds}} segundos con el micrófono.",
+      "allow": "Permitir",
+      "deny": "No permitir",
+      "message_title": "Mensaje de un agente",
+      "ok": "OK",
+      "close": "Cerrar"
+    },
+    "forget": "Olvidar este teléfono",
+    "forget_confirm": "¿Olvidar este teléfono? Necesitarás un nuevo código QR para vincularlo otra vez.",
+    "forget_yes": "Olvidar",
+    "cancel": "Cancelar"
   }
 }

@@ -13,6 +13,7 @@ import {
 } from "@/lib/auth/storage";
 import { fetchAuthStatus, resetAuthStatusCache } from "@/lib/auth/status";
 import { SsoLinkModal } from "./SsoLinkModal";
+import { isDevicePath } from "@/lib/device-node/routes";
 
 /**
  * Client guard: se il backend ha `AION_CHAT_PASSWORD_AUTH=1`, redirige a
@@ -34,6 +35,8 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let cancelled = false;
     const skip =
+      // Phone-device pages authenticate with their own device key, never the chat login.
+      isDevicePath(pathname) ||
       pathname === "/login" ||
       pathname?.startsWith("/login/") ||
       pathname === "/change-password" ||

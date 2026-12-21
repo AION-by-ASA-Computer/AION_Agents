@@ -1,0 +1,151 @@
+---
+title: Phone as a device
+sidebar_position: 1
+description: Turn a phone browser into a camera, microphone, speaker and screen that AION agents can use.
+---
+
+# Phone as a device
+
+A phone can act as the senses of an agent: take a photo, record audio, say a
+sentence, show a question, or stay in one place and report when somebody
+appears. It is a web page of chat-ui, so there is nothing to install. This page
+is for people who set it up and for developers who test it.
+
+The page speaks AION Device Link (ADL): the phone is an MCP server and the
+backend its client. The phone opens the only connection (outbound WebSocket).
+
+:::note
+The page needs the backend device endpoints (`/v1/devices/*`). Without them,
+use the mock gateway described below.
+:::
+
+## Pair a phone
+
+1. Open the pairing link (a QR code pointing to
+   `https://<host>/devices/pair#code=…`) with the phone camera.
+2. Choose a name and what agents may use. The browser asks for camera and
+   microphone access when you switch them on.
+3. Compare the six-digit code on the phone with the one on the approval screen,
+   then approve. The phone opens `/device`.
+4. Tap **Start**.
+
+Neither page needs a chat login, and neither uses your session: the phone has its
+own key, generated on the device. The private key cannot be exported. **Forget
+this phone** deletes it.
+
+## Modes
+
+| Mode | What happens |
+|---|---|
+| **Personal** | Every photo and recording asks on the phone first. No detection. |
+| **Station** | The screen stays on, the camera is previewed, and movement and people are reported. A capture asks only when the backend requires consent. |
+
+**Privacy pause** is always at the bottom of the screen. It interrupts captures
+in progress, releases the camera, stops speech and refuses new requests until
+you resume. It survives a reload.
+
+The phone works only while the page is open and in front. When it is hidden,
+locked, or the camera stops delivering frames, the affected devices are reported
+as `offline` or `error`.
+
+## What stays on the phone
+
+Person detection runs in a Web Worker on the phone. Video is never streamed.
+Only a requested photo or recording, or the snapshot of a subscribed event, is
+uploaded. The detector (MediaPipe Object Detector with EfficientDet-Lite0, both
+Apache 2.0) is served by chat-ui itself and loaded only when station mode starts.
+See `chat-ui/public/vision/NOTICE.txt`, including why its version is pinned.
+
+## HTTPS is required
+
+Browsers give camera, microphone and cryptographic keys only to **HTTPS pages or
+`localhost`**. Opening `http://192.168.x.y:8003` from a phone shows an
+explanation instead of the device page. In production the Docker stack already
+serves HTTPS through Caddy.
+
+## Test without a backend
+
+```bash
+cd chat-ui
+pnpm mock:devices
+```
+
+```bash
+cd chat-ui
+pnpm dev
+```
+
+The mock listens on port 8001, checks signatures and media hashes, prints a
+pairing link and reads commands (`approve`, `snapshot`, `record 3`, `say hello`,
+`show Question?|Yes|No`, `stream`, `revoke`). Run `pnpm test` for the automated
+tests; they use fake devices.
+
+## Test from a phone on your network
+
+### Android, over USB
+
+With USB debugging enabled, forward both ports so the phone sees them as
+`localhost`, which needs no certificate:
+
+```bash
+adb reverse tcp:8003 tcp:8003
+```
+
+```bash
+adb reverse tcp:8001 tcp:8001
+```
+
+Then open the pairing link (`http://localhost:8003/…`) in Chrome on the phone.
+
+### iPhone or Android, over Wi-Fi
+
+Put chat-ui and the API behind one HTTPS origin. With
+[Caddy](https://caddyserver.com/) on the development machine, replacing
+`192.168.1.20` with its address, save this as `Caddyfile.lan`:
+
+```text
+{
+	default_sni 192.168.1.20
+}
+
+https://192.168.1.20 {
+	tls internal
+	handle_path /api/* {
+		reverse_proxy localhost:8001
+	}
+	handle {
+		reverse_proxy localhost:8003
+	}
+}
+```
+
+```bash
+caddy run --config Caddyfile.lan
+```
+
+```bash
+cd chat-ui && NEXT_PUBLIC_AION_API_URL=/api pnpm build && pnpm start -p 8003
+```
+
+```bash
+cd chat-ui && PUBLIC_API_URL=https://192.168.1.20/api CHAT_URL=https://192.168.1.20 pnpm mock:devices
+```
+
+The phone must trust Caddy's local root certificate (`caddy trust` covers the
+development machine only). Copy `pki/authorities/local/root.crt` from the Caddy
+data directory to the phone and install it; on iOS also enable it under
+**Settings → General → About → Certificate Trust Settings**. Remove it when you
+have finished.
+
+With a real backend, its configured public URL must match the address the phone
+uses, because the phone signs that host name.
+
+## Browser limits
+
+- **Keep the screen on**: station mode uses the Screen Wake Lock API. Where it is
+  missing, turn off auto-lock.
+- **One camera at a time**: in station mode the other camera is reported
+  `offline`.
+- **Speech** uses the browser's Web Speech voices; where absent, no speaker is
+  offered.
+- **Recordings** are sent as 16 kHz mono WAV.

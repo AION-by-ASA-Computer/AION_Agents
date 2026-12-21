@@ -30,6 +30,7 @@ import { usePathname } from "next/navigation";
 
 import { apiBase } from "@/lib/config";
 import { getStoredToken } from "@/lib/auth/storage";
+import { isDevicePath } from "@/lib/device-node/routes";
 
 /** Subset of the `/auth/me` payload used by the UI. */
 export type CurrentUser = {
@@ -155,7 +156,8 @@ export function CurrentUserProvider({ children }: { children: React.ReactNode })
   }, []);
 
   useEffect(() => {
-    if (fetchedToken.current !== getStoredToken()) load();
+    // The phone-device pages must not use the user's token at all.
+    if (!isDevicePath(pathname) && fetchedToken.current !== getStoredToken()) load();
   }, [pathname, load]);
 
   useEffect(() => {

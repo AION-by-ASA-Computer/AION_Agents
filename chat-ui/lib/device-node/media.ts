@@ -1,0 +1,49 @@
+/**
+ * What the Node needs from the hardware, as an interface: the browser
+ * implementation is `browser-media.ts`, tests plug in fakes.
+ */
+
+export type Facing = "environment" | "user";
+
+export type Snapshot = { blob: Blob; width: number; height: number };
+
+export interface CameraHandle {
+  /** `MediaStream` in the browser, used for the live preview. */
+  readonly stream: unknown;
+  snapshot(maxWidth: number): Promise<Snapshot>;
+  /** Small frame handed to the detection worker (raw pixels never leave the phone). */
+  frame(width: number): Promise<ImageBitmap>;
+  /** Called once if the track ends, is muted or stops delivering frames. */
+  onLost(callback: () => void): void;
+  stop(): void;
+}
+
+export type PermissionKind = "camera" | "microphone";
+
+export interface MediaBackend {
+  support(): { camera: boolean; microphone: boolean; speaker: boolean };
+  /** Asks the browser for access and releases the device again. */
+  requestPermission(kind: PermissionKind, facing?: Facing): Promise<void>;
+  permissionState(kind: PermissionKind): Promise<"granted" | "denied" | "prompt" | "unknown">;
+  openCamera(facing: Facing): Promise<CameraHandle>;
+  /** Records for `seconds` and returns a WAV file, held in memory only. */
+  record(seconds: number, signal: AbortSignal): Promise<Blob>;
+  say(text: string, language: string | undefined, signal: AbortSignal): Promise<void>;
+  /** Must run inside a tap: iOS only lets speech start from a gesture. */
+  unlockSpeech(): void;
+}
+
+export type DetectorStatus = "loading" | "running" | "failed";
+
+export interface Detector {
+  stop(): void;
+}
+
+export type DetectorFactory = (
+  camera: CameraHandle,
+  callbacks: {
+    onEvent: (name: string, data: Record<string, unknown>) => void;
+    onStatus: (status: DetectorStatus) => void;
+    onPresence: (person: boolean, motion: boolean) => void;
+  },
+) => Detector;
