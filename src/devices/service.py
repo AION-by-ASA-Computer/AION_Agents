@@ -13,6 +13,7 @@ from typing import Any, Dict, Optional
 from src.data.audit import record_admin_action
 from src.data.models import Device
 from src.devices import bindings, pairing, registry
+from src.devices.errors import DeviceError
 from src.devices.gateway import gateway
 from src.devices.protocol import frames
 
@@ -42,7 +43,12 @@ async def view(node: Device, *, reveal: bool = True) -> Dict[str, Any]:
 
 
 async def approve_node(node: Device, *, actor: str, **fields: Any) -> Dict[str, Any]:
-    row = await registry.approve_node(node, approved_by=actor, **fields)
+    try:
+        row = await registry.approve_node(node, approved_by=actor, **fields)
+    except DeviceError as exc:
+        if exc.code == "too_many_attempts":
+            await revoke(node, actor=actor)
+        raise
     await _audit(row, actor, "device.approve", row.id)
     return await view(row)
 
@@ -110,8 +116,6 @@ async def bind(
     consent_policy: Optional[str],
     actor: str,
 ) -> Dict[str, Any]:
-    from src.devices.errors import DeviceError
-
     child = await registry.get_device(device_id, tenant)
     if child is None or not child.parent_id:
         raise DeviceError("device_not_found", 404)
@@ -139,8 +143,6 @@ async def bind(
 async def unbind(
     tenant: str, profile_slug: str, port_name: str, *, scope: str, actor: str
 ) -> Dict[str, Any]:
-    from src.devices.errors import DeviceError
-
     if not await bindings.delete_binding(tenant, profile_slug, port_name, scope=scope):
         raise DeviceError("port_not_found", 404)
     await record_admin_action(

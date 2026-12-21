@@ -2209,8 +2209,13 @@ class Device(Base):
     approval_state: Mapped[str] = mapped_column(String(16), default="pending")
     # Last state reported by the node for a child: online | offline | error.
     state: Mapped[Optional[str]] = mapped_column(String(16))
-    # Six digits shown on the node and to the approver, cleared on approval.
+    # Six digits shown on the node only and typed by the approver; never sent
+    # by any user or admin API. Cleared on approval and revocation.
     confirmation_code: Mapped[Optional[str]] = mapped_column(String(8))
+    # Approval attempts used (``registry.MAX_APPROVAL_ATTEMPTS``).
+    confirmation_attempts: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0"
+    )
     approved_by: Mapped[Optional[str]] = mapped_column(String(64))
     approved_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
