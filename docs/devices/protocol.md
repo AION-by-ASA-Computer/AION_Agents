@@ -6,9 +6,13 @@ description: The wire contract (ADL 1.0 draft) between a node and the AION backe
 
 # Device protocol
 
-This reference is for developers who write a node. The protocol is called ADL (AION Device Link). A node is an [MCP](../integrations/mcp.md) **server** and AION is the **client**, over a WebSocket that the node opens. It uses stateless MCP `2026-07-28` JSON-RPC with the MCP Events extension in push mode.
+This reference is for developers who write a node (contract draft 1.0-draft.4). The protocol is called ADL (AION Device Link). A node is an [MCP](../integrations/mcp.md) **server** and AION is the **client**, over a WebSocket that the node opens. It uses stateless MCP `2026-07-28` JSON-RPC with the MCP Events extension in push mode.
 
 ## HTTP endpoints
+
+The API base is never part of a pairing link, and a node must ignore one found there. A node uses `<link origin>/api` unless its installer gives another address, and refuses a pair response whose `apiBase` has a different origin. `apiBase` is the configured public URL, with its path prefix and no trailing slash.
+
+A browser node on another origin must be listed in [`AION_CORS_ORIGINS`](../configuration/environment.md). `429` and `503` answers carry `Retry-After`.
 
 JSON bodies are camelCase. Errors are `{"detail":{"code","message"}}`. Only node credentials work here; user tokens and API keys do not.
 
@@ -42,14 +46,14 @@ The pairing link is `https://host/devices/pair#code=…`. A node stays pending u
 
 | Close code | Meaning |
 |---|---|
-| `1009` | Frame too large |
+| `1009`, or `4009` from a browser node | Frame too large |
 | `4401` | Bad or expired ticket |
 | `4403` | Revoked |
 | `4409` | Replaced by a newer connection: do not reconnect automatically |
 | `4429` | Too many messages or connections |
 | `4503` | Feature off |
 
-After connecting, the server sends `server/discover`, `tools/list`, `events/list` and one `events/stream` per subscribed event. `events/stream` is long-lived: no response is sent until it ends. When devices or tools change, the node sends `notifications/com.aion-asa/device_changed`.
+After connecting, the server sends `server/discover`, `tools/list`, `events/list` and one `events/stream` per subscribed event. `events/stream` is long-lived: no response is sent while it is open. A node that ends one sends `notifications/events/terminated` and then the response; a refused subscription is answered at once with an error. When devices or tools change, the node sends `notifications/com.aion-asa/device_changed`.
 
 ## Manifest
 
@@ -76,8 +80,8 @@ After connecting, the server sends `server/discover`, `tools/list`, `events/list
 
 ## Tools and events
 
-Every tool call and subscription names a child with `target`. `_meta["com.aion-asa/consent"]` is `granted` or `ask`; with `ask` the node must ask the person on the device. `actuator.set` is reserved and never called. Refusals are JSON-RPC errors with `data.adlCode` (`permission_denied`, `user_declined`, `capability_busy`, `not_in_foreground`, `privacy_mode`, `low_battery`, …).
+Every tool call and subscription names a child with `target`. Every tool call carries `_meta["com.aion-asa/consent"]`, `granted` or `ask`; with `ask` the node must ask the person on the device, and it treats a missing value as `ask`. `actuator.set` is reserved and never called. Refusals are JSON-RPC errors with `data.adlCode` (`permission_denied`, `user_declined`, `capability_busy`, `not_in_foreground`, `privacy_mode`, `low_battery`, …).
 
-Events arrive as `notifications/events/event` with `eventId`, `name`, `timestamp`, `cursor`, `data.target` and the subscription id in `_meta`. They must be transitions, not repeated states. Duplicates (same node, target, name and `eventId`) are ignored, and undelivered events are replayed after `cursor`.
+Events arrive as `notifications/events/event` with `eventId`, `name`, `timestamp`, `cursor`, `data.target` and the subscription id in `_meta`. They must be transitions, not repeated states. Duplicates (same node, target, name and `eventId`) are ignored. AION saves the `cursor` of `active`, `heartbeat` and event notifications and sends it with the next subscription, so buffered events are replayed; a `null` cursor starts from now.
 
-Binary audio frames are not consumed yet.
+Binary audio frames are not consumed yet, and `audio.open` is not called.
