@@ -15,8 +15,19 @@ from pydantic import BaseModel, Field
 from src.devices.errors import DeviceError
 
 
+# Suggested wait when an error carries none (feature off, missing setting).
+DEFAULT_RETRY_AFTER_SEC = 60
+
+
 def http_error(exc: DeviceError) -> HTTPException:
-    return HTTPException(exc.status, detail={"code": exc.code, "message": exc.message})
+    headers = None
+    if exc.status in (429, 503):
+        headers = {"Retry-After": str(exc.retry_after or DEFAULT_RETRY_AFTER_SEC)}
+    return HTTPException(
+        exc.status,
+        detail={"code": exc.code, "message": exc.message},
+        headers=headers,
+    )
 
 
 def device_errors(endpoint: Callable[..., Awaitable[Any]]):

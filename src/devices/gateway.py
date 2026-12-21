@@ -181,6 +181,9 @@ class DeviceGateway:
             except RuntimeError:  # received after the disconnect message
                 return
             if frame["type"] == "websocket.disconnect":
+                # 4009 is what a browser sends where others send 1009.
+                if frame.get("code") in (frames.CLOSE_TOO_BIG, 4009):
+                    logger.warning("%s refused an oversized frame", conn.node_id)
                 return
             if conn.closed:
                 return
@@ -208,11 +211,9 @@ class DeviceGateway:
     async def _dispatch(self, conn: Connection, message: Dict[str, Any]) -> None:
         method = message.get("method")
         if method is None:
-            if (
-                not conn.session.handle_response(message)
-                and message.get("error") is not None
-            ):
-                # An event stream the node refused.
+            if not conn.session.handle_response(message):
+                # A stream is answered only when it is over: refused at once,
+                # or ended by the node after ``terminated``.
                 conn.subscriptions.pop(str(message.get("id")), None)
             return
         if "id" in message:
@@ -229,6 +230,11 @@ class DeviceGateway:
         params = params if isinstance(params, dict) else {}
         if method == events_protocol.NOTIFY_EVENT:
             await self._on_event(conn, params)
+        elif method in (
+            events_protocol.NOTIFY_ACTIVE,
+            events_protocol.NOTIFY_HEARTBEAT,
+        ):
+            await self._on_position(conn, params)
         elif method == events_protocol.NOTIFY_TERMINATED:
             # Forget the stream so that the next resync may open it again.
             meta = params.get("_meta")
@@ -247,6 +253,18 @@ class DeviceGateway:
         if sub is None or event.name != sub[2] or event.data.get("target") != sub[1]:
             return
         await events_store.record(conn.tenant, sub[0], event)
+        # Also after a duplicate: the node is past this position.
+        await events_store.save_cursor(sub[0], sub[2], event.cursor)
+
+    async def _on_position(self, conn: Connection, params: Dict[str, Any]) -> None:
+        """``active`` / ``heartbeat``: save where the stream stands."""
+        meta = params.get("_meta")
+        cursor = params.get("cursor")
+        if not isinstance(meta, dict) or not isinstance(cursor, str):
+            return
+        sub = conn.subscriptions.get(str(meta.get(events_protocol.SUBSCRIPTION_META)))
+        if sub is not None:
+            await events_store.save_cursor(sub[0], sub[2], cursor)
 
     # -- discovery and subscriptions ------------------------------------------
 
@@ -287,8 +305,12 @@ class DeviceGateway:
     async def _subscribe(self, conn: Connection) -> None:
         """Align the streams with the granted events of the approved children."""
         wanted: Dict[Tuple[str, str, str], None] = {}
-        if await self._may_listen(conn.node_id):
-            for child in await registry.list_children(conn.node_id):
+        children = await registry.list_children(conn.node_id)
+        if not await self._may_listen(conn.node_id):
+            for child in children:
+                await events_store.drop_cursors(child.id, ())
+        else:
+            for child in children:
                 if child.approval_state != registry.APPROVED:
                     continue
                 declared = set(registry.manifest_of(child).get("events") or [])
@@ -304,10 +326,11 @@ class DeviceGateway:
             if key in active:
                 continue
             cursor = await events_store.last_cursor(key[0], key[2])
-            sub_id = await conn.session.open_stream(
-                events_protocol.stream_params(key[2], key[1], cursor)
-            )
+            sub_id = conn.session.new_stream_id()
             conn.subscriptions[sub_id] = key
+            await conn.session.open_stream(
+                sub_id, events_protocol.stream_params(key[2], key[1], cursor)
+            )
 
     async def _may_listen(self, node_id: str) -> bool:
         """A personal node's events are collected only while its owner may

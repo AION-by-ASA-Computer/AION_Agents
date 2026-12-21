@@ -643,6 +643,8 @@ app.add_middleware(
     allow_credentials=_cors.allow_credentials,
     allow_methods=_cors.allow_methods,
     allow_headers=_cors.allow_headers,
+    # Browser device nodes on another origin must read it (ADL section 2).
+    expose_headers=["Retry-After"],
 )
 
 # 2. Audit chain: caller details for every audit event, plus a generic event for

@@ -2199,6 +2199,9 @@ class Device(Base):
     manifest_json: Mapped[str] = mapped_column("manifest", Text, default="{}")
     # Node only: tool names from the last ``tools/list``.
     tools_json: Mapped[str] = mapped_column("tools", Text, default="[]")
+    # Child only: {event name: opaque replay cursor}, sent back on the next
+    # subscription (src/devices/events_store.py).
+    cursors_json: Mapped[str] = mapped_column("event_cursors", Text, default="{}")
     # Child only: {"capabilities": [...], "events": [...]} granted at approval.
     granted_json: Mapped[str] = mapped_column("granted", Text, default="{}")
     consent_policy: Mapped[str] = mapped_column(String(16), default="ask")

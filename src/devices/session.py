@@ -163,9 +163,12 @@ class DeviceMcpSession:
         clean.setdefault("content", [])
         return mcp_types.CallToolResult.model_validate(clean)
 
-    async def open_stream(self, params: Dict[str, Any]) -> str:
-        """Start a long-lived ``events/stream``; returns the subscription id."""
-        sub_id = f"s{next(self._ids)}"
+    def new_stream_id(self) -> str:
+        """Subscription id, taken first so replies can be matched at once."""
+        return f"s{next(self._ids)}"
+
+    async def open_stream(self, sub_id: str, params: Dict[str, Any]) -> None:
+        """Start a long-lived ``events/stream``."""
         body = dict(params)
         body["_meta"] = self._meta()
         await self._send(
@@ -176,7 +179,6 @@ class DeviceMcpSession:
                 "params": body,
             }
         )
-        return sub_id
 
     async def close_stream(self, sub_id: str) -> None:
         await self._cancel(sub_id)
