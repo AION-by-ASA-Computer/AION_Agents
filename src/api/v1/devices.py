@@ -16,14 +16,22 @@ import time
 from datetime import timezone
 from typing import Any, Dict, Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, WebSocket
+from fastapi import (
+    APIRouter,
+    Depends,
+    Header,
+    HTTPException,
+    Request,
+    Response,
+    WebSocket,
+)
 from pydantic import BaseModel, Field
 
 from src.api.auth_password_setup import _client_ip
 from src.api.device_common import device_errors, http_error
 from src.data.audit import record_admin_action
 from src.data.models import Device
-from src.devices import media, pairing
+from src.devices import media, pairing, speech
 from src.devices import settings as device_settings
 from src.devices.errors import DeviceError
 from src.devices.gateway import gateway
@@ -38,6 +46,8 @@ PAIR_LIMIT = (10, 600)
 SESSION_LIMIT = (120, 60)
 # Per node.
 MEDIA_LIMIT = (60, 60)
+# Downloads of sounds: one per spoken sentence.
+SOUND_LIMIT = (240, 60)
 
 
 async def _limit(bucket: str, limit: tuple) -> None:
@@ -162,6 +172,23 @@ async def upload_media(
     if not expires.tzinfo:
         expires = expires.replace(tzinfo=timezone.utc)
     return {"mediaId": row.id, "expiresAt": expires.isoformat()}
+
+
+@router.get("/media/{media_id}")
+@device_errors
+async def download_sound(
+    media_id: str, node: Device = Depends(require_node)
+) -> Response:
+    """A sound made for this node to play; anyone else gets ``404``."""
+    await _limit(f"devsound:{node.id}", SOUND_LIMIT)
+    sound = speech.get(node.id, media_id)
+    if sound is None:
+        raise DeviceError("media_not_found", 404)
+    return Response(
+        sound.data,
+        media_type=sound.mime,
+        headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"},
+    )
 
 
 @router.websocket("/connect")

@@ -2847,6 +2847,52 @@
       "cpus": "CPUs",
       "pids": "Maximum processes",
       "v_positive": "{{key}} must be a positive integer."
+    },
+    "tts": {
+      "title": "From text to voice",
+      "description": "Which voice reads the agent's answers aloud on phones and speakers.",
+      "mode": "Voice engine",
+      "remote": "Voice server",
+      "remote_hint": "A speech service of your company on an OpenAI-compatible endpoint. The text of the answer is sent to it.",
+      "device": "Voice of the device",
+      "device_hint": "The phone or speaker reads the text itself. Nothing to set up; the quality depends on the device.",
+      "endpoint": "Endpoint",
+      "url": "Service URL",
+      "url_hint": "Base address; the app sends text to /audio/speech on it.",
+      "token": "API key",
+      "key_saved": "A key is saved. Type a new one to replace it.",
+      "key_removed": "The saved key will be removed when you save.",
+      "key_optional": "Leave empty if the service needs none.",
+      "remove_key": "Remove the saved key",
+      "test": "Test connection",
+      "test_ok": "Connected in {{ms}} ms · {{count}} models found",
+      "model": "Voice model",
+      "voice": "Voice",
+      "voice_hint": "The voice name your service expects.",
+      "voice_listed": "Choose one of the service's voices or type a name.",
+      "speed": "Speed",
+      "language": "Language",
+      "optional": "Optional: leave empty if unsure.",
+      "instructions": "Style instructions",
+      "instructions_hint": "Optional. Only some services accept them.",
+      "timeout": "Timeout (s)",
+      "try": "Try the voice",
+      "sample": "Hello, this is the voice that will read the answers.",
+      "save": "Save voice settings",
+      "saved": "Voice settings saved.",
+      "errors": {
+        "no_voice_engine": "This service has no voice engine.",
+        "unauthorized": "The service refused the key.",
+        "rejected": "The service refused the request.",
+        "timeout": "The service did not answer in time.",
+        "unreachable": "The service cannot be reached.",
+        "bad_audio": "The service did not return playable audio.",
+        "too_large": "The audio is too large.",
+        "too_long": "The audio is too long.",
+        "not_configured": "No voice server is set.",
+        "address_required": "Enter the service URL, starting with http:// or https://.",
+        "other": "The voice could not be produced."
+      }
     }
   },
   "admin_feedback": {
@@ -4208,7 +4254,9 @@
       "save": "Save",
       "personal_kinds": "Users may connect their own:",
       "personal_kinds_hint": "Only to ports meant for users, on agents they may use.",
-      "personal_kinds_none": "Personal devices are forbidden: no pairing, no connection, no use."
+      "personal_kinds_none": "Personal devices are forbidden: no pairing, no connection, no use.",
+      "allow_device_stt": "Phones may recognise speech themselves",
+      "allow_device_stt_hint": "People can then choose it for their own microphone. The browser may send the voice to its maker (Apple, Google)."
     },
     "empty": {
       "title": "No devices yet",
@@ -4304,6 +4352,8 @@
         "sensor": "Reading received."
       },
       "picture_black": "The picture is black: the lens may be covered or the place is dark.",
+      "server_voice": "Spoken with the voice server.",
+      "voice_fallback": "Spoken with the device's own voice. {{reason}}",
       "which_camera": "Which camera",
       "which_camera_hint": "Used to propose the right camera when a phone is connected.",
       "facing": {
@@ -4345,7 +4395,10 @@
       "media_upload_failed": "The capture did not arrive",
       "devices_not_configured": "Turn devices on first",
       "transcription_unavailable": "Transcription is not set up, so nothing was recorded. Use the action under Requirements.",
-      "transcription_failed": "The recording was made, but transcription failed. Check the server log."
+      "transcription_failed": "The recording was made, but transcription failed. Check the server log.",
+      "speech_engine_not_available": "This engine is not available for this device.",
+      "speech_engine_not_found": "This engine no longer exists.",
+      "speech_engine_unsupported": "This device can no longer recognise speech by itself. Choose another engine."
     },
     "code_label": "Number on the device",
     "kind": {
@@ -4373,7 +4426,8 @@
         "vision_model": "Model that reads pictures",
         "stt_engine": "Transcription engine",
         "stt_model": "Transcription model",
-        "vision_compare": "The model can compare several pictures"
+        "vision_compare": "The model can compare several pictures",
+        "speech": "Voice for speakers"
       },
       "detail": {
         "disabled_by_server": "Turned off by the server.",
@@ -4383,7 +4437,12 @@
         "cannot_read_pictures": "It could not read the test picture.",
         "remote": "External transcription service.",
         "local": "Runs on this server.",
-        "cannot_compare_pictures": "It cannot compare several pictures, so agents cannot watch."
+        "cannot_compare_pictures": "It cannot compare several pictures, so agents cannot watch.",
+        "device_voice": "Devices use their own voice.",
+        "server_voice": "The voice server is used.",
+        "server_voice_failed": "The last attempt with the voice server failed; the device's own voice is used.",
+        "no_address": "The voice server has no address.",
+        "chosen": "The microphones use the engine chosen for them."
       },
       "action": {
         "enable_feature": "Turn on",
@@ -4391,8 +4450,59 @@
         "test_vision": "Try it now",
         "choose_vision_model": "Choose a model",
         "download_stt_model": "Download ({{size}} MB)",
-        "configure_stt": "Open audio settings"
-      }
+        "configure_stt": "Open audio settings",
+        "configure_tts": "Set up the voice"
+      },
+      "other_engine": "You can also choose another engine on the microphone."
+    },
+    "engine": {
+      "choice_stt": "Transcription engine",
+      "choice_tts": "Voice engine",
+      "default": "AION default",
+      "default_named": "Default: {{name}}",
+      "device": "The device's own",
+      "device_hint_stt": "The device turns speech into text itself and no recording reaches AION. A phone or browser may send the voice to its maker (for example Apple or Google).",
+      "device_hint_tts": "The device reads the text with its own voice.",
+      "unavailable": "Engine not available: the default is used",
+      "add": "Add an engine",
+      "change": "Edit",
+      "delete": "Delete",
+      "new_stt": "New transcription engine",
+      "new_tts": "New voice engine",
+      "edit_stt": "Transcription engine",
+      "edit_tts": "Voice engine",
+      "name": "Name",
+      "url": "Server address",
+      "key": "Access key",
+      "key_saved": "A key is saved. Type to replace it.",
+      "key_optional": "Only if the server asks for one.",
+      "remove_key": "Remove the key",
+      "probe": "Test the connection",
+      "probe_ok": "Server reached, {{count}} models listed",
+      "model": "Model",
+      "voice": "Voice",
+      "speed": "Speed",
+      "language": "Language",
+      "timeout": "Time limit (seconds)",
+      "users": "People may choose it",
+      "users_hint": "For their own devices. They see the name only.",
+      "enabled": "Switched on",
+      "disabled": "switched off",
+      "save": "Save engine",
+      "try_voice": "Try: hear a sentence",
+      "record": "Try: say a sentence",
+      "stop": "Stop",
+      "heard": "Understood: {{text}}",
+      "nothing_heard": "No words were understood.",
+      "failed": "The test did not work.",
+      "mic_denied": "The browser did not give access to the microphone.",
+      "others_title": "Other engines",
+      "others_hint": "A single microphone or speaker can use one of these instead of the default.",
+      "list_stt": "Transcription",
+      "list_tts": "Voice",
+      "none": "None yet.",
+      "delete_title": "Delete {{name}}?",
+      "delete_body": "Devices using it: {{count}}. They go back to the default."
     }
   }
 }

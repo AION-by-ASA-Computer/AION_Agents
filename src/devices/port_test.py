@@ -10,7 +10,15 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Dict
 
-from src.devices import actions, bindings, media, ports, registry
+from src.devices import (
+    actions,
+    bindings,
+    media,
+    ports,
+    registry,
+    speech,
+    speech_engines,
+)
 from src.devices.errors import DeviceError
 from src.devices.protocol import vocabulary as v
 
@@ -49,20 +57,22 @@ async def _run(turn, port: bindings.Port, kind: str) -> Dict[str, Any]:
             **actions.picture_warning(shot),
         }
     if kind == "microphone":
-        from src.tools.audio_transcribe import (
-            build_engine_from_env,
-            resolve_language,
-            transcribe_audio_to_text,
-        )
+        from src.tools.audio_transcribe import transcribe_audio_to_text
 
-        actions.require_transcription()
+        choice = await speech_engines.resolve(port.child)
+        if choice.source == speech_engines.DEVICE:
+            heard = await actions.hear_on_device(turn, port, LISTEN_SECONDS)
+            return {"transcript": heard["transcript"]}
+        speech_engines.require_ready(choice)
         media_id, row, _ = await _capture(
             turn, port, "mic.record", {"seconds": LISTEN_SECONDS}, LISTEN_SECONDS + 20
         )
+        engine, language = speech_engines.transcriber(choice)
         result = await transcribe_audio_to_text(
             Path(media.file_of(row)),
-            engine=build_engine_from_env(),
-            language=resolve_language(""),
+            engine=engine,
+            language=language,
+            quiet=True,
             max_duration_sec=v.RECORD_MAX_SECONDS,
         )
         out: Dict[str, Any] = {"media_url": f"/admin/devices/test-media/{media_id}"}
@@ -79,8 +89,9 @@ async def _run(turn, port: bindings.Port, kind: str) -> Dict[str, Any]:
             )
         return out
     if kind == "speaker":
-        await actions.invoke(turn, port, "speaker.say", {"text": SENTENCE}, timeout=60)
-        return {}
+        out = await speech.speak(turn, port, SENTENCE)
+        # Which voice was heard, and why not the server's one.
+        return {k: out[k] for k in ("voice", "warning") if k in out}
     if kind == "display":
         await actions.invoke(turn, port, "display.show", {"text": SENTENCE})
         return {}

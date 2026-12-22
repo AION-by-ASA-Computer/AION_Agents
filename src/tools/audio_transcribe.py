@@ -386,6 +386,11 @@ def transcription_state() -> str:
     return "ready" if find_local_model(local_model_name()) else "no_model"
 
 
+def can_decode() -> bool:
+    """Whether recordings can be read at all (needed by every engine)."""
+    return _has_module("av")
+
+
 def transcription_ready() -> bool:
     """True if :func:`transcription_state` says ``ready``."""
     return transcription_state() == "ready"
@@ -474,24 +479,41 @@ def _local_engine() -> SttEngine:
 
 
 def _remote_engine(client: Any = None) -> SttEngine:
-    """OpenAI-compatible ``/audio/transcriptions`` engine (``AION_STT_*``).
+    """The default service (``AION_STT_*``)."""
+    return remote_engine(
+        base_url=os.environ.get("AION_STT_BASE_URL", "").strip(),
+        model=os.environ.get("AION_STT_MODEL", "").strip() or "openai/whisper-large-v3",
+        api_key=os.environ.get("AION_STT_API_KEY", "EMPTY").strip(),
+        timeout=_env_float("AION_STT_TIMEOUT", 120.0),
+        client=client,
+    )
+
+
+def remote_engine(
+    *,
+    base_url: str,
+    model: str,
+    api_key: str,
+    timeout: float,
+    client: Any = None,
+) -> SttEngine:
+    """OpenAI-compatible ``/audio/transcriptions`` engine.
 
     ``client`` is an optional ``httpx.AsyncClient`` (tests inject one with a
     mock transport); otherwise a client is opened per chunk.
     """
     import httpx
 
-    base = os.environ.get("AION_STT_BASE_URL", "").strip().rstrip("/")
-    model = os.environ.get("AION_STT_MODEL", "").strip() or "openai/whisper-large-v3"
-    key = os.environ.get("AION_STT_API_KEY", "EMPTY").strip()
-    timeout = _env_float("AION_STT_TIMEOUT", 120.0)
+    base = base_url.rstrip("/")
 
     async def transcribe_chunk(pcm: np.ndarray, language: Optional[str]) -> ChunkResult:
-        data = {"model": model, "response_format": "json"}
+        data = {"response_format": "json"}
+        if model:
+            data["model"] = model
         if language:
             data["language"] = language
         files = {"file": ("chunk.wav", _pcm_to_wav_bytes(pcm), "audio/wav")}
-        headers = {"Authorization": f"Bearer {key}"}
+        headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         url = f"{base}/audio/transcriptions"
         try:
             if client is not None:
@@ -832,8 +854,12 @@ async def transcribe_audio_to_text(
     engine: SttEngine,
     language: Optional[str] = None,
     max_duration_sec: float = 0.0,
+    quiet: bool = False,
 ) -> dict:
     """Transcribe a short clip straight to text, writing nothing to disk.
+
+    ``quiet``: log only the kind of a failure, since an engine's answer may
+    repeat what was said (device recordings and "Try").
 
     Meant for chat dictation (``POST /v1/voice/transcribe``): segments are joined
     with spaces and carry no ``[mm:ss]`` prefix, and nothing lands in the session
@@ -875,7 +901,9 @@ async def transcribe_audio_to_text(
             try:
                 result = await engine.transcribe_chunk(pcm, language)
             except Exception as exc:  # noqa: BLE001 - no partial text for dictation
-                logger.warning("Dictation STT failed: %s", exc)
+                logger.warning(
+                    "Dictation STT failed: %s", type(exc).__name__ if quiet else exc
+                )
                 return _error(
                     "engine_failed",
                     f"{engine.name} STT failed: {exc}",

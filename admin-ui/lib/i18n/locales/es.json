@@ -2847,6 +2847,52 @@
       "cpus": "CPU",
       "pids": "Procesos máximos",
       "v_positive": "{{key}} debe ser un número entero positivo."
+    },
+    "tts": {
+      "title": "De texto a voz",
+      "description": "Qué voz lee las respuestas del agente en teléfonos y altavoces.",
+      "mode": "Motor de voz",
+      "remote": "Servidor de voz",
+      "remote_hint": "Un servicio de voz de tu empresa en un endpoint compatible con OpenAI. El texto de la respuesta se le envía.",
+      "device": "Voz del dispositivo",
+      "device_hint": "El teléfono o el altavoz lee el texto por sí mismo. Nada que configurar; la calidad depende del dispositivo.",
+      "endpoint": "Endpoint",
+      "url": "URL del servicio",
+      "url_hint": "Dirección base; la aplicación envía el texto a /audio/speech.",
+      "token": "Clave API",
+      "key_saved": "Hay una clave guardada. Escribe una nueva para sustituirla.",
+      "key_removed": "La clave guardada se eliminará al guardar.",
+      "key_optional": "Déjala vacía si el servicio no la pide.",
+      "remove_key": "Eliminar la clave guardada",
+      "test": "Probar la conexión",
+      "test_ok": "Conectado en {{ms}} ms · {{count}} modelos encontrados",
+      "model": "Modelo de voz",
+      "voice": "Voz",
+      "voice_hint": "El nombre de voz que espera tu servicio.",
+      "voice_listed": "Elige una voz del servicio o escribe un nombre.",
+      "speed": "Velocidad",
+      "language": "Idioma",
+      "optional": "Opcional: déjalo vacío si dudas.",
+      "instructions": "Instrucciones de estilo",
+      "instructions_hint": "Opcionales. Solo algunos servicios las aceptan.",
+      "timeout": "Tiempo máximo (s)",
+      "try": "Probar la voz",
+      "sample": "Hola, esta es la voz que leerá las respuestas.",
+      "save": "Guardar ajustes de voz",
+      "saved": "Ajustes de voz guardados.",
+      "errors": {
+        "no_voice_engine": "Este servicio no tiene motor de voz.",
+        "unauthorized": "El servicio rechazó la clave.",
+        "rejected": "El servicio rechazó la petición.",
+        "timeout": "El servicio no respondió a tiempo.",
+        "unreachable": "No se puede conectar con el servicio.",
+        "bad_audio": "El servicio no devolvió un audio reproducible.",
+        "too_large": "El audio es demasiado grande.",
+        "too_long": "El audio es demasiado largo.",
+        "not_configured": "No hay ningún servidor de voz configurado.",
+        "address_required": "Escribe la URL del servicio, que empiece por http:// o https://.",
+        "other": "No se pudo generar la voz."
+      }
     }
   },
   "admin_feedback": {
@@ -4208,7 +4254,9 @@
       "save": "Guardar",
       "personal_kinds": "Los usuarios pueden conectar los suyos:",
       "personal_kinds_hint": "Solo en los puertos para usuarios, en los agentes que pueden usar.",
-      "personal_kinds_none": "Los dispositivos personales están prohibidos: sin emparejar, conectar ni usar."
+      "personal_kinds_none": "Los dispositivos personales están prohibidos: sin emparejar, conectar ni usar.",
+      "allow_device_stt": "Los teléfonos pueden reconocer la voz por sí mismos",
+      "allow_device_stt_hint": "Las personas podrán elegirlo para su propio micrófono. El navegador puede enviar la voz a su fabricante (Apple, Google)."
     },
     "empty": {
       "title": "Aún no hay dispositivos",
@@ -4304,6 +4352,8 @@
         "sensor": "Lectura recibida."
       },
       "picture_black": "La imagen está negra: el objetivo puede estar tapado o el lugar está oscuro.",
+      "server_voice": "Pronunciado con el servidor de voz.",
+      "voice_fallback": "Pronunciado con la voz del dispositivo. {{reason}}",
       "which_camera": "Qué cámara",
       "which_camera_hint": "Sirve para proponer la cámara correcta al conectar un teléfono.",
       "facing": {
@@ -4345,7 +4395,10 @@
       "media_upload_failed": "La captura no llegó",
       "devices_not_configured": "Activa primero los dispositivos",
       "transcription_unavailable": "La transcripción no está preparada, así que no se grabó nada. Usa la acción de Requisitos.",
-      "transcription_failed": "Se grabó, pero la transcripción falló. Revisa el registro del servidor."
+      "transcription_failed": "Se grabó, pero la transcripción falló. Revisa el registro del servidor.",
+      "speech_engine_not_available": "Este motor no está disponible para este dispositivo.",
+      "speech_engine_not_found": "Este motor ya no existe.",
+      "speech_engine_unsupported": "Este dispositivo ya no puede reconocer la voz por sí mismo. Elige otro motor."
     },
     "code_label": "Número en el dispositivo",
     "kind": {
@@ -4373,7 +4426,8 @@
         "vision_model": "Modelo que lee imágenes",
         "stt_engine": "Motor de transcripción",
         "stt_model": "Modelo de transcripción",
-        "vision_compare": "El modelo compara varias imágenes"
+        "vision_compare": "El modelo compara varias imágenes",
+        "speech": "Voz para altavoces"
       },
       "detail": {
         "disabled_by_server": "Desactivado por el servidor.",
@@ -4383,7 +4437,12 @@
         "cannot_read_pictures": "No pudo leer la imagen de prueba.",
         "remote": "Servicio de transcripción externo.",
         "local": "Se ejecuta en este servidor.",
-        "cannot_compare_pictures": "No puede comparar varias imágenes, así que los agentes no pueden observar."
+        "cannot_compare_pictures": "No puede comparar varias imágenes, así que los agentes no pueden observar.",
+        "device_voice": "Los dispositivos usan su propia voz.",
+        "server_voice": "Se usa el servidor de voz.",
+        "server_voice_failed": "El último intento con el servidor de voz falló; se usa la voz del dispositivo.",
+        "no_address": "El servidor de voz no tiene dirección.",
+        "chosen": "Los micrófonos usan el motor elegido para ellos."
       },
       "action": {
         "enable_feature": "Activar",
@@ -4391,8 +4450,59 @@
         "test_vision": "Probar ahora",
         "choose_vision_model": "Elegir modelo",
         "download_stt_model": "Descargar ({{size}} MB)",
-        "configure_stt": "Abrir ajustes de audio"
-      }
+        "configure_stt": "Abrir ajustes de audio",
+        "configure_tts": "Configurar la voz"
+      },
+      "other_engine": "También puedes elegir otro motor en el micrófono."
+    },
+    "engine": {
+      "choice_stt": "Motor de transcripción",
+      "choice_tts": "Motor de voz",
+      "default": "Predeterminado de AION",
+      "default_named": "Predeterminado: {{name}}",
+      "device": "El del dispositivo",
+      "device_hint_stt": "El dispositivo convierte él mismo la voz en texto y a AION no llega ninguna grabación. Un teléfono o navegador puede enviar la voz a su fabricante (por ejemplo Apple o Google).",
+      "device_hint_tts": "El dispositivo lee el texto con su propia voz.",
+      "unavailable": "Motor no disponible: se usa el predeterminado",
+      "add": "Añadir un motor",
+      "change": "Editar",
+      "delete": "Eliminar",
+      "new_stt": "Nuevo motor de transcripción",
+      "new_tts": "Nuevo motor de voz",
+      "edit_stt": "Motor de transcripción",
+      "edit_tts": "Motor de voz",
+      "name": "Nombre",
+      "url": "Dirección del servidor",
+      "key": "Clave de acceso",
+      "key_saved": "Hay una clave guardada. Escribe para sustituirla.",
+      "key_optional": "Solo si el servidor la pide.",
+      "remove_key": "Quitar la clave",
+      "probe": "Probar la conexión",
+      "probe_ok": "Servidor alcanzado, {{count}} modelos",
+      "model": "Modelo",
+      "voice": "Voz",
+      "speed": "Velocidad",
+      "language": "Idioma",
+      "timeout": "Tiempo máximo (segundos)",
+      "users": "Las personas pueden elegirlo",
+      "users_hint": "Para sus propios dispositivos. Solo ven el nombre.",
+      "enabled": "Activado",
+      "disabled": "desactivado",
+      "save": "Guardar motor",
+      "try_voice": "Probar: escuchar una frase",
+      "record": "Probar: di una frase",
+      "stop": "Detener",
+      "heard": "Entendido: {{text}}",
+      "nothing_heard": "No se ha entendido ninguna palabra.",
+      "failed": "La prueba no ha funcionado.",
+      "mic_denied": "El navegador no ha dado acceso al micrófono.",
+      "others_title": "Otros motores",
+      "others_hint": "Un micrófono o altavoz concreto puede usar uno de estos en lugar del predeterminado.",
+      "list_stt": "Transcripción",
+      "list_tts": "Voz",
+      "none": "Todavía ninguno.",
+      "delete_title": "¿Eliminar {{name}}?",
+      "delete_body": "Dispositivos que lo usan: {{count}}. Vuelven al predeterminado."
     }
   }
 }

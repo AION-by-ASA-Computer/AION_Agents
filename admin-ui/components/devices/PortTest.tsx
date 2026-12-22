@@ -18,7 +18,9 @@ interface Result {
   ok: boolean;
   media_url?: string;
   transcript?: string;
-  warning?: "picture_black";
+  /** Camera: "picture_black". Speaker: why the server voice was not used. */
+  warning?: string;
+  voice?: "server" | "device";
   reading?: unknown;
   error?: { code: string; message: string };
 }
@@ -59,6 +61,10 @@ export function PortTest({ base, kind }: { base: string; kind: PortKind }) {
       <div aria-live="polite" className="space-y-2 text-sm">
         {error && <p className="text-destructive">{error}</p>}
         {result?.ok && <p className="text-success">{t(`${k}.ports.test_ok.${kind}`)}</p>}
+        {result?.voice === "server" && <p className="text-muted-foreground">{t(`${k}.ports.server_voice`)}</p>}
+        {result?.voice === "device" && result.warning && (
+          <p className="text-warning">{t(`${k}.ports.voice_fallback`, { reason: t(`admin_settings.tts.errors.${result.warning}`) })}</p>
+        )}
         {result?.warning === "picture_black" && <p className="text-warning">{t(`${k}.ports.picture_black`)}</p>}
         {/* eslint-disable-next-line @next/next/no-img-element -- blob URL */}
         {mediaUrl && kind === "camera" && <img src={mediaUrl} alt={t(`${k}.ports.test_picture`)} className="max-h-64 rounded-xl border border-border" />}

@@ -29,6 +29,8 @@ class ConnectBody(BaseModel):
     ports: Optional[Dict[str, str]] = Field(None, max_length=32)
     # Camera ports that may use both cameras; omitted keeps what was chosen.
     both: Optional[List[str]] = Field(None, max_length=8)
+    # Engine of the microphone or speaker of a port: "default", "device" or an id.
+    speech_engines: Optional[Dict[str, str]] = Field(None, max_length=32)
     # Only say what would be connected, to show it before the person confirms.
     dry_run: bool = False
 
@@ -78,6 +80,7 @@ async def connect_my_device(
         slug,
         chosen=body.ports,
         both=body.both,
+        engines=body.speech_engines,
         dry_run=body.dry_run,
         user_id=user_id,
         actor=_actor(auth),

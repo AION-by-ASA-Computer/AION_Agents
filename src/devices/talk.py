@@ -16,7 +16,7 @@ import asyncio
 import logging
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Set
 
 from sqlalchemy import select
@@ -31,7 +31,7 @@ from src.access.principal import Principal, load_principal
 from src.data.audit import record_admin_action
 from src.data.engine import get_async_session_maker
 from src.data.models import Conversation, Device, DeviceMedia, User
-from src.devices import bindings, media, registry
+from src.devices import bindings, media, registry, speech, speech_engines
 from src.devices import ports as definitions
 from src.devices import settings as device_settings
 from src.devices import turn as device_turn
@@ -45,7 +45,7 @@ from src.runtime.redis_client import (
     redis_namespace_key,
     redis_set_stream_cancel,
 )
-from src.tools.audio_transcribe import transcription_ready
+from src.tools import speech_synthesis as tts
 
 logger = logging.getLogger("aion.devices.talk")
 
@@ -60,6 +60,9 @@ TURN_TIMEOUT_SEC = 600
 WATCH_INTERVAL_SEC = 1.0
 # Time a stopped turn gets to end by itself before its task is cancelled.
 STOP_GRACE_SEC = 5.0
+# All the sounds of one answer; beyond it the phone's own voice says the rest,
+# so that ``speechState`` always ends and the phone stops polling.
+SPEECH_TIMEOUT_SEC = 180
 
 _TERMINAL = ("done", "error")
 _TRANSCRIPTION_CODES = {"too_long": "recording_too_long", "empty": "no_speech"}
@@ -94,6 +97,12 @@ class TalkTurn:
     halt_code: Optional[str] = None
     finished_at: Optional[float] = None
     task: Optional[asyncio.Task] = None
+    # The server voice. ``speech_state`` is None when the phone speaks ``text``
+    # itself; otherwise "pending" until the last sound is made, "done" or "failed".
+    speech_state: Optional[str] = None
+    speech: List[Dict[str, Any]] = field(default_factory=list)
+    speech_rest: Optional[str] = None
+    speech_task: Optional[asyncio.Task] = None
 
     def view(self) -> Dict[str, Any]:
         out: Dict[str, Any] = {"state": self.state}
@@ -101,6 +110,11 @@ class TalkTurn:
             out["transcript"] = self.transcript
         if self.state == "done":
             out["text"] = self.text or ""
+        if self.speech_state:
+            out["speech"] = list(self.speech)
+            out["speechState"] = self.speech_state
+            if self.speech_state == "failed":
+                out["speechRest"] = self.speech_rest or ""
         if self.error:
             out["error"] = {"code": self.error}
         return out
@@ -231,17 +245,60 @@ async def overview(node: Device) -> Dict[str, Any]:
         if exc.code in ("personal_devices_disabled", "feature_not_allowed"):
             return {"available": False, "reason": "disabled", "agents": []}
         raise
+    mine = await _node_choices(node.id)
     agents = [
         {"slug": slug, "name": name}
         for slug, (name, _) in sorted(access.agents.items())
     ]
-    if not transcription_ready():
-        return {
-            "available": False,
-            "reason": "transcription_unavailable",
-            "agents": agents,
-        }
-    return {"available": True, "agents": agents}
+    usable = list(mine.values()) or [speech_engines.Choice(speech_engines.DEFAULT)]
+    reason = None
+    if _unsupported(mine):
+        reason = speech_engines.UNSUPPORTED_CODE
+    elif not any(
+        c.source == speech_engines.DEVICE or speech_engines.ready(c) for c in usable
+    ):
+        reason = "transcription_unavailable"
+    out = {"available": reason is None, "agents": agents, "transcription": _mode(mine)}
+    if reason:
+        out["reason"] = reason
+    return out
+
+
+async def _choices(children: Set[str]) -> Dict[str, speech_engines.Choice]:
+    """The speech engine of each of these microphones."""
+    async with get_async_session_maker()() as session:
+        rows = [await session.get(Device, child) for child in children]
+    return {row.id: await speech_engines.resolve(row) for row in rows if row}
+
+
+def _recognises(choices) -> bool:
+    """Whether the phone turns speech into text by itself."""
+    own = (speech_engines.DEVICE, speech_engines.UNSUPPORTED)
+    return any(c.source in own for c in choices.values())
+
+
+async def _node_choices(node_id: str) -> Dict[str, speech_engines.Choice]:
+    """The engines of this node's approved microphones."""
+    async with get_async_session_maker()() as session:
+        rows = await session.execute(
+            select(Device.id).where(
+                Device.parent_id == node_id,
+                Device.device_class == "microphone",
+                Device.approval_state == registry.APPROVED,
+                Device.revoked_at.is_(None),
+            )
+        )
+        children = set(rows.scalars())
+    return await _choices(children)
+
+
+def _mode(choices) -> str:
+    """What the phone has to send: ``device`` its text, ``server`` a recording."""
+    return "device" if _recognises(choices) else "server"
+
+
+def _unsupported(choices) -> bool:
+    return any(c.source == speech_engines.UNSUPPORTED for c in choices.values())
 
 
 # -- starting, reading, stopping ---------------------------------------------
@@ -301,7 +358,12 @@ async def _recording(access: Access, media_id: str, microphones: Set[str]):
 
 
 async def start(
-    node: Device, *, agent: str, media_id: str, conversation_id: Optional[str]
+    node: Device,
+    *,
+    agent: str,
+    media_id: Optional[str],
+    conversation_id: Optional[str],
+    text: Optional[str] = None,
 ) -> TalkTurn:
     """Check the request and start the turn in the background."""
     _prune()
@@ -309,14 +371,38 @@ async def start(
         raise DeviceError("capability_busy", 409, "A turn is already running")
     # Taken before the first await, so two requests cannot both pass.
     _busy[node.id] = ""
+    # A new question: what is left of the previous answer is not wanted.
+    for previous in _turns.values():
+        if previous.node_id == node.id:
+            _hush(previous)
     try:
         access = await access_of(node.id)
         microphones = _require_agent(access, agent)
-        if not transcription_ready():
-            raise DeviceError(
-                "transcription_unavailable", 503, "Transcription is not ready"
+        mine = await _node_choices(node.id)
+        mode = _mode(mine)
+        row, choice = None, None
+        if media_id is not None:
+            row = await _recording(access, media_id, microphones)
+        if _unsupported(mine):
+            if row is not None:
+                await media.discard(row)
+            speech_engines.require_ready(
+                speech_engines.Choice(speech_engines.UNSUPPORTED)
             )
-        row = await _recording(access, media_id, microphones)
+        if mode != ("device" if text is not None else "server"):
+            # The choice changed under the page. A recording made for the
+            # server is not transcribed once the phone is to do it.
+            if row is not None:
+                await media.discard(row)
+            raise DeviceError(
+                "speech_engine_changed",
+                409,
+                "The transcription engine changed",
+                detail={"transcription": mode},
+            )
+        if row is not None:
+            choice = (await _choices({row.device_id}))[row.device_id]
+            speech_engines.require_ready(choice)
         if not (
             conversation_id
             and await _reusable_conversation(conversation_id, access, agent)
@@ -347,7 +433,7 @@ async def start(
         raise
     _turns[turn.id] = turn
     _busy[node.id] = turn.id
-    turn.task = _spawn(_run(turn, row))
+    turn.task = _spawn(_run(turn, row, choice, text))
     watcher = _spawn(_watch(turn))
 
     def _done(_task: asyncio.Task) -> None:
@@ -372,6 +458,7 @@ def get(node: Device, turn_id: str) -> TalkTurn:
 
 async def stop(node: Device, turn_id: str) -> TalkTurn:
     turn = get(node, turn_id)
+    _hush(turn)
     await _halt(turn, "stopped")
     return turn
 
@@ -428,23 +515,22 @@ async def _watch(turn: TalkTurn) -> None:
 # -- the turn itself ---------------------------------------------------------
 
 
-async def _transcribe(row: DeviceMedia) -> Dict[str, Any]:
+async def _transcribe(
+    row: DeviceMedia, choice: speech_engines.Choice
+) -> Dict[str, Any]:
     """Transcribe the recording once and delete it, whatever happens."""
-    from src.tools.audio_transcribe import (
-        STT_JOB_LOCK,
-        build_engine_from_env,
-        resolve_language,
-        transcribe_audio_to_text,
-    )
+    from src.tools.audio_transcribe import STT_JOB_LOCK, transcribe_audio_to_text
 
     async def use_and_delete() -> Dict[str, Any]:
         try:
+            # The chosen engine, and only that one. A language is always given:
+            # detection is unreliable on the few seconds said into a phone.
+            engine, language = speech_engines.transcriber(choice)
             return await transcribe_audio_to_text(
                 media.file_of(row),
-                engine=build_engine_from_env(),
-                # The deployment's language: detection is unreliable on the
-                # few seconds a person says into a phone.
-                language=resolve_language(""),
+                engine=engine,
+                language=language,
+                quiet=True,
                 max_duration_sec=MAX_RECORDING_SEC,
             )
         finally:
@@ -464,15 +550,24 @@ async def _transcribe(row: DeviceMedia) -> Dict[str, Any]:
             await media.discard(row)
 
 
-async def _run(turn: TalkTurn, row: DeviceMedia) -> None:
+async def _run(
+    turn: TalkTurn,
+    row: Optional[DeviceMedia],
+    choice: Optional[speech_engines.Choice],
+    text: Optional[str],
+) -> None:
     try:
-        result = await _transcribe(row)
-        if not result.get("ok"):
-            code = str(result.get("error") or "")
-            turn.finish(error=_TRANSCRIPTION_CODES.get(code, "transcription_failed"))
-            return
+        if text is None:
+            result = await _transcribe(row, choice)
+            if not result.get("ok"):
+                code = str(result.get("error") or "")
+                turn.finish(
+                    error=_TRANSCRIPTION_CODES.get(code, "transcription_failed")
+                )
+                return
+            text = str(result["text"])
         # A leading slash would be read as a chat command.
-        transcript = str(result["text"]).lstrip("/ ")
+        transcript = text.strip().lstrip("/ ")
         if not transcript:
             turn.finish(error="no_speech")
             return
@@ -528,7 +623,99 @@ async def _answer(turn: TalkTurn, transcript: str) -> None:
     elif result.status != "success":
         turn.finish(error="turn_failed")
     else:
-        turn.finish(text="" if result.text == NO_TEXT_OUTPUT else result.text)
+        answer = "" if result.text == NO_TEXT_OUTPUT else result.text
+        try:
+            await _start_speech(turn, answer)
+        except Exception as exc:  # noqa: BLE001 - the answer matters more
+            logger.warning("talk %s: voice failed: %s", turn.id, type(exc).__name__)
+        # Stopped while the speaker was being looked up.
+        if turn.halt_code:
+            _hush(turn)
+        turn.finish(error=turn.halt_code, text=answer)
+
+
+# -- the server voice --------------------------------------------------------
+
+
+async def _player(node_id: str) -> Optional[Device]:
+    """This node's speaker that can play a sound, if it has one."""
+    async with get_async_session_maker()() as session:
+        children = (
+            await session.execute(
+                select(Device).where(
+                    Device.parent_id == node_id,
+                    Device.device_class == "speaker",
+                    Device.approval_state == registry.APPROVED,
+                    Device.revoked_at.is_(None),
+                )
+            )
+        ).scalars()
+        for child in children:
+            if "speaker.play" in registry.effective_capabilities(child):
+                return child
+    return None
+
+
+async def _start_speech(turn: TalkTurn, answer: str) -> None:
+    """Begin making the sound of the answer, when the server voice applies.
+
+    Sets ``speech_state`` before returning, so that the first poll that sees the
+    answer also knows that sounds are coming.
+    """
+    child = await _player(turn.node_id)
+    if child is None:
+        return
+    settings, is_default = await speech_engines.voice(child)
+    if not settings.remote:
+        return
+    text = tts.limit_text(tts.clean_for_speech(answer), v.SAY_MAX_CHARS)
+    pieces = tts.split_sentences(text)
+    turn.speech_state = "pending" if pieces else "done"
+    if pieces:
+        turn.speech_task = _spawn(
+            _speak(
+                turn,
+                pieces,
+                speech.formats_of(child),
+                None if is_default else settings,
+            )
+        )
+
+
+async def _speak(turn: TalkTurn, pieces: List[str], formats, settings=None) -> None:
+    """Add one sound per piece; on a failure hand the rest to the phone."""
+    held = 0.0
+    try:
+        async with asyncio.timeout(SPEECH_TIMEOUT_SEC):
+            for seq, piece in enumerate(pieces):
+                sound = await tts.synthesize(
+                    turn.user_id, piece, formats, settings=settings
+                )
+                path = speech.put(turn.node_id, sound, held)
+                held += sound.seconds
+                turn.speech.append({"seq": seq, "mediaPath": path, "text": piece})
+        turn.speech_state = "done"
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - the phone's voice takes over
+        if not isinstance(exc, tts.SpeechError):
+            logger.warning("talk %s: voice failed: %s", turn.id, type(exc).__name__)
+        turn.speech_rest = " ".join(pieces[len(turn.speech) :])
+        turn.speech_state = "failed"
+
+
+def _hush(turn: TalkTurn) -> None:
+    """Make no more sounds: the person stopped or asked something else.
+
+    Also after a failure, so that the phone does not start saying the rest of an
+    answer that was just stopped.
+    """
+    if turn.speech_state is None:
+        return
+    turn.speech_state = "done"
+    turn.speech_rest = None
+    if turn.speech_task is not None:
+        turn.speech_task.cancel()
 
 
 # -- restart -----------------------------------------------------------------
@@ -560,7 +747,8 @@ async def shutdown() -> None:
     """Cancel the running turns so that their cleanup runs before exit."""
     tasks: List[asyncio.Task] = [
         t.task for t in _turns.values() if t.task and not t.task.done()
-    ]
+    ] + [t.speech_task for t in _turns.values() if t.speech_task]
+    tasks = [task for task in tasks if not task.done()]
     for task in tasks:
         task.cancel()
     if tasks:
@@ -569,5 +757,7 @@ async def shutdown() -> None:
 
 def reset_state() -> None:
     """Empty the in-memory stores (tests)."""
+    for turn in _turns.values():
+        _hush(turn)
     _turns.clear()
     _busy.clear()

@@ -26,6 +26,7 @@ STANDARD_TOOLS = frozenset(
         "camera.burst",
         "camera.clip",
         "mic.record",
+        "mic.transcribe",
         "speaker.say",
         "speaker.play",
         "display.show",
@@ -46,6 +47,7 @@ CAPTURE_TOOLS = frozenset(
         "camera.burst",
         "camera.clip",
         "mic.record",
+        "mic.transcribe",
         "location.get",
         "audio.open",
     }
@@ -74,6 +76,8 @@ MAX_IMAGE_BYTES = 5 * 1024 * 1024
 MAX_OTHER_BYTES = 25 * 1024 * 1024
 
 SAY_MAX_CHARS = 1000
+# A transcript made by the device, or typed for it.
+TRANSCRIPT_MAX_CHARS = 4000
 DISPLAY_MAX_OPTIONS = 4
 CLIP_MAX_SECONDS = 15
 RECORD_MAX_SECONDS = 60

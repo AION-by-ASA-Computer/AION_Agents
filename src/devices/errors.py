@@ -16,10 +16,13 @@ class DeviceError(Exception):
         status: int = 400,
         message: str = "",
         retry_after: int | None = None,
+        detail: dict | None = None,
     ) -> None:
         super().__init__(message or code)
         # Seconds for ``Retry-After`` on 429 / 503 answers.
         self.retry_after = retry_after
+        # Extra fields of the HTTP error detail.
+        self.detail = detail or {}
         self.code = code
         self.status = status
         self.message = message or code

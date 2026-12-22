@@ -83,6 +83,13 @@ def effective_capabilities(child: Device) -> List[str]:
     """Granted *and* still declared by the node, plus ``device.status``."""
     declared = set(declared_capabilities(child))
     granted = set(granted_of(child)["capabilities"])
+    # Playing a sound has the same consequence for the people around as saying
+    # a text, so speakers approved for ``speaker.say`` need no new approval.
+    if "speaker.say" in granted:
+        granted.add("speaker.play")
+    # Likewise a microphone approved to record may answer with text instead.
+    if "mic.record" in granted:
+        granted.add("mic.transcribe")
     return sorted(
         (declared & granted) - v.RESERVED_TOOLS | (declared & v.ALWAYS_GRANTED)
     )
@@ -419,6 +426,8 @@ def child_view(child: Device) -> Dict[str, Any]:
         "approval_state": child.approval_state,
         "consent_policy": child.consent_policy,
         "facing": facing(child),
+        # Chosen engine of a microphone or speaker (None = AION default).
+        "speech_engine": child.speech_engine,
         "declared_capabilities": declared_capabilities(child),
         "declared_events": list(manifest.get("events") or []),
         "granted_capabilities": granted_of(child)["capabilities"],

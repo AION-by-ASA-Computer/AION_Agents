@@ -39,6 +39,7 @@ _ACTION_AREAS = {
     "download_stt_model": "settings",
     "configure_stt": "settings",
     "install_dependency": "settings",
+    "configure_tts": "settings",
 }
 INSTALL_STT = "pip install -r requirements.txt"
 _REACH_TTL_SEC = 60
@@ -323,6 +324,58 @@ def _stt_checks() -> List[Dict[str, Any]]:
     return out
 
 
+# --- text to speech ---------------------------------------------------------------------
+
+
+def _speech_check() -> Dict[str, Any]:
+    """Which voice speakers use. Never MISSING: without a voice server, or when
+    it fails, devices speak with their own voice."""
+    from src.tools import speech_synthesis as tts
+
+    settings = tts.load_settings()
+    if settings.mode != tts.MODE_REMOTE:
+        return _check("speech", "speaker", OK, detail="device_voice")
+    if not settings.base_url or tts.last_error():
+        return _check(
+            "speech",
+            "speaker",
+            WARNING,
+            detail="server_voice_failed" if settings.base_url else "no_address",
+            action="configure_tts",
+        )
+    return _check("speech", "speaker", OK, detail="server_voice")
+
+
+async def _default_stt_needed(tenant: str, profile: Any) -> bool:
+    """False when every microphone of the agent is a company one that chose
+    another engine: then nothing is asked of the default. People's microphones
+    may use the default, so a user port always needs it."""
+    from src.devices import bindings, speech_engines
+
+    if profile is None:
+        return True
+    ports = [
+        d
+        for d in await definitions.list_definitions(tenant, profile_slug=profile.slug)
+        if d.kind == "microphone"
+    ]
+    if not ports or any(d.provided_by == definitions.BY_USER for d in ports):
+        return True
+    connected = {
+        p.name: p.child
+        for p in await bindings.list_ports(
+            tenant, profile_slug=profile.slug, scopes=[definitions.COMPANY_SCOPE]
+        )
+    }
+    for port in ports:
+        child = connected.get(port.name)
+        if child is None:
+            return True
+        if (await speech_engines.resolve(child)).source == speech_engines.DEFAULT:
+            return True
+    return False
+
+
 # --- public -----------------------------------------------------------------------------
 
 
@@ -343,7 +396,12 @@ async def checks(
         out.append(await _vision_check(tenant, profile))
         out.append(await _compare_check(tenant, profile))
     if "microphone" in wanted:
-        out.extend(_stt_checks())
+        if await _default_stt_needed(tenant, profile):
+            out.extend(_stt_checks())
+        else:
+            out.append(_check("stt_engine", "microphone", OK, detail="chosen"))
+    if "speaker" in wanted:
+        out.append(_speech_check())
     allowed = set(areas or ())
     for item in out:
         action = item.get("action")

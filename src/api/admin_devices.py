@@ -55,6 +55,7 @@ class SettingsBody(BaseModel):
     max_devices_per_user: Optional[int] = Field(None, ge=1, le=50)
     # Kinds users may connect with their own devices; [] forbids them.
     personal_kinds: Optional[List[str]] = Field(None, max_length=16)
+    allow_device_stt: Optional[bool] = None
 
 
 async def _settings_view() -> Dict[str, Any]:
@@ -163,7 +164,7 @@ async def update_company_device(
     auth: ChatAuthIdentity = Depends(require_admin_role),
 ) -> Dict[str, Any]:
     node = await _company(node_id)
-    return await service.update(node, None, actor=_actor(auth), **body.model_dump())
+    return await service.update(node, None, actor=_actor(auth), **body.changes())
 
 
 @router.post("/devices/{node_id}/approve")
@@ -213,7 +214,7 @@ async def update_company_child(
     auth: ChatAuthIdentity = Depends(require_admin_role),
 ) -> Dict[str, Any]:
     node = await _company(node_id)
-    return await service.update(node, child_id, actor=_actor(auth), **body.model_dump())
+    return await service.update(node, child_id, actor=_actor(auth), **body.changes())
 
 
 @router.post("/devices/{node_id}/revoke")

@@ -12,7 +12,7 @@ from typing import Any, Dict, Optional
 
 from src.data.audit import record_admin_action
 from src.data.models import Device
-from src.devices import bindings, pairing, ports, registry
+from src.devices import bindings, pairing, ports, registry, speech_engines
 from src.devices.errors import DeviceError
 from src.devices.gateway import gateway
 from src.devices.protocol import frames
@@ -37,9 +37,20 @@ async def _audit(
 
 async def view(node: Device, *, reveal: bool = True) -> Dict[str, Any]:
     children = await registry.list_children(node.id)
-    return registry.node_view(
+    out = registry.node_view(
         node, children, online=gateway.is_online(node.id), reveal=reveal
     )
+    for row, item in zip(children, out.get("children", [])):
+        item["effective"] = await speech_engines.effective(row)
+    return out
+
+
+async def _child(row: Device) -> Dict[str, Any]:
+    """A child as the APIs return it, with the engine it uses now."""
+    return {
+        **registry.child_view(row),
+        "effective": await speech_engines.effective(row),
+    }
 
 
 async def approve_node(node: Device, *, actor: str, **fields: Any) -> Dict[str, Any]:
@@ -69,19 +80,32 @@ async def approve_child(
         },
     )
     await gateway.resync(node.id)
-    return registry.child_view(child)
+    return await _child(child)
 
 
 async def disable_child(node: Device, child_id: str, *, actor: str) -> Dict[str, Any]:
     child = await registry.disable_child(node, child_id)
     await _audit(node, actor, "device.child.disable", child.id, {"node_id": node.id})
     await gateway.resync(node.id)
-    return registry.child_view(child)
+    return await _child(child)
 
 
 async def update(
     node: Device, child_id: Optional[str], *, actor: str, **fields: Any
 ) -> Dict[str, Any]:
+    if "speech_engine" in fields:
+        choice = fields.pop("speech_engine")
+        if not child_id:
+            raise DeviceError("speech_engine_not_available", 422)
+        chosen = await speech_engines.set_choice(node, child_id, choice)
+        # Where a recording or a text goes: worth a record.
+        await _audit(
+            node,
+            actor,
+            "device.speech_engine",
+            chosen.id,
+            {"speech_engine": chosen.speech_engine},
+        )
     row = await registry.update_device(node, child_id, **fields)
     if fields.get("consent_policy") is not None:
         # Changes what may be captured: worth a record. Renames are not.
@@ -93,7 +117,7 @@ async def update(
             {"consent_policy": row.consent_policy},
         )
     if child_id:
-        return registry.child_view(row)
+        return await _child(row)
     return await view(row)
 
 
