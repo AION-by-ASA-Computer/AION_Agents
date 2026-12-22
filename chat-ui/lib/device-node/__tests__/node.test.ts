@@ -17,17 +17,23 @@ type Fake = {
   detector: DetectorFactory;
   /** While set, recordings hang until aborted. */
   holdRecording: boolean;
+  /** A browser that never answers the next camera request of this kind. */
+  hang: "open" | "snapshot" | "record" | null;
+  black: boolean;
 };
 
 /** Fake camera, microphone, speaker and person detector. */
 function fakeDevices(): Fake {
-  const fake = { open: 0, holdRecording: false, lose: () => {}, emit: () => {} } as unknown as Fake;
+  const fake = { open: 0, holdRecording: false, hang: null, black: false, lose: () => {}, emit: () => {} } as unknown as Fake;
   const jpeg = () => new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], { type: "image/jpeg" });
   const openCamera = async (): Promise<CameraHandle> => {
+    // Deaf to cancellation, as `getUserMedia` is.
+    if (fake.hang === "open") return new Promise<never>(() => {});
     fake.open++;
     return {
       stream: {},
-      snapshot: async () => ({ blob: jpeg(), width: 640, height: 480 }),
+      snapshot: async () =>
+        fake.hang === "snapshot" ? new Promise<never>(() => {}) : { blob: jpeg(), width: 640, height: 480, black: fake.black },
       frame: async () => ({}) as ImageBitmap,
       onLost: (callback) => (fake.lose = callback),
       stop: () => void fake.open--,
@@ -40,6 +46,7 @@ function fakeDevices(): Fake {
     openCamera,
     record: (_seconds, signal) =>
       new Promise((resolve, reject) => {
+        if (fake.hang === "record") return;
         if (!fake.holdRecording) return resolve(new Blob(["RIFF"], { type: "audio/wav" }));
         signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
       }),
@@ -86,11 +93,14 @@ describe("phone node", () => {
     await gateway.close();
   });
 
+  let mediaBefore = 0;
+
   // Every test starts from a freshly paired, approved and connected node in personal mode.
   beforeEach(async () => {
     node?.stopLive();
     await until(() => !gateway.socket);
     gateway.received.length = 0;
+    mediaBefore = gateway.media.length;
     fake = fakeDevices();
     store = new MemoryNodeStore();
     node = new PhoneNode({
@@ -243,4 +253,122 @@ describe("phone node", () => {
     await until(() => node.getState().link === "revoked");
     assert.equal(fake.open, 0, "a revoked node stops watching");
   });
+
+  // What the Gateway sends when the person presses Stop or a call runs out of time.
+  const cancel = (requestId: string) => gateway.send({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId } });
+  const call = (id: string, name: string, args: Record<string, unknown>) =>
+    gateway.request("tools/call", { name, arguments: args, _meta: { "com.aion-asa/consent": "ask" } }, id);
+  const photo = async () => {
+    const reply = gateway.call("camera.snapshot", { target: "camera-back" }, "ask");
+    await until(() => node.getState().prompt?.kind === "consent");
+    node.answer(true);
+    return reply;
+  };
+  /** The camera must be usable again: not `capability_busy`, nothing left open or on screen. */
+  const free = async () => {
+    fake.hang = null;
+    await until(() => !node.getState().prompt && !node.getState().capture);
+    assert.equal(output(await photo()).mime, "image/jpeg");
+    assert.equal(fake.open, 0);
+  };
+
+  // A black picture is still sent, and said to be black.
+  test("black picture is flagged", async () => {
+    fake.black = true;
+    const reply = await photo();
+    assert.equal(output(reply).warning, "picture_black");
+    assert.match((reply.result as { content: { text: string }[] }).content[0].text, /black.*lens may be covered/);
+  });
+
+  // A browser that never answers must not leave the camera busy.
+  for (const hang of ["open", "snapshot"] as const) {
+    test(`cancel releases a camera that hangs on ${hang}`, async () => {
+      fake.hang = hang;
+      const reply = call("c1", "camera.snapshot", { target: "camera-back" });
+      await until(() => !!node.getState().prompt);
+      node.answer(true);
+      await until(() => node.getState().capture?.kind === "photo");
+      cancel("c1");
+      assert.equal(errorCode(await reply), "timeout");
+      assert.equal(gateway.media.length, mediaBefore);
+      await free();
+    });
+
+    test(`hiding the page releases a camera that hangs on ${hang}`, async () => {
+      fake.hang = hang;
+      const reply = gateway.call("camera.snapshot", { target: "camera-back" }, "ask");
+      await until(() => !!node.getState().prompt);
+      node.answer(true);
+      await until(() => node.getState().capture?.kind === "photo");
+      await node.setVisible(false);
+      assert.equal(errorCode(await reply), "not_in_foreground");
+      await node.setVisible(true);
+      await free();
+    });
+  }
+
+  // Stop while the question is on screen: the prompt closes and nothing is uploaded.
+  test("cancel closes the consent prompt", async () => {
+    const reply = call("c2", "camera.snapshot", { target: "camera-back" });
+    await until(() => !!node.getState().prompt);
+    cancel("c2");
+    assert.equal(errorCode(await reply), "timeout");
+    assert.equal(node.getState().prompt, null);
+    assert.equal(fake.open, 0);
+    await free();
+  });
+
+  // Cancelling one call must not dismiss the question another one is asking.
+  test("cancel leaves another call's prompt", async () => {
+    const shown = call("c3", "display.show", { target: "display", text: "Ok?" });
+    await until(() => node.getState().prompt?.kind === "display");
+    fake.holdRecording = true;
+    const spoken = call("c4", "speaker.say", { target: "speaker", text: "x" });
+    await spoken;
+    cancel("c4");
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(node.getState().prompt?.kind, "display");
+    cancel("c3");
+    await shown;
+    assert.equal(node.getState().prompt, null);
+  });
+
+  // Stop while recording: the microphone is released and nothing is uploaded.
+  test("cancel stops a recording without uploading", async () => {
+    fake.holdRecording = true;
+    const uploads = gateway.media.length;
+    const reply = call("c5", "mic.record", { target: "mic", seconds: 30 });
+    await until(() => !!node.getState().prompt);
+    node.answer(true);
+    await until(() => node.getState().capture?.kind === "audio");
+    cancel("c5");
+    assert.equal(errorCode(await reply), "timeout");
+    assert.equal(node.getState().capture, null);
+    assert.equal(gateway.media.length, uploads);
+    fake.holdRecording = false;
+    await free();
+  });
+
+  // The link drops while a question is open, then comes back.
+  test("a lost connection closes the prompt and frees the camera", async () => {
+    void gateway.call("camera.snapshot", { target: "camera-back" }, "ask");
+    await until(() => !!node.getState().prompt);
+    gateway.socket!.close(4401);
+    await until(() => !node.getState().prompt);
+    await until(() => !!gateway.socket && node.getState().link === "online");
+    await free();
+  });
+
+  // The question to the agent uses the same "one capture" slot as the camera.
+  test("a stopped question frees the camera even if the microphone never answers", async () => {
+    fake.hang = "record";
+    const host = node.talkHost();
+    const cancelled = new AbortController();
+    const recording = host.record(new AbortController().signal, cancelled.signal);
+    await until(() => node.getState().capture?.kind === "audio");
+    cancelled.abort();
+    await assert.rejects(recording);
+    await free();
+  });
 });
+

@@ -202,7 +202,8 @@ export class NodeServer {
       const output = await this.host.callTool(name, args.target, args, { consent, signal: controller.signal });
       reply({ content: [{ type: "text", text: output.text }], structuredContent: output.structuredContent });
     } finally {
-      this.calls.delete(id);
+      // After a reconnect the same id may already belong to a newer call.
+      if (this.calls.get(id) === controller) this.calls.delete(id);
     }
   }
 

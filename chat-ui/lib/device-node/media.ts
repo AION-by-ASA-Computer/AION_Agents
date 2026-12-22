@@ -5,7 +5,8 @@
 
 export type Facing = "environment" | "user";
 
-export type Snapshot = { blob: Blob; width: number; height: number };
+/** `black`: nothing could be made out even after waiting (covered lens, dark room). */
+export type Snapshot = { blob: Blob; width: number; height: number; black?: boolean };
 
 export interface CameraHandle {
   /** `MediaStream` in the browser, used for the live preview. */

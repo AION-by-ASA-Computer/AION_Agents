@@ -7,6 +7,7 @@
  * the privacy pause always wins over whatever the Gateway asked.
  */
 
+import { bounded } from "./bounded.ts";
 import { backoffMs, NodeConnection, type LinkStatus } from "./connection.ts";
 import { EventHub } from "./events.ts";
 import {
@@ -39,6 +40,10 @@ const DISPLAY_TIMEOUT_SEC = 60;
 const SNAPSHOT_MAX_WIDTH = 1920;
 const EVENT_SNAPSHOT_WIDTH = 1280;
 const CAMERA_RETRY_MS = 5_000;
+/** Longest wait for the browser to open a camera or hand over a picture. */
+const CAMERA_TIMEOUT_MS = 15_000;
+/** Time a recording may take on top of its length (access dialog, encoding). */
+const RECORD_GRACE_MS = 30_000;
 /** Longest question the Gateway accepts. */
 const TALK_MAX_SEC = 60;
 /** Capability each part needs when somebody asks the phone to offer it. */
@@ -475,7 +480,7 @@ export class PhoneNode implements DeviceHost {
     const target = this.state.settings.stationCamera;
     this.cameraOpening = true;
     try {
-      const camera = await this.deps.media.openCamera(facingOf(target));
+      const camera = await this.openCamera(target);
       // Pause, backgrounding or a mode change may have happened while it opened.
       if (!this.watching() || this.state.settings.stationCamera !== target) {
         camera.stop();
@@ -543,7 +548,7 @@ export class PhoneNode implements DeviceHost {
       const controller = this.newOperation();
       try {
         this.update({ capture: { target, kind: "photo" } });
-        const shot = await camera.snapshot(EVENT_SNAPSHOT_WIDTH);
+        const shot = await bounded(camera.snapshot(EVENT_SNAPSHOT_WIDTH), CAMERA_TIMEOUT_MS, controller.signal);
         const mediaId = await this.upload(target, shot.blob, controller.signal);
         media.push({ mediaId, mime: shot.blob.type, role: "snapshot" });
       } catch {
@@ -621,7 +626,7 @@ export class PhoneNode implements DeviceHost {
     cancel.addEventListener("abort", drop);
     this.update({ capture: { target: "mic", kind: "audio" } });
     try {
-      const audio = await this.deps.media.record(TALK_MAX_SEC, controller.signal, stop);
+      const audio = await this.record(TALK_MAX_SEC, controller.signal, stop);
       controller.signal.throwIfAborted();
       this.denied.delete("mic");
       return audio;
@@ -639,6 +644,28 @@ export class PhoneNode implements DeviceHost {
     }
   }
 
+  // --- hardware, never waited on for ever ----------------------------------------
+
+  private openCamera(target: CameraId, signal?: AbortSignal): Promise<CameraHandle> {
+    // A camera that opens after we gave up is closed at once.
+    return bounded(this.deps.media.openCamera(facingOf(target)), CAMERA_TIMEOUT_MS, signal, (late) => late.stop());
+  }
+
+  private record(seconds: number, signal: AbortSignal, stop?: AbortSignal): Promise<Blob> {
+    // Its own signal, so that giving up also switches the microphone off.
+    const own = new AbortController();
+    const forward = () => own.abort(signal.reason);
+    if (signal.aborted) forward();
+    else signal.addEventListener("abort", forward, { once: true });
+    const work = this.deps.media.record(seconds, own.signal, stop);
+    return bounded(work, seconds * 1000 + RECORD_GRACE_MS, signal)
+      .catch((error: unknown) => {
+        own.abort(error);
+        throw error;
+      })
+      .finally(() => signal.removeEventListener("abort", forward));
+  }
+
   // --- tools ---------------------------------------------------------------------
 
   async callTool(name: string, target: string, args: Record<string, unknown>, context: ToolContext): Promise<ToolOutput> {
@@ -649,10 +676,8 @@ export class PhoneNode implements DeviceHost {
 
     this.guard(id);
     const controller = this.newOperation();
-    const cancel = () => {
-      controller.abort(context.signal.reason);
-      this.settle?.({ accepted: false });
-    };
+    // The prompt of this call closes by itself on abort; another call's stays.
+    const cancel = () => controller.abort(context.signal.reason);
     context.signal.addEventListener("abort", cancel);
     try {
       switch (name) {
@@ -669,6 +694,7 @@ export class PhoneNode implements DeviceHost {
       // Report why it was interrupted, not the browser error that followed.
       if (controller.signal.aborted) throw controller.signal.reason;
       if (error instanceof GatewayError) throw new AdlError("media_upload_failed");
+      if ((error as Error)?.name === "TimeoutError") throw new AdlError("timeout");
       if ((error as Error)?.name === "NotAllowedError") throw new AdlError("permission_denied");
       throw error;
     } finally {
@@ -711,14 +737,17 @@ export class PhoneNode implements DeviceHost {
     if (this.settle) throw new AdlError("capability_busy");
     signal.throwIfAborted();
     return new Promise((resolve) => {
+      const dismiss = () => finish({ accepted: false });
       const finish = (answer: { choice?: string; accepted: boolean; timedOut?: boolean }) => {
         clearTimeout(timer);
+        signal.removeEventListener("abort", dismiss);
         this.settle = null;
         this.update({ prompt: null });
         resolve(answer);
       };
       const timer = setTimeout(() => finish({ accepted: false, timedOut: true }), timeoutMs);
       this.settle = finish;
+      signal.addEventListener("abort", dismiss, { once: true });
       this.update({ prompt: { ...prompt, id: ++this.promptCounter } as Prompt });
     });
   }
@@ -792,15 +821,19 @@ export class PhoneNode implements DeviceHost {
     // In station mode the camera is already open; otherwise it is opened just for this photo.
     let own: CameraHandle | null = null;
     try {
-      const camera = this.camera ?? (own = await this.deps.media.openCamera(facingOf(target)));
+      const camera = this.camera ?? (own = await this.openCamera(target, signal));
       signal.throwIfAborted();
-      const shot = await camera.snapshot(maxWidth);
+      const shot = await bounded(camera.snapshot(maxWidth), CAMERA_TIMEOUT_MS, signal);
       signal.throwIfAborted();
       const capturedAt = new Date().toISOString();
       const mediaId = await this.upload(target, shot.blob, signal);
+      // An extra member, which receivers may ignore (ADL), so the agent need not guess.
+      const warning = shot.black ? { warning: "picture_black" } : {};
       return {
-        structuredContent: { mediaId, mime: shot.blob.type, width: shot.width, height: shot.height, capturedAt },
-        text: `Photo ${shot.width}x${shot.height} taken`,
+        structuredContent: { mediaId, mime: shot.blob.type, width: shot.width, height: shot.height, capturedAt, ...warning },
+        text: shot.black
+          ? `Photo ${shot.width}x${shot.height} taken, but the picture is black: the lens may be covered or the place is dark`
+          : `Photo ${shot.width}x${shot.height} taken`,
       };
     } finally {
       own?.stop();
@@ -820,7 +853,7 @@ export class PhoneNode implements DeviceHost {
     this.update({ capture: { target: "mic", kind: "audio", endsAt: Date.now() + seconds * 1000 } });
     try {
       const capturedAt = new Date().toISOString();
-      const blob = await this.deps.media.record(seconds, signal);
+      const blob = await this.record(seconds, signal);
       signal.throwIfAborted();
       const mediaId = await this.upload("mic", blob, signal);
       return {

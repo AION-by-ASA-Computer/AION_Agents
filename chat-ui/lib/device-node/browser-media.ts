@@ -4,6 +4,8 @@
  * requested snapshot or recording is ever uploaded.
  */
 
+import { bounded } from "./bounded.ts";
+import { awaitExposure, frameStats } from "./exposure.ts";
 import type { CameraHandle, Facing, MediaBackend, PermissionKind } from "./media.ts";
 import { encodeWav } from "./wav.ts";
 
@@ -11,6 +13,21 @@ const AUDIO_RATE = 16_000;
 /** A preview that has not advanced for this long is considered blind. */
 const FROZEN_AFTER_MS = 6_000;
 const FRAME_CHECK_MS = 2_000;
+/** Size of the copy the darkness check reads. */
+const PROBE_SIZE = 32;
+/** `requestVideoFrameCallback` may never fire (hidden page, older browser). */
+const FRAME_WAIT_MS = 150;
+
+/** Resolves at the next presented frame, or after a short while without one. */
+function nextFrame(video: HTMLVideoElement): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, FRAME_WAIT_MS);
+    video.requestVideoFrameCallback?.(() => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+}
 
 function videoConstraints(facing: Facing): MediaStreamConstraints {
   return { video: { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false };
@@ -47,7 +64,8 @@ async function openCamera(facing: Facing): Promise<CameraHandle> {
     video.remove();
   };
   try {
-    await video.play();
+    // `play` can stay pending for ever on a page that is not in front.
+    await bounded(video.play(), FROZEN_AFTER_MS);
     if (!video.videoWidth) {
       await new Promise<void>((resolve, reject) => {
         const timer = setTimeout(() => reject(new DOMException("no frames", "NotReadableError")), FROZEN_AFTER_MS);
@@ -61,6 +79,11 @@ async function openCamera(facing: Facing): Promise<CameraHandle> {
     release();
     throw error;
   }
+
+  // The first decoded frame can be a still one: exposure is counted from a moving picture.
+  const first = video.currentTime;
+  for (let i = 0; i < 20 && video.currentTime === first; i++) await nextFrame(video);
+  const openedAt = Date.now();
 
   let lost: (() => void) | null = null;
   let stopped = false;
@@ -93,14 +116,23 @@ async function openCamera(facing: Facing): Promise<CameraHandle> {
     return canvas;
   };
 
+  const probe = document.createElement("canvas");
+  probe.width = probe.height = PROBE_SIZE;
+  const measure = () => {
+    if (stopped) throw new DOMException("camera stopped", "InvalidStateError");
+    const context = probe.getContext("2d", { willReadFrequently: true })!;
+    context.drawImage(video, 0, 0, PROBE_SIZE, PROBE_SIZE);
+    return frameStats(context.getImageData(0, 0, PROBE_SIZE, PROBE_SIZE).data);
+  };
+
   return {
     stream,
     async snapshot(maxWidth) {
-      if (stopped) throw new DOMException("camera stopped", "InvalidStateError");
+      const { black } = await awaitExposure({ measure, nextFrame: () => nextFrame(video), openedAt });
       const canvas = draw(maxWidth);
       const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
       if (!blob) throw new DOMException("cannot encode", "EncodingError");
-      return { blob, width: canvas.width, height: canvas.height };
+      return { blob, width: canvas.width, height: canvas.height, black };
     },
     frame: (width) => createImageBitmap(draw(width)),
     onLost: (callback) => {

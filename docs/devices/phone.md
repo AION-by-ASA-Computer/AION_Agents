@@ -36,6 +36,17 @@ set up), the page says so. Per-part permissions and manual connections are under
 **Advanced**. On a personal agent you choose what of your devices it can use in
 its **Devices** tab.
 
+## Photos
+
+The phone takes the picture once the camera has settled (about 0.7 s after it
+opens; at once when it is already open). While the picture is uniformly black it
+keeps waiting, for at most 2 s. A picture still black then is sent anyway, with
+`"warning": "picture_black"` in the result and a sentence saying that the lens
+may be covered or the place dark.
+
+A camera or microphone request the browser never answers is given up after a
+time limit, or at once on Stop, so the phone does not stay busy.
+
 ## Talk to the agent
 
 Once the phone's microphone is connected to an agent, `/device` shows a large
