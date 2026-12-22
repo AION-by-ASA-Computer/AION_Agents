@@ -713,3 +713,36 @@ def test_microphone_port_test_reports_what_was_heard(
     assert {k: body.get(k) for k in expected} == expected, body
     if not expected["ok"]:
         assert body["error"]["code"] == "transcription_failed"
+
+
+def test_recordings_are_transcribed_in_the_configured_language(agents, monkeypatch):
+    """Port test and ``device_listen`` pass ``AION_STT_LANGUAGE`` to the engine."""
+    from src.runtime.context import clear_context, set_context
+    from src.runtime.native_tools.device_tools import build_device_listen_tool
+
+    languages: list = []
+
+    async def transcribe(*_args, **kwargs):
+        languages.append(kwargs.get("language"))
+        return {"ok": True, "text": "ciao", "language": kwargs.get("language")}
+
+    monkeypatch.setenv("AION_STT_LANGUAGE", "it")
+    monkeypatch.setattr(
+        "src.tools.audio_transcribe.transcribe_audio_to_text", transcribe
+    )
+    _node, child = _mic(agents, "boss")
+    _define(agents, "ears", "company", kind="microphone", device_id=child)
+
+    res = agents.client.post(f"{ADMIN}/ears/test", headers=agents.h["boss"])
+    assert res.json()["ok"] is True, res.text
+    tool = build_device_listen_tool(
+        "sess-1", agents.ids["boss"], SimpleNamespace(slug=AGENT, llm=None)
+    )
+    set_context("sess-1", None, None, None, message_source="user_input")
+    try:
+        out = json.loads(tool.function(device="ears"))
+    finally:
+        clear_context()
+
+    assert out["ok"] is True, out
+    assert languages == ["it", "it"]

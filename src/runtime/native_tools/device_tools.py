@@ -190,6 +190,7 @@ def build_device_listen_tool(session_id: str, user_id: str, profile) -> Tool:
             from src.session_workspace import session_fs
             from src.tools.audio_transcribe import (
                 build_engine_from_env,
+                resolve_language,
                 transcribe_audio_to_text,
             )
 
@@ -206,6 +207,8 @@ def build_device_listen_tool(session_id: str, user_id: str, profile) -> Tool:
             result = await transcribe_audio_to_text(
                 Path(session_fs(turn.session_id, path)),
                 engine=build_engine_from_env(),
+                # Auto-detection guesses wrong on short recordings.
+                language=resolve_language(""),
                 max_duration_sec=v.RECORD_MAX_SECONDS + 5,
             )
             if not result.get("ok"):

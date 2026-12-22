@@ -48,6 +48,7 @@ async def _run(turn, port: bindings.Port, kind: str) -> Dict[str, Any]:
     if kind == "microphone":
         from src.tools.audio_transcribe import (
             build_engine_from_env,
+            resolve_language,
             transcribe_audio_to_text,
         )
 
@@ -58,6 +59,7 @@ async def _run(turn, port: bindings.Port, kind: str) -> Dict[str, Any]:
         result = await transcribe_audio_to_text(
             Path(media.file_of(row)),
             engine=build_engine_from_env(),
+            language=resolve_language(""),
             max_duration_sec=v.RECORD_MAX_SECONDS,
         )
         out: Dict[str, Any] = {"media_url": f"/admin/devices/test-media/{media_id}"}
