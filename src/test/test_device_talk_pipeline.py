@@ -13,6 +13,7 @@ import asyncio
 import gc
 import logging
 import threading
+import time
 from types import SimpleNamespace
 from typing import Any, List, Optional
 
@@ -44,6 +45,7 @@ class _Model:
 
     def __init__(self) -> None:
         self.endless = False
+        self.tool = ("device_list", {})
         self.streaming = threading.Event()
         self.tool_results: List[str] = []
 
@@ -67,7 +69,8 @@ class _Model:
     ) -> dict:
         results = [r.result for m in messages for r in m.tool_call_results]
         if not results:
-            call = ToolCall(tool_name="device_list", arguments={}, id="call_1")
+            name, arguments = self.tool
+            call = ToolCall(tool_name=name, arguments=arguments, id="call_1")
             return {"replies": [ChatMessage.from_assistant(tool_calls=[call])]}
         self.tool_results = results
         words = ANSWER.split(" ")
@@ -90,16 +93,21 @@ def model(env, fakes, monkeypatch):  # noqa: F811
     from src import agent_pipeline
     from src.devices import actions
     from src.runtime import headless_turn
-    from src.runtime.native_tools.device_tools import build_device_list_tool
+    from src.runtime.native_tools.device_tools import (
+        build_device_list_tool,
+        build_device_listen_tool,
+    )
 
     fake = _Model()
     fake.turns = []
 
     async def get_agent(profile: str, *, session_id: str, user_id: str, **_kw: Any):
-        tool = build_device_list_tool(
-            session_id, user_id, SimpleNamespace(slug=profile)
-        )
-        return Agent(chat_generator=fake, tools=[tool]), profile
+        agent = SimpleNamespace(slug=profile, llm=None)
+        tools = [
+            build(session_id, user_id, agent)
+            for build in (build_device_list_tool, build_device_listen_tool)
+        ]
+        return Agent(chat_generator=fake, tools=tools), profile
 
     real_list = actions.list_devices
 
@@ -161,6 +169,39 @@ def test_stop_while_the_answer_streams(env, model, caplog):  # noqa: F811
     # The pipeline reached the end of its turn: what was said so far is saved.
     saved = env.call(_assistant_text, ids["conversationId"])
     assert saved.startswith(ANSWER.split(" ")[0])
+
+
+def test_stop_while_a_device_tool_runs(env, model):  # noqa: F811
+    """The turn listens on the phone itself; stopping it cancels the call and
+    the server keeps serving."""
+    node = _phone(env)
+    node.handlers["mic.record"] = lambda _params: None  # still recording
+    node.connect()
+    model.tool = ("device_listen", {"device": "voice"})
+    ids = _start(env, node).json()
+    node.wait(lambda: node.calls, timeout=10)
+
+    worst = 0.0
+    watching = True
+
+    async def ticker() -> None:
+        nonlocal worst
+        last = time.monotonic()
+        while watching:
+            await asyncio.sleep(0.02)
+            now = time.monotonic()
+            worst, last = max(worst, now - last), now
+
+    ticking = env.client.portal.start_task_soon(ticker)
+    res = env.client.post(f"/v1/devices/talk/{ids['turnId']}/stop", headers=_h(node))
+    _until(lambda: talk._turns[ids["turnId"]].state == "error")
+    watching = False
+    ticking.result(5)
+
+    assert res.status_code == 200, res.text
+    assert worst < 1.0, f"the loop was blocked for {worst:.1f}s"
+    node.wait(lambda: node.cancelled)
+    assert node.node_id not in talk._busy
 
 
 async def _assistant_text(conversation_id: str) -> str:

@@ -13,7 +13,6 @@ answers are never logged or audited.
 from __future__ import annotations
 
 import asyncio
-import importlib.util
 import logging
 import time
 import uuid
@@ -45,6 +44,7 @@ from src.runtime.redis_client import (
     redis_namespace_key,
     redis_set_stream_cancel,
 )
+from src.tools.audio_transcribe import transcription_ready
 
 logger = logging.getLogger("aion.devices.talk")
 
@@ -126,25 +126,6 @@ def _spawn(coro) -> asyncio.Task:
     _background.add(task)
     task.add_done_callback(_background.discard)
     return task
-
-
-def transcription_ready() -> bool:
-    """True if a recording can be transcribed now, without downloading."""
-    from src.tools.audio_transcribe import (
-        find_local_model,
-        is_remote_stt_enabled,
-        local_model_name,
-    )
-
-    # Decoding needs PyAV whichever engine transcribes.
-    if importlib.util.find_spec("av") is None:
-        return False
-    if is_remote_stt_enabled():
-        return True
-    return (
-        importlib.util.find_spec("faster_whisper") is not None
-        and find_local_model(local_model_name()) is not None
-    )
 
 
 # -- access ------------------------------------------------------------------
