@@ -14,7 +14,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.devices import actions, ports, registry
+from src.devices import actions, bindings, ports, registry
 from src.devices.errors import DeviceError
 from src.test.device_fake_node import CAMERA, FakeNode
 from src.test.test_device_ports import (  # noqa: F401 - fixtures
@@ -36,7 +36,8 @@ def _profile(env):  # noqa: F811
     """The stub agent as ``get_agent`` hands it to the tool factories."""
     defined = env.call(partial(ports.list_definitions, "default", profile_slug=AGENT))
     base = SimpleNamespace(slug=AGENT, native_tool_groups=[], llm_provider=None)
-    return ports.with_device_tools(base, defined)
+    both = env.call(bindings.offers_views, "default", AGENT, defined, env.ids["alice"])
+    return ports.with_device_tools(base, defined, both_views=both)
 
 
 def _tools(env):  # noqa: F811
@@ -92,7 +93,7 @@ def phone(agents):  # noqa: F811
     """Alice's phone with both cameras connected to the user port ``eyes``."""
     _define(agents, "eyes", "user", description="Your phone")
     node = _phone(agents, children=(BACK, FRONT))
-    assert _connect(agents, node).status_code == 200
+    assert _connect(agents, node, both=["eyes"]).status_code == 200
     return node
 
 
@@ -112,7 +113,7 @@ def test_tools_offer_only_the_ports_that_fit(agents):  # noqa: F811
     assert "- gate (camera, company device): Watches the gate" in text
     assert "- eyes (camera, the user's own)" in text
     assert look["required"] == ["device", "question"]
-    assert look["properties"]["view"]["enum"] == ["front", "back"]
+    assert "view" not in look["properties"]  # two camera ports: each its own
 
     listen = tools["device_listen"].parameters
     assert listen["properties"]["device"]["enum"] == ["desk"]
@@ -120,10 +121,18 @@ def test_tools_offer_only_the_ports_that_fit(agents):  # noqa: F811
     assert "device_ask" not in tools and "device_say" not in tools
 
 
-def test_view_is_offered_only_with_a_user_camera(agents):  # noqa: F811
-    """A company camera has no front or back."""
-    _define(agents, "gate", "company")
-    assert "view" not in _tools(agents)["device_look"].parameters["properties"]
+def test_view_is_offered_only_when_both_were_chosen(agents):  # noqa: F811
+    """One camera port and "both": otherwise the schema has no ``view``."""
+
+    def look():
+        return _tools(agents)["device_look"].parameters["properties"]
+
+    _define(agents, "eyes", "user")
+    node = _phone(agents, children=(BACK, FRONT))
+    assert _connect(agents, node).status_code == 200
+    assert "view" not in look()
+    assert _connect(agents, node, both=["eyes"]).status_code == 200
+    assert look()["view"]["enum"] == ["front", "back"]
 
 
 def test_labels_never_reach_the_schema(phone, agents):  # noqa: F811
@@ -197,7 +206,8 @@ def test_old_phones_are_recognised_by_child_id(agents):  # noqa: F811
     """Manifests from before ``facing`` still give both views."""
     _define(agents, "eyes", "user")
     plain = [{k: v for k, v in c.items() if k != "facing"} for c in (BACK, FRONT)]
-    assert _connect(agents, _phone(agents, children=plain)).status_code == 200
+    node = _phone(agents, children=plain)
+    assert _connect(agents, node, both=["eyes"]).status_code == 200
     assert _view(agents, "front") == ("camera-front", "")
 
 
@@ -228,9 +238,9 @@ def test_view_stays_on_the_same_node(agents):  # noqa: F811
     """A second phone of the same person does not supply the missing view."""
     _define(agents, "eyes", "user")
     second = _phone(agents, children=(FRONT,))
-    assert _connect(agents, second).status_code == 200
+    assert _connect(agents, second, both=["eyes"]).status_code == 200
     first = _phone(agents, children=(BACK,))
-    assert _connect(agents, first).status_code == 200
+    assert _connect(agents, first, both=["eyes"]).status_code == 200
     assert _view(agents, "front") == (None, "view_not_connected")
 
 

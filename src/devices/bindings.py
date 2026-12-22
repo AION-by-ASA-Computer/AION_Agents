@@ -15,7 +15,7 @@ from typing import Iterable, List, Optional
 from sqlalchemy import delete, select
 from sqlalchemy.orm import aliased
 
-from src.access.principal import Principal
+from src.access.principal import Principal, load_principal_for
 from src.data.engine import get_async_session_maker
 from src.data.ids import new_uuid7_str
 from src.data.models import Device, DeviceBinding, DevicePort
@@ -54,6 +54,7 @@ class Port:
             "class": self.child.device_class,
             "location": self.child.location,
             "consent_policy": self.binding.consent_policy,
+            "both_views": bool(self.binding.both_views),
             "personal": self.binding.scope != COMPANY_SCOPE,
         }
 
@@ -117,6 +118,24 @@ async def usable_ports(
     return out
 
 
+async def offers_views(
+    tenant: str, profile_slug: str, defined: List[DevicePort], user_id: str
+) -> bool:
+    """Whether this person chose "both cameras" for the agent's one camera port."""
+    definition = definitions.single_user_camera(defined)
+    if definition is None:
+        return False
+    principal = await load_principal_for(user_id, tenant)
+    if not principal.user_row_id:
+        return False
+    return any(
+        p.name == definition.name and p.binding.both_views
+        for p in await list_ports(
+            tenant, profile_slug=profile_slug, scopes=[principal.user_row_id]
+        )
+    )
+
+
 async def check_side(tenant: str, definition: DevicePort, scope: str) -> None:
     """Refuse a binding from the wrong side of a port."""
     if scope == COMPANY_SCOPE:
@@ -144,6 +163,7 @@ async def set_binding(
     scope: str,
     consent_policy: Optional[str],
     created_by: str,
+    both_views: bool = False,
 ) -> Port:
     """Wire (or rewire) a port. The device must belong to the scope's side."""
     name = normalize_port(port_name)
@@ -159,6 +179,12 @@ async def set_binding(
         raise DeviceError("device_not_approved", 409)
     if consent_policy is not None and consent_policy not in v.CONSENT_POLICIES:
         raise DeviceError("invalid_consent_policy", 422)
+    if both_views:
+        only = definitions.single_user_camera(
+            await definitions.list_definitions(tenant, profile_slug=profile_slug)
+        )
+        if scope == COMPANY_SCOPE or only is None or only.name != name:
+            raise DeviceError("both_views_not_possible", 422)
     async with get_async_session_maker()() as session:
         row = (
             await session.execute(
@@ -181,6 +207,7 @@ async def set_binding(
             session.add(row)
         row.device_id = child.id
         row.consent_policy = consent_policy
+        row.both_views = both_views
         row.created_by = created_by
         await session.commit()
     return Port(name, row, child, node, definition)

@@ -73,16 +73,20 @@ OTHER_VIEW = {
 async def _views(port: bindings.Port, principal: Principal) -> Dict[str, bindings.Port]:
     """``front`` / ``back`` cameras a user camera port may use.
 
-    One binding covers every camera of the bound child's Node that would be
-    accepted on its own: same Node and owner, approved, accessible. Grants and
+    Empty unless this is the agent's only user camera port and the person chose
+    both. The binding then covers every camera of the bound child's Node that
+    would be accepted on its own: same Node and owner, approved, accessible. Grants and
     consent stay those of the camera actually used.
     """
     definition = port.definition
-    if not (
-        definition
-        and definition.kind == "camera"
-        and definition.provided_by == definitions.BY_USER
-    ):
+    if not (definition and port.binding.both_views):
+        return {}
+    only = definitions.single_user_camera(
+        await definitions.list_definitions(
+            port.child.tenant_id, profile_slug=port.binding.profile_slug
+        )
+    )
+    if only is None or only.name != port.name:
         return {}
     out: Dict[str, bindings.Port] = {}
     # The bound camera first: it wins when two cameras face the same way.
@@ -185,13 +189,18 @@ async def resolve(
         if view not in OTHER_VIEW:
             raise DeviceError("unsupported", 409, "view is 'front' or 'back'")
         views = await _views(port, principal)
-        if view not in views:
-            if not (port.definition and port.definition.provided_by == "user"):
-                raise DeviceError(
-                    "unsupported", 409, f"'{port.name}' has no front or back camera"
-                )
-            raise DeviceError("view_not_connected", 404, OTHER_VIEW[view])
-        port = views[view]
+        if views:
+            if view not in views:
+                raise DeviceError("view_not_connected", 404, OTHER_VIEW[view])
+            port = views[view]
+        elif registry.facing(port.child) != view:
+            # A port reaches its own device; never another one in its place.
+            raise DeviceError(
+                "unsupported",
+                409,
+                f"'{port.name}' reaches only its own camera. Use the port of the "
+                f"{view} camera, or the person can connect it on the Agents side",
+            )
     wanted_caps = set(capabilities)
     if wanted_caps and not wanted_caps & set(
         registry.effective_capabilities(port.child)

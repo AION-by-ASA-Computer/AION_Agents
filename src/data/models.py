@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import Optional
 
 from sqlalchemy import (
+    false,
     Boolean,
     DateTime,
     Float,
@@ -2282,6 +2283,11 @@ class DeviceBinding(Base):
     scope: Mapped[str] = mapped_column(String(64), nullable=False, default="")
     # Optional override, only ever stricter than the device's own policy.
     consent_policy: Mapped[Optional[str]] = mapped_column(String(16))
+    # The person let this single camera port use both cameras of their phone
+    # (h2d3c4f061); otherwise it reaches ``device_id`` only.
+    both_views: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false(), nullable=False
+    )
     created_by: Mapped[Optional[str]] = mapped_column(String(256))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
@@ -2324,6 +2330,9 @@ class DevicePort(Base):
     # Loosest consent accepted; NULL leaves the device's own policy.
     consent_min: Mapped[Optional[str]] = mapped_column(String(16))
     description: Mapped[str] = mapped_column(String(200), default="", nullable=False)
+    # Cameras only: which one the designer means (front | back), used when
+    # proposing a connection (h2d3c4f061).
+    facing: Mapped[Optional[str]] = mapped_column(String(8))
     created_by: Mapped[Optional[str]] = mapped_column(String(256))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()

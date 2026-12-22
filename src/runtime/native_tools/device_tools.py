@@ -129,6 +129,7 @@ class _Ports:
             if defined is None
             else [d for d in defined if kinds is None or d.kind in kinds]
         )
+        self._both_views = bool(getattr(profile, "device_views", False))
         if kinds and self.fitting == []:
             # The loader skips a tool that raises ValueError.
             raise ValueError(f"no {' or '.join(kinds)} port")
@@ -138,10 +139,9 @@ class _Ports:
         return self.fitting[0].name if len(self.fitting or []) == 1 else None
 
     @property
-    def user_camera(self) -> bool:
-        return any(
-            d.kind == "camera" and d.provided_by == "user" for d in self.fitting or []
-        )
+    def both_views(self) -> bool:
+        """The person let the single camera port use both cameras."""
+        return self._both_views
 
     def schema(self) -> Dict[str, Any]:
         if not self.fitting:
@@ -251,7 +251,7 @@ def build_device_look_tool(session_id: str, user_id: str, profile) -> Tool:
         {
             "device": ports.schema(),
             "question": {"type": "string", "description": "What to find out"},
-            **({"view": _VIEW} if ports.user_camera else {}),
+            **({"view": _VIEW} if ports.both_views else {}),
         },
         ports.required("question"),
     )

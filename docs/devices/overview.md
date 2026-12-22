@@ -93,7 +93,9 @@ A port is **ready** when nothing is missing and, for a company port, its device 
 
 Each tool's `device` argument lists only the ports of a fitting kind (listen: microphone; look: camera; ask: display; say: speaker or display), each with its name, whether it is a company device or the person's own, and the port's description. Nothing a device says about itself is in that list. With one fitting port the argument is optional; with none the tool is not offered. So write port descriptions that tell the devices apart.
 
-One **user camera port** covers both cameras of a phone. `device_look` takes `view: front | back`; without it the connected camera is used. **Connect** approves both cameras the person left enabled, and each keeps its own approval, capabilities and consent. A view that is not connected is an error that says how to turn it on; another camera is never used in its place.
+A port reaches only the device connected to it. When a person connects a phone, AION proposes a device for each port and never puts one camera on two ports while another is free; if devices run out the port stays empty and says why. A camera port can say which camera it means (**Which camera**: front, back or no preference), which guides the proposal; names and descriptions are not read for this. The person can change the proposal, and can choose the same device twice on purpose.
+
+When an agent has exactly **one** user camera port, the person can choose **both cameras** for it. Only then do the camera tools take `view: front | back`; without it the connected camera is used. A view that is not connected is an error that says how to turn it on; another camera is never used in its place. Connecting approves only the cameras actually used, and each keeps its own approval, capabilities and consent.
 
 ### Watching
 
