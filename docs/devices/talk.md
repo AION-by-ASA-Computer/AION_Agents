@@ -20,12 +20,14 @@ a turn belongs to the node, not to the ticket.
 
 - Devices enabled, and the node personal and approved.
 - The owner has the chat feature `devices` and may use the agent.
-- A microphone of **this** node, with `mic.record` granted, connected to a port of the agent by the owner.
+- A microphone of **this** node, with `mic.record` granted, connected by the owner to a microphone
+  [port](overview.md#ports) of the agent that each person connects themselves. Personal microphones must
+  be among the kinds people may connect.
 - A transcription engine that is ready now: the remote service is configured, or the local model is
   already on disk. A request never starts a model download.
 
-All of it is checked when the turn starts and again every second while it runs: revoking the node or
-removing a permission stops the turn.
+All of it is checked when the turn starts and again every second while it runs: revoking the node,
+removing a permission, changing or removing the port, or forbidding personal microphones stops the turn.
 
 ## Endpoints
 

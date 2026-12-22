@@ -12,7 +12,7 @@ from typing import Any, Dict, Optional
 
 from src.data.audit import record_admin_action
 from src.data.models import Device
-from src.devices import bindings, pairing, registry
+from src.devices import bindings, pairing, ports, registry
 from src.devices.errors import DeviceError
 from src.devices.gateway import gateway
 from src.devices.protocol import frames
@@ -152,5 +152,84 @@ async def unbind(
         resource_type="agent",
         resource_id=profile_slug,
         payload={"port": bindings.normalize_port(port_name), "shared": not scope},
+    )
+    return {"ok": True}
+
+
+async def _check_company_device(tenant: str, device_id: str, kind: str) -> None:
+    """Refuse an unusable device before the definition is written."""
+    child = await registry.get_device(device_id, tenant)
+    if child is None or not child.parent_id or child.owner_user_id:
+        raise DeviceError("device_not_found", 404)
+    if child.revoked_at is not None:
+        raise DeviceError("device_not_found", 404)
+    if child.approval_state != registry.APPROVED:
+        raise DeviceError("device_not_approved", 409)
+    if child.device_class != kind:
+        raise DeviceError("port_kind_mismatch", 409)
+
+
+async def save_port(
+    tenant: str,
+    profile_slug: str,
+    name: str,
+    *,
+    actor: str,
+    set_device: bool = False,
+    device_id: Optional[str] = None,
+    **fields: Any,
+):
+    """Define a port and, when ``set_device``, connect or disconnect the
+    company device of it."""
+    if set_device and device_id:
+        if fields.get("provided_by") != ports.BY_COMPANY:
+            raise DeviceError("port_not_for_company", 422)
+        await _check_company_device(tenant, device_id, fields.get("kind"))
+    row = await ports.save_definition(tenant, profile_slug, name, actor=actor, **fields)
+    await record_admin_action(
+        tenant_id=tenant,
+        actor=actor,
+        operation="device.port.set",
+        resource_type="agent",
+        resource_id=profile_slug,
+        payload={"port": row.name, "kind": row.kind, "provided_by": row.provided_by},
+    )
+    if set_device and row.provided_by == ports.BY_COMPANY:
+        if device_id:
+            await bind(
+                tenant,
+                profile_slug,
+                row.name,
+                device_id,
+                scope=ports.COMPANY_SCOPE,
+                consent_policy=None,
+                actor=actor,
+            )
+        elif await bindings.delete_binding(
+            tenant, profile_slug, row.name, scope=ports.COMPANY_SCOPE
+        ):
+            await record_admin_action(
+                tenant_id=tenant,
+                actor=actor,
+                operation="device.binding.delete",
+                resource_type="agent",
+                resource_id=profile_slug,
+                payload={"port": row.name, "shared": True},
+            )
+    return row
+
+
+async def delete_port(
+    tenant: str, profile_slug: str, name: str, *, actor: str
+) -> Dict[str, Any]:
+    if not await ports.delete_definition(tenant, profile_slug, name):
+        raise DeviceError("port_not_found", 404)
+    await record_admin_action(
+        tenant_id=tenant,
+        actor=actor,
+        operation="device.port.delete",
+        resource_type="agent",
+        resource_id=profile_slug,
+        payload={"port": ports.normalize_port(name)},
     )
     return {"ok": True}

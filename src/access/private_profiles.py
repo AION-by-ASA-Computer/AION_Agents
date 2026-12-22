@@ -302,6 +302,9 @@ def _validate(principal: Principal, data: ProfileInput) -> ProfileInput:
     not_allowed: Dict[str, List[str]] = {}
     for part, rt in _PARTS.items():
         items = _dedupe(getattr(data, part) or [])
+        if part == "native_tool_groups":
+            # Device tools follow the agent's ports; an old selection is moot.
+            items = [i for i in items if i != "devices"]
         if len(items) > MAX_ITEMS_PER_LIST:
             raise InvalidContent(f"too many {part}", field=part)
         known = set(resource_ids(rt))
@@ -528,6 +531,14 @@ async def update(principal: Principal, slug: str, data: ProfileInput) -> UserPro
     return row
 
 
+async def _drop_ports(slug: str) -> None:
+    """A deleted agent leaves no device ports behind."""
+    from src.devices import ports
+    from src.devices import settings as device_settings
+
+    await ports.delete_agent(device_settings.tenant_id(), slug)
+
+
 async def delete_owned(principal: Principal, slug: str) -> int:
     """Delete a private profile; pause the cron jobs that used it.
 
@@ -549,6 +560,7 @@ async def delete_owned(principal: Principal, slug: str) -> int:
         )
         await session.execute(delete(UserProfile).where(UserProfile.id == row.id))
         await session.commit()
+    await _drop_ports(row.slug)
     profile_manager.drop_private_profile(row.slug)
     return int(paused.rowcount or 0)
 
@@ -559,10 +571,21 @@ async def delete_all_for_user(user_row_id: str) -> None:
     from src.agent_profile import profile_manager
 
     async with get_async_session_maker()() as session:
+        slugs = list(
+            (
+                await session.execute(
+                    select(UserProfile.slug).where(
+                        UserProfile.owner_user_id == user_row_id
+                    )
+                )
+            ).scalars()
+        )
         await session.execute(
             delete(UserProfile).where(UserProfile.owner_user_id == user_row_id)
         )
         await session.commit()
+    for slug in slugs:
+        await _drop_ports(slug)
     # By owner, not by the deleted rows: the FK cascade may already have
     # removed them together with the user.
     profile_manager.drop_private_profiles_of(user_row_id)

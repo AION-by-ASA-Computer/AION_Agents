@@ -104,6 +104,8 @@ def test_status_keeps_a_hand_set_model_as_custom(client, monkeypatch):
         "name": "distil-large-v3",
         "installed": False,
         "custom": True,
+        # No known size for a hand-set model.
+        "size_bytes": None,
     }
 
 
@@ -139,7 +141,13 @@ def test_download_runs_in_background_and_marks_model_installed(
     assert res.status_code == 200
     data = _wait_for_download(client)
     assert calls == ["medium"]
-    assert data["download"] == {"model": "medium", "state": "done", "error": None}
+    # Progress is only reported while the download runs.
+    assert data["download"] == {
+        "model": "medium",
+        "state": "done",
+        "error": None,
+        "progress": None,
+    }
     assert next(m for m in data["models"] if m["name"] == "medium")["installed"] is True
 
 

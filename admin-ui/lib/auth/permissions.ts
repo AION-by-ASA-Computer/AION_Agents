@@ -37,6 +37,7 @@ export type AdminArea =
   | "skills"
   | "mcp"
   | "projects"
+  | "devices"
   | "schedules"
   | "whatsapp"
   | "telegram"
@@ -53,6 +54,7 @@ export const ADMIN_AREAS: AdminArea[] = [
   "skills",
   "mcp",
   "projects",
+  "devices",
   "schedules",
   "whatsapp",
   "telegram",
@@ -68,8 +70,8 @@ export const ADMIN_AREAS: AdminArea[] = [
 export const USERS_PAGE_AREAS: AdminArea[] = ["accounts", "groups", "signin"];
 
 /** Chat-ui features granted by groups (`CHAT_FEATURES` in `src/access/policy.py`). */
-export type ChatFeature = "private_profiles" | "schedules" | "whatsapp" | "telegram" | "projects";
-export const CHAT_FEATURES: ChatFeature[] = ["private_profiles", "schedules", "whatsapp", "telegram", "projects"];
+export type ChatFeature = "private_profiles" | "schedules" | "whatsapp" | "telegram" | "projects" | "devices";
+export const CHAT_FEATURES: ChatFeature[] = ["private_profiles", "schedules", "whatsapp", "telegram", "projects", "devices"];
 
 /** The `/auth/me` fields the admin UI needs for access decisions. */
 export type AdminAccessInfo = {

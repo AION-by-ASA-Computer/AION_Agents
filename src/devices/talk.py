@@ -33,9 +33,9 @@ from src.data.audit import record_admin_action
 from src.data.engine import get_async_session_maker
 from src.data.models import Conversation, Device, DeviceMedia, User
 from src.devices import bindings, media, registry
+from src.devices import ports as definitions
 from src.devices import settings as device_settings
 from src.devices import turn as device_turn
-from src.devices.access import can_use_device
 from src.devices.errors import DeviceError
 from src.devices.protocol import vocabulary as v
 from src.identity import sanitize_user_id
@@ -153,22 +153,26 @@ def transcription_ready() -> bool:
 async def _microphone_ports(node: Device, principal: Principal) -> Dict[str, Set[str]]:
     """Agents with a ``user`` microphone port connected to this node.
 
-    The only place that reads port bindings, so that a change of how ports are
-    defined is made here.
+    ``bindings.usable_ports`` decides what counts, as it does for a tool call:
+    a connection is honoured only while its definition still fits and the
+    tenant allows that kind of personal device.
     """
-    ports = await bindings.list_ports(
-        node.tenant_id, profile_slug=None, scopes=[principal.user_row_id]
-    )
+    declared = {
+        d.profile_slug
+        for d in await definitions.list_definitions(node.tenant_id)
+        if d.provided_by == definitions.BY_USER and d.kind == "microphone"
+    }
     found: Dict[str, Set[str]] = {}
-    for port in ports:
-        if (
-            port.node.id == node.id
-            and port.child.device_class == "microphone"
-            and port.child.approval_state == registry.APPROVED
-            and can_use_device(principal, port.child)
-            and "mic.record" in registry.effective_capabilities(port.child)
-        ):
-            found.setdefault(port.binding.profile_slug, set()).add(port.child.id)
+    for slug in sorted(declared):
+        for port in await bindings.usable_ports(node.tenant_id, slug, principal):
+            if (
+                port.node.id == node.id
+                # The owner's own connection, never a company one.
+                and port.binding.scope == principal.user_row_id
+                and port.child.device_class == "microphone"
+                and "mic.record" in registry.effective_capabilities(port.child)
+            ):
+                found.setdefault(slug, set()).add(port.child.id)
     return found
 
 
@@ -207,9 +211,7 @@ async def access_of(node_id: str) -> Access:
             "personal_device_required", 403, "Only personal devices can talk"
         )
     current = await device_settings.require_enabled(node.tenant_id)
-    # Tenants without this setting allow every kind.
-    kinds = getattr(current, "personal_kinds", None)
-    if kinds is not None and "microphone" not in kinds:
+    if "microphone" not in current.personal_kinds:
         raise DeviceError(
             "personal_devices_disabled", 403, "Personal microphones are not allowed"
         )

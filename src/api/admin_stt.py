@@ -18,9 +18,11 @@ from fastapi import APIRouter, HTTPException
 
 from src.tools.audio_transcribe import (
     LOCAL_MODEL_CHOICES,
+    LOCAL_MODEL_SIZES,
     download_local_model,
     find_local_model,
     is_remote_stt_enabled,
+    local_model_download_dir,
     local_model_name,
 )
 
@@ -33,6 +35,22 @@ router = APIRouter(prefix="/stt", tags=["admin_stt"])
 # the files already fetched stay on disk for the next attempt.
 _download: Dict[str, Any] = {"model": None, "state": "idle", "error": None}
 _download_task: Optional[asyncio.Task] = None
+
+
+def _progress() -> Optional[float]:
+    """Share of the running download already on disk (0..1), by size."""
+    name = _download["model"]
+    expected = LOCAL_MODEL_SIZES.get(name or "")
+    if _download["state"] != "running" or not expected:
+        return None
+    target = local_model_download_dir() / name
+    try:
+        # Partial files live in a cache folder under the target.
+        done = sum(f.stat().st_size for f in target.rglob("*") if f.is_file())
+    except OSError:
+        return None
+    # Never claims 100%: the download task says when it is done.
+    return round(min(done / expected, 0.99), 3)
 
 
 def _status() -> Dict[str, Any]:
@@ -51,10 +69,11 @@ def _status() -> Dict[str, Any]:
                 "name": name,
                 "installed": find_local_model(name) is not None,
                 "custom": name not in LOCAL_MODEL_CHOICES,
+                "size_bytes": LOCAL_MODEL_SIZES.get(name),
             }
             for name in names
         ],
-        "download": dict(_download),
+        "download": {**_download, "progress": _progress()},
     }
 
 

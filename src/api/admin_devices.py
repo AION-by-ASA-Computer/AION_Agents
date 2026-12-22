@@ -5,15 +5,15 @@
 * ``/admin/devices``: company nodes (pair, approve, approve children, revoke).
   Personal devices show only that they exist, and can be revoked: an admin
   never looks inside them.
-* ``/admin/devices/ports/{agent}``: company ports of an agent.
 
+Ports of agents and requirement checks are in ``admin_device_ports.py``.
 Who may *use* a company device is set with the ``device`` rules of users and
 groups (``/admin/groups*``). See ``docs/devices/``.
 """
 
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
@@ -22,15 +22,13 @@ from src.api.auth_login import ChatAuthIdentity, require_admin_role
 from src.api.device_common import (
     ApproveChildBody,
     ApproveNodeBody,
-    PortBody,
     UpdateDeviceBody,
     device_errors,
-    profile_slug_or_404,
 )
 from src.data.audit import record_admin_action
 from src.data.engine import get_async_session_maker
 from src.data.models import User
-from src.devices import bindings, pairing, registry, service
+from src.devices import pairing, registry, service
 from src.devices import settings as device_settings
 from src.devices.errors import DeviceError
 from src.devices.gateway import gateway
@@ -55,6 +53,8 @@ class SettingsBody(BaseModel):
     media_retention_hours: Optional[int] = Field(None, ge=1, le=24 * 30)
     events_retention_days: Optional[int] = Field(None, ge=1, le=365)
     max_devices_per_user: Optional[int] = Field(None, ge=1, le=50)
+    # Kinds users may connect with their own devices; [] forbids them.
+    personal_kinds: Optional[List[str]] = Field(None, max_length=16)
 
 
 async def _settings_view() -> Dict[str, Any]:
@@ -143,52 +143,6 @@ async def create_company_pairing_code(
         "api_base": device_settings.public_api_base(current),
         "expires_at": expires.isoformat(),
     }
-
-
-@router.get("/devices/ports/{profile}")
-@device_errors
-async def list_agent_ports(profile: str) -> Dict[str, Any]:
-    ports = await bindings.list_ports(
-        device_settings.tenant_id(),
-        profile_slug=profile_slug_or_404(profile),
-        scopes=[bindings.COMPANY_SCOPE],
-    )
-    return {"items": [p.view() for p in ports]}
-
-
-@router.put("/devices/ports/{profile}/{port_name}")
-@device_errors
-async def set_agent_port(
-    profile: str,
-    port_name: str,
-    body: PortBody,
-    auth: ChatAuthIdentity = Depends(require_admin_role),
-) -> Dict[str, Any]:
-    return await service.bind(
-        device_settings.tenant_id(),
-        profile_slug_or_404(profile),
-        port_name,
-        body.device_id,
-        scope=bindings.COMPANY_SCOPE,
-        consent_policy=body.consent_policy,
-        actor=_actor(auth),
-    )
-
-
-@router.delete("/devices/ports/{profile}/{port_name}")
-@device_errors
-async def delete_agent_port(
-    profile: str,
-    port_name: str,
-    auth: ChatAuthIdentity = Depends(require_admin_role),
-) -> Dict[str, Any]:
-    return await service.unbind(
-        device_settings.tenant_id(),
-        profile_slug_or_404(profile),
-        port_name,
-        scope=bindings.COMPANY_SCOPE,
-        actor=_actor(auth),
-    )
 
 
 async def _company(node_id: str):

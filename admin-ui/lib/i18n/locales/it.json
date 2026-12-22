@@ -38,7 +38,8 @@
     "no_access_title": "Non hai accesso a questa sezione",
     "no_access_body": "Chiedi a un amministratore di darti il permesso per questa sezione del pannello.",
     "read_only": "Sola lettura: puoi consultare questa sezione ma non modificarla.",
-    "audit": "Registro attività"
+    "audit": "Registro attività",
+    "devices": "Dispositivi"
   },
   "admin_dashboard": {
     "title": "Panoramica",
@@ -311,7 +312,8 @@
       "delete": "Elimina agente",
       "discard_draft": "Scarta bozza",
       "tab_llm": "Modelli LLM",
-      "tab_documents": "Documenti"
+      "tab_documents": "Documenti",
+      "tab_devices": "Dispositivi"
     },
     "ai": {
       "toggle": "Affina con l’IA",
@@ -3605,6 +3607,10 @@
       "chat_feature": {
         "tab": "Autorizzazioni",
         "title": "Chat"
+      },
+      "device": {
+        "tab": "Dispositivi",
+        "title": "Dispositivi aziendali"
       }
     },
     "access": {
@@ -3773,6 +3779,11 @@
       "api_keys": {
         "name": "Chiavi API",
         "chat": "Creare chiavi API personali dalle impostazioni della chat."
+      },
+      "devices": {
+        "name": "Dispositivi",
+        "admin": "Pagina Dispositivi: abbina, approva e revoca i dispositivi e li collega agli agenti.",
+        "chat": "Abbina i propri dispositivi e li fa usare agli agenti."
       }
     },
     "default_badge": "Predefinito",
@@ -4158,6 +4169,216 @@
     "op_families": {
       "data_bridge": "Ponte dati",
       "admin": "Pannello admin"
+    }
+  },
+  "admin_devices": {
+    "title": "Dispositivi",
+    "subtitle": "Telecamere, microfoni, altoparlanti e sensori che gli agenti possono usare. Ognuno si collega tramite un nodo, un programma che gira accanto.",
+    "pair": "Abbina un nodo aziendale",
+    "loading": "Caricamento",
+    "cancel": "Annulla",
+    "close": "Chiudi",
+    "online": "Online",
+    "offline": "Offline",
+    "last_seen": "visto il {{when}}",
+    "personal": "Dispositivo personale di {{owner}}",
+    "personal_hint": "Privato del proprietario ({{count}} dispositivi). Puoi solo revocarlo.",
+    "approve": "Approva",
+    "approve_hint": "Scrivi il numero a sei cifre mostrato sul dispositivo.",
+    "nothing_granted": "Nessun permesso",
+    "state": {
+      "pending": "In attesa di approvazione",
+      "approved": "Approvato",
+      "disabled": "Disattivato",
+      "revoked": "Revocato"
+    },
+    "settings": {
+      "title": "Impostazioni",
+      "hint": "I dispositivi restano spenti finché non li abiliti.",
+      "enabled": "Abilitati",
+      "force_disabled": "Spenti dal server (AION_DEVICES_FORCE_DISABLE).",
+      "public_api_url": "URL pubblico delle API",
+      "public_api_url_hint": "L'indirizzo a cui si collegano i nodi. Fuori da localhost serve HTTPS.",
+      "vision": "Modello di visione",
+      "vision_default": "Il modello dell'agente",
+      "vision_hint": "Modello che risponde alle domande sulle immagini. Deve accettare immagini.",
+      "media_retention_hours": "Conserva le acquisizioni (ore)",
+      "events_retention_days": "Conserva gli eventi (giorni)",
+      "max_devices_per_user": "Nodi personali per utente",
+      "save": "Salva",
+      "personal_kinds": "Gli utenti possono collegare i propri:",
+      "personal_kinds_hint": "Solo sulle porte destinate agli utenti, negli agenti che possono usare.",
+      "personal_kinds_none": "I dispositivi personali sono vietati: niente abbinamento, collegamento o uso."
+    },
+    "empty": {
+      "title": "Nessun dispositivo",
+      "body": "Abilita la funzione, poi abbina un nodo con un link monouso."
+    },
+    "child": {
+      "approve": "Approva",
+      "edit": "Modifica",
+      "disable": "Disattiva",
+      "title": "Permessi di {{name}}",
+      "name": "Nome",
+      "location": "Posizione",
+      "capabilities": "Cosa possono fare gli agenti",
+      "events": "Eventi da raccogliere",
+      "save": "Salva"
+    },
+    "consent": {
+      "label": "Consenso prima di acquisire",
+      "station": "Nessuna domanda (postazione segnalata)",
+      "session": "Chiedi una volta per chat",
+      "ask": "Chiedi ogni volta",
+      "never": "Mai acquisire"
+    },
+    "code": {
+      "title": "Link di abbinamento",
+      "body": "Apri il link sul dispositivo o passalo al programma del nodo. Vale una sola volta ed è mostrato solo ora.",
+      "expires": "Valido fino al {{when}}",
+      "copy": "Copia link",
+      "copied": "Copiato",
+      "done": "Fatto"
+    },
+    "revoke": {
+      "title": "Revocare questo nodo?",
+      "body": "Si scollega subito e i suoi dispositivi vengono tolti da tutti gli agenti. Per riusarlo dovrai abbinarlo di nuovo.",
+      "cta": "Revoca"
+    },
+    "ports": {
+      "hint": "Ogni porta è una cosa che l'agente può fare con un dispositivo fisico. Senza porte non ha strumenti per i dispositivi.",
+      "name": "Nome usato dall'agente",
+      "device": "Dispositivo",
+      "device_policy": "Quello del dispositivo",
+      "remove": "Rimuovi {{port}}",
+      "save_first": "I dispositivi si aggiungono a un agente salvato. Salvalo per continuare.",
+      "question": "Cosa deve poter fare questo agente?",
+      "ability": {
+        "camera": "Vedere",
+        "microphone": "Ascoltare",
+        "speaker": "Parlare",
+        "display": "Mostrare",
+        "sensor": "Leggere sensori"
+      },
+      "default_name": {
+        "camera": "occhi",
+        "microphone": "orecchie",
+        "speaker": "voce",
+        "display": "schermo",
+        "sensor": "sensi"
+      },
+      "name_taken": "Esiste già una porta con questo nome",
+      "who": "Chi collega il dispositivo?",
+      "by": {
+        "company": "Dispositivo aziendale",
+        "company_hint": "Lo scegli tu, uguale per tutti.",
+        "user": "Di ciascun utente",
+        "user_hint": "Ognuno collega il proprio telefono o computer dalla chat."
+      },
+      "later": "Scegli più tardi",
+      "add_and_pair": "Aggiungi e abbina",
+      "required": "Serve all'agente per funzionare",
+      "required_short": "obbligatoria",
+      "consent_min": "Consenso minimo",
+      "description": "Nota per gli utenti (facoltativa)",
+      "save": "Salva",
+      "edit": "Modifica {{port}}",
+      "nothing": "nessun dispositivo collegato",
+      "users_connected": "utenti collegati: {{count}}",
+      "status": {
+        "ready": "Pronta",
+        "not_connected": "Non collegata",
+        "offline": "Dispositivo non in linea",
+        "requirements_missing": "Manca qualcosa"
+      },
+      "save_agent": "Salva l'agente",
+      "test": "Prova",
+      "test_picture": "Foto scattata dalla prova",
+      "no_transcript": "Registrato, ma non è stato trascritto nulla.",
+      "test_ok": {
+        "camera": "Foto scattata.",
+        "microphone": "Registrazione eseguita.",
+        "speaker": "È stata pronunciata una frase di prova.",
+        "display": "Una frase di prova è sullo schermo.",
+        "sensor": "Lettura ricevuta."
+      }
+    },
+    "toast": {
+      "saved": "Impostazioni salvate",
+      "approved": "Nodo approvato",
+      "child_approved": "Permessi salvati",
+      "child_disabled": "Dispositivo disattivato",
+      "revoked": "Nodo revocato"
+    },
+    "errors": {
+      "load_failed": "Impossibile caricare i dispositivi",
+      "devices_disabled": "I dispositivi non sono abilitati",
+      "public_url_not_configured": "Imposta prima l'URL pubblico delle API",
+      "invalid_public_url": "L'URL pubblico deve usare https",
+      "unknown_llm_provider": "Modello sconosciuto",
+      "node_not_approved": "Approva prima il nodo",
+      "device_not_found": "Dispositivo non trovato",
+      "device_not_approved": "Approva prima il dispositivo",
+      "invalid_port_name": "Nome della porta non valido",
+      "wrong_confirmation_code": "Il numero non corrisponde a quello del dispositivo",
+      "too_many_attempts": "Troppi tentativi: il nodo è stato revocato, abbinalo di nuovo",
+      "not_pending": "Il nodo non è più in attesa di approvazione",
+      "port_not_found": "Porta non trovata",
+      "port_kind_mismatch": "Il dispositivo è di un altro tipo",
+      "port_not_for_company": "Questa porta la collega ciascun utente",
+      "description_too_long": "La nota è troppo lunga",
+      "device_not_connected": "Nessun dispositivo collegato",
+      "device_offline": "Il dispositivo non è in linea",
+      "permission_denied": "La cattura è disattivata per questo dispositivo",
+      "user_declined": "La persona al dispositivo ha rifiutato",
+      "unsupported": "Questo dispositivo non ha il permesso per farlo",
+      "media_upload_failed": "La cattura non è arrivata",
+      "devices_not_configured": "Attiva prima i dispositivi"
+    },
+    "code_label": "Numero sul dispositivo",
+    "kind": {
+      "camera": "Telecamera",
+      "microphone": "Microfono",
+      "speaker": "Altoparlante",
+      "display": "Schermo",
+      "sensor": "Sensore"
+    },
+    "checks": {
+      "title": "Requisiti",
+      "ask_admin": "Chiedi a un amministratore che può farlo",
+      "downloading": "Download del modello",
+      "download_failed": "Download non riuscito. Controlla il log del server.",
+      "status": {
+        "ok": "A posto",
+        "missing": "Manca",
+        "warning": "Da controllare",
+        "unknown": "Non verificato"
+      },
+      "id": {
+        "feature_enabled": "Funzione dispositivi attiva",
+        "public_url": "Indirizzo pubblico per i dispositivi",
+        "public_url_reachable": "L'indirizzo risponde",
+        "vision_model": "Modello che legge le immagini",
+        "stt_engine": "Motore di trascrizione",
+        "stt_model": "Modello di trascrizione"
+      },
+      "detail": {
+        "disabled_by_server": "Disattivata dal server.",
+        "local_only": "Funziona solo su questo computer, non da un telefono.",
+        "unreachable_from_server": "Il server non l'ha raggiunto. Verificalo da un dispositivo.",
+        "not_tested": "Non ancora provato con un'immagine.",
+        "cannot_read_pictures": "Non ha saputo leggere l'immagine di prova.",
+        "remote": "Servizio di trascrizione esterno.",
+        "local": "Gira su questo server."
+      },
+      "action": {
+        "enable_feature": "Attiva",
+        "set_public_url": "Imposta l'indirizzo",
+        "test_vision": "Prova ora",
+        "choose_vision_model": "Scegli il modello",
+        "download_stt_model": "Scarica ({{size}} MB)",
+        "configure_stt": "Apri le impostazioni audio"
+      }
     }
   }
 }

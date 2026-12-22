@@ -38,7 +38,8 @@
     "no_access_title": "You do not have access to this section",
     "no_access_body": "Ask an administrator to grant you the permission for this section of the panel.",
     "read_only": "Read only: you can view this section but not change it.",
-    "audit": "Activity log"
+    "audit": "Activity log",
+    "devices": "Devices"
   },
   "admin_dashboard": {
     "title": "Overview",
@@ -311,7 +312,8 @@
       "delete": "Delete agent",
       "discard_draft": "Discard draft",
       "tab_llm": "LLM models",
-      "tab_documents": "Documents"
+      "tab_documents": "Documents",
+      "tab_devices": "Devices"
     },
     "ai": {
       "toggle": "Refine with AI",
@@ -3605,6 +3607,10 @@
       "chat_feature": {
         "tab": "Authorizations",
         "title": "Chat"
+      },
+      "device": {
+        "tab": "Devices",
+        "title": "Company devices"
       }
     },
     "access": {
@@ -3773,6 +3779,11 @@
       "api_keys": {
         "name": "API keys",
         "chat": "Create personal API keys from the chat settings."
+      },
+      "devices": {
+        "name": "Devices",
+        "admin": "Devices page: pairs, approves and revokes devices and connects them to agents.",
+        "chat": "Pairs their own devices and lets agents use them."
       }
     },
     "default_badge": "Default",
@@ -4158,6 +4169,216 @@
     "op_families": {
       "data_bridge": "Data bridge",
       "admin": "Admin panel"
+    }
+  },
+  "admin_devices": {
+    "title": "Devices",
+    "subtitle": "Cameras, microphones, speakers and sensors that agents can use. Each one connects through a node, a program running next to it.",
+    "pair": "Pair a company node",
+    "loading": "Loading",
+    "cancel": "Cancel",
+    "close": "Close",
+    "online": "Online",
+    "offline": "Offline",
+    "last_seen": "last seen {{when}}",
+    "personal": "Personal device of {{owner}}",
+    "personal_hint": "Private to its owner ({{count}} devices). You can only revoke it.",
+    "approve": "Approve",
+    "approve_hint": "Type the six-digit number shown on the device.",
+    "nothing_granted": "Nothing granted",
+    "state": {
+      "pending": "Waiting for approval",
+      "approved": "Approved",
+      "disabled": "Disabled",
+      "revoked": "Revoked"
+    },
+    "settings": {
+      "title": "Settings",
+      "hint": "Devices stay off until you enable them.",
+      "enabled": "Enabled",
+      "force_disabled": "Turned off by the server (AION_DEVICES_FORCE_DISABLE).",
+      "public_api_url": "Public API URL",
+      "public_api_url_hint": "The address nodes connect to. HTTPS is required outside localhost.",
+      "vision": "Vision model",
+      "vision_default": "The agent's own model",
+      "vision_hint": "Model that answers questions about pictures. It must accept images.",
+      "media_retention_hours": "Keep captures (hours)",
+      "events_retention_days": "Keep events (days)",
+      "max_devices_per_user": "Personal nodes per user",
+      "save": "Save",
+      "personal_kinds": "Users may connect their own:",
+      "personal_kinds_hint": "Only to ports meant for users, on agents they may use.",
+      "personal_kinds_none": "Personal devices are forbidden: no pairing, no connection, no use."
+    },
+    "empty": {
+      "title": "No devices yet",
+      "body": "Enable the feature, then pair a node with a one-time link."
+    },
+    "child": {
+      "approve": "Approve",
+      "edit": "Edit",
+      "disable": "Disable",
+      "title": "Permissions of {{name}}",
+      "name": "Name",
+      "location": "Location",
+      "capabilities": "What agents may do",
+      "events": "Events to collect",
+      "save": "Save"
+    },
+    "consent": {
+      "label": "Consent before capturing",
+      "station": "No question (announced station)",
+      "session": "Ask once per chat",
+      "ask": "Ask every time",
+      "never": "Never capture"
+    },
+    "code": {
+      "title": "Pairing link",
+      "body": "Open this link on the device, or give it to the node program. It works once and is shown only now.",
+      "expires": "Valid until {{when}}",
+      "copy": "Copy link",
+      "copied": "Copied",
+      "done": "Done"
+    },
+    "revoke": {
+      "title": "Revoke this node?",
+      "body": "It disconnects at once and its devices are removed from every agent. To use it again you must pair it again.",
+      "cta": "Revoke"
+    },
+    "ports": {
+      "hint": "Each port is one thing this agent can do with a physical device. Without ports it has no device tools.",
+      "name": "Name the agent uses",
+      "device": "Device",
+      "device_policy": "The device's own",
+      "remove": "Remove {{port}}",
+      "save_first": "Devices belong to a saved agent. Save it to add them.",
+      "question": "What should this agent be able to do?",
+      "ability": {
+        "camera": "See",
+        "microphone": "Listen",
+        "speaker": "Speak",
+        "display": "Show",
+        "sensor": "Read sensors"
+      },
+      "default_name": {
+        "camera": "eyes",
+        "microphone": "ears",
+        "speaker": "voice",
+        "display": "screen",
+        "sensor": "senses"
+      },
+      "name_taken": "A port with this name already exists",
+      "who": "Who connects the device?",
+      "by": {
+        "company": "Company device",
+        "company_hint": "You choose it, the same for everyone.",
+        "user": "Each user's own",
+        "user_hint": "Everyone connects their phone or computer from the chat."
+      },
+      "later": "Choose later",
+      "add_and_pair": "Add and pair",
+      "required": "The agent needs it to work",
+      "required_short": "required",
+      "consent_min": "Minimum consent",
+      "description": "Note for users (optional)",
+      "save": "Save",
+      "edit": "Edit {{port}}",
+      "nothing": "nothing connected",
+      "users_connected": "users connected: {{count}}",
+      "status": {
+        "ready": "Ready",
+        "not_connected": "Not connected",
+        "offline": "Device offline",
+        "requirements_missing": "Something is missing"
+      },
+      "save_agent": "Save the agent",
+      "test": "Test",
+      "test_picture": "Picture taken by the test",
+      "no_transcript": "Recorded, but nothing was transcribed.",
+      "test_ok": {
+        "camera": "Photo taken.",
+        "microphone": "Recording made.",
+        "speaker": "A test sentence was spoken.",
+        "display": "A test sentence is on the screen.",
+        "sensor": "Reading received."
+      }
+    },
+    "toast": {
+      "saved": "Settings saved",
+      "approved": "Node approved",
+      "child_approved": "Permissions saved",
+      "child_disabled": "Device disabled",
+      "revoked": "Node revoked"
+    },
+    "errors": {
+      "load_failed": "Could not load devices",
+      "devices_disabled": "Devices are not enabled",
+      "public_url_not_configured": "Set the public API URL first",
+      "invalid_public_url": "The public API URL must use https",
+      "unknown_llm_provider": "Unknown model",
+      "node_not_approved": "Approve the node first",
+      "device_not_found": "Device not found",
+      "device_not_approved": "Approve the device first",
+      "invalid_port_name": "Invalid port name",
+      "wrong_confirmation_code": "The number does not match the one on the device",
+      "too_many_attempts": "Too many attempts: the node was revoked, pair it again",
+      "not_pending": "The node is no longer waiting for approval",
+      "port_not_found": "Port not found",
+      "port_kind_mismatch": "This device is of another kind",
+      "port_not_for_company": "Each user connects this port",
+      "description_too_long": "The note is too long",
+      "device_not_connected": "Nothing is connected",
+      "device_offline": "The device is offline",
+      "permission_denied": "Capture is off for this device",
+      "user_declined": "The person at the device refused",
+      "unsupported": "This device was not allowed to do that",
+      "media_upload_failed": "The capture did not arrive",
+      "devices_not_configured": "Turn devices on first"
+    },
+    "code_label": "Number on the device",
+    "kind": {
+      "camera": "Camera",
+      "microphone": "Microphone",
+      "speaker": "Speaker",
+      "display": "Screen",
+      "sensor": "Sensor"
+    },
+    "checks": {
+      "title": "Requirements",
+      "ask_admin": "Ask an administrator with access to it",
+      "downloading": "Downloading the model",
+      "download_failed": "The download failed. Check the server log.",
+      "status": {
+        "ok": "Ready",
+        "missing": "Missing",
+        "warning": "Check this",
+        "unknown": "Not verified"
+      },
+      "id": {
+        "feature_enabled": "Devices turned on",
+        "public_url": "Public address for devices",
+        "public_url_reachable": "The address answers",
+        "vision_model": "Model that reads pictures",
+        "stt_engine": "Transcription engine",
+        "stt_model": "Transcription model"
+      },
+      "detail": {
+        "disabled_by_server": "Turned off by the server.",
+        "local_only": "It works only on this computer, not from a phone.",
+        "unreachable_from_server": "The server could not reach it. Check it from a device.",
+        "not_tested": "Not tried with a picture yet.",
+        "cannot_read_pictures": "It could not read the test picture.",
+        "remote": "External transcription service.",
+        "local": "Runs on this server."
+      },
+      "action": {
+        "enable_feature": "Turn on",
+        "set_public_url": "Set the address",
+        "test_vision": "Try it now",
+        "choose_vision_model": "Choose a model",
+        "download_stt_model": "Download ({{size}} MB)",
+        "configure_stt": "Open audio settings"
+      }
     }
   }
 }

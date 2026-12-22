@@ -1,0 +1,307 @@
+"""What a port needs before it can work, checked without using any device.
+
+One list of checks feeds the agent's Devices tab, the Devices page and (as bare
+"unavailable" kinds) the user API. Answers carry stable ids and codes only,
+never keys, internal addresses or file paths. The vision model is exercised
+only by :func:`test_vision`, never while merely reading the checks.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import importlib.util
+import json
+import logging
+import struct
+import time
+import zlib
+from typing import Any, Dict, Iterable, List, Optional, Set
+from urllib.parse import urlsplit
+
+import httpx
+
+from src.data.engine import get_async_session_maker
+from src.data.models import DeviceSettings
+from src.devices import ports as definitions
+from src.devices import settings as device_settings
+from src.devices import vision
+from src.devices.errors import DeviceError
+
+logger = logging.getLogger("aion.devices.readiness")
+
+OK = "ok"
+MISSING = "missing"
+WARNING = "warning"
+UNKNOWN = "unknown"
+
+# Admin areas that own each fix; anything else belongs to ``devices``.
+_ACTION_AREAS = {
+    "download_stt_model": "settings",
+    "configure_stt": "settings",
+    "install_dependency": "settings",
+}
+INSTALL_STT = "pip install -r requirements.txt"
+_REACH_TTL_SEC = 60
+# url -> (checked at, reachable); spares the server a request per page load.
+_reachable: Dict[str, tuple] = {}
+# Outcomes kept per model, so switching back does not ask for a new test.
+_MAX_OUTCOMES = 8
+
+
+def _check(
+    check_id: str,
+    capability: str,
+    status: str,
+    *,
+    detail: Optional[str] = None,
+    action: Optional[str] = None,
+    **extra: Any,
+) -> Dict[str, Any]:
+    out: Dict[str, Any] = {"id": check_id, "capability": capability, "status": status}
+    if detail:
+        out["detail"] = detail
+    if action:
+        out["action"] = {"kind": action, **extra}
+    return out
+
+
+async def _url_reachable(base: str) -> bool:
+    cached = _reachable.get(base)
+    if cached and time.monotonic() - cached[0] < _REACH_TTL_SEC:
+        return cached[1]
+    try:
+        async with httpx.AsyncClient(timeout=3.0) as client:
+            ok = (await client.get(f"{base}/health")).status_code == 200
+    except (httpx.HTTPError, ValueError):
+        ok = False
+    _reachable[base] = (time.monotonic(), ok)
+    return ok
+
+
+async def _general(tenant: str) -> List[Dict[str, Any]]:
+    current = await device_settings.get_settings(tenant)
+    out = []
+    if device_settings.force_disabled():
+        out.append(
+            _check("feature_enabled", "all", MISSING, detail="disabled_by_server")
+        )
+    elif not current.enabled:
+        out.append(_check("feature_enabled", "all", MISSING, action="enable_feature"))
+    else:
+        out.append(_check("feature_enabled", "all", OK))
+    try:
+        base = device_settings.public_api_base(current)
+    except DeviceError:
+        out.append(_check("public_url", "all", MISSING, action="set_public_url"))
+        return out
+    out.append(_check("public_url", "all", OK))
+    if device_settings._is_local_host((urlsplit(base).hostname or "").lower()):
+        # Works for a Node on this machine, not for a phone.
+        out.append(
+            _check(
+                "public_url_reachable",
+                "all",
+                WARNING,
+                detail="local_only",
+                action="set_public_url",
+            )
+        )
+    elif await _url_reachable(base):
+        out.append(_check("public_url_reachable", "all", OK))
+    else:
+        out.append(
+            _check(
+                "public_url_reachable", "all", WARNING, detail="unreachable_from_server"
+            )
+        )
+    return out
+
+
+# --- vision -------------------------------------------------------------------------
+
+
+async def vision_provider(tenant: str, profile: Any = None) -> Optional[str]:
+    """Provider ``device_look`` would use (the session's override aside)."""
+    current = await device_settings.get_settings(tenant)
+    if current.vision_provider_slug:
+        return current.vision_provider_slug
+    if profile is None:
+        return None
+    from src.runtime.profile_llm import defaults_of
+
+    return defaults_of(profile).provider
+
+
+async def _model_key(provider: Optional[str]) -> str:
+    """Identity of the model behind ``provider``: changes with its settings."""
+    api_base, model, _key, _timeout = await vision._endpoint(provider)
+    return hashlib.sha256(f"{api_base}|{model}".encode()).hexdigest()[:32]
+
+
+async def _outcomes(tenant: str) -> Dict[str, bool]:
+    async with get_async_session_maker()() as session:
+        row = await session.get(DeviceSettings, tenant)
+        raw = row.vision_check if row else None
+    try:
+        data = json.loads(raw or "{}")
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+async def _vision_check(tenant: str, profile: Any) -> Dict[str, Any]:
+    try:
+        key = await _model_key(await vision_provider(tenant, profile))
+    except Exception:  # noqa: BLE001 - no model configured at all
+        return _check("vision_model", "camera", MISSING, action="choose_vision_model")
+    outcome = (await _outcomes(tenant)).get(key)
+    if outcome is None:
+        return _check(
+            "vision_model", "camera", UNKNOWN, detail="not_tested", action="test_vision"
+        )
+    if outcome:
+        return _check("vision_model", "camera", OK)
+    return _check(
+        "vision_model",
+        "camera",
+        MISSING,
+        detail="cannot_read_pictures",
+        action="choose_vision_model",
+    )
+
+
+def _test_picture() -> bytes:
+    """A 64x64 red PNG, built by hand to need no imaging library."""
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
+
+    pixels = (b"\x00" + b"\xd8\x10\x10" * 64) * 64
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", 64, 64, 8, 2, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(pixels))
+        + chunk(b"IEND", b"")
+    )
+
+
+async def test_vision(tenant: str, profile: Any = None) -> bool:
+    """Ask the model about a generated picture and remember the outcome.
+
+    Needs the settings row, which exists once the feature was configured.
+    """
+    provider = await vision_provider(tenant, profile)
+    try:
+        key = await _model_key(provider)
+        answer = await vision.describe(
+            _test_picture(),
+            "image/png",
+            "What is the main colour of this picture? Answer with one word.",
+            provider,
+        )
+        passed = "red" in answer.lower() or "ross" in answer.lower()
+    except DeviceError:
+        key, passed = await _model_key(provider), False
+    async with get_async_session_maker()() as session:
+        row = await session.get(DeviceSettings, tenant)
+        if row is None:
+            raise DeviceError("devices_not_configured", 409)
+        outcomes = await _outcomes(tenant)
+        outcomes.pop(key, None)
+        outcomes[key] = passed
+        row.vision_check = json.dumps(dict(list(outcomes.items())[-_MAX_OUTCOMES:]))
+        await session.commit()
+    return passed
+
+
+# --- speech to text -------------------------------------------------------------------
+
+
+def _stt_library_installed() -> bool:
+    return all(importlib.util.find_spec(m) for m in ("faster_whisper", "av"))
+
+
+def _stt_checks() -> List[Dict[str, Any]]:
+    from src.tools import audio_transcribe as stt
+
+    if stt.is_remote_stt_enabled():
+        return [
+            _check("stt_engine", "microphone", OK, detail="remote"),
+            _check("stt_model", "microphone", OK, detail="remote"),
+        ]
+    if not _stt_library_installed():
+        return [
+            _check(
+                "stt_engine",
+                "microphone",
+                MISSING,
+                action="install_dependency",
+                command=INSTALL_STT,
+            )
+        ]
+    out = [_check("stt_engine", "microphone", OK, detail="local")]
+    name = stt.local_model_name()
+    if stt.find_local_model(name) is not None:
+        out.append(_check("stt_model", "microphone", OK))
+    elif name in stt.LOCAL_MODEL_CHOICES:
+        out.append(
+            _check(
+                "stt_model",
+                "microphone",
+                MISSING,
+                action="download_stt_model",
+                model=name,
+                size_bytes=stt.LOCAL_MODEL_SIZES.get(name),
+            )
+        )
+    else:
+        # A hand-set name or path: not downloadable here, and not to be echoed.
+        out.append(_check("stt_model", "microphone", MISSING, action="configure_stt"))
+    return out
+
+
+# --- public -----------------------------------------------------------------------------
+
+
+async def checks(
+    tenant: str,
+    *,
+    kinds: Optional[Iterable[str]] = None,
+    profile: Any = None,
+    areas: Optional[Iterable[str]] = None,
+) -> List[Dict[str, Any]]:
+    """Every check the given port kinds need (all kinds when ``None``).
+
+    ``areas``: the caller's admin areas, to tell whether they can apply a fix.
+    """
+    wanted = set(definitions.KINDS if kinds is None else kinds)
+    out = await _general(tenant)
+    if "camera" in wanted:
+        out.append(await _vision_check(tenant, profile))
+    if "microphone" in wanted:
+        out.extend(_stt_checks())
+    allowed = set(areas or ())
+    for item in out:
+        action = item.get("action")
+        if action:
+            area = _ACTION_AREAS.get(action["kind"], "devices")
+            action["allowed"] = area in allowed
+    return out
+
+
+def missing_kinds(items: Iterable[Dict[str, Any]]) -> Set[str]:
+    """Port kinds that cannot work because a requirement is missing."""
+    out: Set[str] = set()
+    for item in items:
+        if item["status"] != MISSING:
+            continue
+        if item["capability"] == "all":
+            return set(definitions.KINDS)
+        out.add(item["capability"])
+    return out
+
+
+def reset_state() -> None:
+    _reachable.clear()

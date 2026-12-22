@@ -74,12 +74,12 @@ export interface GroupDetail extends Group {
 }
 
 /** Resource types a group can have rules for (`EDITABLE_RESOURCE_TYPES` in `src/access/store.py`). */
-export const RESOURCE_TYPES = ["profile", "skill", "mcp_server", "native_tool_group", "admin_section", "chat_feature"] as const;
+export const RESOURCE_TYPES = ["profile", "skill", "mcp_server", "native_tool_group", "device", "admin_section", "chat_feature"] as const;
 export type ResourceType = (typeof RESOURCE_TYPES)[number];
 
 /**
  * Tabs shared by the rule editor and the effective-access view
- * (Profili · Skill · MCP · Autorizzazioni). The "MCP" tab hosts both MCP
+ * (Profili · Skill · MCP · Devices · Autorizzazioni). The "MCP" tab hosts both MCP
  * servers and native tools (for the admin they are the same kind of thing:
  * tools the agent can call). The "Autorizzazioni" tab (`authz`) shows the
  * admin-panel permissions (`admin_section`) and the chat-ui features
@@ -90,6 +90,7 @@ export const TABS: { id: string; types: ResourceType[] }[] = [
   { id: "profile", types: ["profile"] },
   { id: "skill", types: ["skill"] },
   { id: "mcp", types: ["mcp_server", "native_tool_group"] },
+  { id: "device", types: ["device"] },
   { id: "authz", types: ["admin_section", "chat_feature"] },
 ];
 
@@ -117,6 +118,7 @@ export const AUTHZ_SECTIONS: { id: string; rows: AuthzRow[] }[] = [
       { id: "skills", admin: "skills" },
       { id: "mcp", admin: "mcp" },
       { id: "projects", admin: "projects", chat: "projects" },
+      { id: "devices", admin: "devices", chat: "devices" },
       { id: "schedules", admin: "schedules", chat: "schedules" },
     ],
   },
@@ -164,7 +166,7 @@ export interface ResourceOption {
 export type Catalog = Record<ResourceType, ResourceOption[]>;
 
 /** Empty catalogue, used until `GET /admin/access/catalog` answers. */
-export const EMPTY_CATALOG: Catalog = { profile: [], skill: [], mcp_server: [], native_tool_group: [], admin_section: [], chat_feature: [] };
+export const EMPTY_CATALOG: Catalog = { profile: [], skill: [], mcp_server: [], native_tool_group: [], device: [], admin_section: [], chat_feature: [] };
 
 /**
  * Options of one type as shown to the admin. Admin permissions and chat

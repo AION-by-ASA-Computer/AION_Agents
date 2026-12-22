@@ -1337,6 +1337,20 @@ async def get_agent(
 
     set_session_provider(session_id, llm_provider_name)
 
+    # Device tools follow the agent's ports (src/devices/ports.py): none
+    # without a port, all of them with one. The hash joins the cache key.
+    from .devices import ports as _device_ports
+    from .devices.settings import tenant_id as _device_tenant
+
+    try:
+        port_defs = await _device_ports.list_definitions(
+            _device_tenant(), profile_slug=profile.slug
+        )
+    except Exception as exc:  # noqa: BLE001 - devices must never break a chat
+        logger.warning("device ports of %s not loaded: %s", profile.slug, exc)
+        port_defs = []
+    profile = _device_ports.with_device_tools(profile, port_defs)
+
     from src.runtime.user_language import load_user_ui_language
 
     user_lang = await load_user_ui_language(user_id)
@@ -1396,6 +1410,7 @@ async def get_agent(
         f"\0{user_lang or ''}\0{resolved_agent_mode}\0{llm_provider_name or ''}"
         f"\0fg:{int(forget_allowed)}\0prj:{workspace_slug or ''}:{project_prompt_sig}"
         f"\0adocs:{agent_docs_sig}"
+        f"\0ports:{_device_ports.signature(port_defs)}"
     )
     build_waiter: Optional[asyncio.Future] = None
     build_leader = False

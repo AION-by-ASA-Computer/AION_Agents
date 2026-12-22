@@ -28,6 +28,7 @@ from . import (
     extensions,
     device_talk,
     devices,
+    me_device_ports,
     me_devices,
 )
 from src.api.cron_user import router as cron_user_router
@@ -71,4 +72,6 @@ api_v1_router.include_router(extensions.router)
 # Device gateway: node endpoints (node tickets only) and the owner's devices.
 api_v1_router.include_router(devices.router)
 api_v1_router.include_router(device_talk.router)
+# Before me_devices: /me/devices/agents is not a node id.
+api_v1_router.include_router(me_device_ports.router)
 api_v1_router.include_router(me_devices.router)

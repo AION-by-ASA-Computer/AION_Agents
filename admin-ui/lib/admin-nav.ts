@@ -3,6 +3,7 @@ import {
   BarChart3,
   Bot,
   Clock,
+  Cpu,
   FolderKanban,
   FlaskConical,
   HeartPulse,
@@ -24,7 +25,7 @@ import {
  * Admin destinations, shared by the sidebar and the dashboard command bar.
  * Each page is governed by one or more admin permissions (Phase 6,
  * `src/access/admin_areas.py`): Profili `profiles`, Skill `skills`, MCP Hub
- * `mcp`, Progetti `projects`, Job pianificati `schedules`, the Osservabilità menu `observability`,
+ * `mcp`, Progetti `projects`, Devices `devices`, Job pianificati `schedules`, the Osservabilità menu `observability`,
  * Utenti any of `accounts` / `groups` / `signin` (tabs filtered by the page),
  * Account di servizio `service_accounts`, Impostazioni `settings`, WhatsApp
  * `whatsapp`, Telegram `telegram`. Panoramica and Sicurezza have no
@@ -68,6 +69,8 @@ export const ADMIN_NAV: AdminNavGroup[] = [
       { id: "hub", href: "/hub", icon: Server, labelKey: "admin_nav.hub", areas: ["mcp"] },
       // Shared workspaces (PLAN_projects.md): projects, members and limits.
       { id: "projects", href: "/projects", icon: FolderKanban, labelKey: "admin_nav.projects", areas: ["projects"] },
+      // Physical devices connected to agents (docs/devices/).
+      { id: "devices", href: "/devices", icon: Cpu, labelKey: "admin_nav.devices", areas: ["devices"] },
       { id: "schedules", href: "/schedules", icon: Clock, labelKey: "admin_nav.schedules", areas: ["schedules"] },
     ],
   },

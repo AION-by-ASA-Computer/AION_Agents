@@ -91,6 +91,8 @@ def _native_tool_groups() -> List[Dict[str, str]]:
             "description": str((b or {}).get("description") or ""),
         }
         for gid, b in bundles.items()
+        # Device tools follow the agent's ports, never a ticked group.
+        if gid != "devices"
     ]
 
 

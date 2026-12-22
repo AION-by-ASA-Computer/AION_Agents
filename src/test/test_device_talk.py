@@ -33,6 +33,7 @@ from src.test.test_devices import (  # noqa: F401 - ``env`` is a fixture
 )
 
 OTHER_AGENT = "other_agent"
+PRIVATE_AGENT = "usr_alice_helper"
 MIC = {
     "id": "mic-1",
     "class": "microphone",
@@ -125,7 +126,7 @@ def fakes(env, monkeypatch):  # noqa: F811
 
     profiles = {
         slug: SimpleNamespace(slug=slug, name=slug.replace("_", " ").title())
-        for slug in (AGENT, OTHER_AGENT)
+        for slug in (AGENT, OTHER_AGENT, PRIVATE_AGENT)
     }
     monkeypatch.setattr(profile_manager, "get_profile", profiles.get)
     monkeypatch.setattr(profile_manager, "load_all_if_stale", lambda **_kw: None)
@@ -148,12 +149,24 @@ def fakes(env, monkeypatch):  # noqa: F811
     env.call(talk.shutdown)
 
 
+def _define(env, agent=AGENT, port="voice", **body):  # noqa: F811
+    """Declare a port of an agent; a private agent is declared by its owner."""
+    fields = {"kind": "microphone", "provided_by": "user", **body}
+    if agent.startswith("usr_"):
+        url, who = f"/v1/me/devices/agents/{agent}/ports/{port}", "alice"
+    else:
+        url, who = f"/admin/devices/ports/{agent}/{port}", "boss"
+    res = env.client.put(url, headers=env.h[who], json=fields)
+    assert res.status_code == 200, res.text
+
+
 def _phone(env, who="alice", agent=AGENT, port="voice") -> FakeNode:  # noqa: F811
     """A personal node whose microphone is connected to ``agent``."""
     node = _approved_node(env, who, children=[dict(MIC)])
     child = _approve_child(
         env, node, who, capabilities=["mic.record"], events=[], name="Mic"
     )
+    _define(env, agent, port)
     res = env.client.put(
         f"/v1/me/devices/ports/{agent}/{port}",
         headers=env.h[who],
@@ -311,8 +324,6 @@ def test_attended_only_for_devices_of_the_speaking_node(env, fakes):  # noqa: F8
 
 def test_refusals_at_start(env, fakes, monkeypatch):  # noqa: F811
     """Each thing checked at start has a stable code and starts nothing."""
-    from src.devices import settings as device_settings
-
     node = _phone(env)
     media_id = _record(node)
 
@@ -330,15 +341,9 @@ def test_refusals_at_start(env, fakes, monkeypatch):  # noqa: F811
         assert overview["reason"] == "transcription_unavailable"
         assert overview["available"] is False
 
-    real = device_settings.require_enabled
-
-    async def no_personal(tenant=None):
-        current = await real(tenant)
-        return SimpleNamespace(**current.as_dict(), personal_kinds=[])
-
-    with monkeypatch.context() as patch:
-        patch.setattr(device_settings, "require_enabled", no_personal)
-        assert refusal() == (403, "personal_devices_disabled")
+    _personal_kinds(env, [])
+    assert refusal() == (403, "personal_devices_disabled")
+    _personal_kinds(env, ["camera", "microphone"])
 
     env.call(
         _allow,
@@ -435,11 +440,13 @@ def test_conversation_is_continued_only_by_its_node_and_agent(
             "profile": {"allow": [AGENT, OTHER_AGENT]},
         },
     )
-    env.client.put(
+    _define(env, OTHER_AGENT)
+    res = env.client.put(
         f"/v1/me/devices/ports/{OTHER_AGENT}/voice",
         headers=env.h["alice"],
         json={"device_id": phone.child_row_id},
     )
+    assert res.status_code == 200, res.text
     assert talk_once(phone, agent=OTHER_AGENT, conversationId=first) != first
 
 
@@ -486,6 +493,119 @@ def test_stop_while_transcribing_deletes_the_audio(env, fakes):  # noqa: F811
     _until(lambda: _recordings(env) == [])
     assert fakes.runs == []
     assert _conversation(env, ids["conversationId"]) is None
+
+
+def _personal_kinds(env, kinds):  # noqa: F811
+    res = env.client.put(
+        "/admin/device-settings",
+        headers=env.h["boss"],
+        json={"personal_kinds": kinds},
+    )
+    assert res.status_code == 200, res.text
+
+
+# How an admin can take the microphone port away, and the code each one gives.
+_PORT_CHANGES = {
+    "company": "agent_not_available",
+    "kind": "agent_not_available",
+    "deleted": "agent_not_available",
+    "kind_disallowed": "personal_devices_disabled",
+}
+
+
+def _change_port(env, change):  # noqa: F811
+    if change == "company":
+        _define(env, provided_by="company")
+    elif change == "kind":
+        _define(env, kind="camera")
+    elif change == "deleted":
+        res = env.client.delete(
+            f"/admin/devices/ports/{AGENT}/voice", headers=env.h["boss"]
+        )
+        assert res.status_code == 200, res.text
+    else:
+        _personal_kinds(env, ["camera"])
+
+
+def _keep_binding(monkeypatch):
+    """Leave the old connection in the table when its definition changes, so
+    that only the check made at use time can refuse it."""
+    from src.devices import ports
+
+    monkeypatch.setattr(ports, "fits", lambda *_a: True)
+
+
+@pytest.mark.parametrize("change", sorted(_PORT_CHANGES))
+def test_port_changed_before_the_start(env, fakes, change):  # noqa: F811
+    """A connection that no longer matches its definition cannot talk."""
+    node = _phone(env)
+    media_id = _record(node)
+    _change_port(env, change)
+
+    res = _start(env, node, media_id=media_id)
+    assert _code_of(res) == (403, _PORT_CHANGES[change])
+    overview = env.client.get("/v1/devices/talk", headers=_h(node)).json()
+    assert overview["agents"] == []
+    assert fakes.runs == [] and fakes.transcribed == 0
+
+
+@pytest.mark.parametrize("change", ["company", "kind", "deleted"])
+def test_stale_connection_is_not_enough(env, fakes, monkeypatch, change):  # noqa: F811
+    """The definition is checked at use time, not only when it is saved."""
+    node = _phone(env)
+    media_id = _record(node)
+    with monkeypatch.context() as patch:
+        _keep_binding(patch)
+        if change == "deleted":
+            _delete_definition_only(env)
+        else:
+            _change_port(env, change)
+
+    res = _start(env, node, media_id=media_id)
+    assert _code_of(res) == (403, "agent_not_available")
+
+
+def _delete_definition_only(env):  # noqa: F811
+    async def remove():
+        from sqlalchemy import delete
+
+        from src.data.engine import get_async_session_maker
+        from src.data.models import DevicePort
+
+        async with get_async_session_maker()() as session:
+            await session.execute(delete(DevicePort))
+            await session.commit()
+
+    env.call(remove)
+
+
+@pytest.mark.parametrize("change", sorted(_PORT_CHANGES))
+def test_port_changed_during_a_turn_stops_it(env, fakes, change):  # noqa: F811
+    node = _phone(env)
+    ids = _waiting_turn(env, fakes, node)
+
+    _change_port(env, change)
+
+    _until(lambda: talk._turns[ids["turnId"]].state == "error")
+    assert talk._turns[ids["turnId"]].error == _PORT_CHANGES[change]
+    _until(lambda: not _active(env, ids["conversationId"]))
+    assert node.node_id not in talk._busy
+
+
+def test_private_agent_of_the_owner(env, fakes):  # noqa: F811
+    """The owner's private agent works with their own phone."""
+    from src.agent_profile import profile_manager
+
+    profile_manager._private_owner[PRIVATE_AGENT] = env.ids["alice"]
+    try:
+        node = _phone(env, agent=PRIVATE_AGENT)
+        overview = env.client.get("/v1/devices/talk", headers=_h(node)).json()
+        assert [a["slug"] for a in overview["agents"]] == [PRIVATE_AGENT]
+        res = _start(env, node, agent=PRIVATE_AGENT)
+        assert res.status_code == 202, res.text
+        assert _final(env, node, res.json()["turnId"])["text"] == ANSWER
+    finally:
+        del profile_manager._private_owner[PRIVATE_AGENT]
 
 
 @pytest.mark.parametrize("lose", ["node", "permission"])

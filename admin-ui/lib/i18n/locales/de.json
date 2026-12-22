@@ -38,7 +38,8 @@
     "no_access_title": "Kein Zugriff auf diesen Bereich",
     "no_access_body": "Bitten Sie einen Administrator um die Berechtigung für diesen Bereich des Panels.",
     "read_only": "Nur Lesen: Sie können diesen Bereich ansehen, aber nicht ändern.",
-    "audit": "Aktivitätsprotokoll"
+    "audit": "Aktivitätsprotokoll",
+    "devices": "Geräte"
   },
   "admin_dashboard": {
     "title": "Übersicht",
@@ -311,7 +312,8 @@
       "delete": "Agent löschen",
       "discard_draft": "Entwurf verwerfen",
       "tab_llm": "LLM-Modelle",
-      "tab_documents": "Dokumente"
+      "tab_documents": "Dokumente",
+      "tab_devices": "Geräte"
     },
     "ai": {
       "toggle": "Mit KI verfeinern",
@@ -3605,6 +3607,10 @@
       "chat_feature": {
         "tab": "Autorisierungen",
         "title": "Chat"
+      },
+      "device": {
+        "tab": "Geräte",
+        "title": "Firmengeräte"
       }
     },
     "access": {
@@ -3773,6 +3779,11 @@
       "api_keys": {
         "name": "API-Schlüssel",
         "chat": "Persönliche API-Schlüssel in den Chat-Einstellungen erstellen."
+      },
+      "devices": {
+        "name": "Geräte",
+        "admin": "Seite Geräte: koppelt, gibt frei, widerruft Geräte und verbindet sie mit Agenten.",
+        "chat": "Koppelt eigene Geräte und lässt Agenten sie nutzen."
       }
     },
     "default_badge": "Standard",
@@ -4158,6 +4169,216 @@
     "op_families": {
       "data_bridge": "Datenbrücke",
       "admin": "Admin-Bereich"
+    }
+  },
+  "admin_devices": {
+    "title": "Geräte",
+    "subtitle": "Kameras, Mikrofone, Lautsprecher und Sensoren, die Agenten nutzen können. Jedes verbindet sich über einen Knoten, ein Programm direkt daneben.",
+    "pair": "Firmenknoten koppeln",
+    "loading": "Wird geladen",
+    "cancel": "Abbrechen",
+    "close": "Schließen",
+    "online": "Online",
+    "offline": "Offline",
+    "last_seen": "zuletzt gesehen {{when}}",
+    "personal": "Persönliches Gerät von {{owner}}",
+    "personal_hint": "Privat ({{count}} Geräte). Sie können es nur widerrufen.",
+    "approve": "Freigeben",
+    "approve_hint": "Geben Sie die sechsstellige Nummer ein, die das Gerät anzeigt.",
+    "nothing_granted": "Nichts erlaubt",
+    "state": {
+      "pending": "Wartet auf Freigabe",
+      "approved": "Freigegeben",
+      "disabled": "Deaktiviert",
+      "revoked": "Widerrufen"
+    },
+    "settings": {
+      "title": "Einstellungen",
+      "hint": "Geräte bleiben aus, bis Sie sie aktivieren.",
+      "enabled": "Aktiviert",
+      "force_disabled": "Vom Server abgeschaltet (AION_DEVICES_FORCE_DISABLE).",
+      "public_api_url": "Öffentliche API-URL",
+      "public_api_url_hint": "Adresse, zu der sich Knoten verbinden. Außerhalb von localhost ist HTTPS nötig.",
+      "vision": "Bildmodell",
+      "vision_default": "Das Modell des Agenten",
+      "vision_hint": "Modell, das Fragen zu Bildern beantwortet. Es muss Bilder verarbeiten.",
+      "media_retention_hours": "Aufnahmen behalten (Stunden)",
+      "events_retention_days": "Ereignisse behalten (Tage)",
+      "max_devices_per_user": "Persönliche Knoten pro Benutzer",
+      "save": "Speichern",
+      "personal_kinds": "Benutzer dürfen eigene verbinden:",
+      "personal_kinds_hint": "Nur an Anschlüsse für Benutzer, bei Agenten, die sie nutzen dürfen.",
+      "personal_kinds_none": "Persönliche Geräte sind verboten: kein Koppeln, Verbinden oder Nutzen."
+    },
+    "empty": {
+      "title": "Noch keine Geräte",
+      "body": "Aktivieren Sie die Funktion und koppeln Sie einen Knoten mit einem Einmal-Link."
+    },
+    "child": {
+      "approve": "Freigeben",
+      "edit": "Bearbeiten",
+      "disable": "Deaktivieren",
+      "title": "Berechtigungen von {{name}}",
+      "name": "Name",
+      "location": "Standort",
+      "capabilities": "Was Agenten tun dürfen",
+      "events": "Zu erfassende Ereignisse",
+      "save": "Speichern"
+    },
+    "consent": {
+      "label": "Zustimmung vor Aufnahmen",
+      "station": "Keine Rückfrage (gekennzeichnete Station)",
+      "session": "Einmal pro Chat fragen",
+      "ask": "Jedes Mal fragen",
+      "never": "Nie aufnehmen"
+    },
+    "code": {
+      "title": "Kopplungslink",
+      "body": "Öffnen Sie den Link auf dem Gerät oder übergeben Sie ihn dem Knotenprogramm. Er gilt einmal und wird nur jetzt angezeigt.",
+      "expires": "Gültig bis {{when}}",
+      "copy": "Link kopieren",
+      "copied": "Kopiert",
+      "done": "Fertig"
+    },
+    "revoke": {
+      "title": "Diesen Knoten widerrufen?",
+      "body": "Er wird sofort getrennt und seine Geräte werden aus allen Agenten entfernt. Zur erneuten Nutzung muss er neu gekoppelt werden.",
+      "cta": "Widerrufen"
+    },
+    "ports": {
+      "hint": "Jeder Anschluss ist eine Fähigkeit mit einem physischen Gerät. Ohne Anschlüsse hat der Agent keine Gerätewerkzeuge.",
+      "name": "Name für den Agenten",
+      "device": "Gerät",
+      "device_policy": "Wie beim Gerät",
+      "remove": "{{port}} entfernen",
+      "save_first": "Geräte gehören zu einem gespeicherten Agenten. Speichern Sie ihn zuerst.",
+      "question": "Was soll dieser Agent können?",
+      "ability": {
+        "camera": "Sehen",
+        "microphone": "Hören",
+        "speaker": "Sprechen",
+        "display": "Anzeigen",
+        "sensor": "Sensoren lesen"
+      },
+      "default_name": {
+        "camera": "augen",
+        "microphone": "ohren",
+        "speaker": "stimme",
+        "display": "bildschirm",
+        "sensor": "sinne"
+      },
+      "name_taken": "Ein Anschluss mit diesem Namen existiert bereits",
+      "who": "Wer verbindet das Gerät?",
+      "by": {
+        "company": "Firmengerät",
+        "company_hint": "Sie wählen es, für alle gleich.",
+        "user": "Eigenes je Benutzer",
+        "user_hint": "Jeder verbindet Telefon oder Computer aus dem Chat."
+      },
+      "later": "Später wählen",
+      "add_and_pair": "Hinzufügen und koppeln",
+      "required": "Der Agent braucht es",
+      "required_short": "erforderlich",
+      "consent_min": "Mindest-Zustimmung",
+      "description": "Hinweis für Benutzer (optional)",
+      "save": "Speichern",
+      "edit": "{{port}} bearbeiten",
+      "nothing": "nichts verbunden",
+      "users_connected": "verbundene Benutzer: {{count}}",
+      "status": {
+        "ready": "Bereit",
+        "not_connected": "Nicht verbunden",
+        "offline": "Gerät offline",
+        "requirements_missing": "Etwas fehlt"
+      },
+      "save_agent": "Agent speichern",
+      "test": "Testen",
+      "test_picture": "Testaufnahme",
+      "no_transcript": "Aufgenommen, aber nichts transkribiert.",
+      "test_ok": {
+        "camera": "Foto aufgenommen.",
+        "microphone": "Aufnahme erstellt.",
+        "speaker": "Ein Testsatz wurde gesprochen.",
+        "display": "Ein Testsatz steht auf dem Bildschirm.",
+        "sensor": "Messwert empfangen."
+      }
+    },
+    "toast": {
+      "saved": "Einstellungen gespeichert",
+      "approved": "Knoten freigegeben",
+      "child_approved": "Berechtigungen gespeichert",
+      "child_disabled": "Gerät deaktiviert",
+      "revoked": "Knoten widerrufen"
+    },
+    "errors": {
+      "load_failed": "Geräte konnten nicht geladen werden",
+      "devices_disabled": "Geräte sind nicht aktiviert",
+      "public_url_not_configured": "Legen Sie zuerst die öffentliche API-URL fest",
+      "invalid_public_url": "Die öffentliche API-URL muss https verwenden",
+      "unknown_llm_provider": "Unbekanntes Modell",
+      "node_not_approved": "Geben Sie zuerst den Knoten frei",
+      "device_not_found": "Gerät nicht gefunden",
+      "device_not_approved": "Geben Sie zuerst das Gerät frei",
+      "invalid_port_name": "Ungültiger Portname",
+      "wrong_confirmation_code": "Die Nummer stimmt nicht mit der auf dem Gerät überein",
+      "too_many_attempts": "Zu viele Versuche: Der Knoten wurde gesperrt, koppeln Sie ihn erneut",
+      "not_pending": "Der Knoten wartet nicht mehr auf Freigabe",
+      "port_not_found": "Anschluss nicht gefunden",
+      "port_kind_mismatch": "Das Gerät hat eine andere Art",
+      "port_not_for_company": "Diesen Anschluss verbindet jeder Benutzer selbst",
+      "description_too_long": "Der Hinweis ist zu lang",
+      "device_not_connected": "Nichts verbunden",
+      "device_offline": "Das Gerät ist offline",
+      "permission_denied": "Aufnahme für dieses Gerät deaktiviert",
+      "user_declined": "Am Gerät abgelehnt",
+      "unsupported": "Dem Gerät ist das nicht erlaubt",
+      "media_upload_failed": "Die Aufnahme kam nicht an",
+      "devices_not_configured": "Zuerst Geräte aktivieren"
+    },
+    "code_label": "Nummer auf dem Gerät",
+    "kind": {
+      "camera": "Kamera",
+      "microphone": "Mikrofon",
+      "speaker": "Lautsprecher",
+      "display": "Bildschirm",
+      "sensor": "Sensor"
+    },
+    "checks": {
+      "title": "Voraussetzungen",
+      "ask_admin": "Bitten Sie einen berechtigten Administrator",
+      "downloading": "Modell wird heruntergeladen",
+      "download_failed": "Download fehlgeschlagen. Prüfen Sie das Serverprotokoll.",
+      "status": {
+        "ok": "In Ordnung",
+        "missing": "Fehlt",
+        "warning": "Prüfen",
+        "unknown": "Nicht geprüft"
+      },
+      "id": {
+        "feature_enabled": "Geräte aktiviert",
+        "public_url": "Öffentliche Adresse für Geräte",
+        "public_url_reachable": "Adresse erreichbar",
+        "vision_model": "Modell, das Bilder liest",
+        "stt_engine": "Transkriptions-Engine",
+        "stt_model": "Transkriptionsmodell"
+      },
+      "detail": {
+        "disabled_by_server": "Vom Server abgeschaltet.",
+        "local_only": "Funktioniert nur auf diesem Rechner, nicht vom Telefon.",
+        "unreachable_from_server": "Der Server erreicht sie nicht. Von einem Gerät prüfen.",
+        "not_tested": "Noch nicht mit einem Bild getestet.",
+        "cannot_read_pictures": "Das Testbild konnte nicht gelesen werden.",
+        "remote": "Externer Transkriptionsdienst.",
+        "local": "Läuft auf diesem Server."
+      },
+      "action": {
+        "enable_feature": "Aktivieren",
+        "set_public_url": "Adresse festlegen",
+        "test_vision": "Jetzt testen",
+        "choose_vision_model": "Modell wählen",
+        "download_stt_model": "Herunterladen ({{size}} MB)",
+        "configure_stt": "Audioeinstellungen öffnen"
+      }
     }
   }
 }

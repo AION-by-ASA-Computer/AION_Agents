@@ -135,6 +135,8 @@ async def create_code(
     current = await device_settings.require_enabled(tid)
     async with get_async_session_maker()() as session:
         if owner_user_id is not None:
+            if not current.personal_kinds:
+                raise DeviceError("personal_devices_disabled", 403)
             owned = await session.scalar(
                 select(func.count(Device.id)).where(
                     Device.tenant_id == tid,
@@ -219,6 +221,8 @@ async def pair(
         if row.owner_user_id and await session.get(User, row.owner_user_id) is None:
             raise bad
         current = await device_settings.require_enabled(row.tenant_id)
+        if row.owner_user_id and not current.personal_kinds:
+            raise DeviceError("personal_devices_disabled", 403)
         api_base = device_settings.public_api_base(current)
 
         node_id = f"node_{new_uuid7_str()}"
