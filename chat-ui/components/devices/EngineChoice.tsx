@@ -10,7 +10,7 @@ import { useEffect, useId, useState } from "react";
 import { TryEngine } from "@/components/devices/TryEngine";
 import { inputCls, Note } from "@/components/settings/ui";
 import type { ChildDevice, DevicesApi } from "@/lib/devices/api";
-import { engineGone, engineValues, OWN, speechKind, tryable, type SpeechEngines } from "@/lib/devices/speech";
+import { engineValues, engineWarning, OWN, speechKind, tryable, type SpeechEngines } from "@/lib/devices/speech";
 import { useT } from "@/lib/i18n/use-t";
 
 export function EngineChoice({
@@ -69,6 +69,8 @@ export function EngineChoice({
   };
 
   const trying = tryable(value, engines);
+  // The server's view is of the saved choice: silent while a new pick is on its way.
+  const warning = picked === undefined ? engineWarning(child, engines) : null;
 
   return (
     <div className="space-y-1.5">
@@ -89,7 +91,7 @@ export function EngineChoice({
         </p>
       )}
       {kind === "stt" && value === OWN ? <p className="text-xs text-muted-foreground">{t("devicesPage.speech.own_stt")}</p> : null}
-      {picked === undefined && engineGone(child.speech_engine, engines) ? <Note tone="warn">{t("devicesPage.speech.gone")}</Note> : null}
+      {warning ? <Note tone="warn">{t(`devicesPage.speech.${warning}`)}</Note> : null}
       {trying ? (
         // Keyed by engine: a result belongs to the engine it came from.
         <TryEngine key={trying} api={api} kind={kind} engine={trying} />

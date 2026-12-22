@@ -2215,7 +2215,9 @@
       "try_failed": "The try did not work. Choose another engine or ask your administrator.",
       "try_rate": "Too many tries. Wait a minute.",
       "try_mic": "The browser did not give access to the microphone.",
-      "try_on_phone": "To try it, use the phone."
+      "try_on_phone": "To try it, use the phone.",
+      "not_allowed": "The device's own is not allowed: the default is in use.",
+      "unable": "This device can no longer recognise speech by itself. Choose another engine."
     }
   }
 }

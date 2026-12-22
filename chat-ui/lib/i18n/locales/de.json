@@ -2215,7 +2215,9 @@
       "try_failed": "Der Test ist fehlgeschlagen. Wählen Sie eine andere Erkennung oder fragen Sie den Administrator.",
       "try_rate": "Zu viele Tests. Warten Sie eine Minute.",
       "try_mic": "Der Browser hat keinen Zugriff auf das Mikrofon gegeben.",
-      "try_on_phone": "Zum Testen nutzen Sie das Telefon."
+      "try_on_phone": "Zum Testen nutzen Sie das Telefon.",
+      "not_allowed": "Die eigene Erkennung des Geräts ist nicht erlaubt: Es gilt der Standard.",
+      "unable": "Dieses Gerät kann Sprache nicht mehr selbst erkennen. Wählen Sie eine andere Erkennung."
     }
   }
 }

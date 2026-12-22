@@ -28,6 +28,8 @@ export type ChildDevice = {
   granted_events: string[];
   /** Chosen speech engine: `null` = the default, `device` = its own, else an engine id. */
   speech_engine?: string | null;
+  /** What is used now; `null` when nothing would work. Absent on older servers. */
+  effective?: { source: "server" | "service" | "device"; name: string } | null;
 };
 
 /** One paired device (the "node") with the parts it offers. */

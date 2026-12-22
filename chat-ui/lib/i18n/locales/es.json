@@ -2215,7 +2215,9 @@
       "try_failed": "La prueba no ha funcionado. Elige otro motor o pregunta al administrador.",
       "try_rate": "Demasiadas pruebas. Espera un minuto.",
       "try_mic": "El navegador no ha dado acceso al micrófono.",
-      "try_on_phone": "Para probarlo, usa el teléfono."
+      "try_on_phone": "Para probarlo, usa el teléfono.",
+      "not_allowed": "El motor del dispositivo no está permitido: se usa el predeterminado.",
+      "unable": "Este dispositivo ya no puede reconocer la voz por sí mismo. Elige otro motor."
     }
   }
 }

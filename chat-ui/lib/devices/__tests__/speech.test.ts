@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { ChildDevice } from "../api.ts";
-import { engineGone, engineValues, speechKind, tryable, type SpeechEngines } from "../speech.ts";
+import { engineValues, engineWarning, speechKind, tryable, type SpeechEngines } from "../speech.ts";
 
 const mic = (over: Partial<ChildDevice> = {}) =>
   ({ class: "microphone", declared_capabilities: ["mic.record", "mic.transcribe"], ...over }) as ChildDevice;
@@ -32,9 +32,14 @@ test("what was chosen stays visible after it stops being offered", () => {
   assert.deepEqual(engineValues(mic({ speech_engine: "device" }), engines({ deviceAllowed: false })), ["", "e1", "device"]);
 });
 
-test("a removed engine is reported as replaced by the default", () => {
-  assert.ok(engineGone("old", engines()));
-  assert.ok(!engineGone("e1", engines()) && !engineGone("device", engines()) && !engineGone(null, engines()));
+test("the saved choice is compared with what is used", () => {
+  const server = { source: "server" as const, name: "whisper" };
+  assert.equal(engineWarning(mic({ speech_engine: "old", effective: server }), engines()), "gone");
+  assert.equal(engineWarning(mic({ speech_engine: "device", effective: server }), engines()), "not_allowed");
+  assert.equal(engineWarning(mic({ speech_engine: "device", effective: null }), engines()), "unable");
+  assert.equal(engineWarning(mic({ speech_engine: "device", effective: { source: "device", name: "" } }), engines()), null);
+  // Nothing saved, a listed engine, or a server that does not say what is used.
+  for (const speech_engine of [null, "e1", "device"]) assert.equal(engineWarning(mic({ speech_engine }), engines()), null);
 });
 
 // "Try" goes to the server except for what only the device can do.

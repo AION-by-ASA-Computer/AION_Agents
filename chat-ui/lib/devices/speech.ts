@@ -21,10 +21,6 @@ export type SpeechEngines = {
 export const speechKind = (child: ChildDevice): SpeechKind | null =>
   child.class === "microphone" ? "stt" : child.class === "speaker" ? "tts" : null;
 
-/** True when the saved engine was removed or withdrawn: the default is in use. */
-export const engineGone = (chosen: string | null | undefined, engines: SpeechEngines) =>
-  !!chosen && chosen !== OWN && !engines.items.some((e) => e.id === chosen);
-
 /** Value of the choice for the device's own engine; `""` stands for the default. */
 export const OWN = "device";
 
@@ -46,3 +42,16 @@ export function engineValues(child: ChildDevice, engines: SpeechEngines, kind = 
  */
 export const tryable = (value: string, engines: SpeechEngines) =>
   value === OWN || (value === "" && engines.default.source === "device") ? null : value || "default";
+
+/**
+ * Why the saved choice is not what is used: the engine was removed or withdrawn
+ * ("gone"), the administrator forbids the device's own ("not_allowed"), or the
+ * device can no longer do it ("unable"). `null` when the choice holds.
+ */
+export function engineWarning(child: ChildDevice, engines: SpeechEngines): "gone" | "not_allowed" | "unable" | null {
+  const chosen = child.speech_engine;
+  if (!chosen) return null;
+  if (chosen !== OWN) return engines.items.some((e) => e.id === chosen) ? null : "gone";
+  if (child.effective === null) return "unable";
+  return child.effective && child.effective.source !== "device" ? "not_allowed" : null;
+}
