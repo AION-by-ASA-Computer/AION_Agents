@@ -159,7 +159,7 @@ const sidebars: SidebarsConfig = {
     {
       type: 'category',
       label: 'Devices',
-      items: ['devices/overview', 'devices/protocol'],
+      items: ['devices/overview', 'devices/protocol', 'devices/talk'],
     },
     {
       type: 'category',

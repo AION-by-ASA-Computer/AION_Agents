@@ -9,6 +9,7 @@ import pytest
 
 import src.api.v1.chat as chat
 import src.runtime.cron_runner as cron_runner
+import src.runtime.headless_turn as headless_turn
 from src.api.auth_login import ChatAuthIdentity
 from src.chart_queue import chart_queue
 from src.runtime import cron_db
@@ -108,11 +109,11 @@ async def test_cron_run_stops_previous_turn_and_previews_final_text(
         return object(), profile
 
     monkeypatch.setattr(chat, "_stop_background_run", fake_stop)
-    monkeypatch.setattr(cron_runner, "redis_clear_stream_cancel", fake_clear_cancel)
-    monkeypatch.setattr(cron_runner, "redis_set_stream_active", fake_set_active)
-    monkeypatch.setattr(cron_runner, "redis_clear_stream_active", fake_clear_active)
-    monkeypatch.setattr(cron_runner, "get_agent", fake_get_agent)
-    monkeypatch.setattr(cron_runner, "AgentPipeline", FakePipeline)
+    monkeypatch.setattr(headless_turn, "redis_clear_stream_cancel", fake_clear_cancel)
+    monkeypatch.setattr(headless_turn, "redis_set_stream_active", fake_set_active)
+    monkeypatch.setattr(headless_turn, "redis_clear_stream_active", fake_clear_active)
+    monkeypatch.setattr(headless_turn, "get_agent", fake_get_agent)
+    monkeypatch.setattr(headless_turn, "AgentPipeline", FakePipeline)
 
     out = await cron_runner.execute_job(job["job_id"], trigger="manual")
 

@@ -96,6 +96,16 @@ def file_of(media: DeviceMedia) -> Path:
     return data_root() / media.path
 
 
+# A spoken request (upload header ``X-ADL-Purpose: talk``). The mark is part of
+# the file name, so it is stored with the row and survives a restart.
+_TALK_MARK = ".talk."
+
+
+def is_talk(media: DeviceMedia) -> bool:
+    """True for a recording that only talking to the agent may use."""
+    return _TALK_MARK in Path(media.path).name
+
+
 async def child_of_node(node: Device, target: str) -> Device:
     """Approved child ``target`` of the uploading node."""
     async with get_async_session_maker()() as session:
@@ -120,7 +130,13 @@ def _write(path: Path, data: bytes) -> None:
 
 
 async def store_upload(
-    node: Device, child: Device, mime: str, sha256_hex: str, data: bytes
+    node: Device,
+    child: Device,
+    mime: str,
+    sha256_hex: str,
+    data: bytes,
+    *,
+    talk: bool = False,
 ) -> DeviceMedia:
     """Validate and save one upload (caller already capped the body size)."""
     import asyncio
@@ -139,7 +155,8 @@ async def store_upload(
 
     current = await device_settings.get_settings(node.tenant_id)
     media_id = f"med_{secrets.token_urlsafe(18)}"
-    path = media_dir(node.tenant_id) / f"{media_id}.{v.MEDIA_TYPES[mime]}"
+    mark = _TALK_MARK if talk else "."
+    path = media_dir(node.tenant_id) / f"{media_id}{mark}{v.MEDIA_TYPES[mime]}"
     async with get_async_session_maker()() as session:
         stored = await session.scalar(
             select(func.coalesce(func.sum(DeviceMedia.bytes), 0))
@@ -165,16 +182,35 @@ async def store_upload(
     return row
 
 
-async def get_media(media_id: str, tenant: str) -> Optional[DeviceMedia]:
-    """Unexpired media of the tenant, or ``None``."""
+async def get_media(
+    media_id: str, tenant: str, *, for_talk: bool = False
+) -> Optional[DeviceMedia]:
+    """Unexpired media of the tenant, or ``None``.
+
+    A spoken request is returned only with ``for_talk``: to tools, port tests
+    and downloads it does not exist.
+    """
     async with get_async_session_maker()() as session:
         row = await session.get(DeviceMedia, str(media_id or ""))
-    if row is None or row.tenant_id != tenant:
+    if row is None or row.tenant_id != tenant or (is_talk(row) and not for_talk):
         return None
     expires = row.expires_at
     if not expires.tzinfo:
         expires = expires.replace(tzinfo=timezone.utc)
     return row if expires > datetime.now(timezone.utc) else None
+
+
+async def discard(row: DeviceMedia) -> None:
+    """Delete one upload before it expires (a recording already used)."""
+    try:
+        file_of(row).unlink(missing_ok=True)
+    except OSError as exc:
+        # The row stays, so ``delete_expired`` retries the file.
+        logger.warning("could not delete device media %s: %s", row.id, exc)
+        return
+    async with get_async_session_maker()() as session:
+        await session.execute(delete(DeviceMedia).where(DeviceMedia.id == row.id))
+        await session.commit()
 
 
 async def delete_expired(now: Optional[datetime] = None) -> int:

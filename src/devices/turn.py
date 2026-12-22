@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Dict, Optional
+from contextlib import contextmanager
+from contextvars import ContextVar
+from typing import Dict, Iterator, Optional
 
 from src.runtime.context import get_context
 
@@ -14,6 +16,11 @@ _MAX = 5000
 # sub-agents and anything unknown are unattended (fail closed).
 ATTENDED_SOURCES = frozenset({"user_input"})
 
+# ``message_source`` of a turn spoken into a paired node ("talk to the agent").
+# It is attended only for the devices of that node, see ``attended_node``.
+DEVICE_VOICE = "device_voice"
+_voice_node: ContextVar[Optional[str]] = ContextVar("aion_voice_node", default=None)
+
 
 def set_session_provider(session_id: str, provider: Optional[str]) -> None:
     while len(_providers) >= _MAX:
@@ -23,6 +30,28 @@ def set_session_provider(session_id: str, provider: Optional[str]) -> None:
 
 def session_provider(session_id: str) -> Optional[str]:
     return _providers.get(session_id)
+
+
+@contextmanager
+def voice_turn(node_id: str) -> Iterator[None]:
+    """Run the enclosed turn as spoken into ``node_id``. The value follows the
+    tasks and tool threads started inside, and nothing else."""
+    token = _voice_node.set(node_id)
+    try:
+        yield
+    finally:
+        _voice_node.reset(token)
+
+
+def attended_node() -> Optional[str]:
+    """Node whose holder is present in this turn, if it was spoken into one.
+
+    The message source is checked too: a sub-agent started by such a turn
+    inherits the context but is not attended.
+    """
+    if str(get_context().get("message_source") or "") != DEVICE_VOICE:
+        return None
+    return _voice_node.get()
 
 
 def turn_is_attended() -> bool:

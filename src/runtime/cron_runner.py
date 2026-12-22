@@ -7,25 +7,26 @@ run it (``src.projects.automations``): if not, the job is paused with a
 readable ``skipped`` run instead of running. Its conversations are created
 with ``project_id`` set, so they live in ``data/projects/<slug>/sessions/``,
 get the project context and appear among the creator's chats of the project.
+
+This module owns what is specific to jobs (lookup, locks, project access, run
+history, rescheduling); the turn itself is run by
+``src/runtime/headless_turn.py``.
 """
 
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import os
 import uuid
 from typing import Any, Dict, Optional
 
-from src.agent_pipeline import AgentPipeline
 from src.identity import sanitize_user_id
-from src.main import get_agent, set_event_loop
 from src.runtime import cron_db
-from src.runtime.redis_client import (
-    redis_clear_stream_active,
-    redis_clear_stream_cancel,
-    redis_set_stream_active,
+from src.runtime.headless_turn import (
+    HeadlessTurnResult,
+    ensure_conversation,
+    run_headless_turn,
 )
 
 
@@ -58,90 +59,28 @@ async def _ensure_conversation(
     profile_slug: str,
     job: Dict[str, Any],
 ) -> None:
-    """Create (or tag) the conversation of a run, refusing foreign ones.
-
-    Raises ``PermissionError``: ``session_not_owned`` when the conversation
-    (row or folder marker) belongs to another user, ``session_project_mismatch``
-    when it is not in the job's scope (a project chat for a personal job, a
-    classic chat or another project's chat for a project job): the project of
-    a chat never changes (``PLAN_projects.md`` §5.5).
-    """
-    from datetime import datetime, timezone
-
-    from src.data.engine import get_async_session_maker
-    from src.data.models import Conversation
-
+    """Prepare the conversation of a run of ``job``: its title, metadata and
+    project scope (see ``headless_turn.ensure_conversation``, which raises
+    ``PermissionError`` for a foreign or out-of-scope conversation)."""
     job_name = (job.get("name") or "").strip() or f"Cron {conversation_id[:8]}"
-    # ``scheduled_jobs.sql_query_project`` is ignored since projects phase 4;
-    # the project of a run comes only from ``scheduled_jobs.project_id``.
-    project_id = job.get("project_id")
-    project_slug = (job.get("project_slug") or "").strip() or None
-    meta = {
-        "source": "scheduled_job",
-        "cron_job_id": job.get("job_id"),
-        "cron_job_name": job_name,
-    }
-
-    async with get_async_session_maker()() as session:
-        existing = await session.get(Conversation, conversation_id)
-        if existing and (
-            sanitize_user_id(existing.user_id) != sanitize_user_id(user_id)
-            or (existing.tenant_id or "default") != tenant_id
-        ):
-            # Mai scrivere nella conversazione di un altro utente.
-            raise PermissionError("session_not_owned")
-        if existing is not None and existing.project_id != project_id:
-            raise PermissionError("session_project_mismatch")
-        if project_id is not None and project_slug:
-            # Bind the session to the project folder before anything touches
-            # the disk (owner marker below, agent workspace later).
-            from src.session_workspace import bind_session_project, ensure_project_dirs
-
-            ensure_project_dirs(project_slug)
-            bind_session_project(conversation_id, project_slug)
-        from src.api.ownership import (
-            claim_session_owner_marker,
-            read_session_owner_marker,
-        )
-
-        marker = read_session_owner_marker(conversation_id)
-        if marker is not None and sanitize_user_id(marker) != sanitize_user_id(user_id):
-            # Sessione (file) di un altro utente, anche senza riga DB.
-            raise PermissionError("session_not_owned")
-        if existing is None:
-            claim_session_owner_marker(conversation_id, sanitize_user_id(user_id))
-        if existing:
-            try:
-                current = json.loads(existing.metadata_json or "{}")
-                if current.get("source") != "scheduled_job":
-                    current["source"] = "scheduled_job"
-                current.setdefault("cron_job_id", job.get("job_id"))
-                current.setdefault("cron_job_name", job_name)
-                existing.metadata_json = json.dumps(current)
-            except Exception:
-                pass
-            if not (existing.title or "").strip() or (existing.title or "").startswith(
-                "Cron:"
-            ):
-                existing.title = job_name
-            existing.updated_at = datetime.now(timezone.utc)
-            session.add(existing)
-            await session.commit()
-            return
-        session.add(
-            Conversation(
-                id=conversation_id,
-                tenant_id=tenant_id,
-                user_id=user_id,
-                profile_slug=profile_slug,
-                title=job_name,
-                message_count=0,
-                project_id=project_id,
-                metadata_json=json.dumps(meta),
-                updated_at=datetime.now(timezone.utc),
-            )
-        )
-        await session.commit()
+    await ensure_conversation(
+        conversation_id=conversation_id,
+        user_id=user_id,
+        tenant_id=tenant_id,
+        profile_slug=profile_slug,
+        title=job_name,
+        metadata={
+            "source": "scheduled_job",
+            "cron_job_id": job.get("job_id"),
+            "cron_job_name": job_name,
+        },
+        # ``scheduled_jobs.sql_query_project`` is ignored since projects phase 4;
+        # the project of a run comes only from ``scheduled_jobs.project_id``.
+        project_id=job.get("project_id"),
+        project_slug=(job.get("project_slug") or "").strip() or None,
+        # Titles of older runs ("Cron: ...") follow the job name.
+        replaceable_title_prefix="Cron:",
+    )
 
 
 async def resolve_session_for_run(job: Dict[str, Any]) -> str:
@@ -211,114 +150,39 @@ async def execute_job(job_id: str, *, trigger: str = "scheduler") -> Dict[str, A
         if trigger != "scheduler":
             prompt = f"[Manual cron trigger ({trigger})]\n\n{prompt}"
 
-        # I messaggi (prompt e risposta) li salva ``run_stream``.
-        user_message_id = str(uuid.uuid4())
-        assistant_message_id = str(uuid.uuid4())
-
-        from src.api.v1.chat import (
-            BackgroundChatRun,
-            _background_runs,
-            _stop_background_run,
-        )
-
-        # Un turno alla volta per conversazione: ferma quello in corso e azzera
-        # il flag di cancel che resterebbe attivo per il nuovo turno.
-        await _stop_background_run(conversation_id, timeout=45.0)
-        await redis_clear_stream_cancel(conversation_id)
-
-        # Stream attivo: chat-ui segue il turno con stream-status / reconnect.
-        await redis_set_stream_active(
-            conversation_id,
-            assistant_message_id=assistant_message_id,
-            user_message_id=user_message_id,
-            profile_name=profile,
-        )
-        run = BackgroundChatRun(conversation_id)
-        _background_runs[conversation_id] = run
-
-        assistant_text = ""
-        err_msg: Optional[str] = None
-        status = "success"
-        try:
-            set_event_loop(asyncio.get_running_loop())
-            agent_instance, profile_name = await get_agent(
-                profile,
-                session_id=conversation_id,
-                user_id=user_id,
-                tenant_id=tenant_id,
-                agent_mode=job.get("agent_mode") or "normal",
-                message_source="scheduled_trigger",
-            )
-            pipeline = AgentPipeline(
-                agent=agent_instance,
-                session_id=conversation_id,
-                profile_name=profile_name,
-                user_id=user_id,
-                agent_mode=job.get("agent_mode") or "normal",
-            )
-            parts: list[str] = []
-            final_text: Optional[str] = None
-            async for chunk in pipeline.run_stream(
-                prompt,
-                user_message_id=user_message_id,
-                assistant_message_id=assistant_message_id,
-                message_source="scheduled_trigger",
-            ):
-                event_data = {"event": "message", "data": json.dumps(chunk)}
-                run.history.append(event_data)
-                for q in list(run.queues):
-                    await q.put(event_data)
-                ctype = str(chunk.get("type") or "")
-                if ctype == "token":
-                    parts.append(str(chunk.get("content") or ""))
-                elif ctype == "final":
-                    final_text = str(chunk.get("text") or "")
-                elif ctype == "error":
-                    err_msg = str(chunk.get("content") or "error")
-                    status = "error"
-                    break
-
-            # Anteprima = testo finale salvato; i token solo come ripiego.
-            assistant_text = (
-                final_text if final_text is not None else "".join(parts)
-            ).strip()
-            if not assistant_text and not err_msg:
-                assistant_text = "(no text output)"
-        except Exception as e:
-            logger.exception("cron run failed job_id=%s", job_id)
-            err_msg = str(e)
-            status = "error"
-
-        except BaseException as e:
-            logger.warning("cron run interrupted/cancelled job_id=%s: %s", job_id, e)
-            err_msg = f"Cancelled/Interrupted: {type(e).__name__}"
-            status = "error"
-            raise
-        finally:
-            run.is_done = True
-            for q in list(run.queues):
-                await q.put(None)
-            _background_runs.pop(conversation_id, None)
-            await redis_clear_stream_active(conversation_id)
-
-            preview = assistant_text[: _preview_max()] if assistant_text else None
+        async def record_outcome(result: HeadlessTurnResult) -> None:
+            # Shielded: the run row and the next fire time must be written even
+            # when the turn is being cancelled.
+            preview = result.text[: _preview_max()] if result.text else None
             await asyncio.shield(
                 cron_db.finish_run(
                     run_id,
-                    status=status,
-                    error_message=err_msg,
+                    status=result.status,
+                    error_message=result.error,
                     assistant_preview=preview,
                 )
             )
             if job.get("enabled"):
                 await asyncio.shield(cron_db.bump_next_run_after_fire(job_id))
 
+        result = await run_headless_turn(
+            conversation_id=conversation_id,
+            user_id=user_id,
+            tenant_id=tenant_id,
+            profile=profile,
+            prompt=prompt,
+            message_source="scheduled_trigger",
+            agent_mode=job.get("agent_mode") or "normal",
+            on_finish=record_outcome,
+            log_label=f"cron job_id={job_id}",
+        )
+
         return {
-            "ok": status == "success",
+            "ok": result.status == "success",
             "job_id": job_id,
             "run_id": run_id,
-            "status": status,
+            "status": result.status,
             "session_id": conversation_id,
             "conversation_id": conversation_id,
-            "error": err_msg,
+            "error": result.error,
         }
