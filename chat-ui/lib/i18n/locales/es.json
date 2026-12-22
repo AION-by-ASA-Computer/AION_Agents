@@ -1884,8 +1884,8 @@
       "failed": "No se ha podido vincular. Comprueba la conexión y vuelve a intentarlo."
     },
     "confirm": {
-      "title": "Compara este código",
-      "text": "Aprueba el teléfono solo si la pantalla de aprobación muestra el mismo código.",
+      "title": "Escribe este número en AION",
+      "text": "Escríbelo en la pantalla donde añadiste el dispositivo.",
       "waiting": "Esperando la aprobación…",
       "rejected": "La vinculación se ha rechazado o eliminado."
     },

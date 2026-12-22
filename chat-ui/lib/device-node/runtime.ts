@@ -269,7 +269,7 @@ export class PhoneNode implements DeviceHost {
     await this.syncStation();
   }
 
-  /** Pairs with the code of the QR link. Returns the code the approver must compare. */
+  /** Pairs with the code of the QR link. Returns the number the approver must type. */
   async pair(code: string, nodeName: string, apiBase: string): Promise<string> {
     const { privateKey, publicJwk } = await generateNodeKey();
     const result = await pairNode(this.deps.fetchImpl, apiBase, {

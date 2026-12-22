@@ -1884,8 +1884,8 @@
       "failed": "Pairing failed. Check the connection and try again."
     },
     "confirm": {
-      "title": "Compare this code",
-      "text": "Approve the phone only if the approval screen shows the same code.",
+      "title": "Type this number in AION",
+      "text": "Type it on the screen where you added the device.",
       "waiting": "Waiting for approval…",
       "rejected": "The pairing was refused or removed."
     },

@@ -1884,8 +1884,8 @@
       "failed": "L'association a échoué. Vérifiez la connexion et réessayez."
     },
     "confirm": {
-      "title": "Comparez ce code",
-      "text": "N'approuvez le téléphone que si l'écran d'approbation affiche le même code.",
+      "title": "Saisissez ce numéro dans AION",
+      "text": "Saisissez-le sur l'écran où vous avez ajouté l'appareil.",
       "waiting": "En attente d'approbation…",
       "rejected": "L'association a été refusée ou supprimée."
     },
