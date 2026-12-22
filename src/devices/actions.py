@@ -19,6 +19,7 @@ from mcp.shared.exceptions import McpError
 from src.access.principal import Principal, load_principal_for
 from src.data.audit import record_admin_action
 from src.devices import bindings, consent, events_store, media, registry
+from src.devices.access import can_use_device
 from src.devices import ports as definitions
 from src.devices import settings as device_settings
 from src.devices.errors import DeviceError
@@ -68,12 +69,60 @@ def _describe(port: bindings.Port) -> Dict[str, Any]:
     }
 
 
+OTHER_VIEW = {
+    "front": "The front camera is not connected: the person can turn it on in "
+    "the phone page and connect it",
+    "back": "The back camera is not connected: the person can turn it on in "
+    "the phone page and connect it",
+}
+
+
+async def _views(port: bindings.Port, principal: Principal) -> Dict[str, bindings.Port]:
+    """``front`` / ``back`` cameras a user camera port may use.
+
+    One binding covers every camera of the bound child's Node that would be
+    accepted on its own: same Node and owner, approved, accessible. Grants and
+    consent stay those of the camera actually used.
+    """
+    definition = port.definition
+    if not (
+        definition
+        and definition.kind == "camera"
+        and definition.provided_by == definitions.BY_USER
+    ):
+        return {}
+    out: Dict[str, bindings.Port] = {}
+    # The bound camera first: it wins when two cameras face the same way.
+    for child in [port.child, *await registry.list_children(port.node.id)]:
+        view = registry.facing(child)
+        if (
+            view
+            and view not in out
+            and child.parent_id == port.node.id
+            and child.tenant_id == port.child.tenant_id
+            and child.approval_state == registry.APPROVED
+            and definitions.fits(definition, child, port.binding.scope)
+            and can_use_device(principal, child)
+            and (child.id == port.child.id or child.state != "offline")
+        ):
+            out[view] = bindings.Port(
+                port.name, port.binding, child, port.node, definition
+            )
+    return out
+
+
 async def list_devices(
     turn: Turn, location: Optional[str] = None, capability: Optional[str] = None
 ) -> List[Dict[str, Any]]:
     """Every port of the agent; those with nothing connected say who can."""
-    usable, _ = await _ports(turn)
-    out = [_describe(p) for p in usable]
+    usable, principal = await _ports(turn)
+    out = []
+    for port in usable:
+        entry = _describe(port)
+        views = await _views(port, principal)
+        if views:
+            entry["views"] = sorted(views)
+        out.append(entry)
     if location:
         wanted = location.casefold()
         out = [d for d in out if wanted in (d["location"] or "").casefold()]
@@ -98,13 +147,16 @@ async def list_devices(
     return out
 
 
-async def resolve(turn: Turn, device: str, capabilities: tuple) -> bindings.Port:
+async def resolve(
+    turn: Turn, device: str, capabilities: tuple, view: Optional[str] = None
+) -> bindings.Port:
     """The port ``device`` names (port name, else device name).
 
     Never guesses between several devices: the candidates are returned in the
-    error so the agent can ask which one.
+    error so the agent can ask which one. ``view`` picks the front or back
+    camera of a user camera port and is never silently replaced.
     """
-    ports, _ = await _ports(turn)
+    ports, principal = await _ports(turn)
     wanted = " ".join(str(device or "").split()).casefold()
     matches = [p for p in ports if p.name == wanted] or [
         p for p in ports if p.child.name.casefold() == wanted
@@ -136,13 +188,34 @@ async def resolve(turn: Turn, device: str, capabilities: tuple) -> bindings.Port
             "ambiguous_device", 409, f"Several devices match, pick one of: {names}"
         )
     port = matches[0]
-    if capabilities and not set(capabilities) & set(
+    if view:
+        if view not in OTHER_VIEW:
+            raise DeviceError("unsupported", 409, "view is 'front' or 'back'")
+        views = await _views(port, principal)
+        if view not in views:
+            if not (port.definition and port.definition.provided_by == "user"):
+                raise DeviceError(
+                    "unsupported", 409, f"'{port.name}' has no front or back camera"
+                )
+            raise DeviceError("view_not_connected", 404, OTHER_VIEW[view])
+        port = views[view]
+    wanted_caps = set(capabilities)
+    if wanted_caps and not wanted_caps & set(
         registry.effective_capabilities(port.child)
     ):
+        able = [
+            p.name
+            for p in ports
+            if wanted_caps & set(registry.effective_capabilities(p.child))
+        ]
+        hint = (
+            f"These can: {', '.join(able)}" if able else "No connected device can do it"
+        )
         raise DeviceError(
             "unsupported",
             409,
-            f"'{port.name}' cannot do that ({' or '.join(capabilities)} not granted)",
+            f"'{port.name}' cannot do that ({' or '.join(capabilities)} not granted). "
+            f"{hint}",
         )
     return port
 
@@ -201,8 +274,10 @@ async def invoke(
     except McpError as exc:
         data = exc.error.data if isinstance(exc.error.data, dict) else {}
         code = str(data.get("adlCode") or "device_error")[:64]
-        raise DeviceError(code, 409, f"The device refused: {code}")
-    except DeviceError:
+        raise _refusal(code, answer, f"The device refused: {code}")
+    except DeviceError as exc:
+        if exc.code == "timeout":
+            raise _refusal(exc.code, answer, exc.message)
         raise
     except Exception as exc:  # noqa: BLE001 - malformed answer from the node
         logger.warning("call %s on %s failed: %s", tool, port.child.id, exc)
@@ -210,7 +285,7 @@ async def invoke(
     structured = result.structuredContent or {}
     if result.isError:
         code = str(structured.get("adlCode") or "device_error")[:64]
-        raise DeviceError(code, 409, f"The device reported an error: {code}")
+        raise _refusal(code, answer, f"The device reported an error: {code}")
     consent.confirmed(tool, policy, turn.session_id, port.child.id)
     if not structured:
         text = "\n".join(
@@ -218,6 +293,23 @@ async def invoke(
         )
         return {"text": text[:4000]}
     return structured
+
+
+def _refusal(code: str, answer: str, otherwise: str) -> DeviceError:
+    """A Node's refusal, in words the agent can act on."""
+    if code == "unknown_target":
+        message = (
+            "That device is switched off on its side (for a phone: a camera or "
+            "microphone turned off in the phone page). The person can turn it on"
+        )
+    elif code == "timeout" and answer == consent.ASK:
+        message = (
+            "The device did not answer in time. A request may still be waiting "
+            "on its screen: ask the person to look at it, then try again"
+        )
+    else:
+        message = otherwise
+    return DeviceError(code, 409, message)
 
 
 async def fetch_media(

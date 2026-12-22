@@ -101,10 +101,72 @@ def _tool(
     )
 
 
-_DEVICE = {
+# Port kinds each tool can work with; None = any.
+_CAMERA = ("camera",)
+_MICROPHONE = ("microphone",)
+_DISPLAY = ("display",)
+_SPEAKING = ("speaker", "display")
+
+_VIEW = {
     "type": "string",
-    "description": "Port name of the device, as returned by device_list",
+    "enum": ["front", "back"],
+    "description": "Camera of the person's phone: front shows who holds it, back "
+    "what is in front of them. Omit for the connected one.",
 }
+
+
+class _Ports:
+    """The ``device`` argument of one tool, from the agent's port definitions.
+
+    Only definitions are used (names and the admin's description), never labels
+    a device declares. A profile without the snapshot (direct callers) keeps a
+    free-text argument.
+    """
+
+    def __init__(self, profile, kinds: Optional[tuple] = None) -> None:
+        defined = getattr(profile, "device_ports", None)
+        self.fitting = (
+            None
+            if defined is None
+            else [d for d in defined if kinds is None or d.kind in kinds]
+        )
+        if kinds and self.fitting == []:
+            # The loader skips a tool that raises ValueError.
+            raise ValueError(f"no {' or '.join(kinds)} port")
+
+    @property
+    def only(self) -> Optional[str]:
+        return self.fitting[0].name if len(self.fitting or []) == 1 else None
+
+    @property
+    def user_camera(self) -> bool:
+        return any(
+            d.kind == "camera" and d.provided_by == "user" for d in self.fitting or []
+        )
+
+    def schema(self) -> Dict[str, Any]:
+        if not self.fitting:
+            return {
+                "type": "string",
+                "description": "Port name of the device, as returned by device_list",
+            }
+        lines = []
+        for d in self.fitting:
+            side = "company device" if d.provided_by == "company" else "the user's own"
+            text = f"- {d.name} ({d.kind}, {side})"
+            lines.append(f"{text}: {d.description}" if d.description else text)
+        return {
+            "type": "string",
+            "enum": [d.name for d in self.fitting],
+            "description": "Which device:\n" + "\n".join(lines),
+        }
+
+    def required(self, *others: str) -> List[str]:
+        return [*others] if self.only else ["device", *others]
+
+    def pick(self, device: Optional[str]) -> str:
+        """The named port, else the only fitting one."""
+        return device or self.only or ""
 
 
 def _clamp(value: Any, low: int, high: int, default: int) -> int:
@@ -140,12 +202,18 @@ def build_device_list_tool(session_id: str, user_id: str, profile) -> Tool:
 
 
 def build_device_look_tool(session_id: str, user_id: str, profile) -> Tool:
-    def device_look(device: str, question: str) -> str:
+    ports = _Ports(profile, _CAMERA)
+
+    def device_look(
+        question: str, device: Optional[str] = None, view: Optional[str] = None
+    ) -> str:
+        device = ports.pick(device)
+
         async def work(turn: actions.Turn) -> Dict[str, Any]:
             from src.devices import settings as device_settings
             from src.runtime.profile_llm import defaults_of
 
-            port = await actions.resolve(turn, device, ("camera.snapshot",))
+            port = await actions.resolve(turn, device, ("camera.snapshot",), view)
             shot = await actions.invoke(
                 turn, port, "camera.snapshot", {"maxWidth": 1920}
             )
@@ -168,7 +236,7 @@ def build_device_look_tool(session_id: str, user_id: str, profile) -> Tool:
                 "note": _UNTRUSTED,
             }
 
-        inp = {"device": device, "question": question}
+        inp = {"device": device, "question": question, "view": view}
         return _execute("device_look", session_id, user_id, profile.slug, inp, work)
 
     return _tool(
@@ -177,15 +245,19 @@ def build_device_look_tool(session_id: str, user_id: str, profile) -> Tool:
         "Returns a text answer and the saved picture's path.",
         device_look,
         {
-            "device": _DEVICE,
+            "device": ports.schema(),
             "question": {"type": "string", "description": "What to find out"},
+            **({"view": _VIEW} if ports.user_camera else {}),
         },
-        ["device", "question"],
+        ports.required("question"),
     )
 
 
 def build_device_listen_tool(session_id: str, user_id: str, profile) -> Tool:
-    def device_listen(device: str, seconds: int = 10) -> str:
+    ports = _Ports(profile, _MICROPHONE)
+
+    def device_listen(device: Optional[str] = None, seconds: int = 10) -> str:
+        device = ports.pick(device)
         length = _clamp(seconds, 1, v.RECORD_MAX_SECONDS, 10)
 
         async def work(turn: actions.Turn) -> Dict[str, Any]:
@@ -234,7 +306,7 @@ def build_device_listen_tool(session_id: str, user_id: str, profile) -> Tool:
         "Record from a connected microphone and return the transcript.",
         device_listen,
         {
-            "device": _DEVICE,
+            "device": ports.schema(),
             "seconds": {
                 "type": "integer",
                 "minimum": 1,
@@ -242,12 +314,16 @@ def build_device_listen_tool(session_id: str, user_id: str, profile) -> Tool:
                 "default": 10,
             },
         },
-        ["device"],
+        ports.required(),
     )
 
 
 def build_device_read_tool(session_id: str, user_id: str, profile) -> Tool:
-    def device_read(device: str, sensor: Optional[str] = None) -> str:
+    ports = _Ports(profile)
+
+    def device_read(device: Optional[str] = None, sensor: Optional[str] = None) -> str:
+        device = ports.pick(device)
+
         async def work(turn: actions.Turn) -> Dict[str, Any]:
             port = await actions.resolve(
                 turn, device, ("sensor.read", "location.get", "device.status")
@@ -271,13 +347,18 @@ def build_device_read_tool(session_id: str, user_id: str, profile) -> Tool:
         "sensor='location' asks for the position, sensor='status' for battery "
         "and network.",
         device_read,
-        {"device": _DEVICE, "sensor": {"type": "string"}},
-        ["device"],
+        {"device": ports.schema(), "sensor": {"type": "string"}},
+        ports.required(),
     )
 
 
 def build_device_say_tool(session_id: str, user_id: str, profile) -> Tool:
-    def device_say(device: str, text: str, language: Optional[str] = None) -> str:
+    ports = _Ports(profile, _SPEAKING)
+
+    def device_say(
+        text: str, device: Optional[str] = None, language: Optional[str] = None
+    ) -> str:
+        device = ports.pick(device)
         message = str(text or "")[: v.SAY_MAX_CHARS]
 
         async def work(turn: actions.Turn) -> Dict[str, Any]:
@@ -299,21 +380,24 @@ def build_device_say_tool(session_id: str, user_id: str, profile) -> Tool:
         "Say a message through a connected speaker, or show it on a screen.",
         device_say,
         {
-            "device": _DEVICE,
+            "device": ports.schema(),
             "text": {"type": "string", "maxLength": v.SAY_MAX_CHARS},
             "language": {"type": "string", "description": "e.g. it, en"},
         },
-        ["device", "text"],
+        ports.required("text"),
     )
 
 
 def build_device_ask_tool(session_id: str, user_id: str, profile) -> Tool:
+    ports = _Ports(profile, _DISPLAY)
+
     def device_ask(
-        device: str,
         question: str,
+        device: Optional[str] = None,
         options: Optional[List[str]] = None,
         timeout_sec: int = 60,
     ) -> str:
+        device = ports.pick(device)
         wait = _clamp(timeout_sec, 5, 180, 60)
         choices = [str(o)[:80] for o in (options or [])][: v.DISPLAY_MAX_OPTIONS]
 
@@ -342,7 +426,7 @@ def build_device_ask_tool(session_id: str, user_id: str, profile) -> Tool:
         "Ask the person in front of a connected screen and wait for their choice.",
         device_ask,
         {
-            "device": _DEVICE,
+            "device": ports.schema(),
             "question": {"type": "string"},
             "options": {
                 "type": "array",
@@ -351,11 +435,13 @@ def build_device_ask_tool(session_id: str, user_id: str, profile) -> Tool:
             },
             "timeout_sec": {"type": "integer", "minimum": 5, "maximum": 180},
         },
-        ["device", "question"],
+        ports.required("question"),
     )
 
 
 def build_device_events_tool(session_id: str, user_id: str, profile) -> Tool:
+    ports = _Ports(profile)
+
     def device_events(
         device: Optional[str] = None,
         since_minutes: int = 24 * 60,
@@ -379,7 +465,7 @@ def build_device_events_tool(session_id: str, user_id: str, profile) -> Tool:
         "buttons, thresholds), newest first.",
         device_events,
         {
-            "device": _DEVICE,
+            "device": ports.schema(),
             "since_minutes": {"type": "integer", "minimum": 1, "default": 1440},
             "type": {"type": "string", "description": "e.g. vision.person_entered"},
         },
@@ -387,9 +473,15 @@ def build_device_events_tool(session_id: str, user_id: str, profile) -> Tool:
 
 
 def build_device_call_tool(session_id: str, user_id: str, profile) -> Tool:
+    ports = _Ports(profile)
+
     def device_call(
-        device: str, tool: str, arguments: Optional[Dict[str, Any]] = None
+        tool: str,
+        device: Optional[str] = None,
+        arguments: Optional[Dict[str, Any]] = None,
     ) -> str:
+        device = ports.pick(device)
+
         async def work(turn: actions.Turn) -> Dict[str, Any]:
             name = actions.vendor_tool(tool)
             port = await actions.resolve(turn, device, (name,))
@@ -407,11 +499,11 @@ def build_device_call_tool(session_id: str, user_id: str, profile) -> Tool:
         "name listed by device_list).",
         device_call,
         {
-            "device": _DEVICE,
+            "device": ports.schema(),
             "tool": {"type": "string"},
             "arguments": {"type": "object"},
         },
-        ["device", "tool"],
+        ports.required("tool"),
     )
 
 

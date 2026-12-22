@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import base64
 import logging
-from typing import Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy import select
 
@@ -63,34 +63,65 @@ async def _endpoint(provider_slug: Optional[str]) -> Tuple[str, str, str, int]:
     return url, model, key, resolve_llm_timeout()
 
 
-async def describe(
-    picture: bytes, mime: str, question: str, provider_slug: Optional[str]
+# First try, then the retry: a reasoning model can spend the whole first budget
+# before it writes a word.
+_MAX_TOKENS = (800, 4000)
+
+
+def _no_reasoning(model: str) -> Dict[str, Any]:
+    """Request fields that switch thinking off on self-hosted and OpenAI models.
+
+    Anthropic and Google only think when asked to, so nothing is sent to them.
+    """
+    if model.startswith(("anthropic/", "gemini/", "vertex_ai/", "bedrock/")):
+        return {}
+    from src.runtime.reasoning_effort import merge_generation_kwargs
+
+    return merge_generation_kwargs({}, "off", model=model)
+
+
+async def ask(
+    content: List[Dict[str, Any]], system: str, provider_slug: Optional[str]
 ) -> str:
-    """The model's answer to ``question`` about ``picture``."""
+    """One question to the vision model; ``content`` is the user message parts.
+
+    The only place that calls it, so another kind of input can be added here.
+    """
     import litellm
 
     api_base, model, key, timeout = await _endpoint(provider_slug)
-    data_url = f"data:{mime};base64,{base64.b64encode(picture).decode('ascii')}"
-    try:
-        response = await litellm.acompletion(
+    extra = _no_reasoning(model)
+    text = ""
+
+    async def complete(max_tokens: int, fields: Dict[str, Any]):
+        return await litellm.acompletion(
             model=model,
             api_base=api_base or None,
             api_key=key,
             timeout=timeout,
             temperature=0.1,
-            max_tokens=800,
+            max_tokens=max_tokens,
             messages=[
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {
-                    "role": "user",
-                    "content": [
-                        {"type": "text", "text": question[:1000]},
-                        {"type": "image_url", "image_url": {"url": data_url}},
-                    ],
-                },
+                {"role": "system", "content": system},
+                {"role": "user", "content": content},
             ],
+            **fields,
         )
-        text = str(response.choices[0].message.content or "").strip()
+
+    try:
+        for max_tokens in _MAX_TOKENS:
+            try:
+                response = await complete(max_tokens, extra)
+            except litellm.BadRequestError:
+                if not extra:
+                    raise
+                # A server that does not know the field: ask without it.
+                extra = {}
+                response = await complete(max_tokens, extra)
+            choice = response.choices[0]
+            text = str(choice.message.content or "").strip() or text
+            if text and getattr(choice, "finish_reason", None) != "length":
+                break
     except Exception as exc:  # noqa: BLE001 - reported to the agent as a code
         logger.warning("vision call failed: %s", exc)
         raise DeviceError(
@@ -99,3 +130,16 @@ async def describe(
     if not text:
         raise DeviceError("vision_unavailable", 502, "The vision model said nothing")
     return text
+
+
+def image_part(picture: bytes, mime: str) -> Dict[str, Any]:
+    data = base64.b64encode(picture).decode("ascii")
+    return {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{data}"}}
+
+
+async def describe(
+    picture: bytes, mime: str, question: str, provider_slug: Optional[str]
+) -> str:
+    """The model's answer to ``question`` about ``picture``."""
+    content = [{"type": "text", "text": question[:1000]}, image_part(picture, mime)]
+    return await ask(content, SYSTEM_PROMPT, provider_slug)

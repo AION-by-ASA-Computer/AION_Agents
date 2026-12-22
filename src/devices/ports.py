@@ -201,10 +201,12 @@ def with_device_tools(profile: Any, definitions: List[DevicePort]) -> Any:
     wanted = [g for g in groups if g != TOOL_GROUP]
     if definitions:
         wanted.append(TOOL_GROUP)
-    if wanted == groups:
+    if wanted == groups and not definitions:
         return profile
     out = copy.copy(profile)
     out.native_tool_groups = wanted
+    # The tool schemas name these ports (native_tools/device_tools.py).
+    out.device_ports = list(definitions)
     return out
 
 
@@ -212,6 +214,8 @@ def signature(definitions: Iterable[DevicePort]) -> str:
     """Part of the agent cache key: changes whenever the definitions do."""
     lines = sorted(
         f"{d.name}|{d.kind}|{d.provided_by}|{int(d.required)}|{d.consent_min or ''}"
+        # Part of the tool schemas, so a new text must rebuild the agent.
+        f"|{d.description or ''}"
         for d in definitions
     )
     if not lines:

@@ -269,6 +269,19 @@ class FakeNode:
             answer = self.handlers[params["name"]](params)
             if answer is None:  # still busy: the gateway keeps waiting
                 return
+            if "adlError" in answer:  # the Node refuses the call
+                self.send(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": req_id,
+                        "error": {
+                            "code": -32023,
+                            "message": answer["adlError"],
+                            "data": {"adlCode": answer["adlError"]},
+                        },
+                    }
+                )
+                return
             result = {"content": [], "structuredContent": answer}
         else:
             return

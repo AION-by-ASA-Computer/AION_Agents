@@ -73,7 +73,7 @@ After connecting, the server sends `server/discover`, `tools/list`, `events/list
   "children": [
     {
       "id": "cam-1", "class": "camera", "label": "Front door",
-      "bus": "usb", "stableId": "serial", "state": "online", "indicator": "none",
+      "bus": "usb", "stableId": "serial", "state": "online", "indicator": "none", "facing": "back",
       "capabilities": { "camera.snapshot": {} },
       "events": ["vision.person_entered"]
     }
@@ -81,7 +81,11 @@ After connecting, the server sends `server/discover`, `tools/list`, `events/list
 }
 ```
 
+A camera of a phone may declare `facing`: `front` (towards the person holding it) or `back`. For nodes paired before it, the child ids `camera-front` and `camera-back` are read the same way.
+
 ## Tools and events
+
+A node refuses a call to a camera or microphone the person switched off with `unknown_target`, and the agent is told in words.
 
 Every tool call and subscription names a child with `target`. Every tool call carries `_meta["com.aion-asa/consent"]`, `granted` or `ask`; with `ask` the node must ask the person on the device, and it treats a missing value as `ask`. `actuator.set` is reserved and never called. Refusals are JSON-RPC errors with `data.adlCode` (`permission_denied`, `user_declined`, `capability_busy`, `not_in_foreground`, `privacy_mode`, `low_battery`, …).
 

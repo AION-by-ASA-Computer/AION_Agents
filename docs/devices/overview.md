@@ -88,6 +88,12 @@ A port is **ready** when nothing is missing and, for a company port, its device 
 
 `device_look` returns **text**, produced by a vision model, plus the path of the picture saved in the chat workspace (`derived/devices/`). The model is the one chosen in the device settings, otherwise the agent's own; it must accept images. `device_listen` uses the configured [speech to text](../mcp/speech-to-text.md).
 
+### Which device, and which camera
+
+Each tool's `device` argument lists only the ports of a fitting kind (listen: microphone; look: camera; ask: display; say: speaker or display), each with its name, whether it is a company device or the person's own, and the port's description. Nothing a device says about itself is in that list. With one fitting port the argument is optional; with none the tool is not offered. So write port descriptions that tell the devices apart.
+
+One **user camera port** covers both cameras of a phone. `device_look` takes `view: front | back`; without it the connected camera is used. **Connect** approves both cameras the person left enabled, and each keeps its own approval, capabilities and consent. A view that is not connected is an error that says how to turn it on; another camera is never used in its place.
+
 In Plan Mode the tools that capture or act are blocked.
 
 ## Access rules
