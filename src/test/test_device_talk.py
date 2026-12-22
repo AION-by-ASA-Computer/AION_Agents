@@ -299,7 +299,7 @@ def test_happy_path(env, fakes):  # noqa: F811
     overview = env.client.get("/v1/devices/talk", headers=_h(node)).json()
     assert overview == {
         "available": True,
-        "agents": [{"slug": AGENT, "name": "Aion Std"}],
+        "agents": [{"slug": AGENT, "name": "Aion Std", "transcription": "server"}],
     }
     res = _start(env, node)
     assert res.status_code == 202, res.text
@@ -440,8 +440,10 @@ def test_refusals_at_start(env, fakes, monkeypatch):  # noqa: F811
     assert refusal(agent="nope") == (403, "agent_not_available")
     assert refusal(media="med_missing") == (404, "media_not_found")
 
+    from src.tools import audio_transcribe as stt
+
     with monkeypatch.context() as patch:
-        patch.setattr(talk, "transcription_ready", lambda: False)
+        patch.setattr(stt, "transcription_ready", lambda: False)
         assert refusal() == (503, "transcription_unavailable")
         overview = env.client.get("/v1/devices/talk", headers=_h(node)).json()
         assert overview["reason"] == "transcription_unavailable"

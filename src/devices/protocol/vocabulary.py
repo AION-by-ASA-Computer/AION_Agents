@@ -25,6 +25,7 @@ STANDARD_TOOLS = frozenset(
         "camera.snapshot",
         "camera.clip",
         "mic.record",
+        "mic.transcribe",
         "speaker.say",
         "speaker.play",
         "display.show",
@@ -40,7 +41,14 @@ STANDARD_TOOLS = frozenset(
 RESERVED_TOOLS = frozenset({"actuator.set"})
 # Tools that read the physical world around a person: they need consent.
 CAPTURE_TOOLS = frozenset(
-    {"camera.snapshot", "camera.clip", "mic.record", "location.get", "audio.open"}
+    {
+        "camera.snapshot",
+        "camera.clip",
+        "mic.record",
+        "mic.transcribe",
+        "location.get",
+        "audio.open",
+    }
 )
 # Status is always allowed on an approved child.
 ALWAYS_GRANTED = frozenset({"device.status"})
@@ -66,6 +74,8 @@ MAX_IMAGE_BYTES = 5 * 1024 * 1024
 MAX_OTHER_BYTES = 25 * 1024 * 1024
 
 SAY_MAX_CHARS = 1000
+# A transcript made by the device, or typed for it.
+TRANSCRIPT_MAX_CHARS = 4000
 DISPLAY_MAX_OPTIONS = 4
 CLIP_MAX_SECONDS = 15
 RECORD_MAX_SECONDS = 60

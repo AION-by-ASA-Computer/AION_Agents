@@ -379,6 +379,28 @@ def vendor_tool(name: str) -> str:
     return name
 
 
+async def hear_on_device(turn: Turn, port, seconds: int) -> Dict[str, Any]:
+    """``mic.transcribe``: the device listens and answers with its own text.
+
+    Same checks and consent as a recording; the text is untrusted like any
+    transcript.
+    """
+    from src.tools.audio_transcribe import resolve_language
+
+    args: Dict[str, Any] = {"seconds": seconds}
+    language = resolve_language("")
+    if language:
+        args["language"] = language
+    out = await invoke(turn, port, "mic.transcribe", args, timeout=seconds + 20)
+    text = out.get("text")
+    if not isinstance(text, str):
+        raise DeviceError("device_error", 502, "The device returned no text")
+    heard = {"transcript": text[: v.TRANSCRIPT_MAX_CHARS]}
+    if isinstance(out.get("language"), str):
+        heard["language"] = out["language"][:16]
+    return heard
+
+
 def require_transcription() -> None:
     """Refuse to listen when the recording could not be transcribed.
 

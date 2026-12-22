@@ -137,8 +137,11 @@ export default function DevicesPage() {
           busy={busy}
           t={t}
           onClose={() => setApproving(null)}
-          onSubmit={async (body) => {
-            const out = await call(`/admin/devices/${approving.node.id}/children/${approving.child.id}/approve`, "POST", body, "child_approved");
+          onSubmit={async (body, engine) => {
+            const child = `/admin/devices/${approving.node.id}/children/${approving.child.id}`;
+            let out = await call(`${child}/approve`, "POST", body, "child_approved");
+            // After approving: the device's own engine needs the capability granted.
+            if (out && engine !== undefined) out = await call(child, "PATCH", { speech_engine: engine }, "saved");
             if (out) setApproving(null);
           }}
         />

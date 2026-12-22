@@ -4254,7 +4254,9 @@
       "save": "Save",
       "personal_kinds": "Users may connect their own:",
       "personal_kinds_hint": "Only to ports meant for users, on agents they may use.",
-      "personal_kinds_none": "Personal devices are forbidden: no pairing, no connection, no use."
+      "personal_kinds_none": "Personal devices are forbidden: no pairing, no connection, no use.",
+      "allow_device_stt": "Phones may recognise speech themselves",
+      "allow_device_stt_hint": "People can then choose it for their own microphone. The browser may send the voice to its maker (Apple, Google)."
     },
     "empty": {
       "title": "No devices yet",
@@ -4392,7 +4394,9 @@
       "media_upload_failed": "The capture did not arrive",
       "devices_not_configured": "Turn devices on first",
       "transcription_unavailable": "Transcription is not set up, so nothing was recorded. Use the action under Requirements.",
-      "transcription_failed": "The recording was made, but transcription failed. Check the server log."
+      "transcription_failed": "The recording was made, but transcription failed. Check the server log.",
+      "speech_engine_not_available": "This engine is not available for this device.",
+      "speech_engine_not_found": "This engine no longer exists."
     },
     "code_label": "Number on the device",
     "kind": {
@@ -4433,7 +4437,8 @@
         "device_voice": "Devices use their own voice.",
         "server_voice": "The voice server is used.",
         "server_voice_failed": "The last attempt with the voice server failed; the device's own voice is used.",
-        "no_address": "The voice server has no address."
+        "no_address": "The voice server has no address.",
+        "chosen": "The microphones use the engine chosen for them."
       },
       "action": {
         "enable_feature": "Turn on",
@@ -4443,7 +4448,57 @@
         "download_stt_model": "Download ({{size}} MB)",
         "configure_stt": "Open audio settings",
         "configure_tts": "Set up the voice"
-      }
+      },
+      "other_engine": "You can also choose another engine on the microphone."
+    },
+    "engine": {
+      "choice_stt": "Transcription engine",
+      "choice_tts": "Voice engine",
+      "default": "AION default",
+      "default_named": "Default: {{name}}",
+      "device": "The device's own",
+      "device_hint_stt": "The device turns speech into text itself and no recording reaches AION. A phone or browser may send the voice to its maker (for example Apple or Google).",
+      "device_hint_tts": "The device reads the text with its own voice.",
+      "unavailable": "Engine not available: the default is used",
+      "add": "Add an engine",
+      "change": "Edit",
+      "delete": "Delete",
+      "new_stt": "New transcription engine",
+      "new_tts": "New voice engine",
+      "edit_stt": "Transcription engine",
+      "edit_tts": "Voice engine",
+      "name": "Name",
+      "url": "Server address",
+      "key": "Access key",
+      "key_saved": "A key is saved. Type to replace it.",
+      "key_optional": "Only if the server asks for one.",
+      "remove_key": "Remove the key",
+      "probe": "Test the connection",
+      "probe_ok": "Server reached, {{count}} models listed",
+      "model": "Model",
+      "voice": "Voice",
+      "speed": "Speed",
+      "language": "Language",
+      "timeout": "Time limit (seconds)",
+      "users": "People may choose it",
+      "users_hint": "For their own devices. They see the name only.",
+      "enabled": "Switched on",
+      "disabled": "switched off",
+      "save": "Save engine",
+      "try_voice": "Try: hear a sentence",
+      "record": "Try: say a sentence",
+      "stop": "Stop",
+      "heard": "Understood: {{text}}",
+      "nothing_heard": "No words were understood.",
+      "failed": "The test did not work.",
+      "mic_denied": "The browser did not give access to the microphone.",
+      "others_title": "Other engines",
+      "others_hint": "A single microphone or speaker can use one of these instead of the default.",
+      "list_stt": "Transcription",
+      "list_tts": "Voice",
+      "none": "None yet.",
+      "delete_title": "Delete {{name}}?",
+      "delete_body": "Devices using it: {{count}}. They go back to the default."
     }
   }
 }

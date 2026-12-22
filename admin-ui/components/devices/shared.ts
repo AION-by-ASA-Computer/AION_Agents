@@ -37,6 +37,8 @@ export interface Child {
   declared_events: string[];
   granted_capabilities: string[];
   granted_events: string[];
+  /** Microphones and speakers: null = default, "device", or an engine id. */
+  speech_engine: string | null;
 }
 
 /** A node. Personal nodes come without name, location and children. */
@@ -68,7 +70,7 @@ export interface Port {
   required: boolean;
   consent_min: ConsentPolicy | null;
   description: string;
-  device: { id: string; name: string; node_id: string; node_name: string; location: string | null; online: boolean } | null;
+  device: { id: string; name: string; node_id: string; node_name: string; location: string | null; online: boolean; speech_engine: string | null; own_engine: boolean } | null;
   users_connected: number;
   status: "ready" | "not_connected" | "offline" | "requirements_missing";
   /** Camera ports: the camera the designer means, if any. */
@@ -102,6 +104,8 @@ export interface Settings {
   effective_public_api_url: string | null;
   force_disabled: boolean;
   max_connections: number;
+  /** Whether people may let their phone recognise speech by itself. */
+  allow_device_stt: boolean;
 }
 
 /** Pairing code, shown once. */

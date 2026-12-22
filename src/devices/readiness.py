@@ -281,6 +281,36 @@ def _speech_check() -> Dict[str, Any]:
     return _check("speech", "speaker", OK, detail="server_voice")
 
 
+async def _default_stt_needed(tenant: str, profile: Any) -> bool:
+    """False when every microphone of the agent is a company one that chose
+    another engine: then nothing is asked of the default. People's microphones
+    may use the default, so a user port always needs it."""
+    from src.devices import bindings, speech_engines
+
+    if profile is None:
+        return True
+    ports = [
+        d
+        for d in await definitions.list_definitions(tenant, profile_slug=profile.slug)
+        if d.kind == "microphone"
+    ]
+    if not ports or any(d.provided_by == definitions.BY_USER for d in ports):
+        return True
+    connected = {
+        p.name: p.child
+        for p in await bindings.list_ports(
+            tenant, profile_slug=profile.slug, scopes=[definitions.COMPANY_SCOPE]
+        )
+    }
+    for port in ports:
+        child = connected.get(port.name)
+        if child is None:
+            return True
+        if (await speech_engines.resolve(child)).source == speech_engines.DEFAULT:
+            return True
+    return False
+
+
 # --- public -----------------------------------------------------------------------------
 
 
@@ -300,7 +330,10 @@ async def checks(
     if "camera" in wanted:
         out.append(await _vision_check(tenant, profile))
     if "microphone" in wanted:
-        out.extend(_stt_checks())
+        if await _default_stt_needed(tenant, profile):
+            out.extend(_stt_checks())
+        else:
+            out.append(_check("stt_engine", "microphone", OK, detail="chosen"))
     if "speaker" in wanted:
         out.append(_speech_check())
     allowed = set(areas or ())

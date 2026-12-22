@@ -19,7 +19,7 @@ from src.data.audit import record_admin_action
 from src.data.engine import get_async_session_maker
 from src.data.ids import new_uuid7_str
 from src.data.models import Device, DeviceBinding, DevicePort
-from src.devices import ports, registry
+from src.devices import ports, registry, speech_engines
 from src.devices import settings as device_settings
 from src.devices.errors import DeviceError
 from src.devices.gateway import gateway
@@ -191,6 +191,7 @@ async def connect(
     user_id: str,
     actor: str,
     both: Optional[List[str]] = None,
+    engines: Optional[Dict[str, str]] = None,
     dry_run: bool = False,
 ) -> Dict[str, Any]:
     """Approve and bind what the agent's user ports need.
@@ -231,6 +232,9 @@ async def connect(
     only = ports.single_user_camera(defined.values())
     if wide and (only is None or wide != {only.name}):
         raise DeviceError("both_views_not_possible", 422)
+    engines = {ports.normalize_port(n): c for n, c in (engines or {}).items()}
+    if set(engines) - set(wanted):
+        raise DeviceError("port_not_found", 404)
 
     order = _manifest_order(node)
     connected: List[str] = []
@@ -315,6 +319,11 @@ async def connect(
                         and _declared_minimum(other)
                     ):
                         approve(other)
+            if name in engines:
+                # Checked before committing, so a refused choice connects nothing.
+                child.speech_engine = await speech_engines.check_choice(
+                    child, engines[name]
+                )
             if binding is None:
                 binding = DeviceBinding(
                     id=new_uuid7_str(),

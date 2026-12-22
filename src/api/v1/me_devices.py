@@ -24,7 +24,14 @@ from src.api.device_common import (
     device_errors,
 )
 from src.data.audit import record_admin_action
-from src.devices import events_store, media, pairing, registry, service
+from src.devices import (
+    events_store,
+    media,
+    pairing,
+    registry,
+    service,
+    speech_engines,
+)
 from src.devices import settings as device_settings
 from src.devices.access import can_use_device
 from src.devices.errors import DeviceError
@@ -126,6 +133,28 @@ async def download_media(
     )
 
 
+@router.get("/speech-engines")
+@device_errors
+async def my_speech_engines(
+    kind: str, auth: ChatAuthIdentity = Depends(_feature)
+) -> Dict[str, Any]:
+    """What a person may choose for their microphones and speakers: names only."""
+    if kind not in speech_engines.KINDS:
+        raise DeviceError("invalid_kind", 422)
+    tenant = device_settings.tenant_id()
+    current = await device_settings.get_settings(tenant)
+    return {
+        "items": [
+            {"id": row.id, "name": row.name}
+            for row in await speech_engines.list_engines(tenant, kind)
+            if row.enabled and row.available_to_users
+        ],
+        "default": {"name": speech_engines.default_name(kind)},
+        # Whether "the device's own" may be offered (a speaker's always may).
+        "deviceAllowed": kind == speech_engines.TTS or current.allow_device_stt,
+    }
+
+
 @router.get("/events")
 async def my_events(
     limit: int = 50,
@@ -157,7 +186,7 @@ async def update_my_device(
     auth: ChatAuthIdentity = Depends(_feature),
 ) -> Dict[str, Any]:
     node = await _own(node_id, auth)
-    return await service.update(node, None, actor=_actor(auth), **body.model_dump())
+    return await service.update(node, None, actor=_actor(auth), **body.changes())
 
 
 @router.post("/{node_id}/approve")
@@ -207,7 +236,7 @@ async def update_my_child(
     auth: ChatAuthIdentity = Depends(_feature),
 ) -> Dict[str, Any]:
     node = await _own(node_id, auth)
-    return await service.update(node, child_id, actor=_actor(auth), **body.model_dump())
+    return await service.update(node, child_id, actor=_actor(auth), **body.changes())
 
 
 @router.post("/{node_id}/revoke")

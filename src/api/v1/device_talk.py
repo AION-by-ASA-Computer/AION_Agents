@@ -18,6 +18,7 @@ from src.api.device_common import device_errors
 from src.api.v1.devices import _limit, require_node
 from src.data.models import Device
 from src.devices import talk
+from src.devices.errors import DeviceError
 
 router = APIRouter(prefix="/devices/talk", tags=["v1-devices"])
 
@@ -29,7 +30,10 @@ STOP_LIMIT = (30, 60)
 
 class TalkBody(BaseModel):
     agent: str = Field(..., min_length=1, max_length=128)
-    mediaId: str = Field(..., min_length=1, max_length=64)
+    # A recording AION transcribes, or the text the phone recognised itself
+    # (only for a microphone set to use its own engine).
+    mediaId: Optional[str] = Field(None, min_length=1, max_length=64)
+    text: Optional[str] = Field(None, min_length=1, max_length=4000)
     conversationId: Optional[str] = Field(None, max_length=64)
 
 
@@ -46,12 +50,15 @@ async def talk_overview(node: Device = Depends(require_node)) -> Dict[str, Any]:
 async def start_talk(
     body: TalkBody, node: Device = Depends(require_node)
 ) -> Dict[str, Any]:
-    """Start a turn from a recording this node uploaded."""
+    """Start a turn from a recording this node uploaded, or from its text."""
     await _limit(f"devtalk:{node.id}", START_LIMIT)
+    if (body.mediaId is None) == (body.text is None):
+        raise DeviceError("invalid_request", 422, "Send mediaId or text")
     turn = await talk.start(
         node,
         agent=body.agent,
         media_id=body.mediaId,
+        text=body.text,
         conversation_id=body.conversationId,
     )
     return {"turnId": turn.id, "conversationId": turn.conversation_id}

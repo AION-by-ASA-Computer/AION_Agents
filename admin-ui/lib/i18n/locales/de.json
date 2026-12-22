@@ -4254,7 +4254,9 @@
       "save": "Speichern",
       "personal_kinds": "Benutzer dürfen eigene verbinden:",
       "personal_kinds_hint": "Nur an Anschlüsse für Benutzer, bei Agenten, die sie nutzen dürfen.",
-      "personal_kinds_none": "Persönliche Geräte sind verboten: kein Koppeln, Verbinden oder Nutzen."
+      "personal_kinds_none": "Persönliche Geräte sind verboten: kein Koppeln, Verbinden oder Nutzen.",
+      "allow_device_stt": "Telefone dürfen Sprache selbst erkennen",
+      "allow_device_stt_hint": "Personen können es dann für ihr eigenes Mikrofon wählen. Der Browser kann die Stimme an seinen Hersteller senden (Apple, Google)."
     },
     "empty": {
       "title": "Noch keine Geräte",
@@ -4392,7 +4394,9 @@
       "media_upload_failed": "Die Aufnahme kam nicht an",
       "devices_not_configured": "Zuerst Geräte aktivieren",
       "transcription_unavailable": "Die Transkription ist nicht eingerichtet, daher wurde nichts aufgenommen. Nutzen Sie die Aktion unter Voraussetzungen.",
-      "transcription_failed": "Aufgenommen, aber die Transkription ist fehlgeschlagen. Prüfen Sie das Serverprotokoll."
+      "transcription_failed": "Aufgenommen, aber die Transkription ist fehlgeschlagen. Prüfen Sie das Serverprotokoll.",
+      "speech_engine_not_available": "Diese Engine ist für dieses Gerät nicht verfügbar.",
+      "speech_engine_not_found": "Diese Engine gibt es nicht mehr."
     },
     "code_label": "Nummer auf dem Gerät",
     "kind": {
@@ -4433,7 +4437,8 @@
         "device_voice": "Die Geräte verwenden ihre eigene Stimme.",
         "server_voice": "Der Sprachserver wird verwendet.",
         "server_voice_failed": "Der letzte Versuch mit dem Sprachserver ist fehlgeschlagen; die Stimme des Geräts wird verwendet.",
-        "no_address": "Der Sprachserver hat keine Adresse."
+        "no_address": "Der Sprachserver hat keine Adresse.",
+        "chosen": "Die Mikrofone nutzen die für sie gewählte Engine."
       },
       "action": {
         "enable_feature": "Aktivieren",
@@ -4443,7 +4448,57 @@
         "download_stt_model": "Herunterladen ({{size}} MB)",
         "configure_stt": "Audioeinstellungen öffnen",
         "configure_tts": "Stimme einrichten"
-      }
+      },
+      "other_engine": "Sie können am Mikrofon auch eine andere Engine wählen."
+    },
+    "engine": {
+      "choice_stt": "Spracherkennung",
+      "choice_tts": "Sprachausgabe",
+      "default": "AION-Standard",
+      "default_named": "Standard: {{name}}",
+      "device": "Das des Geräts",
+      "device_hint_stt": "Das Gerät wandelt Sprache selbst in Text um, AION erhält keine Aufnahme. Ein Telefon oder Browser kann die Stimme an seinen Hersteller senden (zum Beispiel Apple oder Google).",
+      "device_hint_tts": "Das Gerät liest den Text mit seiner eigenen Stimme.",
+      "unavailable": "Engine nicht verfügbar: Standard wird verwendet",
+      "add": "Engine hinzufügen",
+      "change": "Bearbeiten",
+      "delete": "Löschen",
+      "new_stt": "Neue Spracherkennung",
+      "new_tts": "Neue Sprachausgabe",
+      "edit_stt": "Spracherkennung",
+      "edit_tts": "Sprachausgabe",
+      "name": "Name",
+      "url": "Serveradresse",
+      "key": "Zugangsschlüssel",
+      "key_saved": "Ein Schlüssel ist gespeichert. Zum Ersetzen eingeben.",
+      "key_optional": "Nur wenn der Server einen verlangt.",
+      "remove_key": "Schlüssel entfernen",
+      "probe": "Verbindung testen",
+      "probe_ok": "Server erreicht, {{count}} Modelle gelistet",
+      "model": "Modell",
+      "voice": "Stimme",
+      "speed": "Geschwindigkeit",
+      "language": "Sprache",
+      "timeout": "Zeitlimit (Sekunden)",
+      "users": "Personen dürfen es wählen",
+      "users_hint": "Für ihre eigenen Geräte. Sie sehen nur den Namen.",
+      "enabled": "Eingeschaltet",
+      "disabled": "ausgeschaltet",
+      "save": "Engine speichern",
+      "try_voice": "Testen: Satz anhören",
+      "record": "Testen: Satz sprechen",
+      "stop": "Stopp",
+      "heard": "Verstanden: {{text}}",
+      "nothing_heard": "Es wurden keine Wörter verstanden.",
+      "failed": "Der Test hat nicht funktioniert.",
+      "mic_denied": "Der Browser hat keinen Zugriff auf das Mikrofon gegeben.",
+      "others_title": "Weitere Engines",
+      "others_hint": "Ein einzelnes Mikrofon oder ein Lautsprecher kann eine davon statt des Standards nutzen.",
+      "list_stt": "Spracherkennung",
+      "list_tts": "Sprachausgabe",
+      "none": "Noch keine.",
+      "delete_title": "{{name}} löschen?",
+      "delete_body": "Geräte, die es nutzen: {{count}}. Sie kehren zum Standard zurück."
     }
   }
 }

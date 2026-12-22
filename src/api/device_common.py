@@ -7,7 +7,7 @@ The request models are used by ``v1/me_devices.py`` and ``admin_devices.py``.
 from __future__ import annotations
 
 from functools import wraps
-from typing import Any, Awaitable, Callable, List, Optional
+from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
@@ -62,6 +62,16 @@ class UpdateDeviceBody(BaseModel):
     name: Optional[str] = Field(None, max_length=120)
     location: Optional[str] = Field(None, max_length=120)
     consent_policy: Optional[str] = None
+    # Microphone or speaker: "default" (or null), "device", or an engine id.
+    speech_engine: Optional[str] = Field(None, max_length=64)
+
+    def changes(self) -> Dict[str, Any]:
+        """The fields to apply: ``speech_engine`` only when sent, since null
+        means "back to the default"."""
+        out = self.model_dump()
+        if "speech_engine" not in self.model_fields_set:
+            del out["speech_engine"]
+        return out
 
 
 class PortBody(BaseModel):

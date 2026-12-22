@@ -145,6 +145,7 @@ export function Requirements({ agent, version, onChange }: { agent?: string; ver
               <div className="min-w-0 flex-1 basis-48">
                 <p className="text-sm">{t(`${k}.checks.id.${check.id}`)}</p>
                 {check.detail && <p className="text-xs text-muted-foreground">{t(`${k}.checks.detail.${check.detail}`)}</p>}
+                {check.capability === "microphone" && check.status === "missing" && <p className="text-xs text-muted-foreground">{t(`${k}.checks.other_engine`)}</p>}
               </div>
               {fix(check)}
             </li>

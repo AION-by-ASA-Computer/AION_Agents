@@ -12,7 +12,7 @@ from typing import Any, Dict, Optional
 
 from src.data.audit import record_admin_action
 from src.data.models import Device
-from src.devices import bindings, pairing, ports, registry
+from src.devices import bindings, pairing, ports, registry, speech_engines
 from src.devices.errors import DeviceError
 from src.devices.gateway import gateway
 from src.devices.protocol import frames
@@ -82,6 +82,19 @@ async def disable_child(node: Device, child_id: str, *, actor: str) -> Dict[str,
 async def update(
     node: Device, child_id: Optional[str], *, actor: str, **fields: Any
 ) -> Dict[str, Any]:
+    if "speech_engine" in fields:
+        choice = fields.pop("speech_engine")
+        if not child_id:
+            raise DeviceError("speech_engine_not_available", 422)
+        chosen = await speech_engines.set_choice(node, child_id, choice)
+        # Where a recording or a text goes: worth a record.
+        await _audit(
+            node,
+            actor,
+            "device.speech_engine",
+            chosen.id,
+            {"speech_engine": chosen.speech_engine},
+        )
     row = await registry.update_device(node, child_id, **fields)
     if fields.get("consent_policy") is not None:
         # Changes what may be captured: worth a record. Renames are not.

@@ -17,6 +17,7 @@ import { ghostBtn, outlineBtn, solidBtn } from "@/components/ui/classes";
 import { StatusBadge } from "@/components/service-accounts/shared";
 import { PortForm } from "@/components/devices/PortForm";
 import { PortTest } from "@/components/devices/PortTest";
+import { PortEngine } from "@/components/devices/PortEngine";
 import { Requirements } from "@/components/devices/Requirements";
 import { PORT_KINDS, adminCall, errorText, k, type Call, type DeviceNode, type Port, type PortKind } from "@/components/devices/shared";
 
@@ -154,6 +155,9 @@ export function AgentDevicesSection({
                     <>
                       {port.provided_by === "company" && (port.status === "ready" || port.status === "requirements_missing") && (
                         <PortTest base={`${base}/${encodeURIComponent(port.name)}`} kind={port.kind} />
+                      )}
+                      {port.provided_by === "company" && port.kind === "microphone" && port.device && (
+                        <PortEngine nodeId={port.device.node_id} childId={port.device.id} value={port.device.speech_engine} own={port.device.own_engine} onSaved={reload} />
                       )}
                     </>
                   )}

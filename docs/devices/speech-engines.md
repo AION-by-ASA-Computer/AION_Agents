@@ -1,0 +1,58 @@
+---
+title: Speech engines of microphones and speakers
+sidebar_position: 4
+description: How each microphone or speaker chooses who turns its speech into text, and where recordings go.
+---
+
+# Speech engines of microphones and speakers
+
+Every microphone uses one engine to turn speech into text. You choose it when
+you approve the device, and you can change it later.
+
+| Choice | What happens |
+|---|---|
+| **AION default** (preselected) | The engine set in **Settings → Audio**. Changes there apply to the device too. |
+| **Another engine** | One row of the catalogue. |
+| **The device's own** | The device recognises the speech itself and sends only text. Offered only if the device can do it. |
+
+## The catalogue
+
+**Settings → Audio → Other engines** lists the engines besides the default. You
+can also add one from the device dialogs. Each has a name, a server address, an
+access key (saved encrypted, never shown again), a model and a time limit.
+
+Tick **People may choose it** to offer an engine to people for their own
+devices. They see its name only and can never enter an address or a key.
+
+**Try** records a sentence in your browser, sends it to that engine only, and
+shows what it understood. The recording is not kept.
+
+## Where a recording goes
+
+A recording is sent only to the chosen engine. If that engine fails, the person
+gets an error: AION does not try another one.
+
+An engine that is deleted, switched off or no longer offered to people is
+replaced by the default, and the device page says so.
+
+## The device's own recognition
+
+The device listens and answers with text (`mic.transcribe`). No recording
+reaches AION. The same consent and permission checks as for a recording apply,
+and the text is treated as untrusted input.
+
+On a phone this is the browser's speech recognition, which may send the voice to
+the browser's maker (for example Apple or Google). Untick **Phones may
+recognise speech themselves** on the Devices page to forbid it for people's own
+devices.
+
+## For node developers
+
+- `mic.transcribe {seconds, language?}` answers `{text, seconds, capturedAt, language?}`.
+  A device approved for `mic.record` may be asked to transcribe if it declares both.
+- `GET /v1/devices/talk` gives every agent `transcription`: `server` (upload the
+  recording and send `mediaId`) or `device` (send `text`, at most 4000 characters).
+  Sending the wrong one answers `409 speech_engine_device` or
+  `409 speech_engine_not_device`.
+
+See [Talk to an agent](talk.md) and the [node API](protocol.md).

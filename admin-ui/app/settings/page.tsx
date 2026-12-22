@@ -17,6 +17,7 @@ import { OcrSection, clearedOcr, type OcrMode } from "@/components/settings/OcrS
 import { SandboxSection } from "@/components/settings/SandboxSection";
 import { SttSection, clearedStt, type SttMode } from "@/components/settings/SttSection";
 import { TtsSection } from "@/components/settings/TtsSection";
+import { OtherEngines } from "@/components/settings/OtherEngines";
 import { RetentionSection } from "@/components/settings/RetentionSection";
 import { SmtpSection } from "@/components/settings/SmtpSection";
 import { SmbSection } from "@/components/settings/SmbSection";
@@ -294,6 +295,7 @@ export default function SettingsPage() {
           <div hidden={active !== "stt"}>
             <SttSection key={`s${rev}`} {...ctx} mode={sttMode} setMode={setSttMode} />
             <TtsSection t={t} notify={notify} />
+            <OtherEngines />
           </div>
           <div hidden={active !== "sandbox"}><SandboxSection t={t} notify={notify} onRestart={onRestart} /></div>
           <div hidden={active !== "network"}><NetworkSection t={t} notify={notify} /></div>

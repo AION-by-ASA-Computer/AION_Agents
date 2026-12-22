@@ -117,6 +117,13 @@ export function SettingsCard({ settings, busy, t, call }: { settings: Settings; 
             {t(`${k}.settings.personal_kinds_${v.personal_kinds.length ? "hint" : "none"}`)}
           </p>
         </fieldset>
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" className="mt-1" checked={v.allow_device_stt} onChange={(e) => set({ allow_device_stt: e.target.checked })} />
+          <span>
+            {t(`${k}.settings.allow_device_stt`)}
+            <span className="block text-xs text-muted-foreground">{t(`${k}.settings.allow_device_stt_hint`)}</span>
+          </span>
+        </label>
         <div className="flex justify-end">
           <button type="submit" className={outlineBtn} disabled={!draft || busy}>
             {t(`${k}.settings.save`)}

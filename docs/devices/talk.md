@@ -34,9 +34,12 @@ removing a permission, changing or removing the port, or forbidding personal mic
 | Method and path | Body | Answer |
 |---|---|---|
 | `GET /v1/devices/talk` | | `{available, reason?, agents: [{slug, name}]}` with `reason` `transcription_unavailable` or `disabled` |
-| `POST /v1/devices/talk` | `{agent, mediaId, conversationId?}` | `202 {turnId, conversationId}` |
+| `POST /v1/devices/talk` | `{agent, mediaId or text, conversationId?}` | `202 {turnId, conversationId}` |
 | `GET /v1/devices/talk/{turnId}` | | `{state, transcript?, text?, error?: {code}, speech?, speechState?, speechRest?}` |
 | `POST /v1/devices/talk/{turnId}/stop` | | same as `GET` |
+
+Send `text` only when the agent's `transcription` is `device`: the phone recognised the speech
+itself. See [Speech engines](speech-engines.md).
 
 `mediaId` is an audio recording (`audio/wav`, `audio/ogg` or `audio/webm`, at most 60 seconds) this node
 uploaded for that microphone. The upload carries the header `X-ADL-Purpose: talk`, which the node sets on

@@ -16,7 +16,13 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 from haystack.tools import Tool
 
-from src.devices import actions, speech, turn as device_turn, vision
+from src.devices import (
+    actions,
+    speech,
+    speech_engines,
+    turn as device_turn,
+    vision,
+)
 from src.devices.errors import DeviceError
 from src.devices.gateway import gateway
 from src.devices.protocol import vocabulary as v
@@ -262,14 +268,15 @@ def build_device_listen_tool(session_id: str, user_id: str, profile) -> Tool:
 
         async def work(turn: actions.Turn) -> Dict[str, Any]:
             from src.session_workspace import session_fs
-            from src.tools.audio_transcribe import (
-                build_engine_from_env,
-                resolve_language,
-                transcribe_audio_to_text,
-            )
+            from src.tools.audio_transcribe import transcribe_audio_to_text
 
             port = await actions.resolve(turn, device, ("mic.record",))
-            actions.require_transcription()
+            choice = await speech_engines.resolve(port.child)
+            if choice.source == speech_engines.DEVICE:
+                # The device recognises the speech: no recording reaches AION.
+                heard = await actions.hear_on_device(turn, port, length)
+                return {**heard, "note": _UNTRUSTED}
+            speech_engines.require_ready(choice)
             clip = await actions.invoke(
                 turn, port, "mic.record", {"seconds": length}, timeout=length + 20
             )
@@ -278,11 +285,13 @@ def build_device_listen_tool(session_id: str, user_id: str, profile) -> Tool:
             )
             from pathlib import Path
 
+            # Auto-detection guesses wrong on short recordings, so a language
+            # is always given.
+            engine, language = speech_engines.transcriber(choice)
             result = await transcribe_audio_to_text(
                 Path(session_fs(turn.session_id, path)),
-                engine=build_engine_from_env(),
-                # Auto-detection guesses wrong on short recordings.
-                language=resolve_language(""),
+                engine=engine,
+                language=language,
                 max_duration_sec=v.RECORD_MAX_SECONDS + 5,
             )
             if not result.get("ok"):
