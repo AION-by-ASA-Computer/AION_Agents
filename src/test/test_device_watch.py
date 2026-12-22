@@ -135,6 +135,31 @@ def test_a_bad_burst_answer_is_refused(camera, agents, monkeypatch, answer):  # 
     assert _watch(agents)["ok"] is False and not seen
 
 
+def test_the_declared_limits_are_respected(agents, monkeypatch):  # noqa: F811
+    """A camera that takes shorter bursts is not asked for more."""
+    short = {"maxSeconds": 4, "maxCount": 3}
+    spec = {**BURST, "capabilities": {**BURST["capabilities"], "camera.burst": short}}
+    _define(agents, "eyes", "user")
+    node = _phone(agents, children=(spec,))
+    assert _connect(agents, node).status_code == 200
+    node.handlers["camera.burst"] = _burst(node)
+    _set(agents, _children(agents, node)[spec["id"]]["id"], consent_policy="station")
+    node.session()
+    node.connect()
+    _wait_online(agents, node)
+
+    async def yes(*_args):
+        return True
+
+    monkeypatch.setattr(readiness, "can_compare", yes)
+    _model(monkeypatch)
+    assert _watch(agents, seconds=12)["ok"] is True
+    (asked,) = [
+        p for p in (c.get("params") or c for c in node.calls) if "count" in str(p)
+    ]
+    assert "'seconds': 4" in str(asked) and "'count': 3" in str(asked), asked
+
+
 def test_an_earlier_approval_does_not_gain_watching(camera, agents):  # noqa: F811
     """Granted a photo only: refused, and single photos do not stand in."""
     granted = {"capabilities": ["camera.snapshot"], "events": []}

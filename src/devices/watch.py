@@ -79,11 +79,27 @@ def check(port: bindings.Port) -> str:
     raise DeviceError("unsupported", 409, f"'{port.name}' cannot watch, only photos")
 
 
+def _within(port: bindings.Port, limit: str, value: int, floor: int) -> int:
+    """``value`` lowered to the burst limit the camera declared, if it did.
+
+    A phone may accept less than a company camera is asked for; the declared
+    number is the Node's own, so it never goes below ``floor``.
+    """
+    declared = registry.manifest_of(port.child).get("capabilities") or {}
+    top = (declared.get("camera.burst") or {}).get(limit)
+    if type(top) is not int:
+        return value
+    return max(floor, min(value, top))
+
+
 async def capture(turn: actions.Turn, port: bindings.Port, seconds: int) -> Watch:
     """Record ``seconds`` of the scene as pictures saved in one folder."""
     mode = check(port)
     count = max(v.WATCH_MIN_FRAMES, min(seconds, v.WATCH_MAX_FRAMES))
     folder = f"{port.child.child_key}-{datetime.now():%Y%m%d-%H%M%S}-watch"
+    if mode == "burst":
+        seconds = _within(port, "maxSeconds", seconds, v.WATCH_MIN_SECONDS)
+        count = _within(port, "maxCount", count, 2)
     take = _burst if mode == "burst" else _snapshots
     return await take(turn, port, seconds, count, folder)
 
