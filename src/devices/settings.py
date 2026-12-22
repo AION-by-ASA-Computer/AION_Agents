@@ -8,9 +8,10 @@ The feature is off until an admin enables it.
 
 from __future__ import annotations
 
+import json
 import os
 from dataclasses import asdict, dataclass
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Tuple
 from urllib.parse import urlsplit
 
 from src.data.engine import get_async_session_maker
@@ -18,6 +19,8 @@ from src.data.models import DeviceSettings, Tenant
 from src.devices.errors import DeviceError
 
 _TRUE = ("1", "true", "yes", "on")
+# Same list as ``ports.KINDS`` (not imported: ports depends on the DB only).
+_PORT_KINDS = ("camera", "microphone", "speaker", "display", "sensor")
 
 
 @dataclass(frozen=True)
@@ -30,9 +33,11 @@ class Settings:
     media_retention_hours: int = 24
     events_retention_days: int = 30
     max_devices_per_user: int = 5
+    # Kinds users may connect with their own devices; empty forbids them.
+    personal_kinds: Tuple[str, ...] = ("camera", "microphone", "speaker", "display")
 
     def as_dict(self) -> Dict[str, Any]:
-        return asdict(self)
+        return {**asdict(self), "personal_kinds": list(self.personal_kinds)}
 
 
 def tenant_id() -> str:
@@ -64,7 +69,17 @@ async def get_settings(tenant: Optional[str] = None) -> Settings:
             media_retention_hours=row.media_retention_hours,
             events_retention_days=row.events_retention_days,
             max_devices_per_user=row.max_devices_per_user,
+            personal_kinds=_kinds(row.personal_kinds),
         )
+
+
+def _kinds(raw: Optional[str]) -> Tuple[str, ...]:
+    """Stored list; an unreadable value forbids personal devices (fail closed)."""
+    try:
+        data = json.loads(raw or "[]")
+    except ValueError:
+        return ()
+    return tuple(k for k in data if isinstance(k, str))
 
 
 async def is_enabled(tenant: Optional[str] = None) -> bool:
@@ -100,6 +115,10 @@ async def save_settings(
                 value = (value or "").strip() or None
             elif value is None:
                 continue
+            elif key == "personal_kinds":
+                if set(value) - set(_PORT_KINDS):
+                    raise DeviceError("invalid_port_kind", 422)
+                value = json.dumps([k for k in _PORT_KINDS if k in value])
             setattr(row, key, value)
         row.updated_by = actor
         await session.commit()

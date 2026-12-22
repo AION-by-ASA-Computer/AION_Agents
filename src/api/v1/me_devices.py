@@ -1,7 +1,7 @@
 """A person's own devices (``/v1/me/devices*``).
 
-Pairing codes, approval with the confirmation number, names, children, ports,
-revocation and media download. Needs a real user account and, except for
+Pairing codes, approval with the confirmation number, names, children,
+revocation and media download (ports are in ``me_device_ports.py``). Needs a real user account and, except for
 listing and revoking (always possible, so a lost phone can be removed), the
 chat feature ``devices``. API keys are refused.
 """
@@ -13,20 +13,18 @@ from typing import Any, Dict, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse
 
-from src.access.policy import FEATURE_DEVICES, can_use_feature, can_use_profile
+from src.access.policy import FEATURE_DEVICES, can_use_feature
 from src.access.principal import load_principal
 from src.api.auth_login import ChatAuthIdentity, require_chat_auth
 from src.api.chat_features import require_chat_feature
 from src.api.device_common import (
     ApproveChildBody,
     ApproveNodeBody,
-    PortBody,
     UpdateDeviceBody,
     device_errors,
-    profile_slug_or_404,
 )
 from src.data.audit import record_admin_action
-from src.devices import bindings, events_store, media, pairing, registry, service
+from src.devices import events_store, media, pairing, registry, service
 from src.devices import settings as device_settings
 from src.devices.access import can_use_device
 from src.devices.errors import DeviceError
@@ -44,6 +42,12 @@ def _user_id(auth: ChatAuthIdentity) -> str:
 
 def _actor(auth: ChatAuthIdentity) -> str:
     return auth.identifier or _user_id(auth)
+
+
+async def _require_personal() -> None:
+    """``403`` when the tenant forbids personal devices."""
+    if not (await device_settings.get_settings()).personal_kinds:
+        raise DeviceError("personal_devices_disabled", 403)
 
 
 async def _own(node_id: str, auth: ChatAuthIdentity):
@@ -137,60 +141,6 @@ async def my_events(
     return {"items": await events_store.list_events(ids, name=name, limit=limit)}
 
 
-@router.get("/ports")
-@device_errors
-async def list_my_ports(
-    profile: Optional[str] = None, auth: ChatAuthIdentity = Depends(_feature)
-) -> Dict[str, Any]:
-    ports = await bindings.list_ports(
-        device_settings.tenant_id(),
-        profile_slug=profile_slug_or_404(profile) if profile else None,
-        scopes=[_user_id(auth)],
-    )
-    return {"items": [p.view() for p in ports]}
-
-
-@router.put("/ports/{profile}/{port_name}")
-@device_errors
-async def set_my_port(
-    profile: str,
-    port_name: str,
-    body: PortBody,
-    auth: ChatAuthIdentity = Depends(_feature),
-) -> Dict[str, Any]:
-    """Connect one of my devices to a port of an agent I may use."""
-    user_id = _user_id(auth)
-    tenant = device_settings.tenant_id()
-    slug = profile_slug_or_404(profile)
-    if not can_use_profile(await load_principal(user_id, tenant), slug):
-        raise HTTPException(404, detail={"code": "agent_not_found"})
-    return await service.bind(
-        tenant,
-        slug,
-        port_name,
-        body.device_id,
-        scope=user_id,
-        consent_policy=body.consent_policy,
-        actor=_actor(auth),
-    )
-
-
-@router.delete("/ports/{profile}/{port_name}")
-@device_errors
-async def delete_my_port(
-    profile: str,
-    port_name: str,
-    auth: ChatAuthIdentity = Depends(require_chat_auth),
-) -> Dict[str, Any]:
-    return await service.unbind(
-        device_settings.tenant_id(),
-        profile_slug_or_404(profile),
-        port_name,
-        scope=_user_id(auth),
-        actor=_actor(auth),
-    )
-
-
 @router.get("/{node_id}")
 @device_errors
 async def get_my_device(
@@ -218,6 +168,7 @@ async def approve_my_device(
     auth: ChatAuthIdentity = Depends(_feature),
 ) -> Dict[str, Any]:
     await device_settings.require_enabled()
+    await _require_personal()
     node = await _own(node_id, auth)
     return await service.approve_node(node, actor=_actor(auth), **body.model_dump())
 
@@ -231,6 +182,7 @@ async def approve_my_child(
     auth: ChatAuthIdentity = Depends(_feature),
 ) -> Dict[str, Any]:
     await device_settings.require_enabled()
+    await _require_personal()
     node = await _own(node_id, auth)
     return await service.approve_child(
         node, child_id, actor=_actor(auth), **body.model_dump()

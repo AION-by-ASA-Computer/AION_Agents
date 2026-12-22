@@ -45,6 +45,7 @@ __all__ = [
     "SttEngine",
     "DEFAULT_LOCAL_MODEL",
     "LOCAL_MODEL_CHOICES",
+    "LOCAL_MODEL_SIZES",
     "build_engine_from_env",
     "download_local_model",
     "find_local_model",
@@ -305,6 +306,16 @@ STT_JOB_LOCK = asyncio.Lock()
 LOCAL_MODEL_CHOICES = ("tiny", "base", "small", "medium", "large-v3-turbo", "large-v3")
 
 DEFAULT_LOCAL_MODEL = "small"
+
+# Approximate download sizes, shown before downloading and used for progress.
+LOCAL_MODEL_SIZES = {
+    "tiny": 78_000_000,
+    "base": 148_000_000,
+    "small": 486_000_000,
+    "medium": 1_533_000_000,
+    "large-v3-turbo": 1_624_000_000,
+    "large-v3": 3_090_000_000,
+}
 
 
 def local_model_name() -> str:

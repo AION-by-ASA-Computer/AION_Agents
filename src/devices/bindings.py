@@ -1,9 +1,10 @@
-"""Ports: named connections between an agent and a child device.
+"""Bindings: which device is connected to each port of an agent.
 
-An agent only ever sees devices bound to one of its ports, even when the user
-has access to more. Company ports (``scope=""``) are wired by admins; a person
-wires their own devices with ``scope=users.id``, which only they can see, and
-their port wins over a company port of the same name.
+A port is first *defined* (``src/devices/ports.py``); a binding then says which
+child device serves it. Company ports are wired by admins (``scope=""``); user
+ports by each person for themselves (``scope=users.id``), visible to them only.
+A binding is honoured only while it still fits its definition, and every call
+checks that again.
 """
 
 from __future__ import annotations
@@ -17,14 +18,14 @@ from sqlalchemy.orm import aliased
 from src.access.principal import Principal
 from src.data.engine import get_async_session_maker
 from src.data.ids import new_uuid7_str
-from src.data.models import Device, DeviceBinding
+from src.data.models import Device, DeviceBinding, DevicePort
+from src.devices import ports as definitions
 from src.devices.access import can_use_device
 from src.devices.errors import DeviceError
+from src.devices.ports import COMPANY_SCOPE, normalize_port
 from src.devices.protocol import vocabulary as v
 from src.devices.registry import APPROVED
-
-COMPANY_SCOPE = ""
-PORT_MAX = 64
+from src.devices.settings import get_settings
 
 
 @dataclass(frozen=True)
@@ -35,6 +36,12 @@ class Port:
     binding: DeviceBinding
     child: Device
     node: Device
+    # The port's definition; None only for rows listed without one.
+    definition: Optional[DevicePort] = None
+
+    @property
+    def consent_min(self) -> Optional[str]:
+        return self.definition.consent_min if self.definition else None
 
     def view(self) -> dict:
         return {
@@ -49,14 +56,6 @@ class Port:
             "consent_policy": self.binding.consent_policy,
             "personal": self.binding.scope != COMPANY_SCOPE,
         }
-
-
-def normalize_port(raw: str) -> str:
-    """Case-insensitive, single-spaced port name (``invalid_port_name``)."""
-    name = " ".join(str(raw or "").split()).casefold()
-    if not name or len(name) > PORT_MAX or "/" in name or not name.isprintable():
-        raise DeviceError("invalid_port_name", 422)
-    return name
 
 
 async def list_ports(
@@ -86,24 +85,53 @@ async def usable_ports(
 ) -> List[Port]:
     """Ports of an agent the principal may use right now.
 
-    Checks on every call: binding, node and child approval, and access.
+    Checks on every call: definition (kind and side), the tenant's personal
+    device setting, binding, node and child approval, and access.
     """
+    defined = {
+        d.name: d
+        for d in await definitions.list_definitions(tenant, profile_slug=profile_slug)
+    }
+    if not defined:
+        return []
+    personal = (await get_settings(tenant)).personal_kinds
     scopes = [COMPANY_SCOPE]
     if principal.user_row_id:
         scopes.append(principal.user_row_id)
-    by_name: dict = {}
+    out = []
     for port in await list_ports(tenant, profile_slug=profile_slug, scopes=scopes):
-        current = by_name.get(port.name)
-        if current is None or port.binding.scope != COMPANY_SCOPE:
-            by_name[port.name] = port
-    return [
-        p
-        for p in by_name.values()
-        if p.child.approval_state == APPROVED
-        and p.node.approval_state == APPROVED
-        and p.node.revoked_at is None
-        and can_use_device(principal, p.child)
-    ]
+        definition = defined.get(port.name)
+        if definition is None or not definitions.fits(
+            definition, port.child, port.binding.scope
+        ):
+            continue
+        if port.binding.scope != COMPANY_SCOPE and definition.kind not in personal:
+            continue
+        if (
+            port.child.approval_state == APPROVED
+            and port.node.approval_state == APPROVED
+            and port.node.revoked_at is None
+            and can_use_device(principal, port.child)
+        ):
+            out.append(Port(port.name, port.binding, port.child, port.node, definition))
+    return out
+
+
+async def check_side(tenant: str, definition: DevicePort, scope: str) -> None:
+    """Refuse a binding from the wrong side of a port."""
+    if scope == COMPANY_SCOPE:
+        if definition.provided_by != definitions.BY_COMPANY:
+            raise DeviceError(
+                "port_not_for_company", 422, "Each user connects this port"
+            )
+        return
+    personal = (await get_settings(tenant)).personal_kinds
+    if not personal:
+        raise DeviceError("personal_devices_disabled", 403)
+    if definition.provided_by != definitions.BY_USER:
+        raise DeviceError("port_not_for_users", 403)
+    if definition.kind not in personal:
+        raise DeviceError("personal_devices_disabled", 403)
 
 
 async def set_binding(
@@ -121,6 +149,12 @@ async def set_binding(
     name = normalize_port(port_name)
     if (node.owner_user_id or COMPANY_SCOPE) != scope or node.revoked_at is not None:
         raise DeviceError("device_not_found", 404)
+    definition = await definitions.get_definition(tenant, profile_slug, name)
+    if definition is None:
+        raise DeviceError("port_not_found", 404)
+    await check_side(tenant, definition, scope)
+    if child.device_class != definition.kind:
+        raise DeviceError("port_kind_mismatch", 409)
     if child.approval_state != APPROVED:
         raise DeviceError("device_not_approved", 409)
     if consent_policy is not None and consent_policy not in v.CONSENT_POLICIES:
@@ -149,7 +183,7 @@ async def set_binding(
         row.consent_policy = consent_policy
         row.created_by = created_by
         await session.commit()
-    return Port(name, row, child, node)
+    return Port(name, row, child, node, definition)
 
 
 async def delete_binding(

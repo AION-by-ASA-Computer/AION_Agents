@@ -2298,6 +2298,44 @@ class DeviceBinding(Base):
     )
 
 
+DEFAULT_PERSONAL_KINDS_JSON = '["camera", "microphone", "speaker", "display"]'
+
+
+class DevicePort(Base):
+    """A port an agent needs: its kind and who connects it (g1c2b3e060).
+
+    Declared by admins (or by the owner of a private agent); which device
+    serves it is a ``DeviceBinding``. Written by ``src/devices/ports.py``.
+    """
+
+    __tablename__ = "device_ports"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("tenants.id"), nullable=False
+    )
+    profile_slug: Mapped[str] = mapped_column(String(128), nullable=False)
+    name: Mapped[str] = mapped_column(String(64), nullable=False)
+    # camera | microphone | speaker | display | sensor (= child class).
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    # company (admin binds one device) | user (each person binds their own).
+    provided_by: Mapped[str] = mapped_column(String(8), nullable=False)
+    required: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # Loosest consent accepted; NULL leaves the device's own policy.
+    consent_min: Mapped[Optional[str]] = mapped_column(String(16))
+    description: Mapped[str] = mapped_column(String(200), default="", nullable=False)
+    created_by: Mapped[Optional[str]] = mapped_column(String(256))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id", "profile_slug", "name", name="uq_device_ports_name"
+        ),
+    )
+
+
 class DeviceMedia(Base):
     """A photo / clip uploaded by a node, deleted at ``expires_at``."""
 
@@ -2374,6 +2412,15 @@ class DeviceSettings(Base):
     vision_provider_slug: Mapped[Optional[str]] = mapped_column(String(128))
     media_retention_hours: Mapped[int] = mapped_column(Integer, default=24)
     events_retention_days: Mapped[int] = mapped_column(Integer, default=30)
+    # JSON list of the kinds users may connect; "[]" forbids personal devices.
+    personal_kinds: Mapped[str] = mapped_column(
+        Text,
+        default=DEFAULT_PERSONAL_KINDS_JSON,
+        server_default=DEFAULT_PERSONAL_KINDS_JSON,
+        nullable=False,
+    )
+    # Outcome of the last vision model test (JSON), see devices/readiness.py.
+    vision_check: Mapped[Optional[str]] = mapped_column(Text)
     max_devices_per_user: Mapped[int] = mapped_column(Integer, default=5)
     updated_by: Mapped[Optional[str]] = mapped_column(String(256))
     updated_at: Mapped[datetime] = mapped_column(

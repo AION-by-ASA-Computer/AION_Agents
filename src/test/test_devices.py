@@ -145,13 +145,35 @@ def _approve_child(env, node, who="alice", **extra) -> str:
     return child
 
 
-def _bind(env, device_id, who="alice", port="door"):
-    url = (
-        f"/admin/devices/ports/{AGENT}/{port}"
-        if who == "boss"
-        else f"/v1/me/devices/ports/{AGENT}/{port}"
+def _define(env, port="door", provided_by="user", kind="camera", **extra):
+    """Declare a port of the agent, as the admin does."""
+    res = env.client.put(
+        f"/admin/devices/ports/{AGENT}/{port}",
+        headers=env.h["boss"],
+        json={"kind": kind, "provided_by": provided_by, **extra},
     )
-    return env.client.put(url, headers=env.h[who], json={"device_id": device_id})
+    assert res.status_code == 200, res.text
+    return res.json()
+
+
+def _bind(env, device_id, who="alice", port="door"):
+    """Define the port for the caller's side if needed, then connect."""
+    defined = env.client.get(
+        f"/admin/devices/ports/{AGENT}", headers=env.h["boss"]
+    ).json()["items"]
+    if port not in [d["name"] for d in defined]:
+        _define(env, port, "company" if who == "boss" else "user")
+    if who == "boss":
+        return env.client.put(
+            f"/admin/devices/ports/{AGENT}/{port}",
+            headers=env.h[who],
+            json={"kind": "camera", "provided_by": "company", "device_id": device_id},
+        )
+    return env.client.put(
+        f"/v1/me/devices/ports/{AGENT}/{port}",
+        headers=env.h[who],
+        json={"device_id": device_id},
+    )
 
 
 def _turn(env, who="alice", attended=True):

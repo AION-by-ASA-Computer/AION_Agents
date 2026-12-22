@@ -19,6 +19,7 @@ from mcp.shared.exceptions import McpError
 from src.access.principal import Principal, load_principal_for
 from src.data.audit import record_admin_action
 from src.devices import bindings, consent, events_store, media, registry
+from src.devices import ports as definitions
 from src.devices import settings as device_settings
 from src.devices.errors import DeviceError
 from src.devices.gateway import gateway
@@ -51,6 +52,7 @@ def _describe(port: bindings.Port) -> Dict[str, Any]:
     online = gateway.is_online(port.node.id) and port.child.state != "offline"
     return {
         "device": port.name,
+        "connected": True,
         "name": port.child.name,
         "class": port.child.device_class,
         "location": port.child.location,
@@ -62,13 +64,30 @@ def _describe(port: bindings.Port) -> Dict[str, Any]:
 async def list_devices(
     turn: Turn, location: Optional[str] = None, capability: Optional[str] = None
 ) -> List[Dict[str, Any]]:
-    ports, _ = await _ports(turn)
-    out = [_describe(p) for p in ports]
+    """Every port of the agent; those with nothing connected say who can."""
+    usable, _ = await _ports(turn)
+    out = [_describe(p) for p in usable]
     if location:
         wanted = location.casefold()
         out = [d for d in out if wanted in (d["location"] or "").casefold()]
     if capability:
         out = [d for d in out if capability in d["capabilities"]]
+    if location or capability:
+        # A filter asks about real devices; an empty port matches neither.
+        return out
+    connected = {p.name for p in usable}
+    for definition in await definitions.list_definitions(
+        device_settings.tenant_id(), profile_slug=turn.profile_slug
+    ):
+        if definition.name not in connected:
+            out.append(
+                {
+                    "device": definition.name,
+                    "class": definition.kind,
+                    "connected": False,
+                    "provided_by": definition.provided_by,
+                }
+            )
     return out
 
 
@@ -85,6 +104,20 @@ async def resolve(turn: Turn, device: str, capabilities: tuple) -> bindings.Port
     ]
     if not matches:
         names = ", ".join(p.name for p in ports) or "none"
+        defined = (
+            await definitions.get_definition(
+                device_settings.tenant_id(), turn.profile_slug, wanted or "-"
+            )
+            if wanted and "/" not in wanted and len(wanted) <= 64
+            else None
+        )
+        if defined is not None and defined.provided_by == definitions.BY_USER:
+            raise DeviceError(
+                "device_not_connected",
+                404,
+                f"Nothing is connected to '{defined.name}': the person can connect "
+                "their own device (for example a phone) to this agent",
+            )
         raise DeviceError(
             "device_not_connected",
             404,
@@ -121,6 +154,8 @@ async def invoke(
     policy = consent.effective_policy(
         port.child.consent_policy, port.binding.consent_policy
     )
+    if port.consent_min:
+        policy = consent.effective_policy(policy, port.consent_min)
     answer = consent.decide(
         tool,
         policy,
