@@ -2206,7 +2206,16 @@
       "own": "The device's own",
       "own_stt": "The device's browser turns your voice into text, and may send it to its maker.",
       "failed": "The choice could not be saved.",
-      "gone": "The engine chosen before is not available any more: the default is in use."
+      "gone": "The engine chosen before is not available any more: the default is in use.",
+      "try_stt": "Try: say a sentence",
+      "try_tts": "Try: hear a sentence",
+      "try_stop": "Stop and show the text",
+      "try_heard": "Understood: {{text}}",
+      "try_silence": "Nothing was understood.",
+      "try_failed": "The try did not work. Choose another engine or ask your administrator.",
+      "try_rate": "Too many tries. Wait a minute.",
+      "try_mic": "The browser did not give access to the microphone.",
+      "try_on_phone": "To try it, use the phone."
     }
   }
 }

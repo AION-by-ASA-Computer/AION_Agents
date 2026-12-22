@@ -161,7 +161,7 @@ test("with the phone's engine only the recognised words are sent", async () => {
   const fake = scripted([{ state: "done", text: "noon" }]);
   const sent: unknown[] = [];
   let words = "what time is it";
-  fake.host.info = async () => ({ available: true, agents: [{ slug: "a", name: "A", transcription: "device" }] });
+  fake.host.info = async () => ({ available: true, agents: [{ slug: "a", name: "A" }], transcription: "device" });
   fake.host.listen = async () => words;
   fake.host.upload = async () => assert.fail("no sound is uploaded");
   const start = fake.host.start;

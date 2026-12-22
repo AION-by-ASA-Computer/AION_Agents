@@ -2206,7 +2206,16 @@
       "own": "Celui de l'appareil",
       "own_stt": "Le navigateur de l'appareil transforme votre voix en texte et peut l'envoyer à son éditeur.",
       "failed": "Impossible d'enregistrer le choix.",
-      "gone": "Le moteur choisi auparavant n'est plus disponible : celui par défaut est utilisé."
+      "gone": "Le moteur choisi auparavant n'est plus disponible : celui par défaut est utilisé.",
+      "try_stt": "Essayer : dites une phrase",
+      "try_tts": "Essayer : écouter une phrase",
+      "try_stop": "Arrêter et afficher le texte",
+      "try_heard": "Compris : {{text}}",
+      "try_silence": "Rien n'a été compris.",
+      "try_failed": "L'essai n'a pas fonctionné. Choisissez un autre moteur ou demandez à l'administrateur.",
+      "try_rate": "Trop d'essais. Attendez une minute.",
+      "try_mic": "Le navigateur n'a pas donné accès au microphone.",
+      "try_on_phone": "Pour l'essayer, utilisez le téléphone."
     }
   }
 }

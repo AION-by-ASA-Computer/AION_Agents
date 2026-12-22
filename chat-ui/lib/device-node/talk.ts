@@ -12,17 +12,14 @@
  * screen as text even when the phone cannot say it.
  */
 
-export type TalkAgent = {
-  slug: string;
-  name: string;
-  /** `device`: this phone turns the question into words itself and sends only those. */
-  transcription?: "device" | "server";
-};
+export type TalkAgent = { slug: string; name: string };
 
 export type TalkInfo = {
   available: boolean;
   reason?: string;
   agents: TalkAgent[];
+  /** `device`: this phone turns the question into words itself and sends only those. */
+  transcription?: "device" | "server";
 };
 
 export type TalkTurn = {
@@ -90,8 +87,9 @@ export function talkError(error: unknown): TalkError {
   if (name === "NotAllowedError" || name === "NotFoundError" || code === "permission_denied") return "no_mic";
   if (code === "not_in_foreground" || code === "privacy_mode") return "interrupted";
   if (code === "capability_busy") return "busy";
-  if (name === "RecognitionError") return "recognition";
-  if (code === "speech_engine_device" || code === "speech_engine_not_device") return "engine_changed";
+  // "unsupported": the phone's engine is chosen but it cannot recognise speech here.
+  if (name === "RecognitionError" || code === "speech_engine_unsupported") return "recognition";
+  if (code === "speech_engine_changed") return "engine_changed";
   // The Gateway understood no words: the same advice as for an empty recording.
   if (code === "no_speech") return "too_short";
   if (status === 429 || code === "rate_limited") return "rate";
@@ -284,7 +282,7 @@ export class TalkSession {
   private async run(generation: number, agent: string, recording: { stop: AbortController; cancel: AbortController }) {
     const stale = () => generation !== this.generation;
     try {
-      const question = await this.hear(generation, agent, recording);
+      const question = await this.hear(generation, recording);
       if (!question) return;
       const conversationId = this.conversations.get(agent);
       const started = await this.host.start({ agent, ...question, ...(conversationId ? { conversationId } : {}) });
@@ -337,12 +335,11 @@ export class TalkSession {
    */
   private async hear(
     generation: number,
-    agent: string,
     recording: { stop: AbortController; cancel: AbortController },
   ): Promise<{ mediaId: string } | { text: string } | null> {
     const stale = () => generation !== this.generation;
     const { stop, cancel } = recording;
-    if (this.state.info?.agents.find((a) => a.slug === agent)?.transcription === "device") {
+    if (this.state.info?.transcription === "device") {
       const words = await this.host.listen(stop.signal, cancel.signal, (transcript) => {
         if (!stale()) this.update({ transcript });
       });

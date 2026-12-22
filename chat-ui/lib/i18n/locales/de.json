@@ -2206,7 +2206,16 @@
       "own": "Die des Geräts",
       "own_stt": "Der Browser des Geräts wandelt Ihre Stimme in Text um und kann sie an seinen Hersteller senden.",
       "failed": "Die Auswahl konnte nicht gespeichert werden.",
-      "gone": "Die zuvor gewählte Erkennung ist nicht mehr verfügbar: Es gilt der Standard."
+      "gone": "Die zuvor gewählte Erkennung ist nicht mehr verfügbar: Es gilt der Standard.",
+      "try_stt": "Testen: einen Satz sagen",
+      "try_tts": "Testen: einen Satz hören",
+      "try_stop": "Stoppen und Text zeigen",
+      "try_heard": "Verstanden: {{text}}",
+      "try_silence": "Es wurde nichts verstanden.",
+      "try_failed": "Der Test ist fehlgeschlagen. Wählen Sie eine andere Erkennung oder fragen Sie den Administrator.",
+      "try_rate": "Zu viele Tests. Warten Sie eine Minute.",
+      "try_mic": "Der Browser hat keinen Zugriff auf das Mikrofon gegeben.",
+      "try_on_phone": "Zum Testen nutzen Sie das Telefon."
     }
   }
 }

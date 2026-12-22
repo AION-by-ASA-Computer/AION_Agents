@@ -68,10 +68,11 @@ export function TalkPanel({ node, state, talk, view }: { node: PhoneNode; state:
   const pressed = useRef<number | null>(null);
   const [holding, setHolding] = useState(false);
 
-  if (info && !info.available && info.reason === "transcription_unavailable") {
+  const reason = info && !info.available ? info.reason : undefined;
+  if (reason === "transcription_unavailable" || reason === "speech_engine_unsupported") {
     return (
       <p role="status" className="rounded-2xl border border-border/70 bg-card p-4 text-sm text-muted-foreground">
-        {t("device.talk.error.transcription")}
+        {t(reason === "speech_engine_unsupported" ? "device.talk.error.recognition" : "device.talk.error.transcription")}
       </p>
     );
   }
@@ -174,7 +175,7 @@ export function TalkPanel({ node, state, talk, view }: { node: PhoneNode; state:
         {state.settings.paused ? t("device.talk.paused") : phase === "idle" ? "" : t(`device.talk.phase.${phase}`)}
       </p>
 
-      {info.agents.find((a) => a.slug === view.agent)?.transcription === "device" && (
+      {info.transcription === "device" && (
         <p className="text-center text-xs text-muted-foreground">{t("device.talk.own_engine")}</p>
       )}
 

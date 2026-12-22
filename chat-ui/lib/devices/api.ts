@@ -144,7 +144,26 @@ export function createDevicesApi({ base, headers, fetchImpl }: Config) {
   const id = encodeURIComponent;
   const port = (agent: string, name: string) => `/ports/${id(agent)}/${id(name)}`;
 
+  /** "Try" of an engine: the body is the raw recording, the answer text or sound. */
+  async function tryEngine(kind: SpeechKind, engine: string, recording?: Blob): Promise<{ text: string } | { sound: Blob }> {
+    let response: Response;
+    try {
+      response = await (fetchImpl ?? fetch)(`${base}/v1/me/devices/speech-engines/test?kind=${kind}&engine=${id(engine)}`, {
+        method: "POST",
+        headers: recording ? { ...headers, "Content-Type": recording.type || "application/octet-stream" } : headers,
+        body: recording,
+      });
+    } catch {
+      throw new DeviceApiError(0, "network_error");
+    }
+    if (response.ok && kind === "tts") return { sound: await response.blob() };
+    const payload = (await response.json().catch(() => null)) as { ok?: boolean; text?: string; detail?: { code?: string } } | null;
+    if (!response.ok || !payload?.ok) throw new DeviceApiError(response.status, payload?.detail?.code ?? "try_failed");
+    return { text: payload.text ?? "" };
+  }
+
   return {
+    tryEngine,
     list: () => call<DeviceList>("GET", ""),
     createPairingCode: () => call<PairingCode>("POST", "/pairing-codes"),
     approveNode: (node: string, body: { confirmation_code: string; name?: string; location?: string }) =>

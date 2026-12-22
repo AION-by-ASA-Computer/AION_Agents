@@ -2206,7 +2206,16 @@
       "own": "El del dispositivo",
       "own_stt": "El navegador del dispositivo convierte tu voz en texto y puede enviarla a su fabricante.",
       "failed": "No se pudo guardar la elección.",
-      "gone": "El motor elegido antes ya no está disponible: se usa el predeterminado."
+      "gone": "El motor elegido antes ya no está disponible: se usa el predeterminado.",
+      "try_stt": "Probar: di una frase",
+      "try_tts": "Probar: escucha una frase",
+      "try_stop": "Parar y mostrar el texto",
+      "try_heard": "Entendido: {{text}}",
+      "try_silence": "No se ha entendido nada.",
+      "try_failed": "La prueba no ha funcionado. Elige otro motor o pregunta al administrador.",
+      "try_rate": "Demasiadas pruebas. Espera un minuto.",
+      "try_mic": "El navegador no ha dado acceso al micrófono.",
+      "try_on_phone": "Para probarlo, usa el teléfono."
     }
   }
 }

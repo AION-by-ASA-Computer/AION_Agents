@@ -7,9 +7,10 @@
 
 import { useEffect, useId, useState } from "react";
 
+import { TryEngine } from "@/components/devices/TryEngine";
 import { inputCls, Note } from "@/components/settings/ui";
 import type { ChildDevice, DevicesApi } from "@/lib/devices/api";
-import { engineGone, engineValues, OWN, speechKind, type SpeechEngines } from "@/lib/devices/speech";
+import { engineGone, engineValues, OWN, speechKind, tryable, type SpeechEngines } from "@/lib/devices/speech";
 import { useT } from "@/lib/i18n/use-t";
 
 export function EngineChoice({
@@ -47,7 +48,7 @@ export function EngineChoice({
 
   const label = (engine: string) => {
     if (engine === "") {
-      const name = engines.default.name || t("devicesPage.speech.own");
+      const name = engines.default.source === "device" ? t("devicesPage.speech.own") : engines.default.name;
       return t("devicesPage.speech.default", { name });
     }
     return engine === OWN ? t("devicesPage.speech.own") : (engines.items.find((e) => e.id === engine)?.name ?? engine);
@@ -66,6 +67,8 @@ export function EngineChoice({
       setSaving(false);
     }
   };
+
+  const trying = tryable(value, engines);
 
   return (
     <div className="space-y-1.5">
@@ -87,6 +90,12 @@ export function EngineChoice({
       )}
       {kind === "stt" && value === OWN ? <p className="text-xs text-muted-foreground">{t("devicesPage.speech.own_stt")}</p> : null}
       {picked === undefined && engineGone(child.speech_engine, engines) ? <Note tone="warn">{t("devicesPage.speech.gone")}</Note> : null}
+      {trying ? (
+        // Keyed by engine: a result belongs to the engine it came from.
+        <TryEngine key={trying} api={api} kind={kind} engine={trying} />
+      ) : (
+        <p className="text-xs text-muted-foreground">{t("devicesPage.speech.try_on_phone")}</p>
+      )}
       {failed ? <Note tone="error">{t("devicesPage.speech.failed")}</Note> : null}
     </div>
   );

@@ -2206,7 +2206,16 @@
       "own": "Quello del dispositivo",
       "own_stt": "Il browser del dispositivo trasforma la voce in testo, e può inviarla a chi lo produce.",
       "failed": "Non è stato possibile salvare la scelta.",
-      "gone": "Il motore scelto prima non è più disponibile: è in uso il predefinito."
+      "gone": "Il motore scelto prima non è più disponibile: è in uso il predefinito.",
+      "try_stt": "Prova: di' una frase",
+      "try_tts": "Prova: ascolta una frase",
+      "try_stop": "Ferma e mostra il testo",
+      "try_heard": "Capito: {{text}}",
+      "try_silence": "Non è stato capito niente.",
+      "try_failed": "La prova non è riuscita. Scegli un altro motore o chiedi all'amministratore.",
+      "try_rate": "Troppe prove. Aspetta un minuto.",
+      "try_mic": "Il browser non ha dato accesso al microfono.",
+      "try_on_phone": "Per provarlo usa il telefono."
     }
   }
 }
