@@ -65,6 +65,20 @@ def declared_capabilities(device: Device) -> List[str]:
     return sorted((manifest_of(device).get("capabilities") or {}).keys())
 
 
+def facing(child: Device) -> Optional[str]:
+    """``front`` / ``back`` of a phone camera, else None.
+
+    Phones paired before the manifest had ``facing`` are recognised by the
+    child ids their page has always used.
+    """
+    if child.device_class != "camera":
+        return None
+    declared = manifest_of(child).get("facing")
+    if declared:
+        return str(declared)
+    return {"camera-front": "front", "camera-back": "back"}.get(child.child_key or "")
+
+
 def effective_capabilities(child: Device) -> List[str]:
     """Granted *and* still declared by the node, plus ``device.status``."""
     declared = set(declared_capabilities(child))

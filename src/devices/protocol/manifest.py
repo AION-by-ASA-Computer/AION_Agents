@@ -22,6 +22,8 @@ MAX_MANIFEST_BYTES = 64 * 1024
 MAX_CHILDREN = 64
 MAX_ITEMS = 64
 LABEL_MAX = 120
+# Cameras of a phone: ``front`` looks at the person holding it.
+FACINGS = ("front", "back")
 
 CHILD_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 # Tool / event names: dotted segments (``camera.snapshot``, ``com.acme.valve.open``).
@@ -74,7 +76,7 @@ def _child(raw: Any) -> Dict[str, Any]:
             raise _fail(f"child {key}")
         return value
 
-    return {
+    out = {
         "id": cid,
         "class": cls,
         "label": clean_text(raw.get("label")) or cid,
@@ -85,6 +87,10 @@ def _child(raw: Any) -> Dict[str, Any]:
         "capabilities": caps,
         "events": _names(raw.get("events"), "events"),
     }
+    # Optional (ADL draft.7). An unknown value is dropped like an unknown member.
+    if cls == "camera" and raw.get("facing") in FACINGS:
+        out["facing"] = raw["facing"]
+    return out
 
 
 def validate_manifest(raw: Any) -> Dict[str, Any]:

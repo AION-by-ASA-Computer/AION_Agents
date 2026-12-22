@@ -94,6 +94,31 @@ async def connect(
     connected: List[str] = []
     missing: List[str] = []
     changes: List[tuple] = []
+
+    def approve(child: Device) -> None:
+        """Approve with the least capability of its kind (never an approved one)."""
+        capabilities = _declared_minimum(child)
+        if child.approved_at is None:
+            child.consent_policy = v.CONSENT_ASK
+        child.approval_state = registry.APPROVED
+        child.granted_json = json.dumps(
+            {"capabilities": sorted(capabilities), "events": []}
+        )
+        child.approved_by = actor
+        child.approved_at = datetime.now(timezone.utc)
+        changes.append(
+            (
+                "device.child.approve",
+                child.id,
+                {
+                    "node_id": node.id,
+                    "capabilities": sorted(capabilities),
+                    "events": [],
+                    "consent_policy": child.consent_policy,
+                },
+            )
+        )
+
     async with get_async_session_maker()() as session:
         children = sorted(
             (
@@ -134,27 +159,19 @@ async def connect(
                 missing.append(name)
                 continue
             if child.approval_state != registry.APPROVED:
-                capabilities = _declared_minimum(child)
-                if child.approved_at is None:
-                    child.consent_policy = v.CONSENT_ASK
-                child.approval_state = registry.APPROVED
-                child.granted_json = json.dumps(
-                    {"capabilities": sorted(capabilities), "events": []}
-                )
-                child.approved_by = actor
-                child.approved_at = datetime.now(timezone.utc)
-                changes.append(
-                    (
-                        "device.child.approve",
-                        child.id,
-                        {
-                            "node_id": node.id,
-                            "capabilities": sorted(capabilities),
-                            "events": [],
-                            "consent_policy": child.consent_policy,
-                        },
-                    )
-                )
+                approve(child)
+            if definition.kind == "camera":
+                # A camera port covers both views of a phone, so connecting
+                # it approves the other camera the person left enabled.
+                for other in children:
+                    if (
+                        other.device_class == "camera"
+                        and registry.facing(other)
+                        and other.approval_state == registry.PENDING
+                        and other.state != "offline"
+                        and _declared_minimum(other)
+                    ):
+                        approve(other)
             binding = (
                 await session.execute(
                     select(DeviceBinding).where(
