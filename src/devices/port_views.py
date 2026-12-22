@@ -15,7 +15,7 @@ from src.access.policy import can_use_profile
 from src.access.principal import Principal
 from src.data.engine import get_async_session_maker
 from src.data.models import DeviceBinding, DevicePort
-from src.devices import bindings, ports, readiness
+from src.devices import bindings, connect, ports, readiness, registry
 from src.devices import settings as device_settings
 from src.devices.gateway import gateway
 from src.devices.registry import APPROVED
@@ -29,6 +29,7 @@ def definition_view(definition: DevicePort) -> Dict[str, Any]:
         "required": bool(definition.required),
         "consent_min": definition.consent_min,
         "description": definition.description,
+        "facing": definition.facing,
     }
 
 
@@ -148,6 +149,8 @@ async def _user_agent(
                 "device_name": port.child.name,
                 "node_id": port.node.id,
                 "online": _online(port),
+                "facing": registry.facing(port.child),
+                "both": bool(port.binding.both_views),
             }
         # A kind users may not connect is as unavailable as a missing model.
         if definition.kind in missing or definition.kind not in personal:
@@ -165,4 +168,9 @@ async def _user_agent(
         "ready": ready,
         "unavailable": sorted(unavailable),
         "ports": views,
+        "candidates": await connect.candidates(
+            tenant,
+            principal.user_row_id,
+            {d.kind for d in defined} & set(personal),
+        ),
     }

@@ -4280,7 +4280,7 @@
       "required": "The agent needs it to work",
       "required_short": "required",
       "consent_min": "Minimum consent",
-      "description": "Note for users (optional)",
+      "description": "Note, read by users and by the agent (optional)",
       "save": "Save",
       "edit": "Edit {{port}}",
       "nothing": "nothing connected",
@@ -4302,7 +4302,15 @@
         "display": "A test sentence is on the screen.",
         "sensor": "Reading received."
       },
-      "picture_black": "The picture is black: the lens may be covered or the place is dark."
+      "picture_black": "The picture is black: the lens may be covered or the place is dark.",
+      "which_camera": "Which camera",
+      "which_camera_hint": "Used to propose the right camera when a phone is connected.",
+      "facing": {
+        "any": "No preference",
+        "front": "Front",
+        "back": "Back"
+      },
+      "same_device": "Another port uses the same device."
     },
     "toast": {
       "saved": "Settings saved",

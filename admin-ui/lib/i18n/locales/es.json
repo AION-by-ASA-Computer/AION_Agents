@@ -4280,7 +4280,7 @@
       "required": "El agente lo necesita",
       "required_short": "obligatorio",
       "consent_min": "Consentimiento mínimo",
-      "description": "Nota para los usuarios (opcional)",
+      "description": "Nota, la leen los usuarios y el agente (opcional)",
       "save": "Guardar",
       "edit": "Editar {{port}}",
       "nothing": "nada conectado",
@@ -4302,7 +4302,15 @@
         "display": "Hay una frase de prueba en pantalla.",
         "sensor": "Lectura recibida."
       },
-      "picture_black": "La imagen está negra: el objetivo puede estar tapado o el lugar está oscuro."
+      "picture_black": "La imagen está negra: el objetivo puede estar tapado o el lugar está oscuro.",
+      "which_camera": "Qué cámara",
+      "which_camera_hint": "Sirve para proponer la cámara correcta al conectar un teléfono.",
+      "facing": {
+        "any": "Sin preferencia",
+        "front": "Frontal",
+        "back": "Trasera"
+      },
+      "same_device": "Otro puerto usa el mismo dispositivo."
     },
     "toast": {
       "saved": "Ajustes guardados",

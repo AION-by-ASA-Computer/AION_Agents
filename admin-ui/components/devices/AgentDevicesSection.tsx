@@ -126,6 +126,10 @@ export function AgentDevicesSection({
                       {t(`${k}.ports.by.${port.provided_by}`)} · {connected}
                       {port.required ? ` · ${t(`${k}.ports.required_short`)}` : ""}
                     </p>
+                    {/* Wired twice on purpose or by mistake: say so either way. */}
+                    {port.device && ports.some((o) => o.name !== port.name && o.device?.id === port.device?.id) && (
+                      <p className="text-xs text-warning">{t(`${k}.ports.same_device`)}</p>
+                    )}
                   </div>
                   <div className="ml-auto flex shrink-0 items-center gap-1">
                     <StatusBadge tone={STATUS_TONES[port.status]} label={t(`${k}.ports.status.${port.status}`)} />

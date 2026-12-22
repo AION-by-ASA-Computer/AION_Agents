@@ -67,6 +67,8 @@ class UpdateDeviceBody(BaseModel):
 class PortBody(BaseModel):
     device_id: str = Field(..., min_length=1, max_length=64)
     consent_policy: Optional[str] = None
+    # A person's single camera port only: let it use both cameras of the phone.
+    both_views: bool = False
 
 
 def profile_slug_or_404(name: str) -> str:

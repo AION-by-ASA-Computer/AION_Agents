@@ -4280,7 +4280,7 @@
       "required": "Der Agent braucht es",
       "required_short": "erforderlich",
       "consent_min": "Mindest-Zustimmung",
-      "description": "Hinweis für Benutzer (optional)",
+      "description": "Hinweis, für Benutzer und den Agenten (optional)",
       "save": "Speichern",
       "edit": "{{port}} bearbeiten",
       "nothing": "nichts verbunden",
@@ -4302,7 +4302,15 @@
         "display": "Ein Testsatz steht auf dem Bildschirm.",
         "sensor": "Messwert empfangen."
       },
-      "picture_black": "Das Bild ist schwarz: Das Objektiv ist vielleicht verdeckt oder es ist dunkel."
+      "picture_black": "Das Bild ist schwarz: Das Objektiv ist vielleicht verdeckt oder es ist dunkel.",
+      "which_camera": "Welche Kamera",
+      "which_camera_hint": "Damit beim Verbinden eines Telefons die richtige Kamera vorgeschlagen wird.",
+      "facing": {
+        "any": "Keine Vorgabe",
+        "front": "Vorne",
+        "back": "Hinten"
+      },
+      "same_device": "Ein anderer Anschluss nutzt dasselbe Gerät."
     },
     "toast": {
       "saved": "Einstellungen gespeichert",

@@ -42,6 +42,7 @@ export function PortForm({
   const [required, setRequired] = useState(port?.required ?? false);
   const [consent, setConsent] = useState<string>(port?.consent_min ?? "");
   const [description, setDescription] = useState(port?.description ?? "");
+  const [facing, setFacing] = useState<string>(port?.facing ?? "");
   const [code, setCode] = useState<PairingCode | null>(null);
   const [approving, setApproving] = useState<{ node: DeviceNode; child: Child } | null>(null);
 
@@ -56,6 +57,7 @@ export function PortForm({
       required,
       consent_min: consent || null,
       description: description.trim() || null,
+      ...(kind === "camera" ? { facing: facing || null } : {}),
       ...(by === "company" ? { device_id: device || null } : {}),
     });
 
@@ -84,6 +86,18 @@ export function PortForm({
         </div>
       </fieldset>
 
+      {kind === "camera" && (
+        <label className="block text-sm font-medium">
+          {t(`${k}.ports.which_camera`)}
+          <select className={cn(inputCls, "mt-1.5")} value={facing} onChange={(e) => setFacing(e.target.value)}>
+            <option value="">{t(`${k}.ports.facing.any`)}</option>
+            <option value="front">{t(`${k}.ports.facing.front`)}</option>
+            <option value="back">{t(`${k}.ports.facing.back`)}</option>
+          </select>
+          <span className="mt-1 block text-xs font-normal text-muted-foreground">{t(`${k}.ports.which_camera_hint`)}</span>
+        </label>
+      )}
+
       {by === "company" && (
         <div className="space-y-3">
           <div className="flex flex-wrap items-end gap-2">
@@ -93,7 +107,7 @@ export function PortForm({
                 <option value="">{t(`${k}.ports.later`)}</option>
                 {approved.map(({ node, child }) => (
                   <option key={child.id} value={child.id}>
-                    {child.name} ({node.name})
+                    {[child.name, node.name, child.location, child.facing && t(`${k}.ports.facing.${child.facing}`)].filter(Boolean).join(" · ")}
                   </option>
                 ))}
               </select>

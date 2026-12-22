@@ -17,6 +17,8 @@ export type ConsentPolicy = (typeof CONSENT_POLICIES)[number];
 export type ApprovalState = "pending" | "approved" | "disabled" | "revoked";
 
 /** One physical device behind a node. Names and labels are device-supplied text. */
+export type Facing = "front" | "back";
+
 export interface Child {
   id: string;
   key: string;
@@ -29,6 +31,8 @@ export interface Child {
   indicator: string;
   approval_state: ApprovalState;
   consent_policy: ConsentPolicy;
+  /** Phone cameras: which way they look. */
+  facing: Facing | null;
   declared_capabilities: string[];
   declared_events: string[];
   granted_capabilities: string[];
@@ -67,6 +71,8 @@ export interface Port {
   device: { id: string; name: string; node_id: string; node_name: string; location: string | null; online: boolean } | null;
   users_connected: number;
   status: "ready" | "not_connected" | "offline" | "requirements_missing";
+  /** Camera ports: the camera the designer means, if any. */
+  facing: Facing | null;
 }
 
 /** One requirement (`GET /admin/devices/readiness`). */
