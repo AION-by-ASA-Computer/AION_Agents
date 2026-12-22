@@ -2847,6 +2847,52 @@
       "cpus": "CPUs",
       "pids": "Maximale Prozesse",
       "v_positive": "{{key}} muss eine positive ganze Zahl sein."
+    },
+    "tts": {
+      "title": "Von Text zu Sprache",
+      "description": "Welche Stimme die Antworten des Agenten auf Telefonen und Lautsprechern vorliest.",
+      "mode": "Sprachausgabe",
+      "remote": "Sprachserver",
+      "remote_hint": "Ein Sprachdienst Ihres Unternehmens auf einem OpenAI-kompatiblen Endpunkt. Der Antworttext wird an ihn gesendet.",
+      "device": "Stimme des Geräts",
+      "device_hint": "Telefon oder Lautsprecher lesen den Text selbst. Nichts einzurichten; die Qualität hängt vom Gerät ab.",
+      "endpoint": "Endpunkt",
+      "url": "URL des Dienstes",
+      "url_hint": "Basisadresse; die App sendet den Text an /audio/speech.",
+      "token": "API-Schlüssel",
+      "key_saved": "Ein Schlüssel ist gespeichert. Geben Sie einen neuen ein, um ihn zu ersetzen.",
+      "key_removed": "Der gespeicherte Schlüssel wird beim Speichern entfernt.",
+      "key_optional": "Leer lassen, wenn der Dienst keinen verlangt.",
+      "remove_key": "Gespeicherten Schlüssel entfernen",
+      "test": "Verbindung testen",
+      "test_ok": "Verbunden in {{ms}} ms · {{count}} Modelle gefunden",
+      "model": "Sprachmodell",
+      "voice": "Stimme",
+      "voice_hint": "Der Stimmenname, den Ihr Dienst erwartet.",
+      "voice_listed": "Wählen Sie eine Stimme des Dienstes oder geben Sie einen Namen ein.",
+      "speed": "Tempo",
+      "language": "Sprache",
+      "optional": "Optional: im Zweifel leer lassen.",
+      "instructions": "Stilvorgaben",
+      "instructions_hint": "Optional. Nur manche Dienste akzeptieren sie.",
+      "timeout": "Zeitlimit (s)",
+      "try": "Stimme ausprobieren",
+      "sample": "Hallo, das ist die Stimme, die die Antworten vorliest.",
+      "save": "Spracheinstellungen speichern",
+      "saved": "Spracheinstellungen gespeichert.",
+      "errors": {
+        "no_voice_engine": "Dieser Dienst hat keine Sprachausgabe.",
+        "unauthorized": "Der Dienst hat den Schlüssel abgelehnt.",
+        "rejected": "Der Dienst hat die Anfrage abgelehnt.",
+        "timeout": "Der Dienst hat nicht rechtzeitig geantwortet.",
+        "unreachable": "Der Dienst ist nicht erreichbar.",
+        "bad_audio": "Der Dienst hat kein abspielbares Audio geliefert.",
+        "too_large": "Das Audio ist zu groß.",
+        "too_long": "Das Audio ist zu lang.",
+        "not_configured": "Kein Sprachserver eingestellt.",
+        "address_required": "Geben Sie die URL des Dienstes ein, beginnend mit http:// oder https://.",
+        "other": "Die Stimme konnte nicht erzeugt werden."
+      }
     }
   },
   "admin_feedback": {
@@ -4302,7 +4348,9 @@
         "display": "Ein Testsatz steht auf dem Bildschirm.",
         "sensor": "Messwert empfangen."
       },
-      "picture_black": "Das Bild ist schwarz: Das Objektiv ist vielleicht verdeckt oder es ist dunkel."
+      "picture_black": "Das Bild ist schwarz: Das Objektiv ist vielleicht verdeckt oder es ist dunkel.",
+      "server_voice": "Mit dem Sprachserver gesprochen.",
+      "voice_fallback": "Mit der Stimme des Geräts gesprochen. {{reason}}"
     },
     "toast": {
       "saved": "Einstellungen gespeichert",
@@ -4363,7 +4411,8 @@
         "public_url_reachable": "Adresse erreichbar",
         "vision_model": "Modell, das Bilder liest",
         "stt_engine": "Transkriptions-Engine",
-        "stt_model": "Transkriptionsmodell"
+        "stt_model": "Transkriptionsmodell",
+        "speech": "Stimme für Lautsprecher"
       },
       "detail": {
         "disabled_by_server": "Vom Server abgeschaltet.",
@@ -4372,7 +4421,11 @@
         "not_tested": "Noch nicht mit einem Bild getestet.",
         "cannot_read_pictures": "Das Testbild konnte nicht gelesen werden.",
         "remote": "Externer Transkriptionsdienst.",
-        "local": "Läuft auf diesem Server."
+        "local": "Läuft auf diesem Server.",
+        "device_voice": "Die Geräte verwenden ihre eigene Stimme.",
+        "server_voice": "Der Sprachserver wird verwendet.",
+        "server_voice_failed": "Der letzte Versuch mit dem Sprachserver ist fehlgeschlagen; die Stimme des Geräts wird verwendet.",
+        "no_address": "Der Sprachserver hat keine Adresse."
       },
       "action": {
         "enable_feature": "Aktivieren",
@@ -4380,7 +4433,8 @@
         "test_vision": "Jetzt testen",
         "choose_vision_model": "Modell wählen",
         "download_stt_model": "Herunterladen ({{size}} MB)",
-        "configure_stt": "Audioeinstellungen öffnen"
+        "configure_stt": "Audioeinstellungen öffnen",
+        "configure_tts": "Stimme einrichten"
       }
     }
   }

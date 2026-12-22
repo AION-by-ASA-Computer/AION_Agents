@@ -2847,6 +2847,52 @@
       "cpus": "CPU",
       "pids": "Processus maximum",
       "v_positive": "{{key}} doit être un entier positif."
+    },
+    "tts": {
+      "title": "Du texte à la voix",
+      "description": "Quelle voix lit les réponses de l'agent sur les téléphones et les haut-parleurs.",
+      "mode": "Moteur vocal",
+      "remote": "Serveur vocal",
+      "remote_hint": "Un service vocal de votre entreprise sur un point d'accès compatible OpenAI. Le texte de la réponse lui est envoyé.",
+      "device": "Voix de l'appareil",
+      "device_hint": "Le téléphone ou le haut-parleur lit lui-même le texte. Rien à configurer ; la qualité dépend de l'appareil.",
+      "endpoint": "Point d'accès",
+      "url": "URL du service",
+      "url_hint": "Adresse de base ; l'application envoie le texte à /audio/speech.",
+      "token": "Clé API",
+      "key_saved": "Une clé est enregistrée. Saisissez-en une nouvelle pour la remplacer.",
+      "key_removed": "La clé enregistrée sera supprimée à l'enregistrement.",
+      "key_optional": "Laissez vide si le service n'en demande pas.",
+      "remove_key": "Supprimer la clé enregistrée",
+      "test": "Tester la connexion",
+      "test_ok": "Connecté en {{ms}} ms · {{count}} modèles trouvés",
+      "model": "Modèle vocal",
+      "voice": "Voix",
+      "voice_hint": "Le nom de voix attendu par votre service.",
+      "voice_listed": "Choisissez une voix du service ou saisissez un nom.",
+      "speed": "Vitesse",
+      "language": "Langue",
+      "optional": "Facultatif : laissez vide en cas de doute.",
+      "instructions": "Consignes de style",
+      "instructions_hint": "Facultatives. Seuls certains services les acceptent.",
+      "timeout": "Délai maximal (s)",
+      "try": "Essayer la voix",
+      "sample": "Bonjour, voici la voix qui lira les réponses.",
+      "save": "Enregistrer les réglages vocaux",
+      "saved": "Réglages vocaux enregistrés.",
+      "errors": {
+        "no_voice_engine": "Ce service n'a pas de moteur vocal.",
+        "unauthorized": "Le service a refusé la clé.",
+        "rejected": "Le service a refusé la demande.",
+        "timeout": "Le service n'a pas répondu à temps.",
+        "unreachable": "Le service est injoignable.",
+        "bad_audio": "Le service n'a pas renvoyé d'audio lisible.",
+        "too_large": "L'audio est trop volumineux.",
+        "too_long": "L'audio est trop long.",
+        "not_configured": "Aucun serveur vocal n'est défini.",
+        "address_required": "Saisissez l'URL du service, commençant par http:// ou https://.",
+        "other": "La voix n'a pas pu être produite."
+      }
     }
   },
   "admin_feedback": {
@@ -4302,7 +4348,9 @@
         "display": "Une phrase de test est affichée.",
         "sensor": "Mesure reçue."
       },
-      "picture_black": "L'image est noire : l'objectif est peut-être masqué ou le lieu est sombre."
+      "picture_black": "L'image est noire : l'objectif est peut-être masqué ou le lieu est sombre.",
+      "server_voice": "Prononcé avec le serveur vocal.",
+      "voice_fallback": "Prononcé avec la voix de l'appareil. {{reason}}"
     },
     "toast": {
       "saved": "Paramètres enregistrés",
@@ -4363,7 +4411,8 @@
         "public_url_reachable": "L'adresse répond",
         "vision_model": "Modèle qui lit les images",
         "stt_engine": "Moteur de transcription",
-        "stt_model": "Modèle de transcription"
+        "stt_model": "Modèle de transcription",
+        "speech": "Voix des haut-parleurs"
       },
       "detail": {
         "disabled_by_server": "Désactivé par le serveur.",
@@ -4372,7 +4421,11 @@
         "not_tested": "Pas encore essayé avec une image.",
         "cannot_read_pictures": "Il n'a pas su lire l'image de test.",
         "remote": "Service de transcription externe.",
-        "local": "Fonctionne sur ce serveur."
+        "local": "Fonctionne sur ce serveur.",
+        "device_voice": "Les appareils utilisent leur propre voix.",
+        "server_voice": "Le serveur vocal est utilisé.",
+        "server_voice_failed": "Le dernier essai avec le serveur vocal a échoué ; la voix de l'appareil est utilisée.",
+        "no_address": "Le serveur vocal n'a pas d'adresse."
       },
       "action": {
         "enable_feature": "Activer",
@@ -4380,7 +4433,8 @@
         "test_vision": "Essayer",
         "choose_vision_model": "Choisir un modèle",
         "download_stt_model": "Télécharger ({{size}} Mo)",
-        "configure_stt": "Ouvrir les réglages audio"
+        "configure_stt": "Ouvrir les réglages audio",
+        "configure_tts": "Configurer la voix"
       }
     }
   }

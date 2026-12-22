@@ -662,7 +662,9 @@ consent (`src/devices/actions.py`). Chat feature and admin area `devices`,
 resource type `device`; off until enabled, kill switch
 `AION_DEVICES_FORCE_DISABLE`. Live connections are in process (one worker).
 Never put device labels or payloads in the system prompt or the audit chain.
-See `docs/devices/`.
+The optional server voice (`AION_TTS_*`, `src/tools/speech_synthesis.py`,
+`src/devices/speech.py`) keeps sounds in memory for their node only and never
+logs the text. See `docs/devices/`.
 
 ### Documentation
 - Single source of truth: `docs/` directory

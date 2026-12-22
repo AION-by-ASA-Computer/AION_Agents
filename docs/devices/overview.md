@@ -96,6 +96,14 @@ One **user camera port** covers both cameras of a phone. `device_look` takes `vi
 
 In Plan Mode the tools that capture or act are blocked.
 
+## Spoken messages
+
+`device_say`, the port test and [spoken answers](talk.md) read the text without formatting, links, code or
+emoji. With a [voice server](../configuration/text-to-speech.md) set, a speaker that declares
+`speaker.play` plays its sound, sentence by sentence; otherwise, or if the server fails, the device reads
+the text with `speaker.say`. A speaker approved for `speaker.say` may also play sounds without a new
+approval, since the effect on people nearby is the same.
+
 ## Access rules
 
 Every call checks, at that moment, all of the following. If one fails the call is refused.

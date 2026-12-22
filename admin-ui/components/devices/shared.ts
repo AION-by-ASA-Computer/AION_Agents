@@ -76,7 +76,7 @@ export interface Check {
   status: "ok" | "missing" | "warning" | "unknown";
   detail?: string;
   action?: {
-    kind: "enable_feature" | "set_public_url" | "test_vision" | "choose_vision_model" | "download_stt_model" | "configure_stt" | "install_dependency";
+    kind: "enable_feature" | "set_public_url" | "test_vision" | "choose_vision_model" | "download_stt_model" | "configure_stt" | "configure_tts" | "install_dependency";
     model?: string;
     size_bytes?: number;
     command?: string;

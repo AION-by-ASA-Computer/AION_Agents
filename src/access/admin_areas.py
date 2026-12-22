@@ -331,7 +331,7 @@ _RULES: Tuple[
     # public read used by every page is ``GET /branding``, outside /admin) ---
     (
         None,
-        r"/admin/(settings|llm-providers|stt|smtp|smb|branding|network)(/.*)?",
+        r"/admin/(settings|llm-providers|stt|tts|smtp|smb|branding|network)(/.*)?",
         KIND_AREA,
         (_ST,),
         None,

@@ -35,7 +35,7 @@ removing a permission, changing or removing the port, or forbidding personal mic
 |---|---|---|
 | `GET /v1/devices/talk` | | `{available, reason?, agents: [{slug, name}]}` with `reason` `transcription_unavailable` or `disabled` |
 | `POST /v1/devices/talk` | `{agent, mediaId, conversationId?}` | `202 {turnId, conversationId}` |
-| `GET /v1/devices/talk/{turnId}` | | `{state, transcript?, text?, error?: {code}}` |
+| `GET /v1/devices/talk/{turnId}` | | `{state, transcript?, text?, error?: {code}, speech?, speechState?, speechRest?}` |
 | `POST /v1/devices/talk/{turnId}/stop` | | same as `GET` |
 
 `mediaId` is an audio recording (`audio/wav`, `audio/ogg` or `audio/webm`, at most 60 seconds) this node
@@ -52,6 +52,25 @@ Otherwise the answer carries a new one. A new conversation is created once the r
 transcribed, so a failed recording leaves none behind.
 
 One turn at a time per node.
+
+## The server voice
+
+When a [voice server](../configuration/text-to-speech.md) is set and the node has an approved speaker that
+declares `speaker.play` (and is granted `speaker.say` or `speaker.play`), the finished turn also carries:
+
+| Field | Meaning |
+|---|---|
+| `speech` | `[{seq, mediaPath, text}]`, appended to as sentences are made. `seq` starts at 0 without gaps; `text` is the cleaned sentence, for the phone's voice if that sound cannot be played |
+| `speechState` | `pending`, `done` or `failed`. Keep polling while `pending`; it always ends |
+| `speechRest` | Only with `failed`: what follows the last item, for the phone's own voice |
+
+`state` and `text` are unchanged. Without these fields the phone speaks `text` itself. Stopping the turn or
+starting a new one ends the sounds (`done`, no rest, no new items). The spoken text is cleaned of
+formatting, links, code and emoji and cut at 1000 characters.
+
+A `mediaPath` is relative to the API base and is fetched with the node ticket
+(`GET /v1/devices/media/{mediaId}`, `audio/wav` or `audio/mpeg`). Only that node can read it, for a few
+minutes; anything else answers `404 media_not_found`. The sounds are held in memory and never stored.
 
 ## Codes
 

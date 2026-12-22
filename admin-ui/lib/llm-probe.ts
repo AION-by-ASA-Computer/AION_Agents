@@ -21,12 +21,15 @@ export type LlmProbeResponse = {
   };
 };
 
-export type ModelProbeKind = "chat" | "embedding" | "ocr" | "stt";
+export type ModelProbeKind = "chat" | "embedding" | "ocr" | "stt" | "tts";
 
 const EMBEDDING_MODEL_RE = /embed/i;
 const OCR_MODEL_RE = /ocr|glm-ocr|vision|pixtral|qwen.*vl|llava/i;
 // Speech-to-text families commonly served behind /audio/transcriptions.
 const STT_MODEL_RE = /whisper|stt|speech|transcri|voxtral|parakeet|canary/i;
+
+// Text-to-speech families commonly served behind /audio/speech.
+const TTS_MODEL_RE = /tts|kokoro|orpheus|piper|parler|voice/i;
 
 export function modelIdsFromProbe(result: LlmProbeResponse): string[] {
   return (result.models?.data ?? []).map((m) => m.id).filter(Boolean);
@@ -44,6 +47,10 @@ export function filterModelsForKind(ids: string[], kind: ModelProbeKind): string
   if (kind === "stt") {
     const stt = ids.filter((id) => STT_MODEL_RE.test(id));
     return stt.length ? stt : ids;
+  }
+  if (kind === "tts") {
+    const tts = ids.filter((id) => TTS_MODEL_RE.test(id));
+    return tts.length ? tts : ids;
   }
   const chat = ids.filter((id) => !EMBEDDING_MODEL_RE.test(id));
   return chat.length ? chat : ids;

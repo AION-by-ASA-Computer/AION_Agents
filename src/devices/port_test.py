@@ -10,7 +10,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Dict
 
-from src.devices import actions, bindings, media, ports, registry
+from src.devices import actions, bindings, media, ports, registry, speech
 from src.devices.errors import DeviceError
 from src.devices.protocol import vocabulary as v
 
@@ -79,8 +79,9 @@ async def _run(turn, port: bindings.Port, kind: str) -> Dict[str, Any]:
             )
         return out
     if kind == "speaker":
-        await actions.invoke(turn, port, "speaker.say", {"text": SENTENCE}, timeout=60)
-        return {}
+        out = await speech.speak(turn, port, SENTENCE)
+        # Which voice was heard, and why not the server's one.
+        return {k: out[k] for k in ("voice", "warning") if k in out}
     if kind == "display":
         await actions.invoke(turn, port, "display.show", {"text": SENTENCE})
         return {}

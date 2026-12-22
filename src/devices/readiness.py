@@ -39,6 +39,7 @@ _ACTION_AREAS = {
     "download_stt_model": "settings",
     "configure_stt": "settings",
     "install_dependency": "settings",
+    "configure_tts": "settings",
 }
 INSTALL_STT = "pip install -r requirements.txt"
 _REACH_TTL_SEC = 60
@@ -258,6 +259,28 @@ def _stt_checks() -> List[Dict[str, Any]]:
     return out
 
 
+# --- text to speech ---------------------------------------------------------------------
+
+
+def _speech_check() -> Dict[str, Any]:
+    """Which voice speakers use. Never MISSING: without a voice server, or when
+    it fails, devices speak with their own voice."""
+    from src.tools import speech_synthesis as tts
+
+    settings = tts.load_settings()
+    if settings.mode != tts.MODE_REMOTE:
+        return _check("speech", "speaker", OK, detail="device_voice")
+    if not settings.base_url or tts.last_error():
+        return _check(
+            "speech",
+            "speaker",
+            WARNING,
+            detail="server_voice_failed" if settings.base_url else "no_address",
+            action="configure_tts",
+        )
+    return _check("speech", "speaker", OK, detail="server_voice")
+
+
 # --- public -----------------------------------------------------------------------------
 
 
@@ -278,6 +301,8 @@ async def checks(
         out.append(await _vision_check(tenant, profile))
     if "microphone" in wanted:
         out.extend(_stt_checks())
+    if "speaker" in wanted:
+        out.append(_speech_check())
     allowed = set(areas or ())
     for item in out:
         action = item.get("action")

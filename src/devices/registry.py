@@ -83,6 +83,10 @@ def effective_capabilities(child: Device) -> List[str]:
     """Granted *and* still declared by the node, plus ``device.status``."""
     declared = set(declared_capabilities(child))
     granted = set(granted_of(child)["capabilities"])
+    # Playing a sound has the same consequence for the people around as saying
+    # a text, so speakers approved for ``speaker.say`` need no new approval.
+    if "speaker.say" in granted:
+        granted.add("speaker.play")
     return sorted(
         (declared & granted) - v.RESERVED_TOOLS | (declared & v.ALWAYS_GRANTED)
     )

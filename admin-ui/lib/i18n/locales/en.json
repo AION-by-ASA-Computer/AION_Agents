@@ -2847,6 +2847,52 @@
       "cpus": "CPUs",
       "pids": "Maximum processes",
       "v_positive": "{{key}} must be a positive integer."
+    },
+    "tts": {
+      "title": "From text to voice",
+      "description": "Which voice reads the agent's answers aloud on phones and speakers.",
+      "mode": "Voice engine",
+      "remote": "Voice server",
+      "remote_hint": "A speech service of your company on an OpenAI-compatible endpoint. The text of the answer is sent to it.",
+      "device": "Voice of the device",
+      "device_hint": "The phone or speaker reads the text itself. Nothing to set up; the quality depends on the device.",
+      "endpoint": "Endpoint",
+      "url": "Service URL",
+      "url_hint": "Base address; the app sends text to /audio/speech on it.",
+      "token": "API key",
+      "key_saved": "A key is saved. Type a new one to replace it.",
+      "key_removed": "The saved key will be removed when you save.",
+      "key_optional": "Leave empty if the service needs none.",
+      "remove_key": "Remove the saved key",
+      "test": "Test connection",
+      "test_ok": "Connected in {{ms}} ms · {{count}} models found",
+      "model": "Voice model",
+      "voice": "Voice",
+      "voice_hint": "The voice name your service expects.",
+      "voice_listed": "Choose one of the service's voices or type a name.",
+      "speed": "Speed",
+      "language": "Language",
+      "optional": "Optional: leave empty if unsure.",
+      "instructions": "Style instructions",
+      "instructions_hint": "Optional. Only some services accept them.",
+      "timeout": "Timeout (s)",
+      "try": "Try the voice",
+      "sample": "Hello, this is the voice that will read the answers.",
+      "save": "Save voice settings",
+      "saved": "Voice settings saved.",
+      "errors": {
+        "no_voice_engine": "This service has no voice engine.",
+        "unauthorized": "The service refused the key.",
+        "rejected": "The service refused the request.",
+        "timeout": "The service did not answer in time.",
+        "unreachable": "The service cannot be reached.",
+        "bad_audio": "The service did not return playable audio.",
+        "too_large": "The audio is too large.",
+        "too_long": "The audio is too long.",
+        "not_configured": "No voice server is set.",
+        "address_required": "Enter the service URL, starting with http:// or https://.",
+        "other": "The voice could not be produced."
+      }
     }
   },
   "admin_feedback": {
@@ -4302,7 +4348,9 @@
         "display": "A test sentence is on the screen.",
         "sensor": "Reading received."
       },
-      "picture_black": "The picture is black: the lens may be covered or the place is dark."
+      "picture_black": "The picture is black: the lens may be covered or the place is dark.",
+      "server_voice": "Spoken with the voice server.",
+      "voice_fallback": "Spoken with the device's own voice. {{reason}}"
     },
     "toast": {
       "saved": "Settings saved",
@@ -4363,7 +4411,8 @@
         "public_url_reachable": "The address answers",
         "vision_model": "Model that reads pictures",
         "stt_engine": "Transcription engine",
-        "stt_model": "Transcription model"
+        "stt_model": "Transcription model",
+        "speech": "Voice for speakers"
       },
       "detail": {
         "disabled_by_server": "Turned off by the server.",
@@ -4372,7 +4421,11 @@
         "not_tested": "Not tried with a picture yet.",
         "cannot_read_pictures": "It could not read the test picture.",
         "remote": "External transcription service.",
-        "local": "Runs on this server."
+        "local": "Runs on this server.",
+        "device_voice": "Devices use their own voice.",
+        "server_voice": "The voice server is used.",
+        "server_voice_failed": "The last attempt with the voice server failed; the device's own voice is used.",
+        "no_address": "The voice server has no address."
       },
       "action": {
         "enable_feature": "Turn on",
@@ -4380,7 +4433,8 @@
         "test_vision": "Try it now",
         "choose_vision_model": "Choose a model",
         "download_stt_model": "Download ({{size}} MB)",
-        "configure_stt": "Open audio settings"
+        "configure_stt": "Open audio settings",
+        "configure_tts": "Set up the voice"
       }
     }
   }

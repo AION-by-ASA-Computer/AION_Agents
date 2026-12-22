@@ -107,6 +107,7 @@ const sidebars: SidebarsConfig = {
         'configuration/skills-and-prompts',
         'configuration/soul-memory-user',
         'configuration/web-search-and-fetch',
+        'configuration/text-to-speech',
         'configuration/filesystem-policy-and-promo',
         'configuration/office-and-legacy-word',
         'configuration/document-evidence',

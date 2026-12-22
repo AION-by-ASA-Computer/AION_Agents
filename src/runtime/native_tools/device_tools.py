@@ -16,7 +16,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 from haystack.tools import Tool
 
-from src.devices import actions, turn as device_turn, vision
+from src.devices import actions, speech, turn as device_turn, vision
 from src.devices.errors import DeviceError
 from src.devices.gateway import gateway
 from src.devices.protocol import vocabulary as v
@@ -362,13 +362,13 @@ def build_device_say_tool(session_id: str, user_id: str, profile) -> Tool:
         message = str(text or "")[: v.SAY_MAX_CHARS]
 
         async def work(turn: actions.Turn) -> Dict[str, Any]:
-            port = await actions.resolve(turn, device, ("speaker.say", "display.show"))
-            if "speaker.say" in actions.registry.effective_capabilities(port.child):
-                args: Dict[str, Any] = {"text": message}
-                if language:
-                    args["language"] = language[:16]
-                await actions.invoke(turn, port, "speaker.say", args, timeout=60)
-                return {"delivered": "spoken"}
+            port = await actions.resolve(
+                turn, device, ("speaker.say", "speaker.play", "display.show")
+            )
+            granted = actions.registry.effective_capabilities(port.child)
+            if "speaker.say" in granted or "speaker.play" in granted:
+                out = await speech.speak(turn, port, message, language)
+                return {"delivered": out["delivered"]}
             await actions.invoke(turn, port, "display.show", {"text": message})
             return {"delivered": "shown"}
 

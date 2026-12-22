@@ -16,7 +16,7 @@ import asyncio
 import logging
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Set
 
 from sqlalchemy import select
@@ -31,7 +31,7 @@ from src.access.principal import Principal, load_principal
 from src.data.audit import record_admin_action
 from src.data.engine import get_async_session_maker
 from src.data.models import Conversation, Device, DeviceMedia, User
-from src.devices import bindings, media, registry
+from src.devices import bindings, media, registry, speech
 from src.devices import ports as definitions
 from src.devices import settings as device_settings
 from src.devices import turn as device_turn
@@ -45,6 +45,7 @@ from src.runtime.redis_client import (
     redis_namespace_key,
     redis_set_stream_cancel,
 )
+from src.tools import speech_synthesis as tts
 from src.tools.audio_transcribe import transcription_ready
 
 logger = logging.getLogger("aion.devices.talk")
@@ -94,6 +95,12 @@ class TalkTurn:
     halt_code: Optional[str] = None
     finished_at: Optional[float] = None
     task: Optional[asyncio.Task] = None
+    # The server voice. ``speech_state`` is None when the phone speaks ``text``
+    # itself; otherwise "pending" until the last sound is made, "done" or "failed".
+    speech_state: Optional[str] = None
+    speech: List[Dict[str, Any]] = field(default_factory=list)
+    speech_rest: Optional[str] = None
+    speech_task: Optional[asyncio.Task] = None
 
     def view(self) -> Dict[str, Any]:
         out: Dict[str, Any] = {"state": self.state}
@@ -101,6 +108,11 @@ class TalkTurn:
             out["transcript"] = self.transcript
         if self.state == "done":
             out["text"] = self.text or ""
+        if self.speech_state:
+            out["speech"] = list(self.speech)
+            out["speechState"] = self.speech_state
+            if self.speech_state == "failed":
+                out["speechRest"] = self.speech_rest or ""
         if self.error:
             out["error"] = {"code": self.error}
         return out
@@ -309,6 +321,10 @@ async def start(
         raise DeviceError("capability_busy", 409, "A turn is already running")
     # Taken before the first await, so two requests cannot both pass.
     _busy[node.id] = ""
+    # A new question: what is left of the previous answer is not wanted.
+    for previous in _turns.values():
+        if previous.node_id == node.id:
+            _hush(previous)
     try:
         access = await access_of(node.id)
         microphones = _require_agent(access, agent)
@@ -372,6 +388,7 @@ def get(node: Device, turn_id: str) -> TalkTurn:
 
 async def stop(node: Device, turn_id: str) -> TalkTurn:
     turn = get(node, turn_id)
+    _hush(turn)
     await _halt(turn, "stopped")
     return turn
 
@@ -528,7 +545,82 @@ async def _answer(turn: TalkTurn, transcript: str) -> None:
     elif result.status != "success":
         turn.finish(error="turn_failed")
     else:
-        turn.finish(text="" if result.text == NO_TEXT_OUTPUT else result.text)
+        answer = "" if result.text == NO_TEXT_OUTPUT else result.text
+        try:
+            await _start_speech(turn, answer)
+        except Exception as exc:  # noqa: BLE001 - the answer matters more
+            logger.warning("talk %s: voice failed: %s", turn.id, type(exc).__name__)
+        # Stopped while the speaker was being looked up.
+        if turn.halt_code:
+            _hush(turn)
+        turn.finish(error=turn.halt_code, text=answer)
+
+
+# -- the server voice --------------------------------------------------------
+
+
+async def _player(node_id: str) -> Optional[Device]:
+    """This node's speaker that can play a sound, if it has one."""
+    async with get_async_session_maker()() as session:
+        children = (
+            await session.execute(
+                select(Device).where(
+                    Device.parent_id == node_id,
+                    Device.device_class == "speaker",
+                    Device.approval_state == registry.APPROVED,
+                    Device.revoked_at.is_(None),
+                )
+            )
+        ).scalars()
+        for child in children:
+            if "speaker.play" in registry.effective_capabilities(child):
+                return child
+    return None
+
+
+async def _start_speech(turn: TalkTurn, answer: str) -> None:
+    """Begin making the sound of the answer, when the server voice applies.
+
+    Sets ``speech_state`` before returning, so that the first poll that sees the
+    answer also knows that sounds are coming.
+    """
+    if not tts.load_settings().remote:
+        return
+    child = await _player(turn.node_id)
+    if child is None:
+        return
+    text = tts.limit_text(tts.clean_for_speech(answer), v.SAY_MAX_CHARS)
+    pieces = tts.split_sentences(text)
+    turn.speech_state = "pending" if pieces else "done"
+    if pieces:
+        turn.speech_task = _spawn(_speak(turn, pieces, speech.formats_of(child)))
+
+
+async def _speak(turn: TalkTurn, pieces: List[str], formats) -> None:
+    """Add one sound per piece; on a failure hand the rest to the phone."""
+    held = 0.0
+    try:
+        for seq, piece in enumerate(pieces):
+            sound = await tts.synthesize(turn.user_id, piece, formats)
+            path = speech.put(turn.node_id, sound, held)
+            held += sound.seconds
+            turn.speech.append({"seq": seq, "mediaPath": path, "text": piece})
+        turn.speech_state = "done"
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - the phone's voice takes over
+        if not isinstance(exc, tts.SpeechError):
+            logger.warning("talk %s: voice failed: %s", turn.id, type(exc).__name__)
+        turn.speech_rest = " ".join(pieces[len(turn.speech) :])
+        turn.speech_state = "failed"
+
+
+def _hush(turn: TalkTurn) -> None:
+    """Make no more sounds: the person stopped or asked something else."""
+    if turn.speech_state == "pending":
+        turn.speech_state = "done"
+        if turn.speech_task is not None:
+            turn.speech_task.cancel()
 
 
 # -- restart -----------------------------------------------------------------
@@ -560,7 +652,8 @@ async def shutdown() -> None:
     """Cancel the running turns so that their cleanup runs before exit."""
     tasks: List[asyncio.Task] = [
         t.task for t in _turns.values() if t.task and not t.task.done()
-    ]
+    ] + [t.speech_task for t in _turns.values() if t.speech_task]
+    tasks = [task for task in tasks if not task.done()]
     for task in tasks:
         task.cancel()
     if tasks:
@@ -569,5 +662,7 @@ async def shutdown() -> None:
 
 def reset_state() -> None:
     """Empty the in-memory stores (tests)."""
+    for turn in _turns.values():
+        _hush(turn)
     _turns.clear()
     _busy.clear()

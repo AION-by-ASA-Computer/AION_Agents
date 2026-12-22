@@ -121,7 +121,10 @@ export function Requirements({ agent, version, onChange }: { agent?: string; ver
         return <code className="max-w-full break-all rounded-lg bg-secondary px-2 py-1 font-mono text-[13px]">{action.command}</code>;
       default:
         return (
-          <Link href={action.kind === "configure_stt" ? "/settings" : "/devices"} className={outlineBtn}>
+          <Link
+            href={action.kind === "configure_stt" || action.kind === "configure_tts" ? "/settings#stt" : "/devices"}
+            className={outlineBtn}
+          >
             {t(`${k}.checks.action.${action.kind}`)}
           </Link>
         );
