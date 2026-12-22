@@ -1007,7 +1007,7 @@
       "listen_stop": "Stop listening",
       "listen_loading": "Preparing the audio",
       "listen_empty": "Nothing to read",
-      "listen_rate": "Too many requests, try again shortly",
+      "listen_rate": "The voice is busy, try again shortly",
       "listen_failed": "The audio could not be played"
     },
     "reasoning": {

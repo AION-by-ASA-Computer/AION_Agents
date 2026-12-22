@@ -956,7 +956,7 @@
       "listen_stop": "Vorlesen stoppen",
       "listen_loading": "Audio wird vorbereitet",
       "listen_empty": "Nichts vorzulesen",
-      "listen_rate": "Zu viele Anfragen, bitte gleich erneut versuchen",
+      "listen_rate": "Sprachausgabe ausgelastet, bitte gleich erneut versuchen",
       "listen_failed": "Audio konnte nicht abgespielt werden"
     },
     "plan": {

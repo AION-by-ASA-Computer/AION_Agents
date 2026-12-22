@@ -956,7 +956,7 @@
       "listen_stop": "Detener la escucha",
       "listen_loading": "Preparando el audio",
       "listen_empty": "No hay nada que leer",
-      "listen_rate": "Demasiadas peticiones, inténtalo en un momento",
+      "listen_rate": "La voz está ocupada, inténtalo en un momento",
       "listen_failed": "No se pudo reproducir el audio"
     },
     "plan": {

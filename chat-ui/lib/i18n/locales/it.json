@@ -1007,7 +1007,7 @@
       "listen_stop": "Ferma l'ascolto",
       "listen_loading": "Preparo l'audio",
       "listen_empty": "Nessun testo da leggere",
-      "listen_rate": "Troppe richieste, riprova tra poco",
+      "listen_rate": "Voce occupata, riprova tra poco",
       "listen_failed": "Impossibile riprodurre l'audio"
     },
     "reasoning": {

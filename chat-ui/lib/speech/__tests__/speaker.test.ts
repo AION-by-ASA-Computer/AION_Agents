@@ -68,8 +68,8 @@ test("a message with nothing to read and refusals are reported on that message",
   const empty = rig(0);
   empty.speaker.toggle("m1");
   await until(() => empty.speaker.getState().failure === "empty");
-  for (const [status, failure] of [[429, "rate"], [503, "failed"]] as const) {
-    const { speaker } = rig(1, { prepare: async () => Promise.reject(new SpeechError(status)) });
+  for (const [status, code, failure] of [[429, "", "rate"], [503, "speech_unavailable", "failed"], [503, "speech_busy", "rate"]] as const) {
+    const { speaker } = rig(1, { prepare: async () => Promise.reject(new SpeechError(status, code)) });
     speaker.toggle("m1");
     await until(() => speaker.getState().failure === failure);
     assert.equal(speaker.getState().id, "m1");

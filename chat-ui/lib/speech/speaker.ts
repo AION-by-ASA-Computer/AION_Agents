@@ -11,10 +11,12 @@
 /** A refusal of the server or of the network; `status` 0 means it never answered. */
 export class SpeechError extends Error {
   status: number;
-  constructor(status: number) {
-    super(`speech_${status}`);
+  code: string;
+  constructor(status: number, code = "") {
+    super(code || `speech_${status}`);
     this.name = "SpeechError";
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -29,7 +31,10 @@ export function createSpeechApi(base: string, headers: Record<string, string>, f
       if (init.signal?.aborted) throw error;
       throw new SpeechError(0);
     }
-    if (!response.ok) throw new SpeechError(response.status);
+    if (!response.ok) {
+      const body = (await response.json().catch(() => null)) as { detail?: { code?: string } } | null;
+      throw new SpeechError(response.status, body?.detail?.code);
+    }
     return response;
   };
   const message = (id: string) => `/messages/${encodeURIComponent(id)}`;
@@ -61,7 +66,7 @@ export interface SpeechOutput {
   play(sound: Blob, signal: AbortSignal): Promise<void>;
 }
 
-/** `empty`: nothing in the message can be read; `rate`: too many requests. */
+/** `empty`: nothing in the message can be read; `rate`: try again shortly. */
 export type ListenFailure = "empty" | "rate" | "failed";
 
 export type ListenState = {
@@ -140,7 +145,8 @@ export class MessageSpeaker {
       this.set(IDLE);
     } catch (error) {
       if (signal.aborted) return;
-      fail(error instanceof SpeechError && error.status === 429 ? "rate" : "failed");
+      const later = error instanceof SpeechError && (error.status === 429 || error.code === "speech_busy");
+      fail(later ? "rate" : "failed");
     }
   }
 }
