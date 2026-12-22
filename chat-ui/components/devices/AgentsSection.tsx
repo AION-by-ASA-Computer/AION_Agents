@@ -12,7 +12,7 @@ import { Unplug } from "lucide-react";
 import { PortRows } from "@/components/devices/PortRows";
 import { Badge, Group, Note, outlineBtn, Row, RowList, solidBtn } from "@/components/settings/ui";
 import type { DeviceNode } from "@/lib/devices/api";
-import { choices as choicesOf, propose, sharedDevices, type Choice } from "@/lib/devices/mapping";
+import { bothPort, choices as choicesOf, currentPick, propose, sharedDevices, type Choice } from "@/lib/devices/mapping";
 import { PHONE_KINDS, unavailableKey, type AgentPhone } from "@/lib/devices/setup";
 import { useT } from "@/lib/i18n/use-t";
 
@@ -83,13 +83,14 @@ function AgentPorts({
     (p) => p.connected || (PHONE_KINDS.includes(p.kind) && target.wanted.includes(p.kind)),
   );
   const picked: Record<string, string> = { ...propose(ports, choices), ...edited };
-  const changed = ports.filter((p) => picked[p.name] && picked[p.name] !== p.connected?.device_id);
+  const changed = ports.filter((p) => picked[p.name] && picked[p.name] !== currentPick(p));
   // Nothing paired that could serve any empty port: the phone has to be added first.
   const needsPhone = ports.some((p) => !p.connected) && !ports.some((p) => !p.connected && choices.some((c) => c.kind === p.kind));
   return (
     <div className="w-full space-y-3">
       <PortRows
         ports={ports}
+        single={bothPort(agent)}
         choices={choices}
         picked={picked}
         disabled={disabled}

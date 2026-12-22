@@ -2044,7 +2044,8 @@
         "off": "switched off on the phone",
         "offline": "not reachable now",
         "same": "These use the same device: {{ports}}",
-        "failed": "Could not connect: {{ports}}"
+        "failed": "Could not connect: {{ports}}",
+        "both": "Both cameras: the agent decides"
       }
     },
     "title": "Devices",

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { DeviceAgent, DeviceNode, DevicePortNeed } from "../api.ts";
-import { choices, connectCalls, hasChoice, propose, sharedDevices } from "../mapping.ts";
+import { BOTH, bothPort, canGiveBoth, choices, connectCalls, currentPick, hasChoice, propose, sharedDevices } from "../mapping.ts";
 
 const camera = (facing: string, over: object = {}) => ({
   id: facing,
@@ -49,4 +49,18 @@ test("duplicates are pointed out and only changes are sent", () => {
   assert.deepEqual(sharedDevices({ ports } as DeviceAgent), [["eyes", "face"]]);
   assert.deepEqual(connectCalls(ports, { eyes: "back", face: "front" }, both), [{ node: "n", ports: { face: "front" } }]);
   assert.deepEqual(connectCalls(ports, {}, both), []);
+});
+
+// "Both cameras" exists for an agent with one camera port only, and is turned off explicitly.
+test("both cameras are given to a single camera port, and taken back", () => {
+  assert.equal(bothPort({ ports: [port("eyes"), port("ears", { kind: "microphone" })] } as DeviceAgent), "eyes");
+  assert.equal(bothPort({ ports: [port("eyes"), port("face")] } as DeviceAgent), null);
+  assert.ok(canGiveBoth(both) && !canGiveBoth(choices([phone([camera("back")])])));
+  assert.deepEqual(connectCalls([port("eyes")], { eyes: BOTH }, both, "eyes"), [
+    { node: "n", ports: { eyes: "back" }, both: ["eyes"] },
+  ]);
+  const given = port("eyes", { connected: { ...on("front"), both: true } });
+  assert.equal(currentPick(given), BOTH);
+  assert.deepEqual(connectCalls([given], { eyes: BOTH }, both, "eyes"), []);
+  assert.deepEqual(connectCalls([given], { eyes: "front" }, both, "eyes"), [{ node: "n", ports: { eyes: "front" }, both: [] }]);
 });
