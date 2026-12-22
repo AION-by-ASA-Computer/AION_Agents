@@ -4294,14 +4294,15 @@
       "save_agent": "Save the agent",
       "test": "Test",
       "test_picture": "Picture taken by the test",
-      "no_transcript": "Recorded, but nothing was transcribed.",
+      "no_transcript": "Nothing was heard.",
       "test_ok": {
         "camera": "Photo taken.",
         "microphone": "Recording made.",
         "speaker": "A test sentence was spoken.",
         "display": "A test sentence is on the screen.",
         "sensor": "Reading received."
-      }
+      },
+      "picture_black": "The picture is black: the lens may be covered or the place is dark."
     },
     "toast": {
       "saved": "Settings saved",
@@ -4333,7 +4334,9 @@
       "user_declined": "The person at the device refused",
       "unsupported": "This device was not allowed to do that",
       "media_upload_failed": "The capture did not arrive",
-      "devices_not_configured": "Turn devices on first"
+      "devices_not_configured": "Turn devices on first",
+      "transcription_unavailable": "Transcription is not set up, so nothing was recorded. Use the action under Requirements.",
+      "transcription_failed": "The recording was made, but transcription failed. Check the server log."
     },
     "code_label": "Number on the device",
     "kind": {

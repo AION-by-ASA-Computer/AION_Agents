@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import importlib.util
 import json
 import logging
 import struct
@@ -219,19 +218,16 @@ async def test_vision(tenant: str, profile: Any = None) -> bool:
 # --- speech to text -------------------------------------------------------------------
 
 
-def _stt_library_installed() -> bool:
-    return all(importlib.util.find_spec(m) for m in ("faster_whisper", "av"))
-
-
 def _stt_checks() -> List[Dict[str, Any]]:
     from src.tools import audio_transcribe as stt
 
-    if stt.is_remote_stt_enabled():
+    state = stt.transcription_state()
+    if state != "no_library" and stt.is_remote_stt_enabled():
         return [
             _check("stt_engine", "microphone", OK, detail="remote"),
             _check("stt_model", "microphone", OK, detail="remote"),
         ]
-    if not _stt_library_installed():
+    if state == "no_library":
         return [
             _check(
                 "stt_engine",
@@ -243,7 +239,7 @@ def _stt_checks() -> List[Dict[str, Any]]:
         ]
     out = [_check("stt_engine", "microphone", OK, detail="local")]
     name = stt.local_model_name()
-    if stt.find_local_model(name) is not None:
+    if state == "ready":
         out.append(_check("stt_model", "microphone", OK))
     elif name in stt.LOCAL_MODEL_CHOICES:
         out.append(

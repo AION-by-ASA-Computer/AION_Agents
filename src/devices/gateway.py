@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from collections import Counter
 from typing import Any, Dict, Optional, Set, Tuple
 
 from mcp import types as mcp_types
@@ -35,6 +36,8 @@ from src.devices.session import DeviceMcpSession
 logger = logging.getLogger("aion.devices.gateway")
 
 DEVICE_CHANGED = "notifications/com.aion-asa/device_changed"
+# How long a capture of a cancelled call is refused (a new call clears it).
+LATE_UPLOAD_SEC = 120
 # Per connection, per minute. Far above normal use: a broken or hostile node.
 MAX_MESSAGES_PER_MINUTE = 1200
 MAX_EVENTS_PER_MINUTE = 120
@@ -110,6 +113,9 @@ class DeviceGateway:
 
     def __init__(self) -> None:
         self._connections: Dict[str, Connection] = {}
+        # (node, child) -> calls in flight, and until when uploads are refused.
+        self._busy: Counter = Counter()
+        self._abandoned: Dict[Tuple[str, str], float] = {}
         self.loop: Optional[asyncio.AbstractEventLoop] = None
 
     # -- queries --------------------------------------------------------------
@@ -369,11 +375,14 @@ class DeviceGateway:
             raise DeviceError("offline", 409, "The device is still connecting")
         if tool not in conn.tools:
             raise DeviceError("unsupported", 409, f"The device has no {tool}")
+        key = (node_id, child_key)
         slots = conn.slots
         try:
             await asyncio.wait_for(slots.acquire(), BUSY_WAIT_SEC)
         except asyncio.TimeoutError:
             raise DeviceError("capability_busy", 409, "The device is busy")
+        self._abandoned.pop(key, None)
+        self._busy[key] += 1
         try:
             return await conn.session.call_tool(
                 tool,
@@ -382,8 +391,27 @@ class DeviceGateway:
                 consent=consent,
                 timeout=timeout,
             )
+        except asyncio.CancelledError:
+            self._abandon(key)
+            raise
+        except DeviceError as exc:
+            if exc.code == "timeout":
+                self._abandon(key)
+            raise
         finally:
+            self._busy[key] -= 1
+            if not self._busy[key]:
+                del self._busy[key]
             slots.release()
+
+    def _abandon(self, key: Tuple[str, str]) -> None:
+        """A call was given up: refuse its capture if no other call wants one."""
+        if self._busy.get(key) == 1:
+            self._abandoned[key] = time.monotonic() + LATE_UPLOAD_SEC
+
+    def rejects_upload(self, node_id: str, child_key: str) -> bool:
+        """True for an upload that can only belong to a cancelled call."""
+        return self._abandoned.get((node_id, child_key), 0) > time.monotonic()
 
     async def disconnect(self, node_id: str, code: int) -> None:
         conn = self._connections.pop(node_id, None)

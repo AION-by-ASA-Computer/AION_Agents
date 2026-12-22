@@ -74,6 +74,10 @@ class DeviceMcpSession:
         except asyncio.TimeoutError:
             await self._cancel(req_id)
             raise DeviceError("timeout", 504, "The device did not answer in time")
+        except asyncio.CancelledError:
+            # The turn was stopped: the Node stops recording and closes a prompt.
+            await self._cancel(req_id)
+            raise
         finally:
             self._pending.pop(req_id, None)
 

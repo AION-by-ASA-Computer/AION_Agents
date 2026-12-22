@@ -18,6 +18,7 @@ interface Result {
   ok: boolean;
   media_url?: string;
   transcript?: string;
+  warning?: "picture_black";
   reading?: unknown;
   error?: { code: string; message: string };
 }
@@ -58,11 +59,12 @@ export function PortTest({ base, kind }: { base: string; kind: PortKind }) {
       <div aria-live="polite" className="space-y-2 text-sm">
         {error && <p className="text-destructive">{error}</p>}
         {result?.ok && <p className="text-success">{t(`${k}.ports.test_ok.${kind}`)}</p>}
+        {result?.warning === "picture_black" && <p className="text-warning">{t(`${k}.ports.picture_black`)}</p>}
         {/* eslint-disable-next-line @next/next/no-img-element -- blob URL */}
         {mediaUrl && kind === "camera" && <img src={mediaUrl} alt={t(`${k}.ports.test_picture`)} className="max-h-64 rounded-xl border border-border" />}
         {mediaUrl && kind === "microphone" && <audio controls src={mediaUrl} />}
         {result?.ok && kind === "microphone" && (
-          <p className="text-muted-foreground">{result.transcript ?? t(`${k}.ports.no_transcript`)}</p>
+          <p className="text-muted-foreground">{result.transcript || t(`${k}.ports.no_transcript`)}</p>
         )}
         {result?.reading !== undefined && (
           <pre className="max-h-40 overflow-auto rounded-xl bg-secondary p-2 font-mono text-xs">{JSON.stringify(result.reading, null, 2)}</pre>

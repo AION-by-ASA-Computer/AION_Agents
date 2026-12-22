@@ -276,3 +276,35 @@ def vendor_tool(name: str) -> str:
             "unsupported", 409, f"Use the dedicated device tool instead of {name}"
         )
     return name
+
+
+def require_transcription() -> None:
+    """Refuse to listen when the recording could not be transcribed.
+
+    Called before recording, so nobody is recorded for nothing and no model is
+    ever downloaded as a side effect of using a microphone.
+    """
+    from src.tools.audio_transcribe import transcription_ready
+
+    if not transcription_ready():
+        raise DeviceError(
+            "transcription_unavailable",
+            503,
+            "Listening is not set up: an administrator has to set up "
+            "transcription first. Nothing was recorded.",
+        )
+
+
+def picture_warning(shot: Dict[str, Any]) -> Dict[str, str]:
+    """``{warning, warning_note}`` for a snapshot the Node flagged as black.
+
+    Only the known value is passed on: anything else from a Node is ignored.
+    """
+    if shot.get("warning") != "picture_black":
+        return {}
+    return {
+        "warning": "picture_black",
+        "warning_note": (
+            "The picture is black: the lens may be covered or the place is dark."
+        ),
+    }

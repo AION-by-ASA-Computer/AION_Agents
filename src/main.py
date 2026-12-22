@@ -62,6 +62,13 @@ def _patched_convert_chunk(chunk, previous_chunks, component_info=None):
 
 openai_module._convert_chat_completion_chunk_to_streaming_chunk = _patched_convert_chunk
 
+# --- TOOL CANCELLATION PATCH ---
+# A cancelled turn must not join the tool threads on the event loop.
+from src.runtime.tool_cancel import install as _install_tool_cancel
+from src.runtime.tool_cancel import turn_cancelled
+
+_install_tool_cancel()
+
 # --- JSON RECOVERY PATCH ---
 # Replaces the `json` module reference inside haystack.components.generators.utils
 # with a private SimpleNamespace proxy whose `loads` includes automatic repair for
@@ -319,6 +326,11 @@ def _aion_mcp_tool_run(
             event_type="tool_error" if is_error else "tool_end",
         )
         "error" if is_error else "ok"
+
+        # A tool that finishes after its turn was cancelled: emitting or
+        # compacting now would leak into the session's next turn.
+        if turn_cancelled():
+            return processed
 
         # SSE/UI first — mid-turn compaction can block on the agent thread when sync enabled.
         if is_error:

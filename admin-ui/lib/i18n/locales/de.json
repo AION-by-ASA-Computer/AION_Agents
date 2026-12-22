@@ -4294,14 +4294,15 @@
       "save_agent": "Agent speichern",
       "test": "Testen",
       "test_picture": "Testaufnahme",
-      "no_transcript": "Aufgenommen, aber nichts transkribiert.",
+      "no_transcript": "Es wurde nichts gehört.",
       "test_ok": {
         "camera": "Foto aufgenommen.",
         "microphone": "Aufnahme erstellt.",
         "speaker": "Ein Testsatz wurde gesprochen.",
         "display": "Ein Testsatz steht auf dem Bildschirm.",
         "sensor": "Messwert empfangen."
-      }
+      },
+      "picture_black": "Das Bild ist schwarz: Das Objektiv ist vielleicht verdeckt oder es ist dunkel."
     },
     "toast": {
       "saved": "Einstellungen gespeichert",
@@ -4333,7 +4334,9 @@
       "user_declined": "Am Gerät abgelehnt",
       "unsupported": "Dem Gerät ist das nicht erlaubt",
       "media_upload_failed": "Die Aufnahme kam nicht an",
-      "devices_not_configured": "Zuerst Geräte aktivieren"
+      "devices_not_configured": "Zuerst Geräte aktivieren",
+      "transcription_unavailable": "Die Transkription ist nicht eingerichtet, daher wurde nichts aufgenommen. Nutzen Sie die Aktion unter Voraussetzungen.",
+      "transcription_failed": "Aufgenommen, aber die Transkription ist fehlgeschlagen. Prüfen Sie das Serverprotokoll."
     },
     "code_label": "Nummer auf dem Gerät",
     "kind": {

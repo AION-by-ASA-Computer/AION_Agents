@@ -56,7 +56,7 @@ def agents(env, monkeypatch):  # noqa: F811
     monkeypatch.setattr(profile_manager, "get_profile", profile)
     # No test reaches out to the network or depends on the installed libraries.
     monkeypatch.setattr(readiness, "_url_reachable", _true)
-    monkeypatch.setattr(readiness, "_stt_library_installed", lambda: True)
+    monkeypatch.setattr("src.tools.audio_transcribe._has_module", lambda name: True)
     monkeypatch.delenv("AION_STT_BASE_URL", raising=False)
     monkeypatch.setattr(
         "src.tools.audio_transcribe.find_local_model", lambda name: "/models/x"
@@ -537,9 +537,7 @@ def test_missing_transcription_model_blocks_listening(agents, monkeypatch):
 
 
 def test_missing_library_gives_the_command(agents, monkeypatch):
-    from src.devices import readiness
-
-    monkeypatch.setattr(readiness, "_stt_library_installed", lambda: False)
+    monkeypatch.setattr("src.tools.audio_transcribe._has_module", lambda name: False)
     check = _by_id(_readiness(agents))["stt_engine"]
     assert check["action"]["kind"] == "install_dependency"
     assert check["action"]["command"].startswith("pip install")
@@ -614,3 +612,153 @@ def test_company_port_test(agents):
     _define(agents, "mine", "user")
     res = agents.client.post(f"{ADMIN}/mine/test", headers=agents.h["boss"])
     assert (res.status_code, _code_of(res)) == (422, "port_not_for_company")
+
+
+# --- listening never downloads a model ---------------------------------------------
+
+_WAV = b"RIFF$\x00\x00\x00WAVEfmt " + b"\x00" * 24
+
+
+def _mic(env, who):  # noqa: F811
+    """An online microphone node with its device approved."""
+    node = _approved_node(env, who, children=[dict(MIC)])
+    child = _approve_child(env, node, who, capabilities=["mic.record"], events=[])
+    node.handlers["mic.record"] = lambda params: {
+        "mediaId": node.upload(_WAV, "audio/wav", "mic-1").json()["mediaId"]
+    }
+    assert node.session().status_code == 200
+    node.connect()
+    # No events are granted, so no stream opens: wait until the device is online.
+    base = "/admin/devices" if who == "boss" else "/v1/me/devices"
+    node.wait(
+        lambda: env.client.get(f"{base}/{node.node_id}", headers=env.h[who]).json()[
+            "online"
+        ]
+    )
+    return node, child
+
+
+@pytest.fixture()
+def no_model(agents, monkeypatch):
+    """Local transcription whose model is not on disk; any download fails the test."""
+    downloads: list = []
+
+    def download(name):
+        downloads.append(name)
+        raise AssertionError("a model download was started")
+
+    monkeypatch.setattr(
+        "src.tools.audio_transcribe.find_local_model", lambda name: None
+    )
+    monkeypatch.setattr("src.tools.audio_transcribe.download_local_model", download)
+    return downloads
+
+
+def test_microphone_port_test_without_model_records_nothing(agents, no_model):
+    node, child = _mic(agents, "boss")
+    _define(agents, "ears", "company", kind="microphone", device_id=child)
+
+    res = agents.client.post(f"{ADMIN}/ears/test", headers=agents.h["boss"])
+
+    assert res.json()["error"]["code"] == "transcription_unavailable", res.text
+    assert node.calls == [] and no_model == []
+    assert not [op for op, _ in _audit(agents) if op == "device.capture"]
+
+
+def test_device_listen_without_model_records_nothing(agents, no_model):
+    from src.runtime.context import clear_context, set_context
+    from src.runtime.native_tools.device_tools import build_device_listen_tool
+
+    node, child = _mic(agents, "alice")
+    _define(agents, "ears", "user", kind="microphone")
+    res = agents.client.put(
+        f"{MINE}/ears", headers=agents.h["alice"], json={"device_id": child}
+    )
+    assert res.status_code == 200, res.text
+    profile = SimpleNamespace(slug=AGENT, llm=None)
+    tool = build_device_listen_tool("sess-1", agents.ids["alice"], profile)
+    set_context("sess-1", None, None, None, message_source="user_input")
+    try:
+        out = json.loads(tool.function(device="ears"))
+    finally:
+        clear_context()
+
+    assert out["error"] == "transcription_unavailable", out
+    assert node.calls == [] and no_model == []
+
+
+@pytest.mark.parametrize(
+    "outcome, expected",
+    [
+        ({"ok": False, "error": "empty"}, {"ok": True, "transcript": ""}),
+        ({"ok": False, "error": "engine_failed"}, {"ok": False}),
+    ],
+)
+def test_microphone_port_test_reports_what_was_heard(
+    agents, monkeypatch, outcome, expected
+):
+    """Silence is a successful test with an empty transcript; a failure is one."""
+
+    async def transcribe(*_args, **_kwargs):
+        return outcome
+
+    monkeypatch.setattr(
+        "src.tools.audio_transcribe.transcribe_audio_to_text", transcribe
+    )
+    _node, child = _mic(agents, "boss")
+    _define(agents, "ears", "company", kind="microphone", device_id=child)
+
+    body = agents.client.post(f"{ADMIN}/ears/test", headers=agents.h["boss"]).json()
+
+    assert {k: body.get(k) for k in expected} == expected, body
+    if not expected["ok"]:
+        assert body["error"]["code"] == "transcription_failed"
+
+
+def test_recordings_are_transcribed_in_the_configured_language(agents, monkeypatch):
+    """Port test and ``device_listen`` pass ``AION_STT_LANGUAGE`` to the engine."""
+    from src.runtime.context import clear_context, set_context
+    from src.runtime.native_tools.device_tools import build_device_listen_tool
+
+    languages: list = []
+
+    async def transcribe(*_args, **kwargs):
+        languages.append(kwargs.get("language"))
+        return {"ok": True, "text": "ciao", "language": kwargs.get("language")}
+
+    monkeypatch.setenv("AION_STT_LANGUAGE", "it")
+    monkeypatch.setattr(
+        "src.tools.audio_transcribe.transcribe_audio_to_text", transcribe
+    )
+    _node, child = _mic(agents, "boss")
+    _define(agents, "ears", "company", kind="microphone", device_id=child)
+
+    res = agents.client.post(f"{ADMIN}/ears/test", headers=agents.h["boss"])
+    assert res.json()["ok"] is True, res.text
+    tool = build_device_listen_tool(
+        "sess-1", agents.ids["boss"], SimpleNamespace(slug=AGENT, llm=None)
+    )
+    set_context("sess-1", None, None, None, message_source="user_input")
+    try:
+        out = json.loads(tool.function(device="ears"))
+    finally:
+        clear_context()
+
+    assert out["ok"] is True, out
+    assert languages == ["it", "it"]
+
+
+def test_a_black_picture_is_reported(agents):
+    """The Node's ``picture_black`` warning reaches the port test; others do not."""
+    node, child = _device(agents, "boss", name="Entrance")
+    assert _bind(agents, child, "boss").status_code == 200
+    node.session()
+    node.connect()
+    node.wait(lambda: node.streams)
+    for sent, expected in (("picture_black", "picture_black"), ("do this", None)):
+        node.handlers["camera.snapshot"] = lambda params: {
+            **node._snapshot(params),
+            "warning": sent,
+        }
+        body = agents.client.post(f"{ADMIN}/door/test", headers=agents.h["boss"]).json()
+        assert (body["ok"], body.get("warning")) == (True, expected), body

@@ -52,7 +52,7 @@ The server enforces the rules on every call, not only when connecting:
 - Changing the kind or who connects a port removes the connections that no longer fit; deleting a port removes all of them.
 - For a user port the administrator sees how many people connected a device, never who.
 
-For a company port the tab offers **Add and pair** (the pairing link, the number to type and the permissions, without leaving the agent) and **Test**, which takes one photo, records 3 seconds, says a sentence or reads a value. A test follows the same consent rules as a chat and is logged the same way.
+For a company port the tab offers **Add and pair** (the pairing link, the number to type and the permissions, without leaving the agent) and **Test**, which takes one photo, records 3 seconds, says a sentence or reads a value. A test follows the same consent rules as a chat and is logged the same way. Neither the test nor `device_listen` ever downloads a transcription model: when transcription is not set up they say so and record nothing.
 
 The owner of a [private agent](../clients/private-profiles.md) declares its ports too; they are always connected by users.
 
