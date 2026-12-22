@@ -5,14 +5,22 @@ from __future__ import annotations
 import json
 import logging
 import os
+import tempfile
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Mapping, MutableMapping
+from typing import Any, Dict, Iterator, Mapping, MutableMapping
+
+try:
+    import fcntl
+except ImportError:  # Windows: writes stay atomic, only the lock is missing
+    fcntl = None  # type: ignore[assignment]
 
 logger = logging.getLogger("aion.env_sync")
 
 RUNTIME_ENV_NAME = "runtime.env"
 META_NAME = "runtime.env.meta.json"
+LOCK_NAME = "runtime.env.lock"
 META_VERSION = 1
 
 # Keys that live in runtime.env after admin/first-setup and must never be dropped
@@ -54,10 +62,40 @@ def parse_env_file(path: Path) -> Dict[str, str]:
     return out
 
 
-def write_env_file(path: Path, env: Mapping[str, str]) -> None:
+@contextmanager
+def _exclusive(data_dir: Path) -> Iterator[None]:
+    """Serialise read-modify-write of the override files between processes.
+
+    Every AION process (the API, each MCP server) reconciles these files when it
+    starts, so several do it at the same moment. The lock is released by the
+    system if its owner dies. Not reentrant.
+    """
+    data_dir.mkdir(parents=True, exist_ok=True)
+    with open(data_dir / LOCK_NAME, "a", encoding="utf-8") as handle:
+        if fcntl is not None:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+        yield
+
+
+def _write_atomic(path: Path, text: str) -> None:
+    """Replace ``path`` in one step: a reader sees the old or the new content,
+    never an empty file (which would be taken as "no admin settings")."""
     path.parent.mkdir(parents=True, exist_ok=True)
+    mode = path.stat().st_mode & 0o777 if path.exists() else 0o644
+    fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        os.chmod(temporary, mode)
+        os.replace(temporary, path)
+    except BaseException:
+        Path(temporary).unlink(missing_ok=True)
+        raise
+
+
+def write_env_file(path: Path, env: Mapping[str, str]) -> None:
     lines = [f"{k}={v}" for k, v in sorted(env.items())]
-    path.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
+    _write_atomic(path, "\n".join(lines) + ("\n" if lines else ""))
 
 
 def _utc_now() -> str:
@@ -76,10 +114,7 @@ def _load_meta(path: Path) -> Dict[str, Any]:
 
 
 def _save_meta(path: Path, meta: Mapping[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps(dict(meta), indent=2, sort_keys=True) + "\n", encoding="utf-8"
-    )
+    _write_atomic(path, json.dumps(dict(meta), indent=2, sort_keys=True) + "\n")
 
 
 def load_base_env(*, repo_root: Path | None = None) -> Dict[str, str]:
@@ -170,6 +205,15 @@ def reconcile_runtime_env(
     data_dir: Path | None = None,
     dry_run: bool = False,
 ) -> Dict[str, Any]:
+    """Locked :func:`_reconcile`; run by every AION process when it starts."""
+    data = data_dir or get_data_dir()
+    with _exclusive(data):
+        return _reconcile(repo_root=repo_root, data_dir=data, dry_run=dry_run)
+
+
+def _reconcile(
+    *, repo_root: Path | None, data_dir: Path, dry_run: bool
+) -> Dict[str, Any]:
     """
     Keep ``runtime.env`` as sparse admin overrides only.
 
@@ -179,7 +223,7 @@ def reconcile_runtime_env(
     - Legacy overrides are dropped when ``.env`` changes.
     """
     root = repo_root or get_repo_root()
-    data = data_dir or get_data_dir()
+    data = data_dir
     runtime_path = data / RUNTIME_ENV_NAME
     meta_path = data / META_NAME
 
@@ -295,6 +339,14 @@ def write_admin_overrides(
 ) -> None:
     """Persist admin UI changes as sparse runtime overrides."""
     data = data_dir or get_data_dir()
+    with _exclusive(data):
+        _write_overrides(updates, data=data, repo_root=repo_root)
+
+
+def _write_overrides(
+    updates: Mapping[str, str], *, data: Path, repo_root: Path | None
+) -> None:
+    """Body of :func:`write_admin_overrides`; the caller holds the lock."""
     runtime_path = data / RUNTIME_ENV_NAME
     meta_path = data / META_NAME
 

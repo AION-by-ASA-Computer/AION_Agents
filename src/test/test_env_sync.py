@@ -194,3 +194,37 @@ def test_first_setup_complete_not_cleared_by_unrelated_admin_save(tmp_path):
     merged = load_merged_env(repo_root=repo, data_dir=data)
     assert merged["AION_FIRST_SETUP_COMPLETE"] == "1"
     assert merged["AION_MAX_AGENT_STEPS"] == "60"
+
+
+def _reconcile_often(root: str, data: str) -> None:
+    """Worker of the test below; top level so that it can be pickled."""
+    from pathlib import Path
+
+    for _ in range(10):
+        reconcile_runtime_env(repo_root=Path(root), data_dir=Path(data))
+
+
+def test_processes_starting_together_keep_admin_settings(tmp_path):
+    """Several AION processes reconcile at once: no admin setting may be lost."""
+    import multiprocessing
+
+    root, data = tmp_path / "repo", tmp_path / "data"
+    root.mkdir()
+    (root / ".env").write_text("AION_A=1\n", encoding="utf-8")
+    write_admin_overrides(
+        {"AION_A": "2", "AION_NEW": "kept"}, data_dir=data, repo_root=root
+    )
+    context = multiprocessing.get_context("spawn")
+    workers = [
+        context.Process(target=_reconcile_often, args=(str(root), str(data)))
+        for _ in range(6)
+    ]
+    for worker in workers:
+        worker.start()
+    for worker in workers:
+        worker.join(60)
+        assert worker.exitcode == 0
+    saved = (data / RUNTIME_ENV_NAME).read_text(encoding="utf-8").splitlines()
+    assert saved == ["AION_A=2", "AION_NEW=kept"]
+    # No temporary file is left behind.
+    assert not [p for p in data.iterdir() if p.name.startswith(".runtime")]
