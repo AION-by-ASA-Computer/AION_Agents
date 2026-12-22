@@ -2205,7 +2205,8 @@
       "default": "Standard: {{name}}",
       "own": "Die des Geräts",
       "own_stt": "Der Browser des Geräts wandelt Ihre Stimme in Text um und kann sie an seinen Hersteller senden.",
-      "failed": "Die Auswahl konnte nicht gespeichert werden."
+      "failed": "Die Auswahl konnte nicht gespeichert werden.",
+      "gone": "Die zuvor gewählte Erkennung ist nicht mehr verfügbar: Es gilt der Standard."
     }
   }
 }

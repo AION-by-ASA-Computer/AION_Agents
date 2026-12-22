@@ -2205,7 +2205,8 @@
       "default": "Default: {{name}}",
       "own": "The device's own",
       "own_stt": "The device's browser turns your voice into text, and may send it to its maker.",
-      "failed": "The choice could not be saved."
+      "failed": "The choice could not be saved.",
+      "gone": "The engine chosen before is not available any more: the default is in use."
     }
   }
 }

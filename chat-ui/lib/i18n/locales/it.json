@@ -2205,7 +2205,8 @@
       "default": "Predefinito: {{name}}",
       "own": "Quello del dispositivo",
       "own_stt": "Il browser del dispositivo trasforma la voce in testo, e può inviarla a chi lo produce.",
-      "failed": "Non è stato possibile salvare la scelta."
+      "failed": "Non è stato possibile salvare la scelta.",
+      "gone": "Il motore scelto prima non è più disponibile: è in uso il predefinito."
     }
   }
 }

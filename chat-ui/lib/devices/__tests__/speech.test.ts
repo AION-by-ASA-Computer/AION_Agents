@@ -4,14 +4,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { ChildDevice } from "../api.ts";
-import { engineValues, type SpeechEngines } from "../speech.ts";
+import { engineGone, engineValues, speechKind, type SpeechEngines } from "../speech.ts";
 
 const mic = (over: Partial<ChildDevice> = {}) =>
   ({ class: "microphone", declared_capabilities: ["mic.record", "mic.transcribe"], ...over }) as ChildDevice;
 const speaker = { class: "speaker", declared_capabilities: ["speaker.say"] } as ChildDevice;
 const engines = (over: Partial<SpeechEngines> = {}): SpeechEngines => ({
   items: [{ id: "e1", name: "Other" }],
-  default: { name: "whisper", source: "server" },
+  default: { name: "whisper" },
   deviceAllowed: true,
   ...over,
 });
@@ -23,9 +23,16 @@ test("default first, then the administrator's engines, then the device's own whe
 });
 
 test("a speaker whose default is its own voice does not list it twice", () => {
-  assert.deepEqual(engineValues(speaker, engines({ items: [], default: { name: "-", source: "device" } })), [""]);
+  assert.deepEqual(engineValues(speaker, engines({ items: [], default: { name: "" } }), "tts"), [""]);
+  // Not offered to people until the server applies it.
+  assert.equal(speechKind(speaker), null);
 });
 
 test("what was chosen stays visible after it stops being offered", () => {
   assert.deepEqual(engineValues(mic({ speech_engine: "device" }), engines({ deviceAllowed: false })), ["", "e1", "device"]);
+});
+
+test("a removed engine is reported as replaced by the default", () => {
+  assert.ok(engineGone("old", engines()));
+  assert.ok(!engineGone("e1", engines()) && !engineGone("device", engines()) && !engineGone(null, engines()));
 });

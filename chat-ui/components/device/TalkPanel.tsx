@@ -174,7 +174,7 @@ export function TalkPanel({ node, state, talk, view }: { node: PhoneNode; state:
         {state.settings.paused ? t("device.talk.paused") : phase === "idle" ? "" : t(`device.talk.phase.${phase}`)}
       </p>
 
-      {info.transcription === "device" && (
+      {info.agents.find((a) => a.slug === view.agent)?.transcription === "device" && (
         <p className="text-center text-xs text-muted-foreground">{t("device.talk.own_engine")}</p>
       )}
 

@@ -9,7 +9,7 @@ import { useEffect, useId, useState } from "react";
 
 import { inputCls, Note } from "@/components/settings/ui";
 import type { ChildDevice, DevicesApi } from "@/lib/devices/api";
-import { engineValues, OWN, speechKind, type SpeechEngines } from "@/lib/devices/speech";
+import { engineGone, engineValues, OWN, speechKind, type SpeechEngines } from "@/lib/devices/speech";
 import { useT } from "@/lib/i18n/use-t";
 
 export function EngineChoice({
@@ -47,7 +47,7 @@ export function EngineChoice({
 
   const label = (engine: string) => {
     if (engine === "") {
-      const name = engines.default.source === "device" ? t("devicesPage.speech.own") : engines.default.name;
+      const name = engines.default.name || t("devicesPage.speech.own");
       return t("devicesPage.speech.default", { name });
     }
     return engine === OWN ? t("devicesPage.speech.own") : (engines.items.find((e) => e.id === engine)?.name ?? engine);
@@ -86,6 +86,7 @@ export function EngineChoice({
         </p>
       )}
       {kind === "stt" && value === OWN ? <p className="text-xs text-muted-foreground">{t("devicesPage.speech.own_stt")}</p> : null}
+      {picked === undefined && engineGone(child.speech_engine, engines) ? <Note tone="warn">{t("devicesPage.speech.gone")}</Note> : null}
       {failed ? <Note tone="error">{t("devicesPage.speech.failed")}</Note> : null}
     </div>
   );

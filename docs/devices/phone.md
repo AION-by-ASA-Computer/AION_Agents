@@ -106,7 +106,7 @@ indicator and privacy pause apply.
 
 You choose on your computer, on the Devices page or right after connecting: the
 server's default (preselected), another engine your administrator offers, or the
-device's own. The choice belongs to the microphone or speaker and holds for every
+device's own. The choice belongs to the microphone and holds for every
 agent. You never enter an address or a key.
 
 The phone offers it only after seeing it start: switching the microphone on tries

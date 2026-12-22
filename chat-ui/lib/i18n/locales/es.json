@@ -2205,7 +2205,8 @@
       "default": "Predeterminado: {{name}}",
       "own": "El del dispositivo",
       "own_stt": "El navegador del dispositivo convierte tu voz en texto y puede enviarla a su fabricante.",
-      "failed": "No se pudo guardar la elección."
+      "failed": "No se pudo guardar la elección.",
+      "gone": "El motor elegido antes ya no está disponible: se usa el predeterminado."
     }
   }
 }
