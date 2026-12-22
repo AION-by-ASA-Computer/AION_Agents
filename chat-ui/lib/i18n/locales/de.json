@@ -1998,7 +1998,8 @@
       "watch_title": "Durch die Kamera zuschauen lassen?",
       "watch_text_front": "Ein Agent möchte {{seconds}} Sekunden lang durch die Frontkamera schauen.",
       "watch_text_back": "Ein Agent möchte {{seconds}} Sekunden lang durch die Rückkamera schauen.",
-      "transcribe_text": "Was Sie sagen {{seconds}} Sekunden lang in Text umwandeln? Das macht der Browser; er kann Ihre Stimme an seinen Hersteller senden."
+      "transcribe_text": "Was Sie sagen {{seconds}} Sekunden lang in Text umwandeln? Das macht der Browser; er kann Ihre Stimme an seinen Hersteller senden.",
+      "transcribe_title": "Zuhören?"
     },
     "forget": "Dieses Telefon vergessen",
     "forget_confirm": "Dieses Telefon vergessen? Zum erneuten Koppeln benötigen Sie einen neuen QR-Code.",
@@ -2196,6 +2197,14 @@
       "invalid_port_name": "Ungültiger Name: kein „/“, höchstens 64 Zeichen.",
       "network_error": "Der Server ist nicht erreichbar.",
       "generic": "Das hat nicht geklappt. Versuche es erneut."
+    },
+    "speech": {
+      "stt": "Sprache zu Text",
+      "tts": "Stimme",
+      "default": "Standard: {{name}}",
+      "own": "Die des Geräts",
+      "own_stt": "Der Browser des Geräts wandelt Ihre Stimme in Text um und kann sie an seinen Hersteller senden.",
+      "failed": "Die Auswahl konnte nicht gespeichert werden."
     }
   }
 }

@@ -1998,7 +1998,8 @@
       "watch_title": "Let it watch through the camera?",
       "watch_text_front": "An agent wants to watch through the front camera for {{seconds}} seconds.",
       "watch_text_back": "An agent wants to watch through the back camera for {{seconds}} seconds.",
-      "transcribe_text": "Turn what you say into words for {{seconds}} seconds? The browser does it and may send your voice to its maker."
+      "transcribe_text": "Turn what you say into words for {{seconds}} seconds? The browser does it and may send your voice to its maker.",
+      "transcribe_title": "Listen to you?"
     },
     "forget": "Forget this phone",
     "forget_confirm": "Forget this phone? You will need a new QR code to pair it again.",
@@ -2196,6 +2197,14 @@
       "invalid_port_name": "Invalid name: no “/”, at most 64 characters.",
       "network_error": "The server cannot be reached.",
       "generic": "That did not work. Try again."
+    },
+    "speech": {
+      "stt": "Speech to text",
+      "tts": "Voice",
+      "default": "Default: {{name}}",
+      "own": "The device's own",
+      "own_stt": "The device's browser turns your voice into text, and may send it to its maker.",
+      "failed": "The choice could not be saved."
     }
   }
 }

@@ -103,6 +103,11 @@ recognition. With the browser's, the phone sends only the words and no recording
 is stored; **the browser may send your voice to its maker**. The same consent,
 indicator and privacy pause apply.
 
+You choose on your computer, on the Devices page or right after connecting: the
+server's default (preselected), another engine your administrator offers, or the
+device's own. The choice belongs to the microphone or speaker and holds for every
+agent. You never enter an address or a key.
+
 The phone offers it only after seeing it start: switching the microphone on tries
 it for an instant and drops it at once. Some browsers and embedded views have the
 function but never start it; then it is not offered.

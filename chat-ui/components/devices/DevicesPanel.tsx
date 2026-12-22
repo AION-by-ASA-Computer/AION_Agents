@@ -19,6 +19,7 @@ import { AgentsSection } from "@/components/devices/AgentsSection";
 import { ChildDialog, type ChildForm } from "@/components/devices/ChildDialog";
 import { ConnectDialog } from "@/components/devices/ConnectDialog";
 import { DeviceCard } from "@/components/devices/DeviceCard";
+import { EngineChoice } from "@/components/devices/EngineChoice";
 import { PairDialog } from "@/components/devices/PairDialog";
 import { PortsSection } from "@/components/devices/PortsSection";
 import { useDeviceNames } from "@/components/devices/shared";
@@ -56,6 +57,7 @@ import {
 } from "@/lib/devices/api";
 import { choices, connectCalls } from "@/lib/devices/mapping";
 import { errorKey, eventSource, newPendingNode } from "@/lib/devices/model";
+import { speechKind } from "@/lib/devices/speech";
 import { cameraGrant, phoneAgents, type AgentPhone } from "@/lib/devices/setup";
 import { getLocale } from "@/lib/i18n/i18n-store";
 import { useT } from "@/lib/i18n/use-t";
@@ -274,6 +276,17 @@ export function DevicesPanel() {
               node={node}
               busy={busy}
               canChange={canChange}
+              speech={
+                node.children.some((c) => c.approval_state === "approved" && speechKind(c)) ? (
+                  <div className="space-y-3 border-t border-border px-5 py-4 empty:hidden">
+                    {node.children
+                      .filter((c) => c.approval_state === "approved" && speechKind(c))
+                      .map((child) => (
+                        <EngineChoice key={child.id} api={api} node={node.id} child={child} disabled={!canChange} />
+                      ))}
+                  </div>
+                ) : null
+              }
               approveError={approveError?.node === node.id ? approveError.message : null}
               onApproveNode={(code) => {
                 setApproveError(null);

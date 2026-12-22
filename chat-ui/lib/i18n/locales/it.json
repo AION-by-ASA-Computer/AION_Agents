@@ -1998,7 +1998,8 @@
       "watch_title": "Lasciare guardare dalla fotocamera?",
       "watch_text_front": "Un agente vuole guardare dalla fotocamera frontale per {{seconds}} secondi.",
       "watch_text_back": "Un agente vuole guardare dalla fotocamera posteriore per {{seconds}} secondi.",
-      "transcribe_text": "Trasformare in testo quello che dici per {{seconds}} secondi? Lo fa il browser, che può inviare la voce a chi lo produce."
+      "transcribe_text": "Trasformare in testo quello che dici per {{seconds}} secondi? Lo fa il browser, che può inviare la voce a chi lo produce.",
+      "transcribe_title": "Ascoltarti?"
     },
     "forget": "Dimentica questo telefono",
     "forget_confirm": "Dimenticare questo telefono? Per associarlo di nuovo servirà un nuovo codice QR.",
@@ -2196,6 +2197,14 @@
       "invalid_port_name": "Nome non valido: niente «/», al massimo 64 caratteri.",
       "network_error": "Server non raggiungibile.",
       "generic": "Operazione non riuscita. Riprova."
+    },
+    "speech": {
+      "stt": "Dalla voce al testo",
+      "tts": "Voce",
+      "default": "Predefinito: {{name}}",
+      "own": "Quello del dispositivo",
+      "own_stt": "Il browser del dispositivo trasforma la voce in testo, e può inviarla a chi lo produce.",
+      "failed": "Non è stato possibile salvare la scelta."
     }
   }
 }

@@ -1998,7 +1998,8 @@
       "watch_title": "Laisser regarder par la caméra ?",
       "watch_text_front": "Un agent veut regarder par la caméra frontale pendant {{seconds}} secondes.",
       "watch_text_back": "Un agent veut regarder par la caméra arrière pendant {{seconds}} secondes.",
-      "transcribe_text": "Transformer en texte ce que vous dites pendant {{seconds}} secondes ? Le navigateur s'en charge et peut envoyer votre voix à son éditeur."
+      "transcribe_text": "Transformer en texte ce que vous dites pendant {{seconds}} secondes ? Le navigateur s'en charge et peut envoyer votre voix à son éditeur.",
+      "transcribe_title": "Vous écouter ?"
     },
     "forget": "Oublier ce téléphone",
     "forget_confirm": "Oublier ce téléphone ? Il faudra un nouveau code QR pour l'associer de nouveau.",
@@ -2196,6 +2197,14 @@
       "invalid_port_name": "Nom non valide : pas de « / », 64 caractères maximum.",
       "network_error": "Le serveur est inaccessible.",
       "generic": "L’opération a échoué. Réessayez."
+    },
+    "speech": {
+      "stt": "De la voix au texte",
+      "tts": "Voix",
+      "default": "Par défaut : {{name}}",
+      "own": "Celui de l'appareil",
+      "own_stt": "Le navigateur de l'appareil transforme votre voix en texte et peut l'envoyer à son éditeur.",
+      "failed": "Impossible d'enregistrer le choix."
     }
   }
 }

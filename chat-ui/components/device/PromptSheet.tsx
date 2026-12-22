@@ -32,7 +32,7 @@ export function PromptSheet({
   const title =
     prompt.kind === "display"
       ? t("device.prompt.message_title")
-      : t(audio ? "device.prompt.audio_title" : watch ? "device.prompt.watch_title" : "device.prompt.photo_title");
+      : t(words ? "device.prompt.transcribe_title" : audio ? "device.prompt.audio_title" : watch ? "device.prompt.watch_title" : "device.prompt.photo_title");
 
   return (
     <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/60 px-3 pb-[calc(6.5rem+env(safe-area-inset-bottom))] pt-4">

@@ -7,6 +7,8 @@
  * path aliases and can run under `node --test`.
  */
 
+import type { SpeechEngines, SpeechKind } from "./speech.ts";
+
 export type ConsentPolicy = "station" | "session" | "ask" | "never";
 
 export type ChildDevice = {
@@ -24,6 +26,8 @@ export type ChildDevice = {
   declared_events: string[];
   granted_capabilities: string[];
   granted_events: string[];
+  /** Chosen speech engine: `null` = the default, `device` = its own, else an engine id. */
+  speech_engine?: string | null;
 };
 
 /** One paired device (the "node") with the parts it offers. */
@@ -160,6 +164,9 @@ export function createDevicesApi({ base, headers, fetchImpl }: Config) {
     ) => call<ChildDevice>("POST", `/${id(node)}/children/${id(child)}/approve`, body),
     disableChild: (node: string, child: string) =>
       call<ChildDevice>("POST", `/${id(node)}/children/${id(child)}/disable`),
+    speechEngines: (kind: SpeechKind) => call<SpeechEngines>("GET", `/speech-engines?kind=${kind}`),
+    setSpeechEngine: (node: string, child: string, engine: string | null) =>
+      call<ChildDevice>("PATCH", `/${id(node)}/children/${id(child)}`, { speech_engine: engine }),
     listPorts: () => call<{ items: DevicePort[] }>("GET", "/ports"),
     setPort: (agent: string, name: string, body: { device_id: string; consent_policy?: ConsentPolicy }) =>
       call<DevicePort>("PUT", port(agent, name), body),

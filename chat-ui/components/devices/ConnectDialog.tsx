@@ -11,11 +11,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CheckCircle2, Loader2, Smartphone, Plus } from "lucide-react";
 
+import { EngineChoice } from "@/components/devices/EngineChoice";
 import { PairingQr } from "@/components/devices/PairDialog";
 import { PortRows } from "@/components/devices/PortRows";
 import { Dialog, Field, inputCls, Note, outlineBtn, solidBtn } from "@/components/settings/ui";
-import { DeviceApiError, type DeviceKind, type DeviceNode, type DevicesApi, type PairingCode } from "@/lib/devices/api";
+import { type ChildDevice, DeviceApiError, type DeviceKind, type DeviceNode, type DevicesApi, type PairingCode } from "@/lib/devices/api";
 import { choices, hasChoice, propose, type Choice } from "@/lib/devices/mapping";
+import { speechKind } from "@/lib/devices/speech";
 import { confirmationDigits, errorKey, newPendingNode } from "@/lib/devices/model";
 import { missingKinds, pairLinkWithWant, unavailableKey, usableNodes, type AgentPhone } from "@/lib/devices/setup";
 import { useT } from "@/lib/i18n/use-t";
@@ -114,6 +116,8 @@ export function ConnectDialog({
     return () => window.clearInterval(timer);
   }, [api, known]);
 
+  const [speech, setSpeech] = useState<ChildDevice[]>([]);
+
   /** The ports of this dialog still to connect. */
   const unbound = agent.ports.filter((p) => !p.connected && asked.includes(p.kind));
 
@@ -124,6 +128,12 @@ export function ConnectDialog({
     const result = await api.connect(node, { agent: agent.slug, ...(named ? { ports } : {}) });
     onChanged();
     const left = [...result.missing, ...(named ? unbound.filter((p) => !ports[p.name]).map((p) => p.name) : [])];
+    // The parts whose speech engine can be chosen, among the kinds this agent uses.
+    const { items } = await api.list().catch(() => ({ items: [] as DeviceNode[] }));
+    const speech = (items.find((n) => n.id === node)?.children ?? []).filter(
+      (c) => c.approval_state === "approved" && speechKind(c) && agent.ports.some((p) => p.kind === c.class),
+    );
+    setSpeech(speech);
     setStep({ kind: "done", node, missing: missingKinds(agent, left) });
   };
 
@@ -267,6 +277,13 @@ export function ConnectDialog({
                 <CheckCircle2 className="mx-auto h-10 w-10 text-success" aria-hidden />
                 <p className="text-lg font-semibold">{t("devicesPage.setup.ready")}</p>
                 <p className="text-muted-foreground">{t("devicesPage.setup.ready_hint")}</p>
+                {speech.length ? (
+                  <div className="space-y-3 pb-2 text-left empty:hidden">
+                    {speech.map((child) => (
+                      <EngineChoice key={child.id} api={api} node={step.node} child={child} disabled={busy} />
+                    ))}
+                  </div>
+                ) : null}
                 <button type="button" className={solidBtn} onClick={onClose}>
                   {t("btn.close")}
                 </button>
