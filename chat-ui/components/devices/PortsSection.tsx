@@ -1,28 +1,25 @@
 "use client";
 
 /**
- * "Connections": which of the person's approved device parts each agent may
- * use, under which name (the port). An agent sees nothing that is not listed here.
+ * "Connections" (advanced): which of the person's approved device parts each
+ * agent may use. Only agents with ports for people's devices are offered, with
+ * their own port names; a part fits a port of its kind.
  */
 
 import { useState } from "react";
 import { Loader2, Unplug } from "lucide-react";
 
 import { Select } from "@/components/settings/Select";
-import { Badge, Field, FieldGrid, Group, inputCls, Note, outlineBtn, Row, RowList, solidBtn } from "@/components/settings/ui";
-import type { ConsentPolicy, DeviceNode, DevicePort } from "@/lib/devices/api";
+import { Badge, FieldGrid, Group, Note, outlineBtn, Row, RowList, solidBtn } from "@/components/settings/ui";
+import type { ConsentPolicy, DeviceAgent, DeviceNode, DevicePort } from "@/lib/devices/api";
 import {
   connectableChildren,
   effectivePolicy,
   findPort,
   needsConsent,
-  normalizePortName,
-  PORT_NAME_MAX,
   portPolicyOptions,
 } from "@/lib/devices/model";
 import { useT } from "@/lib/i18n/use-t";
-
-export type Agent = { slug: string; name: string };
 
 /** Select value meaning "no stricter rule for this connection". */
 const INHERIT = "inherit";
@@ -38,7 +35,7 @@ export function PortsSection({
 }: {
   nodes: DeviceNode[];
   ports: DevicePort[];
-  agents: Agent[];
+  agents: DeviceAgent[];
   busy: boolean;
   canChange: boolean;
   onConnect: (agent: string, port: string, deviceId: string, policy?: ConsentPolicy) => Promise<boolean>;
@@ -51,13 +48,17 @@ export function PortsSection({
   const [deviceId, setDeviceId] = useState("");
   const [policy, setPolicy] = useState<ConsentPolicy | typeof INHERIT>(INHERIT);
 
-  const part = parts.find((p) => p.child.id === deviceId);
+  const target = agents.find((a) => a.slug === agent);
+  const need = target?.ports.find((p) => p.name === portName);
+  // Only parts of the port's kind fit it; the Gateway refuses the others.
+  const fitting = parts.filter((p) => !need || p.child.class === need.kind);
+  const part = fitting.find((p) => p.child.id === deviceId);
   const captures = !!part && needsConsent(part.child.granted_capabilities);
   const stricter = captures ? portPolicyOptions(part.child.consent_policy) : [];
   // A choice made for another device may no longer be stricter than this one.
   const chosen = policy !== INHERIT && stricter.includes(policy) ? policy : INHERIT;
-  const name = normalizePortName(portName);
-  const replaces = agent && name ? findPort(ports, agent, name) : undefined;
+  const name = need?.name ?? "";
+  const replaces = name ? findPort(ports, agent, name) : undefined;
   const agentName = (slug: string) => agents.find((a) => a.slug === slug)?.name ?? slug;
 
   return (
@@ -110,7 +111,7 @@ export function PortsSection({
           className="border-t border-border"
           onSubmit={(e) => {
             e.preventDefault();
-            if (!agent || !name || !deviceId) return;
+            if (!agent || !name || !part) return;
             void onConnect(agent, name, deviceId, chosen === INHERIT ? undefined : chosen).then((ok) => {
               if (ok) setPortName("");
             });
@@ -122,30 +123,38 @@ export function PortsSection({
               <Select
                 aria-label={t("devicesPage.ports.agent")}
                 value={agent}
-                onChange={setAgent}
+                onChange={(next) => {
+                  setAgent(next);
+                  setPortName("");
+                }}
                 placeholder={t("devicesPage.ports.choose")}
                 options={agents.map((a) => ({ value: a.slug, label: a.name }))}
+              />
+            </div>
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <span className="text-sm font-medium">{t("devicesPage.ports.name")}</span>
+              <Select
+                aria-label={t("devicesPage.ports.name")}
+                value={portName}
+                onChange={setPortName}
+                disabled={!target}
+                placeholder={t("devicesPage.ports.choose")}
+                options={(target?.ports ?? []).map((p) => ({
+                  value: p.name,
+                  label: `${p.name} (${t(`devicesPage.setup.kind.${p.kind}`)})`,
+                }))}
               />
             </div>
             <div className="flex min-w-0 flex-col gap-1.5">
               <span className="text-sm font-medium">{t("devicesPage.ports.device")}</span>
               <Select
                 aria-label={t("devicesPage.ports.device")}
-                value={deviceId}
+                value={part ? deviceId : ""}
                 onChange={setDeviceId}
                 placeholder={t("devicesPage.ports.choose")}
-                options={parts.map((p) => ({ value: p.child.id, label: `${p.node.name} / ${p.child.name}` }))}
+                options={fitting.map((p) => ({ value: p.child.id, label: `${p.node.name} / ${p.child.name}` }))}
               />
             </div>
-            <Field label={t("devicesPage.ports.name")} hint={t("devicesPage.ports.name_hint")}>
-              <input
-                className={inputCls}
-                value={portName}
-                maxLength={PORT_NAME_MAX}
-                onChange={(e) => setPortName(e.target.value)}
-                aria-invalid={portName && !name ? true : undefined}
-              />
-            </Field>
             <div className="flex min-w-0 flex-col gap-1.5">
               <span className="text-sm font-medium">{t("devicesPage.consent.label")}</span>
               <Select<ConsentPolicy | typeof INHERIT>
@@ -161,13 +170,12 @@ export function PortsSection({
             </div>
           </FieldGrid>
           <div className="space-y-3 px-5 pb-5">
-            {portName && !name ? <Note tone="error">{t("devicesPage.error.invalid_port_name")}</Note> : null}
             {replaces ? (
               <Note tone="warn">
                 {t("devicesPage.ports.replaces", { device: `${replaces.node_name} / ${replaces.device_name}` })}
               </Note>
             ) : null}
-            <button type="submit" className={solidBtn} disabled={!canChange || busy || !agent || !name || !deviceId}>
+            <button type="submit" className={solidBtn} disabled={!canChange || busy || !name || !part}>
               {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
               {t("devicesPage.ports.connect")}
             </button>

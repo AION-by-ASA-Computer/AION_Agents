@@ -1868,6 +1868,34 @@
     }
   },
   "device": {
+    "talk": {
+      "title": "Parla con l'agente",
+      "agent": "Agente",
+      "hold": "Tieni premuto per parlare",
+      "release": "Rilascia per inviare",
+      "tap_to_send": "Tocca per inviare",
+      "stop": "Interrompi",
+      "paused": "Pausa privacy attiva: il microfono è spento.",
+      "you": "Hai detto",
+      "reply": "Risposta",
+      "phase": {
+        "listening": "Ti ascolto…",
+        "sending": "Invio in corso…",
+        "transcribing": "Sto trascrivendo…",
+        "thinking": "Sto pensando…",
+        "speaking": "Sto rispondendo…"
+      },
+      "error": {
+        "too_short": "Non ho sentito nulla. Tieni premuto mentre parli.",
+        "no_mic": "Il microfono non è disponibile. Consenti l'accesso nelle impostazioni del browser.",
+        "interrupted": "Registrazione interrotta. Riprova.",
+        "busy": "Il telefono è occupato. Riprova tra un momento.",
+        "rate": "Troppe richieste. Attendi un momento e riprova.",
+        "transcription": "L'ascolto non è ancora disponibile, chiedi all'amministratore.",
+        "unavailable": "Non puoi più parlare con questo agente. Controlla la pagina Dispositivi.",
+        "failed": "Qualcosa è andato storto. Riprova."
+      }
+    },
     "title": "Telefono come dispositivo",
     "insecure": "Fotocamera e microfono richiedono una connessione sicura (HTTPS o localhost). Apri questa pagina in HTTPS.",
     "unsupported": "Questo browser non può funzionare da dispositivo.",
@@ -1928,6 +1956,7 @@
       "privacy": "Il video resta su questo telefono. Vengono inviate solo le foto richieste e quelle degli eventi."
     },
     "capture": {
+      "question": "Registrazione della tua domanda",
       "photo": "Scatto di una foto in corso",
       "audio": "Registrazione audio: ancora {{seconds}} s"
     },
@@ -1969,6 +1998,42 @@
     "cancel": "Annulla"
   },
   "devicesPage": {
+    "setup": {
+      "title": "Collega il telefono a {{agent}}",
+      "needs": "Serve: {{parts}}",
+      "banner": "Questo agente può usare il tuo telefono",
+      "connect": "Collega il telefono",
+      "dismiss": "Nascondi questo avviso",
+      "use": "Usa «{{device}}»",
+      "another": "Aggiungi un altro telefono",
+      "confirm": "Conferma e collega",
+      "ready": "Pronto",
+      "ready_hint": "Sul telefono tocca Avvia: l'agente può usarlo.",
+      "missing": "Il telefono non offre: {{parts}}. Attivali sul telefono e riprova.",
+      "retry": "Riprova",
+      "advanced": "Avanzate",
+      "section_title": "Agenti che possono usare il telefono",
+      "section_description": "Collega il telefono con un solo passaggio.",
+      "section_empty": "Nessuno dei tuoi agenti usa i tuoi dispositivi.",
+      "private_hint": "Quali parti del tuo telefono questo agente può usare. Ogni modifica è salvata subito.",
+      "add_kind": "Cosa",
+      "add_port": "Aggiungi",
+      "remove": "Rimuovi",
+      "kind": {
+        "camera": "fotocamera",
+        "microphone": "microfono",
+        "speaker": "altoparlante",
+        "display": "schermo",
+        "sensor": "sensore"
+      },
+      "unavailable": {
+        "microphone": "L'ascolto non è ancora disponibile, chiedi all'amministratore.",
+        "camera": "La visione non è ancora disponibile, chiedi all'amministratore.",
+        "speaker": "La voce non è ancora disponibile, chiedi all'amministratore.",
+        "display": "I messaggi sullo schermo non sono ancora disponibili, chiedi all'amministratore.",
+        "other": "Questa funzione non è ancora disponibile, chiedi all'amministratore."
+      }
+    },
     "title": "Dispositivi",
     "subtitle": "Telefoni e altri dispositivi che i tuoi agenti possono usare",
     "loading": "Caricamento dei dispositivi…",
@@ -2073,6 +2138,10 @@
       "empty": "Nessun evento ricevuto."
     },
     "error": {
+      "personal_devices_disabled": "I dispositivi personali sono disattivati dall'amministratore.",
+      "port_not_found": "Questo collegamento non esiste più sull'agente.",
+      "port_kind_mismatch": "Questa parte del dispositivo non è adatta a questo collegamento.",
+      "port_not_for_users": "Questo collegamento è riservato ai dispositivi aziendali.",
       "devices_disabled": "L’amministratore ha disattivato i dispositivi: puoi solo rimuoverli.",
       "feature_not_allowed": "Il tuo gruppo non consente questa funzione.",
       "device_limit_reached": "Hai raggiunto il numero massimo di dispositivi: revocane uno.",

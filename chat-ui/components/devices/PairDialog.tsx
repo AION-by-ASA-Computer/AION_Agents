@@ -3,7 +3,8 @@
 /**
  * "Add a device": shows the one-time pairing link as a QR code drawn in the
  * browser (the link holds the code, so it never goes to a QR service) with the
- * time left. The panel closes it when the new device shows up.
+ * time left. The panel closes it when the new device shows up. `PairingQr` is
+ * also a step of the one-step connection (`ConnectDialog`).
  */
 
 import { useEffect, useMemo, useState } from "react";
@@ -46,16 +47,15 @@ function QrCode({ value, label }: { value: string; label: string }) {
   );
 }
 
-export function PairDialog({
+/** The code to scan, its countdown, the copy button and what happens next. */
+export function PairingQr({
   pairing,
   busy,
   onNewCode,
-  onClose,
 }: {
   pairing: PairingCode;
   busy: boolean;
   onNewCode: () => void;
-  onClose: () => void;
 }) {
   const t = useT();
   const [now, setNow] = useState(() => Date.now());
@@ -79,37 +79,52 @@ export function PairDialog({
   };
 
   return (
+    <div className="mt-3 space-y-4">
+      {left > 0 ? (
+        <>
+          <QrCode value={pairing.pair_url} label={t("devicesPage.pair.qr_label")} />
+          <p className="text-center text-sm text-muted-foreground">
+            {t("devicesPage.pair.expires", { time: formatCountdown(left) })}
+          </p>
+          <div className="flex justify-center">
+            <button type="button" className={outlineBtn} onClick={() => void copy()}>
+              {copied ? <Check className="h-4 w-4" aria-hidden /> : <Copy className="h-4 w-4" aria-hidden />}
+              <span aria-live="polite">{t(copied ? "devicesPage.pair.copied" : "devicesPage.pair.copy")}</span>
+            </button>
+          </div>
+          <p className="text-xs text-muted-foreground">{t("devicesPage.pair.next")}</p>
+        </>
+      ) : (
+        <div className="space-y-3 text-center" role="alert">
+          <p className="text-sm">{t("devicesPage.pair.expired")}</p>
+          <button type="button" className={solidBtn} onClick={onNewCode} disabled={busy}>
+            {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <RefreshCw className="h-4 w-4" aria-hidden />}
+            {t("devicesPage.pair.new_code")}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function PairDialog({
+  onClose,
+  ...qr
+}: {
+  pairing: PairingCode;
+  busy: boolean;
+  onNewCode: () => void;
+  onClose: () => void;
+}) {
+  const t = useT();
+  return (
     <Dialog
       title={t("devicesPage.pair.title")}
       description={t("devicesPage.pair.description")}
       closeLabel={t("btn.close")}
       onClose={onClose}
     >
-      <div className="mt-3 space-y-4">
-        {left > 0 ? (
-          <>
-            <QrCode value={pairing.pair_url} label={t("devicesPage.pair.qr_label")} />
-            <p className="text-center text-sm text-muted-foreground">
-              {t("devicesPage.pair.expires", { time: formatCountdown(left) })}
-            </p>
-            <div className="flex justify-center">
-              <button type="button" className={outlineBtn} onClick={() => void copy()}>
-                {copied ? <Check className="h-4 w-4" aria-hidden /> : <Copy className="h-4 w-4" aria-hidden />}
-                <span aria-live="polite">{t(copied ? "devicesPage.pair.copied" : "devicesPage.pair.copy")}</span>
-              </button>
-            </div>
-            <p className="text-xs text-muted-foreground">{t("devicesPage.pair.next")}</p>
-          </>
-        ) : (
-          <div className="space-y-3 text-center" role="alert">
-            <p className="text-sm">{t("devicesPage.pair.expired")}</p>
-            <button type="button" className={solidBtn} onClick={onNewCode} disabled={busy}>
-              {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <RefreshCw className="h-4 w-4" aria-hidden />}
-              {t("devicesPage.pair.new_code")}
-            </button>
-          </div>
-        )}
-      </div>
+      <PairingQr {...qr} />
     </Dialog>
   );
 }

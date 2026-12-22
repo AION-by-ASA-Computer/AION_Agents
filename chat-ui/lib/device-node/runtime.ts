@@ -9,7 +9,15 @@
 
 import { backoffMs, NodeConnection, type LinkStatus } from "./connection.ts";
 import { EventHub } from "./events.ts";
-import { GatewayError, generateNodeKey, openSession, pairNode, uploadMedia, type FetchLike } from "./http.ts";
+import {
+  GatewayError,
+  generateNodeKey,
+  openSession,
+  pairNode,
+  talkRequests,
+  uploadMedia,
+  type FetchLike,
+} from "./http.ts";
 import type { CameraHandle, Detector, DetectorFactory, DetectorStatus, Facing, MediaBackend } from "./media.ts";
 import {
   AdlError,
@@ -24,12 +32,17 @@ import {
 } from "./protocol.ts";
 import { InvalidArguments, NodeServer, type DeviceHost, type ToolContext, type ToolOutput } from "./server.ts";
 import { DEFAULT_SETTINGS, type Identity, type NodeStore, type Settings } from "./store.ts";
+import type { TalkHost } from "./talk.ts";
 
 const CONSENT_TIMEOUT_MS = 30_000;
 const DISPLAY_TIMEOUT_SEC = 60;
 const SNAPSHOT_MAX_WIDTH = 1920;
 const EVENT_SNAPSHOT_WIDTH = 1280;
 const CAMERA_RETRY_MS = 5_000;
+/** Longest question the Gateway accepts. */
+const TALK_MAX_SEC = 60;
+/** Capability each part needs when somebody asks the phone to offer it. */
+const ASKS_PERMISSION: readonly ChildId[] = ["camera-back", "camera-front", "mic"];
 /** A longer `Retry-After` than this fails the capture instead of holding it. */
 const MAX_UPLOAD_WAIT_MS = 10_000;
 /** Link states in which nothing the camera sees could ever be delivered. */
@@ -268,6 +281,30 @@ export class PhoneNode implements DeviceHost {
     await this.syncStation();
   }
 
+  /**
+   * Switches on what the pairing link suggests, without asking the browser yet:
+   * the permission prompts come with the tap on "Pair" (`requestAccess`).
+   */
+  preselect(ids: ChildId[]): void {
+    if (!ids.length) return;
+    const enabled = { ...this.state.settings.enabled };
+    for (const id of ids) enabled[id] = true;
+    this.saveSettings({ enabled });
+    this.changed();
+  }
+
+  /** Asks the browser for every camera and microphone switched on; returns a refused one. */
+  async requestAccess(): Promise<ChildId | null> {
+    for (const id of this.declared().filter((child) => ASKS_PERMISSION.includes(child))) {
+      try {
+        await this.setEnabled(id, true);
+      } catch {
+        return id;
+      }
+    }
+    return null;
+  }
+
   /** Pairs with the code of the QR link. Returns the number the approver must type. */
   async pair(code: string, nodeName: string, apiBase: string): Promise<string> {
     const { privateKey, publicJwk } = await generateNodeKey();
@@ -280,6 +317,7 @@ export class PhoneNode implements DeviceHost {
     this.stopLive();
     // Events buffered for an earlier pairing belong to another Node.
     await this.deps.store.dropEventsThrough(Number.MAX_SAFE_INTEGER);
+    this.talkTicket = null;
     this.identity = {
       privateKey,
       nodeId: result.nodeId,
@@ -315,6 +353,7 @@ export class PhoneNode implements DeviceHost {
   async unpair(): Promise<void> {
     this.stopLive();
     this.identity = null;
+    this.talkTicket = null;
     await this.deps.store.clear();
     this.update({
       phase: "unpaired",
@@ -325,6 +364,11 @@ export class PhoneNode implements DeviceHost {
     });
     this.manifestFingerprint = "";
     this.changed();
+  }
+
+  /** Lets the phone speak later: call it from a tap (Safari's rule). */
+  unlockSpeech(): void {
+    this.deps.media.unlockSpeech();
   }
 
   /** Goes live. Must be called from a tap (speech unlock, wake lock). */
@@ -512,6 +556,87 @@ export class PhoneNode implements DeviceHost {
     // Pressing pause while the snapshot was on its way drops the whole event.
     if (this.state.settings.paused) return;
     await this.hub.emit({ name, target, data: { target, ...data, media, ...(mediaError ? { mediaError } : {}) } });
+  }
+
+  // --- talk to the agent -------------------------------------------------------
+
+  /**
+   * What the "talk" state machine needs from the phone. A question is the
+   * person's own act, so holding the button is the consent: no prompt. The
+   * privacy pause and leaving the foreground still stop it.
+   */
+  talkHost(): TalkHost {
+    return {
+      info: () => this.withTicket((api) => api.info()),
+      start: (turn) => this.withTicket((api) => api.start(turn)),
+      turn: (turnId) => this.withTicket((api) => api.turn(turnId)),
+      stop: (turnId) => this.withTicket((api) => api.stop(turnId)),
+      record: (stop, cancel) => this.recordQuestion(stop, cancel),
+      upload: (audio, signal) => this.upload("mic", audio, signal),
+      say: (text, signal) => this.deps.media.say(text, undefined, signal),
+      wait: (ms, signal) =>
+        new Promise((resolve) => {
+          const timer = setTimeout(resolve, ms);
+          signal.addEventListener("abort", () => {
+            clearTimeout(timer);
+            resolve();
+          });
+        }),
+    };
+  }
+
+  private talkTicket: { value: string; expiresAt: number } | null = null;
+
+  /** Runs a talk call with a valid ticket, renewing an expired one once. */
+  private async withTicket<T>(run: (api: ReturnType<typeof talkRequests>) => Promise<T>): Promise<T> {
+    for (let renewed = false; ; renewed = true) {
+      if (!this.identity) throw new AdlError("offline");
+      let ticket: string;
+      if (this.connection) {
+        ticket = await this.connection.getTicket();
+      } else {
+        // Not started yet: the agents can be listed before the Node goes live.
+        if (!this.talkTicket || this.talkTicket.expiresAt - Date.now() < 60_000) {
+          const session = await openSession(this.deps.fetchImpl, this.identity);
+          this.talkTicket = { value: session.ticket, expiresAt: Date.now() + session.expiresInSec * 1000 };
+        }
+        ticket = this.talkTicket.value;
+      }
+      try {
+        return await run(talkRequests(this.deps.fetchImpl, this.identity.apiBase, ticket));
+      } catch (error) {
+        if (renewed || !(error instanceof GatewayError) || error.code !== "invalid_ticket") throw error;
+        this.connection?.dropTicket();
+        this.talkTicket = null;
+      }
+    }
+  }
+
+  private async recordQuestion(stop: AbortSignal, cancel: AbortSignal): Promise<Blob> {
+    if (this.state.settings.paused) throw new AdlError("privacy_mode");
+    if (!this.visible) throw new AdlError("not_in_foreground");
+    if (this.state.capture) throw new AdlError("capability_busy");
+    const controller = this.newOperation();
+    const drop = () => controller.abort(new DOMException("cancelled", "AbortError"));
+    cancel.addEventListener("abort", drop);
+    this.update({ capture: { target: "mic", kind: "audio" } });
+    try {
+      const audio = await this.deps.media.record(TALK_MAX_SEC, controller.signal, stop);
+      controller.signal.throwIfAborted();
+      this.denied.delete("mic");
+      return audio;
+    } catch (error) {
+      if (controller.signal.aborted) throw controller.signal.reason;
+      if ((error as Error)?.name === "NotAllowedError") {
+        this.denied.add("mic");
+        this.changed();
+      }
+      throw error;
+    } finally {
+      cancel.removeEventListener("abort", drop);
+      this.operations.delete(controller);
+      this.update({ capture: null });
+    }
   }
 
   // --- tools ---------------------------------------------------------------------

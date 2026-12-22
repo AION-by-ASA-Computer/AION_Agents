@@ -1,6 +1,7 @@
 /**
- * The four HTTP calls a Node makes to the Gateway (ADL section 2): pair,
- * challenge, session and media upload. These are the only endpoints the Node
+ * The HTTP calls a Node makes to the Gateway: pair, challenge, session and media
+ * upload (ADL section 2), plus "talk to the agent" (`/v1/devices/talk`, a
+ * question asked from the phone). These are the only endpoints the Node
  * ever invokes, and they carry no cookie and no chat token: the Node identity is
  * separate from the person's account.
  */
@@ -8,6 +9,7 @@
 import { base64url, sha256Hex, signingHost, signingInput } from "./codec.ts";
 import type { Manifest } from "./protocol.ts";
 import type { Identity } from "./store.ts";
+import type { TalkInfo, TalkTurn } from "./talk.ts";
 
 export class GatewayError extends Error {
   readonly status: number;
@@ -128,6 +130,35 @@ export async function uploadMedia(
     signal,
   });
   return { mediaId: String(body.mediaId) };
+}
+
+/** "Talk to the agent" calls, authenticated with the same ticket as the media upload. */
+export function talkRequests(fetchImpl: FetchLike, apiBase: string, ticket: string) {
+  const auth = { Authorization: `Bearer ${ticket}` };
+  const url = (path = "") => `${apiBase}/v1/devices/talk${path}`;
+  return {
+    info: async (): Promise<TalkInfo> => {
+      const body = await call(fetchImpl, url(), { method: "GET", headers: auth });
+      return {
+        available: body.available === true,
+        reason: typeof body.reason === "string" ? body.reason : undefined,
+        agents: Array.isArray(body.agents) ? (body.agents as TalkInfo["agents"]) : [],
+      };
+    },
+    start: async (turn: { agent: string; mediaId: string; conversationId?: string }) => {
+      const body = await call(fetchImpl, url(), {
+        method: "POST",
+        headers: { ...auth, "Content-Type": "application/json" },
+        body: JSON.stringify(turn),
+      });
+      return { turnId: String(body.turnId), conversationId: String(body.conversationId) };
+    },
+    turn: async (turnId: string) =>
+      (await call(fetchImpl, url(`/${encodeURIComponent(turnId)}`), { method: "GET", headers: auth })) as TalkTurn,
+    stop: async (turnId: string) => {
+      await call(fetchImpl, url(`/${encodeURIComponent(turnId)}/stop`), { method: "POST", headers: auth });
+    },
+  };
 }
 
 /** Non-extractable P-256 key pair; only the public half can be exported. */

@@ -19,7 +19,39 @@ The page needs the backend device endpoints (`/v1/devices/*`). Without them,
 use the mock gateway described below.
 :::
 
-## Pair a phone
+## Connect a phone to an agent
+
+In the chat of an agent that has something for your phone, or on the **Devices**
+page under *Agents that can use your phone*, choose **Connect your phone**:
+
+1. A phone you paired before is offered first: one tap connects it.
+2. Otherwise scan the QR code. The link says what the agent needs, so those
+   switches are already on when the pairing page opens (the phone still asks for
+   camera and microphone access, and you can switch anything off).
+3. Type the six-digit number shown on the phone. The needed parts are approved,
+   asking on the phone before every photo or recording, and connected.
+
+If the server cannot serve something yet (for example speech recognition is not
+set up), the page says so. Per-part permissions and manual connections are under
+**Advanced**. On a personal agent you choose what of your devices it can use in
+its **Devices** tab.
+
+## Talk to the agent
+
+Once the phone's microphone is connected to an agent, `/device` shows a large
+button: hold it while you speak and let go to send, or tap once to start and once
+to send. With a keyboard or a screen reader, activate it to start and again to
+send. The answer is read aloud and shown as text; **Stop** cancels it. With more
+than one agent, choose which one first.
+
+- Pressing the button is your consent for that recording. The privacy pause
+  stops it, and so does leaving the page.
+- Questions of up to 60 seconds. The recording is used to write down your words
+  and then deleted; the conversation appears in your chat list.
+- On iPhone the voice starts only after you have touched the button. If the phone
+  cannot speak, the answer is still on screen.
+
+## Pair a phone without an agent
 
 1. Open the pairing link (a QR code pointing to
    `https://<host>/devices/pair#code=…`) with the phone camera.
@@ -78,7 +110,8 @@ pnpm dev
 
 The mock listens on port 8001, checks signatures and media hashes, prints a
 pairing link and reads commands (`approve`, `snapshot`, `record 3`, `say hello`,
-`show Question?|Yes|No`, `stream`, `revoke`). Run `pnpm test` for the automated
+`show Question?|Yes|No`, `stream`, `revoke`). It also answers the talk button with a fixed
+transcript and reply. Run `pnpm test` for the automated
 tests; they use fake devices.
 
 ## Test from a phone on your network

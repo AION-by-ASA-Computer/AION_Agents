@@ -115,15 +115,34 @@ async function openCamera(facing: Facing): Promise<CameraHandle> {
   };
 }
 
-async function record(seconds: number, signal: AbortSignal): Promise<Blob> {
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+/**
+ * iOS Safari moves sound to the earpiece while the microphone is in use; naming
+ * the session puts it back on the loudspeaker afterwards. Ignored elsewhere.
+ */
+function audioSession(type: "play-and-record" | "auto") {
+  const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
+  if (session) session.type = type;
+}
+
+async function record(seconds: number, signal: AbortSignal, stop?: AbortSignal): Promise<Blob> {
+  audioSession("play-and-record");
+  let stream: MediaStream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+  } catch (error) {
+    audioSession("auto");
+    throw error;
+  }
   try {
     signal.throwIfAborted();
     const recorder = new MediaRecorder(stream);
     const chunks: Blob[] = [];
     recorder.ondataavailable = (event) => chunks.push(event.data);
     await new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => recorder.stop(), seconds * 1000);
+      const end = () => {
+        if (recorder.state !== "inactive") recorder.stop();
+      };
+      const timer = setTimeout(end, seconds * 1000);
       const abort = () => {
         clearTimeout(timer);
         recorder.onstop = null;
@@ -132,14 +151,21 @@ async function record(seconds: number, signal: AbortSignal): Promise<Blob> {
       };
       signal.addEventListener("abort", abort, { once: true });
       recorder.onstop = () => {
+        clearTimeout(timer);
         signal.removeEventListener("abort", abort);
+        stop?.removeEventListener("abort", end);
         resolve();
       };
       recorder.onerror = () => reject(new DOMException("recording failed", "UnknownError"));
       recorder.start();
+      // The person may have let go while the browser was still asking for access.
+      if (stop?.aborted) end();
+      else stop?.addEventListener("abort", end, { once: true });
     });
     // Whatever the recorder produced (WebM, MP4…) is decoded, resampled and rewritten as mono WAV.
     const encoded = await new Blob(chunks).arrayBuffer();
+    // Stopped before the recorder produced anything: nothing to decode.
+    if (!encoded.byteLength) return new Blob([encodeWav(new Float32Array(0), AUDIO_RATE)], { type: "audio/wav" });
     const decoded = await new OfflineAudioContext(1, 1, AUDIO_RATE).decodeAudioData(encoded);
     const mono = new Float32Array(decoded.length);
     for (let channel = 0; channel < decoded.numberOfChannels; channel++) {
@@ -149,6 +175,7 @@ async function record(seconds: number, signal: AbortSignal): Promise<Blob> {
     return new Blob([encodeWav(mono, decoded.sampleRate)], { type: "audio/wav" });
   } finally {
     stopTracks(stream);
+    audioSession("auto");
   }
 }
 
@@ -174,6 +201,8 @@ function say(text: string, language: string | undefined, signal: AbortSignal): P
     utterance.onend = () => finish();
     utterance.onerror = () => finish(new DOMException("speech failed", "UnknownError"));
     signal.addEventListener("abort", abort, { once: true });
+    // Safari can leave the queue paused after the page was in the background.
+    speechSynthesis.resume();
     speechSynthesis.speak(utterance);
   });
 }
@@ -206,6 +235,10 @@ export const browserMedia: MediaBackend = {
   record,
   say,
   unlockSpeech() {
-    if ("speechSynthesis" in window) speechSynthesis.speak(new SpeechSynthesisUtterance(""));
+    // Safari ignores an empty utterance, so a silent space is spoken.
+    if (!("speechSynthesis" in window) || speechSynthesis.speaking) return;
+    const silent = new SpeechSynthesisUtterance(" ");
+    silent.volume = 0;
+    speechSynthesis.speak(silent);
   },
 };

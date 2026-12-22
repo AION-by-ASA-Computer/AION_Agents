@@ -26,8 +26,11 @@ export interface MediaBackend {
   requestPermission(kind: PermissionKind, facing?: Facing): Promise<void>;
   permissionState(kind: PermissionKind): Promise<"granted" | "denied" | "prompt" | "unknown">;
   openCamera(facing: Facing): Promise<CameraHandle>;
-  /** Records for `seconds` and returns a WAV file, held in memory only. */
-  record(seconds: number, signal: AbortSignal): Promise<Blob>;
+  /**
+   * Records for at most `seconds` and returns a WAV file, held in memory only.
+   * Aborting `stop` ends it early and keeps the audio; aborting `signal` drops it.
+   */
+  record(seconds: number, signal: AbortSignal, stop?: AbortSignal): Promise<Blob>;
   say(text: string, language: string | undefined, signal: AbortSignal): Promise<void>;
   /** Must run inside a tap: iOS only lets speech start from a gesture. */
   unlockSpeech(): void;

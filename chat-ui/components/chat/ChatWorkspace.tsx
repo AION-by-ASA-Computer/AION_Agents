@@ -142,6 +142,7 @@ import { rememberWatchedResearch } from "@/lib/api/research";
 import { researchLog } from "@/lib/research-debug";
 import { ArtifactsPanel, type DockArtifactItem } from "@/components/dock/ArtifactsPanel";
 import { ProjectFilesSection } from "@/components/dock/ProjectFilesSection";
+import { AgentPhoneBanner } from "@/components/devices/AgentPhoneBanner";
 import { AgentFilesSection } from "@/components/dock/AgentFilesSection";
 import { PromptDebugPanel, type PromptSnapshot } from "@/components/dock/PromptDebugPanel";
 import { MemoryDockPanel } from "@/components/memory/MemoryDockPanel";
@@ -5553,6 +5554,8 @@ export function ChatWorkspace({
             </button>
           </div>
         )}
+
+        <AgentPhoneBanner agentSlug={activeProfileSlug} />
 
         {/* Composer Container: Single-line compact bar OR multi-line expanding box */}
         <div

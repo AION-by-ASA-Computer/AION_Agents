@@ -165,6 +165,10 @@ const ERROR_CODES = new Set([
   "device_not_approved",
   "agent_not_found",
   "invalid_port_name",
+  "personal_devices_disabled",
+  "port_not_found",
+  "port_kind_mismatch",
+  "port_not_for_users",
   "network_error",
 ]);
 

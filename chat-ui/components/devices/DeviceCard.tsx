@@ -1,13 +1,14 @@
 "use client";
 
 /**
- * One paired device: its state, the confirmation step while it is pending, and
- * the list of its parts with approve / change / disable.
+ * One paired device: its state, the confirmation step while it is pending, and,
+ * under "Advanced", the list of its parts with approve / change / disable.
  */
 
 import { useState } from "react";
 import { Camera, Loader2, Mic, Monitor, Pencil, Smartphone, Trash2, Volume2, Cpu } from "lucide-react";
 
+import { Advanced } from "@/components/devices/Advanced";
 import { useDeviceNames } from "@/components/devices/shared";
 import { Badge, dangerBtn, Field, Group, inputCls, Note, outlineBtn, RowList, Row, solidBtn } from "@/components/settings/ui";
 import type { ChildDevice, DeviceNode } from "@/lib/devices/api";
@@ -124,76 +125,81 @@ export function DeviceCard({
       ) : node.children.length === 0 ? (
         <p className="border-t border-border px-5 py-4 text-sm text-muted-foreground">{t("devicesPage.part.none")}</p>
       ) : (
-        <div className="border-t border-border">
-          <RowList>
-            {node.children.map((child) => {
-              const approved = child.approval_state === "approved";
-              const granted = [
-                ...child.granted_capabilities.map(names.capability),
-                ...child.granted_events.map(names.event),
-              ];
-              return (
-                <Row
-                  key={child.id}
-                  label={
-                    <span className="flex flex-wrap items-center gap-2">
-                      <PartIcon kind={child.class} />
-                      <span className="break-words">{child.name}</span>
-                      {approved ? (
-                        <Badge tone={childOnline(node, child) ? "success" : child.state === "error" ? "danger" : "neutral"}>
-                          {t(
-                            childOnline(node, child)
-                              ? "devicesPage.status.online"
-                              : child.state === "error"
-                                ? "devicesPage.status.error"
-                                : "devicesPage.status.offline",
-                          )}
-                        </Badge>
-                      ) : (
-                        <Badge tone={child.approval_state === "pending" ? "warning" : "neutral"}>
-                          {t(`devicesPage.status.${child.approval_state}`)}
-                        </Badge>
-                      )}
-                    </span>
-                  }
-                  description={
-                    approved
-                      ? [
-                          needsConsent(child.granted_capabilities) ? t(`devicesPage.consent.${child.consent_policy}`) : null,
-                          granted.join(", ") || t("devicesPage.part.status_only"),
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")
-                      : undefined
-                  }
-                >
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      className={approved ? outlineBtn : solidBtn}
-                      onClick={() => onEditChild(child)}
-                      disabled={!canChange}
-                      aria-label={`${t(approved ? "devicesPage.part.change" : "devicesPage.approve")}: ${child.name}`}
-                    >
-                      {t(approved ? "devicesPage.part.change" : "devicesPage.approve")}
-                    </button>
-                    {approved ? (
+        <Advanced
+          className="border-t border-border"
+          hint={node.children.map((child) => child.name).join(", ")}
+        >
+          <div className="border-t border-border">
+            <RowList>
+              {node.children.map((child) => {
+                const approved = child.approval_state === "approved";
+                const granted = [
+                  ...child.granted_capabilities.map(names.capability),
+                  ...child.granted_events.map(names.event),
+                ];
+                return (
+                  <Row
+                    key={child.id}
+                    label={
+                      <span className="flex flex-wrap items-center gap-2">
+                        <PartIcon kind={child.class} />
+                        <span className="break-words">{child.name}</span>
+                        {approved ? (
+                          <Badge tone={childOnline(node, child) ? "success" : child.state === "error" ? "danger" : "neutral"}>
+                            {t(
+                              childOnline(node, child)
+                                ? "devicesPage.status.online"
+                                : child.state === "error"
+                                  ? "devicesPage.status.error"
+                                  : "devicesPage.status.offline",
+                            )}
+                          </Badge>
+                        ) : (
+                          <Badge tone={child.approval_state === "pending" ? "warning" : "neutral"}>
+                            {t(`devicesPage.status.${child.approval_state}`)}
+                          </Badge>
+                        )}
+                      </span>
+                    }
+                    description={
+                      approved
+                        ? [
+                            needsConsent(child.granted_capabilities) ? t(`devicesPage.consent.${child.consent_policy}`) : null,
+                            granted.join(", ") || t("devicesPage.part.status_only"),
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")
+                        : undefined
+                    }
+                  >
+                    <div className="flex flex-wrap gap-2">
                       <button
                         type="button"
-                        className={outlineBtn}
-                        onClick={() => onDisableChild(child)}
-                        disabled={busy}
-                        aria-label={`${t("devicesPage.part.disable")}: ${child.name}`}
+                        className={approved ? outlineBtn : solidBtn}
+                        onClick={() => onEditChild(child)}
+                        disabled={!canChange}
+                        aria-label={`${t(approved ? "devicesPage.part.change" : "devicesPage.approve")}: ${child.name}`}
                       >
-                        {t("devicesPage.part.disable")}
+                        {t(approved ? "devicesPage.part.change" : "devicesPage.approve")}
                       </button>
-                    ) : null}
-                  </div>
-                </Row>
-              );
-            })}
-          </RowList>
-        </div>
+                      {approved ? (
+                        <button
+                          type="button"
+                          className={outlineBtn}
+                          onClick={() => onDisableChild(child)}
+                          disabled={busy}
+                          aria-label={`${t("devicesPage.part.disable")}: ${child.name}`}
+                        >
+                          {t("devicesPage.part.disable")}
+                        </button>
+                      ) : null}
+                    </div>
+                  </Row>
+                );
+              })}
+            </RowList>
+          </div>
+        </Advanced>
       )}
     </Group>
   );

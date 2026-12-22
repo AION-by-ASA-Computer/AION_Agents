@@ -14,6 +14,7 @@ import { AuthAlert, AuthShell, AuthHeading, authOutlineBtnCls, authPrimaryBtnCls
 import { ConfirmationCode } from "@/components/device/ConfirmationCode";
 import { DeviceToggles } from "@/components/device/DeviceToggles";
 import { PromptSheet } from "@/components/device/PromptSheet";
+import { TalkPanel, useTalk } from "@/components/device/TalkPanel";
 import { cn } from "@/lib/cn";
 import { usePhoneNode, useWakeLock } from "@/lib/device-node/react";
 import type { NodeState, PhoneNode } from "@/lib/device-node/runtime";
@@ -59,7 +60,9 @@ function Running({ node, state }: { node: PhoneNode; state: NodeState }) {
   const t = useT();
   const { settings, link, started, prompt } = state;
   const station = settings.mode === "station";
-  useWakeLock(started && station && !settings.paused);
+  const { talk, view } = useTalk(node, state);
+  // The screen also stays on while a question is being asked or answered.
+  useWakeLock((started && station && !settings.paused) || view.phase !== "idle");
 
   // Before Start nothing is connected: ask once whether somebody has approved this phone.
   const [approval, setApproval] = useState<Awaited<ReturnType<PhoneNode["checkApproval"]>> | null>(null);
@@ -100,6 +103,8 @@ function Running({ node, state }: { node: PhoneNode; state: NodeState }) {
             {t("device.reconnect")}
           </button>
         )}
+
+        {!gone && !pending && <TalkPanel node={node} state={state} talk={talk} view={view} />}
 
         {!started && !gone && (
           <div className="flex flex-col gap-2">
@@ -200,7 +205,12 @@ function CaptureBanner({ state }: { state: NodeState }) {
       {capture && (
         <div className="sticky top-2 z-30 flex items-center gap-3 rounded-2xl bg-destructive p-4 font-semibold text-destructive-foreground">
           <span aria-hidden className="h-3 w-3 shrink-0 animate-pulse rounded-full bg-current" />
-          {capture.endsAt ? <Countdown key={capture.endsAt} endsAt={capture.endsAt} /> : t("device.capture.photo")}
+          {capture.endsAt ? (
+            <Countdown key={capture.endsAt} endsAt={capture.endsAt} />
+          ) : (
+            // No end time: a spoken question, which lasts as long as the person holds the button.
+            t(capture.kind === "audio" ? "device.capture.question" : "device.capture.photo")
+          )}
         </div>
       )}
     </div>

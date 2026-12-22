@@ -1868,6 +1868,34 @@
     }
   },
   "device": {
+    "talk": {
+      "title": "Talk to the agent",
+      "agent": "Agent",
+      "hold": "Hold to talk",
+      "release": "Release to send",
+      "tap_to_send": "Tap to send",
+      "stop": "Stop",
+      "paused": "Privacy pause is on: the microphone is off.",
+      "you": "You said",
+      "reply": "Answer",
+      "phase": {
+        "listening": "Listening…",
+        "sending": "Sending…",
+        "transcribing": "Writing down what you said…",
+        "thinking": "Thinking…",
+        "speaking": "Answering…"
+      },
+      "error": {
+        "too_short": "I heard nothing. Keep holding while you speak.",
+        "no_mic": "The microphone is not available. Allow access in the browser settings.",
+        "interrupted": "The recording was interrupted. Try again.",
+        "busy": "The phone is busy. Try again in a moment.",
+        "rate": "Too many requests. Wait a moment and try again.",
+        "transcription": "Listening is not available yet, ask your administrator.",
+        "unavailable": "You can no longer talk to this agent. Check the Devices page.",
+        "failed": "Something went wrong. Try again."
+      }
+    },
     "title": "Phone device",
     "insecure": "Camera and microphone need a secure connection (HTTPS or localhost). Open this page over HTTPS.",
     "unsupported": "This browser cannot run a device.",
@@ -1928,6 +1956,7 @@
       "privacy": "Video stays on this phone. Only requested photos and event snapshots are sent."
     },
     "capture": {
+      "question": "Recording your question",
       "photo": "Taking a photo",
       "audio": "Recording audio: {{seconds}} s left"
     },
@@ -1969,6 +1998,42 @@
     "cancel": "Cancel"
   },
   "devicesPage": {
+    "setup": {
+      "title": "Connect your phone to {{agent}}",
+      "needs": "Needs: {{parts}}",
+      "banner": "This agent can use your phone",
+      "connect": "Connect your phone",
+      "dismiss": "Hide this notice",
+      "use": "Use “{{device}}”",
+      "another": "Add another phone",
+      "confirm": "Confirm and connect",
+      "ready": "Ready",
+      "ready_hint": "On the phone, tap Start: the agent can now use it.",
+      "missing": "Your phone does not offer: {{parts}}. Switch them on, on the phone, and try again.",
+      "retry": "Try again",
+      "advanced": "Advanced",
+      "section_title": "Agents that can use your phone",
+      "section_description": "Connect your phone in one step.",
+      "section_empty": "None of your agents uses your devices.",
+      "private_hint": "What of your phone this agent can use. Each change is saved at once.",
+      "add_kind": "What",
+      "add_port": "Add",
+      "remove": "Remove",
+      "kind": {
+        "camera": "camera",
+        "microphone": "microphone",
+        "speaker": "speaker",
+        "display": "screen",
+        "sensor": "sensor"
+      },
+      "unavailable": {
+        "microphone": "Listening is not available yet, ask your administrator.",
+        "camera": "Seeing is not available yet, ask your administrator.",
+        "speaker": "Speaking is not available yet, ask your administrator.",
+        "display": "Messages on the screen are not available yet, ask your administrator.",
+        "other": "This is not available yet, ask your administrator."
+      }
+    },
     "title": "Devices",
     "subtitle": "Phones and other devices your agents can use",
     "loading": "Loading devices…",
@@ -2073,6 +2138,10 @@
       "empty": "No events received."
     },
     "error": {
+      "personal_devices_disabled": "Your administrator has turned personal devices off.",
+      "port_not_found": "The agent no longer has this connection.",
+      "port_kind_mismatch": "This part of the device does not fit this connection.",
+      "port_not_for_users": "This connection is reserved for company devices.",
       "devices_disabled": "Your administrator has turned devices off: you can only remove them.",
       "feature_not_allowed": "Your group does not allow this function.",
       "device_limit_reached": "You have reached the maximum number of devices: revoke one.",

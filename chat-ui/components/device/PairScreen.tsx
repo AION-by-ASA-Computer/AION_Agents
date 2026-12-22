@@ -3,7 +3,7 @@
 /**
  * /devices/pair: opened by scanning the QR code. Takes the single-use code from
  * the URL fragment (and removes it from the address bar at once), lets the
- * person choose what the phone may offer, then shows the confirmation number until
+ * person choose what the phone may offer (preselected from the link's `want`), then shows the confirmation number until
  * somebody types it in AION and approves the device.
  */
 
@@ -18,6 +18,7 @@ import { absoluteApiBase } from "@/lib/config";
 import { cn } from "@/lib/cn";
 import { usePhoneNode } from "@/lib/device-node/react";
 import { GatewayError } from "@/lib/device-node/http";
+import { wantedChildren } from "@/lib/device-node/want";
 import { useT } from "@/lib/i18n/use-t";
 
 type Step = "form" | "sending" | "waiting" | "rejected";
@@ -31,16 +32,20 @@ export function PairScreen() {
   const [name, setName] = useState<string | null>(null);
   const [step, setStep] = useState<Step>("form");
   const [error, setError] = useState<string | null>(null);
+  /** What the link asks for, until the node is loaded and takes it. */
+  const [want, setWant] = useState<string | null>(null);
 
   useEffect(() => {
     // The ref survives StrictMode's second effect run, after the fragment is already gone.
     const read = () => {
-      const code = new URLSearchParams(window.location.hash.slice(1)).get("code")?.trim();
+      const fragment = new URLSearchParams(window.location.hash.slice(1));
+      const code = fragment.get("code")?.trim();
       if (window.location.hash) {
         window.history.replaceState(null, "", window.location.pathname + window.location.search);
       }
       if (code) {
         codeRef.current = code;
+        setWant(fragment.get("want"));
         setStep("form");
         setError(null);
       }
@@ -50,6 +55,12 @@ export function PairScreen() {
     window.addEventListener("hashchange", read);
     return () => window.removeEventListener("hashchange", read);
   }, []);
+
+  const loaded = !!state && state.phase !== "loading";
+  useEffect(() => {
+    // Only a hint: it moves switches the person still sees and can change.
+    if (node && loaded && want) node.preselect(wantedChildren(want));
+  }, [node, loaded, want]);
 
   useEffect(() => {
     if (step !== "waiting" || !node) return;
@@ -76,6 +87,13 @@ export function PairScreen() {
     if (!node || !codeRef.current) return;
     setError(null);
     setStep("sending");
+    node.unlockSpeech();
+    const refused = await node.requestAccess();
+    if (refused) {
+      setError(t("device.permission_error", { device: t(`device.child.${refused}`) }));
+      setStep("form");
+      return;
+    }
     try {
       await node.pair(codeRef.current, deviceName.trim() || t("device.pair.name_default"), absoluteApiBase());
       codeRef.current = null;

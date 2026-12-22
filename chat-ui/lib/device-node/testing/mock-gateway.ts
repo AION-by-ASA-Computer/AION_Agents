@@ -2,7 +2,8 @@
  * Stand-in for the backend device endpoints (ADL sections 2 and 3), used by the
  * tests and by `pnpm mock:devices` to try the phone page. It really checks the
  * signature, the single-use nonce and the media hash, so a client bug shows up
- * here. In memory, localhost only: never deploy it.
+ * here. It also answers "talk to the agent" (`/v1/devices/talk`) with a scripted
+ * turn: transcribing, running, then done. In memory, localhost only: never deploy it.
  */
 
 import { createHash, randomBytes, randomInt, webcrypto } from "node:crypto";
@@ -33,6 +34,15 @@ export class MockGateway {
   readonly pairingCode = CODE;
   socket: WebSocket | null = null;
   apiBase = "";
+
+  /** "Talk to the agent": what `GET /v1/devices/talk` answers. */
+  talk = { available: true, reason: undefined as string | undefined, agents: [{ slug: "assistant", name: "Assistant" }] };
+  /** Questions started, oldest first. */
+  readonly turns: { turnId: string; agent: string; mediaId: string; conversationId: string; polls: number; stopped: boolean }[] = [];
+  /** How many polls a turn stays in each state before it is done. */
+  talkDelay = 1;
+  transcript = "What do you see?";
+  answer = "I see a desk with a laptop.";
 
   private nonces = new Map<string, string>();
   /** Tests set this to make the next upload answer 401 invalid_ticket. */
@@ -137,6 +147,7 @@ export class MockGateway {
   private async route(req: IncomingMessage, res: ServerResponse) {
     res.setHeader("Access-Control-Allow-Origin", req.headers.origin ?? "*");
     res.setHeader("Access-Control-Allow-Headers", "authorization, content-type, x-adl-sha256, x-adl-target");
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
     if (req.method === "OPTIONS") return res.writeHead(204).end();
 
     const chunks: Buffer[] = [];
@@ -164,6 +175,38 @@ export class MockGateway {
       };
       this.media.push(media);
       return reply(200, { mediaId: media.mediaId, expiresAt: new Date(Date.now() + 3_600_000).toISOString() });
+    }
+
+    if (req.url?.startsWith("/v1/devices/talk")) {
+      const ticket = req.headers.authorization?.replace("Bearer ", "") ?? "";
+      if (!this.tickets.has(ticket)) return fail(401, "invalid_ticket");
+      const [, turnId, action] = /^\/v1\/devices\/talk(?:\/([^/]+))?(?:\/(stop))?$/.exec(req.url) ?? [];
+      if (!turnId && req.method === "GET") return reply(200, this.talk);
+      if (!turnId) {
+        const request = JSON.parse(raw.toString()) as { agent: string; mediaId: string; conversationId?: string };
+        if (!this.talk.agents.some((a) => a.slug === request.agent)) return fail(403, "talk_unavailable");
+        if (this.turns.some((t) => !t.stopped && t.polls <= this.talkDelay * 2)) return fail(409, "capability_busy");
+        const turn = {
+          turnId: `turn_${this.turns.length + 1}`,
+          agent: request.agent,
+          mediaId: request.mediaId,
+          conversationId: request.conversationId ?? `conv_${this.turns.length + 1}`,
+          polls: 0,
+          stopped: false,
+        };
+        this.turns.push(turn);
+        return reply(202, { turnId: turn.turnId, conversationId: turn.conversationId });
+      }
+      const turn = this.turns.find((t) => t.turnId === turnId);
+      if (!turn) return fail(404, "turn_not_found");
+      if (action) {
+        turn.stopped = true;
+        return reply(200, { ok: true });
+      }
+      const poll = turn.polls++;
+      if (poll < this.talkDelay) return reply(200, { state: "transcribing" });
+      if (poll < this.talkDelay * 2) return reply(200, { state: "running", transcript: this.transcript });
+      return reply(200, { state: "done", transcript: this.transcript, text: this.answer });
     }
 
     const body = raw.length ? (JSON.parse(raw.toString()) as Record<string, string & Record<string, string>>) : {};

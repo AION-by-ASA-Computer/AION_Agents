@@ -67,6 +67,30 @@ export type DeviceEvent = {
   data: Record<string, unknown>;
 };
 
+export type DeviceKind = "camera" | "microphone" | "speaker" | "display" | "sensor";
+
+/** A port an agent leaves for the person to connect, with what is connected now. */
+export type DevicePortNeed = {
+  name: string;
+  kind: DeviceKind;
+  required: boolean;
+  description: string | null;
+  consent_min: ConsentPolicy | null;
+  connected: { device_id: string; device_name: string; node_id: string; online: boolean } | null;
+};
+
+/** An agent the person may use that has ports for their own devices. */
+export type DeviceAgent = {
+  slug: string;
+  name: string;
+  ready: boolean;
+  /** Kinds whose server side requirements are missing. */
+  unavailable: DeviceKind[];
+  ports: DevicePortNeed[];
+};
+
+export type DeviceAgents = { personal_kinds: DeviceKind[]; items: DeviceAgent[] };
+
 /** Refusal of the backend; `code` mirrors `detail.code`. */
 export class DeviceApiError extends Error {
   status: number;
@@ -138,6 +162,15 @@ export function createDevicesApi({ base, headers, fetchImpl }: Config) {
     setPort: (agent: string, name: string, body: { device_id: string; consent_policy?: ConsentPolicy }) =>
       call<DevicePort>("PUT", port(agent, name), body),
     deletePort: (agent: string, name: string) => call<{ ok: boolean }>("DELETE", port(agent, name)),
+    listAgents: () => call<DeviceAgents>("GET", "/agents"),
+    /** Approves the parts an agent needs on an approved device and connects them, in one step. */
+    connect: (node: string, body: { agent: string; ports?: Record<string, string> }) =>
+      call<{ connected: string[]; missing: string[] }>("POST", `/${id(node)}/connect`, body),
+    /** Ports of the person's own private agent. */
+    setAgentPort: (agent: string, name: string, body: { kind: DeviceKind; description?: string }) =>
+      call<unknown>("PUT", `/agents/${id(agent)}/ports/${id(name)}`, body),
+    deleteAgentPort: (agent: string, name: string) =>
+      call<unknown>("DELETE", `/agents/${id(agent)}/ports/${id(name)}`),
     listEvents: (limit = 20) => call<{ items: DeviceEvent[] }>("GET", `/events?limit=${limit}`),
   };
 }

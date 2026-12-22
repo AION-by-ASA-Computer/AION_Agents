@@ -1,8 +1,9 @@
 "use client";
 
 /**
- * "Devices" page (route `/devices`): pair a phone or another device, decide what
- * it may do, connect its parts to agents and see what it reported.
+ * "Devices" page (route `/devices`): the agents that can use the person's phone
+ * with a one-step connection, the paired devices (per-part controls and manual
+ * connections under "Advanced") and what they reported.
  *
  * Gated by the `devices` chat feature. Unlike the other features this one is
  * shown only when `/auth/me` lists it: a backend without it has no such API.
@@ -13,10 +14,13 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Loader2, Plus, Smartphone } from "lucide-react";
 
+import { Advanced } from "@/components/devices/Advanced";
+import { AgentsSection } from "@/components/devices/AgentsSection";
 import { ChildDialog, type ChildForm } from "@/components/devices/ChildDialog";
+import { ConnectDialog } from "@/components/devices/ConnectDialog";
 import { DeviceCard } from "@/components/devices/DeviceCard";
 import { PairDialog } from "@/components/devices/PairDialog";
-import { PortsSection, type Agent } from "@/components/devices/PortsSection";
+import { PortsSection } from "@/components/devices/PortsSection";
 import { useDeviceNames } from "@/components/devices/shared";
 import { FeatureNotEnabled } from "@/components/layout/FeatureNotEnabled";
 import { ShellSectionHeader } from "@/components/layout/ShellSectionHeader";
@@ -34,7 +38,7 @@ import {
   Toast,
   type ToastState,
 } from "@/components/settings/ui";
-import { baseUserHeaders, fetchProfiles } from "@/lib/api/aion";
+import { baseUserHeaders } from "@/lib/api/aion";
 import { FEATURE_NOT_ALLOWED } from "@/lib/api/feature-errors";
 import { useCurrentUser } from "@/lib/auth/current-user";
 import { useStoredToken, useStoredUserId } from "@/lib/auth/use-stored-auth";
@@ -43,6 +47,7 @@ import {
   createDevicesApi,
   DeviceApiError,
   type ChildDevice,
+  type DeviceAgents,
   type DeviceEvent,
   type DeviceList,
   type DeviceNode,
@@ -50,13 +55,14 @@ import {
   type PairingCode,
 } from "@/lib/devices/api";
 import { errorKey, eventSource, newPendingNode } from "@/lib/devices/model";
+import { phoneAgents, type AgentPhone } from "@/lib/devices/setup";
 import { getLocale } from "@/lib/i18n/i18n-store";
 import { useT } from "@/lib/i18n/use-t";
 import { useShellActions } from "@/lib/shell/shell-context";
 
 const REFRESH_MS = 5000;
 
-type Data = { list: DeviceList; ports: DevicePort[]; events: DeviceEvent[] };
+type Data = { list: DeviceList; ports: DevicePort[]; events: DeviceEvent[]; agents: DeviceAgents };
 type Editing =
   | { kind: "child"; node: DeviceNode; child: ChildDevice }
   | { kind: "rename"; node: DeviceNode }
@@ -79,7 +85,7 @@ export function DevicesPanel() {
   );
 
   const [data, setData] = useState<Data | null>(null);
-  const [agents, setAgents] = useState<Agent[]>([]);
+  const [connecting, setConnecting] = useState<AgentPhone | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastState>(null);
   const [busy, setBusy] = useState(false);
@@ -101,9 +107,9 @@ export function DevicesPanel() {
     try {
       const list = await api.list();
       // These need the feature; the list alone also answers without it.
-      const [ports, events] = await Promise.all([api.listPorts(), api.listEvents()]);
+      const [ports, events, agents] = await Promise.all([api.listPorts(), api.listEvents(), api.listAgents()]);
       if (seq !== loadSeq.current) return;
-      setData({ list, ports: ports.items, events: events.items });
+      setData({ list, ports: ports.items, events: events.items, agents });
       setLoadError(null);
     } catch (error) {
       if (seq !== loadSeq.current) return;
@@ -122,17 +128,6 @@ export function DevicesPanel() {
       window.clearInterval(id);
     };
   }, [load]);
-
-  useEffect(() => {
-    if (!userId || !allowed) return;
-    let cancelled = false;
-    void fetchProfiles(userId, token).then((rows) => {
-      if (!cancelled) setAgents(rows.flatMap((r) => (r.slug ? [{ slug: r.slug, name: r.name }] : [])));
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [userId, token, allowed]);
 
   // The new device has arrived: close the QR and point the person at it.
   const arrived = pairing && data ? newPendingNode(data.list.items, pairing.known) : null;
@@ -235,6 +230,14 @@ export function DevicesPanel() {
         {!data.list.enabled ? <Note tone="warn">{t("devicesPage.error.devices_disabled")}</Note> : null}
         {loadError ? <Note tone="error">{loadError}</Note> : null}
 
+        <AgentsSection
+          agents={phoneAgents(data.agents)}
+          busy={busy}
+          canChange={canChange}
+          onConnect={setConnecting}
+          onDisconnect={(agent, port) => void act(() => api.deletePort(agent, port))}
+        />
+
         {nodes.length === 0 ? (
           <div className="rounded-3xl border border-dashed border-border bg-card/40 px-6 py-12 text-center">
             <Smartphone className="mx-auto mb-3 h-8 w-8 text-muted-foreground" aria-hidden />
@@ -274,17 +277,19 @@ export function DevicesPanel() {
         )}
 
         {nodes.length > 0 ? (
-          <PortsSection
-            nodes={nodes}
-            ports={data.ports}
-            agents={agents}
-            busy={busy}
-            canChange={canChange}
-            onConnect={(agent, port, deviceId, policy) =>
-              act(() => api.setPort(agent, port, { device_id: deviceId, consent_policy: policy }))
-            }
-            onDisconnect={(p) => void act(() => api.deletePort(p.profile_slug, p.port))}
-          />
+          <Advanced className="rounded-3xl border border-border bg-card/40 [&>:not(summary)]:m-3">
+            <PortsSection
+              nodes={nodes}
+              ports={data.ports}
+              agents={data.agents.items}
+              busy={busy}
+              canChange={canChange}
+              onConnect={(agent, port, deviceId, policy) =>
+                act(() => api.setPort(agent, port, { device_id: deviceId, consent_policy: policy }))
+              }
+              onDisconnect={(p) => void act(() => api.deletePort(p.profile_slug, p.port))}
+            />
+          </Advanced>
         ) : null}
 
         {nodes.length > 0 ? (
@@ -315,6 +320,10 @@ export function DevicesPanel() {
 
       {pairing ? (
         <PairDialog pairing={pairing} busy={busy} onNewCode={() => void startPairing()} onClose={() => setPairing(null)} />
+      ) : null}
+
+      {connecting ? (
+        <ConnectDialog api={api} target={connecting} onClose={() => setConnecting(null)} onChanged={() => void load()} />
       ) : null}
 
       {editing?.kind === "child" ? (

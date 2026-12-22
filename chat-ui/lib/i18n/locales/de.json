@@ -1868,6 +1868,34 @@
     }
   },
   "device": {
+    "talk": {
+      "title": "Mit dem Agenten sprechen",
+      "agent": "Agent",
+      "hold": "Zum Sprechen halten",
+      "release": "Loslassen zum Senden",
+      "tap_to_send": "Tippen zum Senden",
+      "stop": "Abbrechen",
+      "paused": "Die Datenschutzpause ist aktiv: Das Mikrofon ist aus.",
+      "you": "Sie haben gesagt",
+      "reply": "Antwort",
+      "phase": {
+        "listening": "Ich höre zu…",
+        "sending": "Wird gesendet…",
+        "transcribing": "Wird abgeschrieben…",
+        "thinking": "Ich überlege…",
+        "speaking": "Ich antworte…"
+      },
+      "error": {
+        "too_short": "Ich habe nichts gehört. Halten Sie beim Sprechen gedrückt.",
+        "no_mic": "Das Mikrofon ist nicht verfügbar. Erlauben Sie den Zugriff in den Browsereinstellungen.",
+        "interrupted": "Die Aufnahme wurde unterbrochen. Versuchen Sie es erneut.",
+        "busy": "Das Telefon ist beschäftigt. Versuchen Sie es gleich noch einmal.",
+        "rate": "Zu viele Anfragen. Warten Sie einen Moment.",
+        "transcription": "Zuhören ist noch nicht verfügbar. Wenden Sie sich an Ihren Administrator.",
+        "unavailable": "Mit diesem Agenten können Sie nicht mehr sprechen. Prüfen Sie die Seite Geräte.",
+        "failed": "Etwas ist schiefgelaufen. Versuchen Sie es erneut."
+      }
+    },
     "title": "Telefon als Gerät",
     "insecure": "Kamera und Mikrofon benötigen eine sichere Verbindung (HTTPS oder localhost). Öffnen Sie diese Seite über HTTPS.",
     "unsupported": "Dieser Browser kann nicht als Gerät verwendet werden.",
@@ -1928,6 +1956,7 @@
       "privacy": "Das Video bleibt auf diesem Telefon. Gesendet werden nur angeforderte Fotos und Ereignisbilder."
     },
     "capture": {
+      "question": "Ihre Frage wird aufgenommen",
       "photo": "Foto wird aufgenommen",
       "audio": "Audioaufnahme: noch {{seconds}} s"
     },
@@ -1969,6 +1998,42 @@
     "cancel": "Abbrechen"
   },
   "devicesPage": {
+    "setup": {
+      "title": "Telefon mit {{agent}} verbinden",
+      "needs": "Benötigt: {{parts}}",
+      "banner": "Dieser Agent kann Ihr Telefon nutzen",
+      "connect": "Telefon verbinden",
+      "dismiss": "Hinweis ausblenden",
+      "use": "„{{device}}“ verwenden",
+      "another": "Weiteres Telefon hinzufügen",
+      "confirm": "Bestätigen und verbinden",
+      "ready": "Bereit",
+      "ready_hint": "Tippen Sie am Telefon auf Starten: Der Agent kann es jetzt nutzen.",
+      "missing": "Ihr Telefon bietet nicht an: {{parts}}. Schalten Sie das am Telefon ein und versuchen Sie es erneut.",
+      "retry": "Erneut versuchen",
+      "advanced": "Erweitert",
+      "section_title": "Agenten, die Ihr Telefon nutzen können",
+      "section_description": "Verbinden Sie Ihr Telefon in einem Schritt.",
+      "section_empty": "Keiner Ihrer Agenten nutzt Ihre Geräte.",
+      "private_hint": "Was dieser Agent von Ihrem Telefon nutzen kann. Jede Änderung wird sofort gespeichert.",
+      "add_kind": "Was",
+      "add_port": "Hinzufügen",
+      "remove": "Entfernen",
+      "kind": {
+        "camera": "Kamera",
+        "microphone": "Mikrofon",
+        "speaker": "Lautsprecher",
+        "display": "Bildschirm",
+        "sensor": "Sensor"
+      },
+      "unavailable": {
+        "microphone": "Zuhören ist noch nicht verfügbar. Wenden Sie sich an Ihren Administrator.",
+        "camera": "Sehen ist noch nicht verfügbar. Wenden Sie sich an Ihren Administrator.",
+        "speaker": "Sprechen ist noch nicht verfügbar. Wenden Sie sich an Ihren Administrator.",
+        "display": "Meldungen auf dem Bildschirm sind noch nicht verfügbar. Wenden Sie sich an Ihren Administrator.",
+        "other": "Das ist noch nicht verfügbar. Wenden Sie sich an Ihren Administrator."
+      }
+    },
     "title": "Geräte",
     "subtitle": "Telefone und andere Geräte, die deine Agenten nutzen können",
     "loading": "Geräte werden geladen…",
@@ -2073,6 +2138,10 @@
       "empty": "Keine Ereignisse empfangen."
     },
     "error": {
+      "personal_devices_disabled": "Ihr Administrator hat persönliche Geräte deaktiviert.",
+      "port_not_found": "Der Agent hat diesen Anschluss nicht mehr.",
+      "port_kind_mismatch": "Dieser Teil des Geräts passt nicht zu diesem Anschluss.",
+      "port_not_for_users": "Dieser Anschluss ist Firmengeräten vorbehalten.",
       "devices_disabled": "Dein Administrator hat Geräte deaktiviert: Du kannst sie nur entfernen.",
       "feature_not_allowed": "Deine Gruppe erlaubt diese Funktion nicht.",
       "device_limit_reached": "Du hast die maximale Anzahl an Geräten erreicht: Widerrufe eines.",
