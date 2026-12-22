@@ -171,6 +171,8 @@ describe("phone node", () => {
     const result = output(await call);
     assert.equal(result.mime, "image/jpeg");
     assert.equal(gateway.media.at(-1)!.mediaId, result.mediaId);
+    // The talk header is for spoken questions only, never for the result of a call.
+    assert.equal(gateway.media.at(-1)!.purpose, undefined);
     assert.equal(fake.open, 0);
   });
 
@@ -363,7 +365,13 @@ describe("phone node", () => {
     assert.equal(node.getState().capture, null);
     assert.equal(gateway.media.length, uploads);
     fake.holdRecording = false;
+    fake.holdRecording = false;
     await free();
+    const recorded = gateway.call("mic.record", { target: "mic", seconds: 1 }, "ask");
+    await until(() => !!node.getState().prompt);
+    node.answer(true);
+    assert.equal(output(await recorded).mime, "audio/wav");
+    assert.equal(gateway.media.at(-1)!.purpose, undefined);
   });
 
   // The link drops while a question is open, then comes back.

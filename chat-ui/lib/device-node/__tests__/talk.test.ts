@@ -247,6 +247,7 @@ describe("talk through the phone node", () => {
     assert.equal(spoken[0], gateway.answer);
     assert.equal(gateway.turns[0].mediaId, gateway.media[0].mediaId);
     assert.equal(gateway.media[0].target, "mic");
+    assert.equal(gateway.media[0].purpose, "talk", "a spoken question says what it is");
   });
 
   test("the privacy pause stops the recording", async () => {
