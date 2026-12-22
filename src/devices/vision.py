@@ -11,6 +11,7 @@ import asyncio
 import base64
 import io
 import logging
+import time
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from sqlalchemy import select
@@ -93,6 +94,10 @@ def _no_reasoning(model: str) -> Dict[str, Any]:
     return merge_generation_kwargs({}, "off", model=model)
 
 
+class _Refused(DeviceError):
+    """The server rejected the request itself (HTTP 400): maybe too big."""
+
+
 async def ask(
     content: List[Dict[str, Any]], system: str, provider_slug: Optional[str]
 ) -> str:
@@ -137,7 +142,8 @@ async def ask(
                 break
     except Exception as exc:  # noqa: BLE001 - reported to the agent as a code
         logger.warning("vision call failed: %s", exc)
-        raise DeviceError(
+        kind = _Refused if isinstance(exc, litellm.BadRequestError) else DeviceError
+        raise kind(
             "vision_unavailable", 502, "The vision model could not read the picture"
         )
     if not text:
@@ -175,6 +181,21 @@ def _shrink(picture: bytes, mime: str, side: int) -> Tuple[bytes, str]:
         return picture, mime
 
 
+# Pictures sent again after a refusal, and how long a server is then assumed to
+# take no more: some accept only a few images in one request.
+_FEW_PICTURES = 4
+_LIMIT_SEC = 3600
+_limited: Dict[Tuple[str, str], float] = {}
+
+
+def _spread(frames: Sequence, count: int) -> List:
+    """``count`` items evenly spaced, the first and the last included."""
+    if len(frames) <= count:
+        return list(frames)
+    step = (len(frames) - 1) / (count - 1)
+    return [frames[round(i * step)] for i in range(count)]
+
+
 async def describe_frames(
     frames: Sequence[Tuple[float, bytes, str]],
     context: str,
@@ -182,15 +203,34 @@ async def describe_frames(
     provider_slug: Optional[str],
     *,
     side: int,
-) -> str:
-    """The model's answer about ``(seconds, picture, mime)`` frames of one scene.
+) -> Tuple[str, int]:
+    """The model's answer about ``(seconds, picture, mime)`` frames of one scene,
+    and how many of them it was shown.
 
-    All go in one request, so the model can compare them.
+    All go in one request, so the model can compare them. A server that refuses
+    it is asked once more with a few of them, and remembered for a while.
     """
-    content: List[Dict[str, Any]] = [{"type": "text", "text": context}]
-    for offset, picture, mime in frames:
-        picture, mime = await asyncio.to_thread(_shrink, picture, mime, side)
-        content.append({"type": "text", "text": f"t={offset:.1f}s"})
-        content.append(image_part(picture, mime))
-    content.append({"type": "text", "text": question[:1000]})
-    return await ask(content, WATCH_PROMPT, provider_slug)
+    base, model, _, _ = await _endpoint(provider_slug)
+
+    async def send(chosen: List) -> str:
+        intro = f"{context} {len(chosen)} frames, in time order."
+        content: List[Dict[str, Any]] = [{"type": "text", "text": intro}]
+        for offset, picture, mime in chosen:
+            picture, mime = await asyncio.to_thread(_shrink, picture, mime, side)
+            content.append({"type": "text", "text": f"t={offset:.1f}s"})
+            content.append(image_part(picture, mime))
+        content.append({"type": "text", "text": question[:1000]})
+        return await ask(content, WATCH_PROMPT, provider_slug)
+
+    few = _limited.get((base, model), 0) > time.monotonic()
+    chosen = _spread(frames, _FEW_PICTURES) if few else list(frames)
+    try:
+        return await send(chosen), len(chosen)
+    except _Refused:
+        if len(chosen) <= _FEW_PICTURES:
+            raise
+    chosen = _spread(frames, _FEW_PICTURES)
+    answer = await send(chosen)
+    # Remembered only now: a refusal for another reason would have repeated.
+    _limited[(base, model)] = time.monotonic() + _LIMIT_SEC
+    return answer, len(chosen)

@@ -32,6 +32,30 @@ def effective_policy(device_policy: str, port_policy: Optional[str]) -> str:
     return max(known, key=order.index)
 
 
+def resolve(
+    device_policy: str,
+    *,
+    phone_unattended: bool = False,
+    binding_policy: Optional[str] = None,
+    port_min: Optional[str] = None,
+) -> Tuple[str, str]:
+    """``(policy, source)`` in force: the single place that combines the rules.
+
+    ``phone_unattended`` (the person holding a personal node switched questions
+    off) turns the device's own ``ask`` / ``session`` into ``station``; it never
+    lifts ``never``. The binding and the port can then only make it stricter.
+    ``source`` says which of ``device`` / ``phone`` / ``binding`` / ``port``
+    decided.
+    """
+    policy, source = effective_policy(device_policy, None), "device"
+    if phone_unattended and policy in (v.CONSENT_ASK, v.CONSENT_SESSION):
+        policy, source = v.CONSENT_STATION, "phone"
+    for name, stricter in (("binding", binding_policy), ("port", port_min)):
+        if stricter and effective_policy(policy, stricter) != policy:
+            policy, source = effective_policy(policy, stricter), name
+    return policy, source
+
+
 def needs_consent(tool: str) -> bool:
     """Capture tools, and vendor tools whose effect we cannot know."""
     return tool in v.CAPTURE_TOOLS or tool not in v.STANDARD_TOOLS

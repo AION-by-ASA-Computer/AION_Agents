@@ -241,11 +241,8 @@ async def invoke(
     """Run one tool on the device and return its ``structuredContent``."""
     if tool not in registry.effective_capabilities(port.child):
         raise DeviceError("unsupported", 409, f"'{port.name}' was not granted {tool}")
-    policy = consent.effective_policy(
-        port.child.consent_policy, port.binding.consent_policy
-    )
-    if port.consent_min:
-        policy = consent.effective_policy(policy, port.consent_min)
+    rule = port.effective_consent()
+    policy = rule["policy"]
     attended = turn.attended_for(port.node.id)
     answer = consent.decide(
         tool,
@@ -268,6 +265,7 @@ async def invoke(
                 "session_id": turn.session_id,
                 "attended": attended,
                 "consent": answer,
+                "consent_source": rule["source"],
             },
             critical=True,
         )

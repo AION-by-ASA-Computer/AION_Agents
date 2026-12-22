@@ -299,10 +299,9 @@ def build_device_watch_tool(session_id: str, user_id: str, profile) -> Tool:
                 )
             seen = await watch.capture(turn, port, watch.clamp_seconds(port, seconds))
             side = f", {view} camera" if view else ""
-            answer = await vision.describe_frames(
+            answer, compared = await vision.describe_frames(
                 [(f.offset, f.data, f.mime) for f in seen.frames],
-                f"Camera '{port.name}'{side}: {len(seen.frames)} frames of one scene "
-                f"over {seen.seconds} seconds, in time order.",
+                f"Camera '{port.name}'{side}: one scene over {seen.seconds} seconds.",
                 question,
                 provider,
                 side=v.WATCH_MAX_SIDE,
@@ -312,6 +311,10 @@ def build_device_watch_tool(session_id: str, user_id: str, profile) -> Tool:
                 "seconds": seen.seconds,
                 "frames": len(seen.frames),
                 "files": [f.path for f in seen.frames],
+                # Some servers take few pictures at once: say what was looked at.
+                **(
+                    {"frames_compared": compared} if compared < len(seen.frames) else {}
+                ),
                 **({"partial": True} if seen.partial else {}),
                 **(
                     actions.picture_warning({"warning": "picture_black"})

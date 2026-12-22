@@ -19,12 +19,13 @@ from src.access.principal import Principal, load_principal_for
 from src.data.engine import get_async_session_maker
 from src.data.ids import new_uuid7_str
 from src.data.models import Device, DeviceBinding, DevicePort
+from src.devices import consent
 from src.devices import ports as definitions
 from src.devices.access import can_use_device
 from src.devices.errors import DeviceError
 from src.devices.ports import COMPANY_SCOPE, normalize_port
 from src.devices.protocol import vocabulary as v
-from src.devices.registry import APPROVED
+from src.devices.registry import APPROVED, unattended
 from src.devices.settings import get_settings
 
 
@@ -43,6 +44,16 @@ class Port:
     def consent_min(self) -> Optional[str]:
         return self.definition.consent_min if self.definition else None
 
+    def effective_consent(self) -> dict:
+        """``{policy, source}`` in force for calls through this port."""
+        policy, source = consent.resolve(
+            self.child.consent_policy,
+            phone_unattended=unattended(self.child),
+            binding_policy=self.binding.consent_policy,
+            port_min=self.consent_min,
+        )
+        return {"policy": policy, "source": source}
+
     def view(self) -> dict:
         return {
             "port": self.name,
@@ -54,6 +65,7 @@ class Port:
             "class": self.child.device_class,
             "location": self.child.location,
             "consent_policy": self.binding.consent_policy,
+            "effective_consent": self.effective_consent(),
             "both_views": bool(self.binding.both_views),
             "personal": self.binding.scope != COMPANY_SCOPE,
         }
@@ -78,7 +90,20 @@ async def list_ports(
         q = q.where(DeviceBinding.profile_slug == profile_slug)
     async with get_async_session_maker()() as session:
         rows = (await session.execute(q)).all()
-    return [Port(b.port_name, b, child, n) for b, child, n in rows]
+    defined = {
+        (d.profile_slug, d.name): d
+        for d in await definitions.list_definitions(tenant, profile_slug=profile_slug)
+    }
+    return [
+        Port(
+            b.port_name,
+            b,
+            child,
+            n,
+            defined.get((b.profile_slug, b.port_name)),
+        )
+        for b, child, n in rows
+    ]
 
 
 async def usable_ports(

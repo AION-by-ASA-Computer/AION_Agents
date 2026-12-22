@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -306,3 +307,67 @@ def test_stopping_in_the_middle_of_a_burst(camera, agents):  # noqa: F811
         409,
         "request_cancelled",
     )
+
+
+# --- servers that take few pictures --------------------------------------------------
+
+
+def _few_pictures(monkeypatch, limit):
+    """A server refusing requests with more than ``limit`` pictures."""
+    import litellm
+
+    sent = []
+
+    async def acompletion(**request):
+        content = request["messages"][1]["content"]
+        count = sum(c["type"] == "image_url" for c in content)
+        sent.append([c["text"] for c in content if c.get("text", "").startswith("t=")])
+        if count > limit:
+            raise litellm.BadRequestError(
+                f"at most {limit} images", model="m", llm_provider="openai"
+            )
+        choice = SimpleNamespace(
+            message=SimpleNamespace(content="a hand waves"), finish_reason="stop"
+        )
+        return SimpleNamespace(choices=[choice])
+
+    async def endpoint(_slug):
+        return "http://llm", "anthropic/model", "k", 5
+
+    monkeypatch.setattr(litellm, "acompletion", acompletion)
+    monkeypatch.setattr(vision, "_endpoint", endpoint)
+    monkeypatch.setattr(vision, "_limited", {})
+    return sent
+
+
+def _describe(count):
+    frames = [(float(i), jpeg(), "image/jpeg") for i in range(count)]
+    return asyncio.run(vision.describe_frames(frames, "Scene.", "what?", None, side=64))
+
+
+def test_a_refused_request_is_retried_with_four_pictures_and_remembered(monkeypatch):
+    """First and last kept, with their times; next time only four are sent."""
+    sent = _few_pictures(monkeypatch, 4)
+    assert _describe(8) == ("a hand waves", 4)
+    assert sent[-1] == ["t=0.0s", "t=2.0s", "t=5.0s", "t=7.0s"]
+    assert len(sent) == 2
+    assert _describe(8) == ("a hand waves", 4)
+    assert len(sent) == 3
+
+
+def test_a_server_that_refuses_four_too_is_an_error_and_not_remembered(monkeypatch):
+    """Today's error; the next watch tries everything again."""
+    sent = _few_pictures(monkeypatch, 1)
+    with pytest.raises(DeviceError) as err:
+        _describe(8)
+    assert err.value.code == "vision_unavailable"
+    assert [len(s) for s in sent] == [8, 4]
+    assert vision._limited == {}
+
+
+def test_the_agent_is_told_how_many_pictures_were_compared(camera, agents, monkeypatch):  # noqa: F811
+    """Eight taken and saved, four looked at."""
+    camera.handlers["camera.burst"] = _burst(camera, frames=8)
+    _few_pictures(monkeypatch, 4)
+    out = _watch(agents, seconds=8)
+    assert (out["frames"], out["frames_compared"], len(out["files"])) == (8, 4, 8), out

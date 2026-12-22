@@ -105,6 +105,7 @@ async def admin_ports(tenant: str, profile: Any) -> List[Dict[str, Any]]:
         out.append(
             {
                 **definition_view(definition),
+                "effective_consent": port.effective_consent() if port else None,
                 # Administrators see the whole engine, never the key.
                 "speech": port_speech.view(definition),
                 "device": device,
@@ -170,7 +171,14 @@ async def _user_agent(
             ready = False
         view = definition_view(definition)
         view.pop("provided_by")
-        views.append({**view, "connected": connected})
+        views.append(
+            {
+                **view,
+                "connected": connected,
+                # What happens on a capture and why; null with nothing connected.
+                "effective_consent": port.effective_consent() if port else None,
+            }
+        )
     return {
         "slug": profile.slug,
         "name": profile.name,

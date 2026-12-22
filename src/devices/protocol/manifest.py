@@ -90,6 +90,11 @@ def _child(raw: Any) -> Dict[str, Any]:
     # Optional (ADL draft.7). An unknown value is dropped like an unknown member.
     if cls == "camera" and raw.get("facing") in FACINGS:
         out["facing"] = raw["facing"]
+    # "Whoever is at the device allows captures without a question", until the
+    # node sends a manifest without it. Only the literal ``true`` counts; it
+    # is honoured for personal nodes only (``registry.unattended``).
+    if raw.get("unattended") is True:
+        out["unattended"] = True
     return out
 
 

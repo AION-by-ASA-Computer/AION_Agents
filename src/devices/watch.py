@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Dict, List
 
-from src.devices import actions, bindings, consent, registry
+from src.devices import actions, bindings, registry
 from src.devices import ports as definitions
 from src.devices.errors import DeviceError
 from src.devices.protocol import vocabulary as v
@@ -49,15 +49,6 @@ def clamp_seconds(port: bindings.Port, seconds: Any) -> int:
     return max(v.WATCH_MIN_SECONDS, min(value, top))
 
 
-def _policy(port: bindings.Port) -> str:
-    policy = consent.effective_policy(
-        port.child.consent_policy, port.binding.consent_policy
-    )
-    if port.consent_min:
-        policy = consent.effective_policy(policy, port.consent_min)
-    return policy
-
-
 def check(port: bindings.Port) -> str:
     """``burst`` or ``snapshots``: how this camera may watch, else ``unsupported``.
 
@@ -74,7 +65,10 @@ def check(port: bindings.Port) -> str:
             f"'{port.name}' is not allowed to watch yet: it can be allowed in the "
             "device's page, next to taking photos",
         )
-    if "camera.snapshot" in granted and _policy(port) == v.CONSENT_STATION:
+    if (
+        "camera.snapshot" in granted
+        and port.effective_consent()["policy"] == v.CONSENT_STATION
+    ):
         return "snapshots"
     raise DeviceError("unsupported", 409, f"'{port.name}' cannot watch, only photos")
 

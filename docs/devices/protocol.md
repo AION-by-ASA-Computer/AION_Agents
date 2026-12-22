@@ -82,6 +82,8 @@ After connecting, the server sends `server/discover`, `tools/list`, `events/list
 }
 ```
 
+A camera or microphone of a personal node may declare `"unattended": true`: whoever is at the device allows captures without a question until it is withdrawn. Only the literal `true` counts, and it is ignored for company nodes. To set or withdraw it, send a manifest with or without the field (`notifications/com.aion-asa/device_changed`): no reconnection or new approval is needed. The server then sends `granted` where it would have sent `ask`; the node still asks unless its own mode and switch allow otherwise.
+
 A camera of a phone may declare `facing`: `front` (towards the person holding it) or `back`. For nodes paired before it, the child ids `camera-front` and `camera-back` are read the same way.
 
 ## Tools and events

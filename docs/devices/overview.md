@@ -103,8 +103,9 @@ When an agent has exactly **one** user camera port, the person can choose **both
 
 - It needs a model that can compare several pictures. **Try it now** in the requirements tests that too; if nobody did, it is tested once before the first watch, and nothing is recorded when it fails.
 - Watching is its own capability (`camera.burst`) with the same consent and unattended rules as a photo. A camera approved earlier does not get it by itself: allow it in the device's page. Newly connected phones get it with **Connect**.
-- A camera whose node cannot do bursts watches with single photos, only under `station` consent.
+- A camera whose node cannot do bursts watches with single photos, only under `station` consent (set on the device, or by a phone in station mode).
 - A burst counts as one upload in the node's media rate limit.
+- Some model servers accept only a few pictures in one request. When a request is refused, it is sent once more with 4 of the pictures, evenly spaced and including the first and last; that limit is remembered for an hour and the agent is told how many were compared (`frames_compared`). All pictures are still saved.
 
 In Plan Mode the tools that capture or act are blocked.
 
@@ -143,6 +144,16 @@ Capture tools (photo, clip, recording, position and manufacturer functions) foll
 | `never` | No capture | |
 
 A schedule, automation or sub-agent turn has nobody to answer, so it can never satisfy `ask`. Only a message typed by a person counts as attended.
+
+### A phone in station mode
+
+Choosing **Station** on a phone is the consent of the person holding it: while the phone's switch for a part is on, the server treats that camera or microphone's `ask` or `session` as `station`, unattended turns included. It ends with the next call once the switch is off, the phone returns to personal mode or Privacy is on. Limits:
+
+- only personal devices can do this; a company device follows the administrator's policy;
+- `never` still wins, and a stricter minimum on the port or choice on the connection still applies;
+- no capability is granted and no new approval is needed.
+
+The device views show the rule in force and where it comes from (`effective_consent`: `device`, `phone`, `port` or `binding`), and each capture record in the activity log carries it as `consent_source`.
 
 ## Privacy and security
 

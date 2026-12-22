@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.data.engine import get_async_session_maker
 from src.data.models import Device, DeviceBinding
-from src.devices import events_store
+from src.devices import consent, events_store
 from src.devices.errors import DeviceError
 from src.devices.protocol import vocabulary as v
 from src.devices.protocol.manifest import clean_text
@@ -77,6 +77,23 @@ def facing(child: Device) -> Optional[str]:
     if declared:
         return str(declared)
     return {"camera-front": "front", "camera-back": "back"}.get(child.child_key or "")
+
+
+def unattended(child: Device) -> bool:
+    """The person holding this personal device allows captures without asking.
+
+    Company nodes cannot say so: their policy is the administrator's. It grants
+    no capability and needs no approval, it only changes the question.
+    """
+    return bool(child.owner_user_id) and manifest_of(child).get("unattended") is True
+
+
+def child_consent(child: Device) -> Dict[str, str]:
+    """``effective_consent`` of a child, before any port is considered."""
+    policy, source = consent.resolve(
+        child.consent_policy, phone_unattended=unattended(child)
+    )
+    return {"policy": policy, "source": source}
 
 
 def effective_capabilities(child: Device) -> List[str]:
@@ -425,6 +442,7 @@ def child_view(child: Device) -> Dict[str, Any]:
         "indicator": manifest.get("indicator"),
         "approval_state": child.approval_state,
         "consent_policy": child.consent_policy,
+        "effective_consent": child_consent(child),
         "facing": facing(child),
         "declared_capabilities": declared_capabilities(child),
         "declared_events": list(manifest.get("events") or []),

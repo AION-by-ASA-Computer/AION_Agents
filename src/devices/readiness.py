@@ -207,7 +207,7 @@ async def _remember(tenant: str, results: Dict[str, bool]) -> None:
 
 async def _compares(provider: Optional[str]) -> bool:
     """Show the model a red picture then a blue one and ask for both, in order."""
-    answer = await vision.describe_frames(
+    answer, _ = await vision.describe_frames(
         [
             (0.0, _test_picture(), "image/png"),
             (1.0, _test_picture((16, 16, 216)), "image/png"),
