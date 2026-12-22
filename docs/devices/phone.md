@@ -131,7 +131,7 @@ this phone** deletes it.
 | Mode | What happens |
 |---|---|
 | **Personal** | Every photo and recording asks on the phone first. No detection. |
-| **Station** | The screen stays on, the camera is previewed, and movement and people are reported. A capture asks only when the backend requires consent. |
+| **Station** | The screen stays on, the camera is previewed, and movement and people are reported. Pictures are taken without asking, unless switched off; see below. |
 
 **Privacy pause** is always at the bottom of the screen. It interrupts captures
 in progress, releases the camera, stops speech and refuses new requests until
@@ -140,6 +140,20 @@ you resume. It survives a reload.
 The phone works only while the page is open and in front. When it is hidden,
 locked, or the camera stops delivering frames, the affected devices are reported
 as `offline` or `error`.
+
+### Without asking
+
+Choosing Station is the consent of the person holding the phone. The station
+panel has one switch per part: **Take pictures without asking** (both cameras, on)
+and **Listen without asking** (off). The switch is sent to the server with the
+phone's parts and withdrawn at once in Personal mode, with the privacy pause or
+when switched off. A prompt is skipped only when the phone's switch says so and
+the server says consent is granted: an agent's requirement or your own stricter
+setting still asks, and *Never* still blocks. A banner shows every picture being
+taken. A phone that was already a station asks as before until Start is tapped
+under the notice.
+
+The device card on your computer says which rule applies and why.
 
 ## What stays on the phone
 
