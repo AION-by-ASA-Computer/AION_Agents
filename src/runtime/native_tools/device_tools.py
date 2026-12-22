@@ -163,6 +163,7 @@ def build_device_look_tool(session_id: str, user_id: str, profile) -> Tool:
                 "file": path,
                 "media_id": shot.get("mediaId"),
                 "captured_at": shot.get("capturedAt"),
+                **actions.picture_warning(shot),
                 "note": _UNTRUSTED,
             }
 

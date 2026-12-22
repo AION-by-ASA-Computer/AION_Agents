@@ -746,3 +746,19 @@ def test_recordings_are_transcribed_in_the_configured_language(agents, monkeypat
 
     assert out["ok"] is True, out
     assert languages == ["it", "it"]
+
+
+def test_a_black_picture_is_reported(agents):
+    """The Node's ``picture_black`` warning reaches the port test; others do not."""
+    node, child = _device(agents, "boss", name="Entrance")
+    assert _bind(agents, child, "boss").status_code == 200
+    node.session()
+    node.connect()
+    node.wait(lambda: node.streams)
+    for sent, expected in (("picture_black", "picture_black"), ("do this", None)):
+        node.handlers["camera.snapshot"] = lambda params: {
+            **node._snapshot(params),
+            "warning": sent,
+        }
+        body = agents.client.post(f"{ADMIN}/door/test", headers=agents.h["boss"]).json()
+        assert (body["ok"], body.get("warning")) == (True, expected), body

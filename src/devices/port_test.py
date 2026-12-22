@@ -26,7 +26,7 @@ def is_test_media(media_id: str, tenant: str) -> bool:
 
 
 async def _capture(turn, port, tool: str, args: Dict[str, Any], timeout: float):
-    """Run a capture tool; returns ``(media id, stored row)``."""
+    """Run a capture tool; returns ``(media id, stored row, node result)``."""
     result = await actions.invoke(turn, port, tool, args, timeout=timeout)
     media_id = str(result.get("mediaId") or "")
     row = await media.get_media(media_id, port.child.tenant_id)
@@ -35,16 +35,19 @@ async def _capture(turn, port, tool: str, args: Dict[str, Any], timeout: float):
     while len(_test_media) >= _MAX_MEDIA:
         _test_media.pop(next(iter(_test_media)))
     _test_media[media_id] = port.child.tenant_id
-    return media_id, row
+    return media_id, row, result
 
 
 async def _run(turn, port: bindings.Port, kind: str) -> Dict[str, Any]:
     granted = registry.effective_capabilities(port.child)
     if kind == "camera":
-        media_id, _ = await _capture(
+        media_id, _, shot = await _capture(
             turn, port, "camera.snapshot", {"maxWidth": 1280}, 15
         )
-        return {"media_url": f"/admin/devices/test-media/{media_id}"}
+        return {
+            "media_url": f"/admin/devices/test-media/{media_id}",
+            **actions.picture_warning(shot),
+        }
     if kind == "microphone":
         from src.tools.audio_transcribe import (
             build_engine_from_env,
@@ -53,7 +56,7 @@ async def _run(turn, port: bindings.Port, kind: str) -> Dict[str, Any]:
         )
 
         actions.require_transcription()
-        media_id, row = await _capture(
+        media_id, row, _ = await _capture(
             turn, port, "mic.record", {"seconds": LISTEN_SECONDS}, LISTEN_SECONDS + 20
         )
         result = await transcribe_audio_to_text(

@@ -4301,7 +4301,8 @@
         "speaker": "A test sentence was spoken.",
         "display": "A test sentence is on the screen.",
         "sensor": "Reading received."
-      }
+      },
+      "picture_black": "The picture is black: the lens may be covered or the place is dark."
     },
     "toast": {
       "saved": "Settings saved",

@@ -4301,7 +4301,8 @@
         "speaker": "Une phrase de test a été prononcée.",
         "display": "Une phrase de test est affichée.",
         "sensor": "Mesure reçue."
-      }
+      },
+      "picture_black": "L'image est noire : l'objectif est peut-être masqué ou le lieu est sombre."
     },
     "toast": {
       "saved": "Paramètres enregistrés",

@@ -4301,7 +4301,8 @@
         "speaker": "Ein Testsatz wurde gesprochen.",
         "display": "Ein Testsatz steht auf dem Bildschirm.",
         "sensor": "Messwert empfangen."
-      }
+      },
+      "picture_black": "Das Bild ist schwarz: Das Objektiv ist vielleicht verdeckt oder es ist dunkel."
     },
     "toast": {
       "saved": "Einstellungen gespeichert",

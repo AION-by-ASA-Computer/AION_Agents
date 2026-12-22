@@ -4301,7 +4301,8 @@
         "speaker": "È stata pronunciata una frase di prova.",
         "display": "Una frase di prova è sullo schermo.",
         "sensor": "Lettura ricevuta."
-      }
+      },
+      "picture_black": "L'immagine è nera: l'obiettivo potrebbe essere coperto o il luogo è buio."
     },
     "toast": {
       "saved": "Impostazioni salvate",
