@@ -1361,7 +1361,20 @@ async def get_agent(
     except Exception as exc:  # noqa: BLE001 - devices must never break a chat
         logger.warning("device ports of %s not loaded: %s", profile.slug, exc)
         port_defs = []
-    profile = _device_ports.with_device_tools(profile, port_defs)
+    # "Both cameras" is this person's choice and changes the tool schemas.
+    device_both = False
+    if port_defs:
+        from .devices import bindings as _device_bindings
+
+        try:
+            device_both = await _device_bindings.offers_views(
+                _device_tenant(), profile.slug, port_defs, user_id
+            )
+        except Exception as exc:  # noqa: BLE001 - tools work without ``view``
+            logger.warning("device camera choice unavailable: %s", exc)
+    profile = _device_ports.with_device_tools(
+        profile, port_defs, both_views=device_both
+    )
 
     from src.runtime.user_language import load_user_ui_language
 
@@ -1422,7 +1435,7 @@ async def get_agent(
         f"\0{user_lang or ''}\0{resolved_agent_mode}\0{llm_provider_name or ''}"
         f"\0fg:{int(forget_allowed)}\0prj:{workspace_slug or ''}:{project_prompt_sig}"
         f"\0adocs:{agent_docs_sig}"
-        f"\0ports:{_device_ports.signature(port_defs)}"
+        f"\0ports:{_device_ports.signature(port_defs)}:{int(device_both)}"
     )
     build_waiter: Optional[asyncio.Future] = None
     build_leader = False

@@ -7,7 +7,7 @@ read as a node id. See ``docs/devices/``.
 
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -27,6 +27,10 @@ router = APIRouter(prefix="/me/devices", tags=["v1-me-devices"])
 class ConnectBody(BaseModel):
     agent: str = Field(..., min_length=1, max_length=128)
     ports: Optional[Dict[str, str]] = Field(None, max_length=32)
+    # Camera ports that may use both cameras; omitted keeps what was chosen.
+    both: Optional[List[str]] = Field(None, max_length=8)
+    # Only say what would be connected, to show it before the person confirms.
+    dry_run: bool = False
 
 
 class OwnPortBody(BaseModel):
@@ -35,6 +39,7 @@ class OwnPortBody(BaseModel):
     required: bool = False
     consent_min: Optional[str] = Field(None, max_length=16)
     description: Optional[str] = Field(None, max_length=ports.DESCRIPTION_MAX)
+    facing: Optional[str] = Field(None, max_length=8)
 
 
 async def _usable_agent(agent: str, user_id: str, tenant: str) -> str:
@@ -69,7 +74,13 @@ async def connect_my_device(
     node = await _own(node_id, auth)
     slug = await _usable_agent(body.agent, user_id, node.tenant_id)
     return await connect.connect(
-        node, slug, chosen=body.ports, user_id=user_id, actor=_actor(auth)
+        node,
+        slug,
+        chosen=body.ports,
+        both=body.both,
+        dry_run=body.dry_run,
+        user_id=user_id,
+        actor=_actor(auth),
     )
 
 
@@ -135,6 +146,7 @@ async def set_my_port(
         scope=user_id,
         consent_policy=body.consent_policy,
         actor=_actor(auth),
+        both_views=body.both_views,
     )
 
 

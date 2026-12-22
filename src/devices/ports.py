@@ -20,7 +20,7 @@ from src.data.ids import new_uuid7_str
 from src.data.models import Device, DeviceBinding, DevicePort
 from src.devices.errors import DeviceError
 from src.devices.protocol import vocabulary as v
-from src.devices.protocol.manifest import clean_text
+from src.devices.protocol.manifest import FACINGS, clean_text
 
 # A port kind is the class of the child device that may be connected to it.
 KINDS = ("camera", "microphone", "speaker", "display", "sensor")
@@ -98,6 +98,7 @@ async def save_definition(
     required: bool = False,
     consent_min: Optional[str] = None,
     description: Optional[str] = None,
+    facing: Optional[str] = None,
     actor: Optional[str] = None,
 ) -> DevicePort:
     """Create or replace a definition.
@@ -112,6 +113,8 @@ async def save_definition(
         raise DeviceError("invalid_provided_by", 422)
     if consent_min is not None and consent_min not in v.CONSENT_POLICIES:
         raise DeviceError("invalid_consent_policy", 422)
+    if facing is not None and (kind != "camera" or facing not in FACINGS):
+        raise DeviceError("invalid_facing", 422)
     text = clean_text(description) or ""
     if len(text) > DESCRIPTION_MAX:
         raise DeviceError("description_too_long", 422)
@@ -139,6 +142,7 @@ async def save_definition(
         row.required = bool(required)
         row.consent_min = consent_min
         row.description = text
+        row.facing = facing
         bound = (
             await session.execute(
                 select(DeviceBinding, Device)
@@ -191,7 +195,19 @@ async def delete_agent(tenant: str, profile_slug: str) -> None:
         await session.commit()
 
 
-def with_device_tools(profile: Any, definitions: List[DevicePort]) -> Any:
+def single_user_camera(definitions: Iterable[DevicePort]) -> Optional[DevicePort]:
+    """The only user camera port of an agent, else None.
+
+    Only such a port may use both cameras of a phone: with two of them each
+    reaches its own device.
+    """
+    found = [d for d in definitions if d.kind == "camera" and d.provided_by == BY_USER]
+    return found[0] if len(found) == 1 else None
+
+
+def with_device_tools(
+    profile: Any, definitions: List[DevicePort], *, both_views: bool = False
+) -> Any:
     """``profile`` with the device tool group exactly when it has ports.
 
     Returns a copy when something changes: the object shared by
@@ -207,6 +223,8 @@ def with_device_tools(profile: Any, definitions: List[DevicePort]) -> Any:
     out.native_tool_groups = wanted
     # The tool schemas name these ports (native_tools/device_tools.py).
     out.device_ports = list(definitions)
+    # The person chose both cameras, so the tools take ``view``.
+    out.device_views = both_views
     return out
 
 
