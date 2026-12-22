@@ -21,7 +21,7 @@ type Node = {
   confirmationCode: string;
 };
 
-export type Media = { mediaId: string; target: string; mime: string; bytes: Buffer };
+export type Media = { mediaId: string; target: string; mime: string; bytes: Buffer; purpose?: string };
 
 // Obviously fake, built so that secret scanners do not flag it.
 const CODE = `aiondev_mocklook_${"0".repeat(28)}`;
@@ -146,7 +146,7 @@ export class MockGateway {
 
   private async route(req: IncomingMessage, res: ServerResponse) {
     res.setHeader("Access-Control-Allow-Origin", req.headers.origin ?? "*");
-    res.setHeader("Access-Control-Allow-Headers", "authorization, content-type, x-adl-sha256, x-adl-target");
+    res.setHeader("Access-Control-Allow-Headers", "authorization, content-type, x-adl-sha256, x-adl-target, x-adl-purpose");
     res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
     if (req.method === "OPTIONS") return res.writeHead(204).end();
 
@@ -172,6 +172,7 @@ export class MockGateway {
         target: String(req.headers["x-adl-target"]),
         mime: String(req.headers["content-type"]),
         bytes: raw,
+        purpose: req.headers["x-adl-purpose"]?.toString(),
       };
       this.media.push(media);
       return reply(200, { mediaId: media.mediaId, expiresAt: new Date(Date.now() + 3_600_000).toISOString() });

@@ -642,7 +642,7 @@ export class PhoneNode implements DeviceHost {
       turn: (turnId) => this.withTicket((api) => api.turn(turnId)),
       stop: (turnId) => this.withTicket((api) => api.stop(turnId)),
       record: (stop, cancel) => this.recordQuestion(stop, cancel),
-      upload: (audio, signal) => this.upload("mic", audio, signal),
+      upload: (audio, signal) => this.upload("mic", audio, signal, "talk"),
       say: (text, signal) => this.deps.media.say(text, undefined, signal),
       wait: (ms, signal) =>
         new Promise((resolve) => {
@@ -841,7 +841,7 @@ export class PhoneNode implements DeviceHost {
    * Uploads a capture. An expired ticket is renewed once; "too many requests" and
    * "temporarily off" are retried after a short wait, within the tool call's patience.
    */
-  private async upload(target: ChildId, blob: Blob, signal: AbortSignal): Promise<string> {
+  private async upload(target: ChildId, blob: Blob, signal: AbortSignal, purpose?: "talk"): Promise<string> {
     let renewed = false;
     for (let attempt = 0; ; attempt++) {
       if (!this.identity || !this.connection) throw new AdlError("offline");
@@ -855,6 +855,7 @@ export class PhoneNode implements DeviceHost {
           target,
           blob,
           signal,
+          purpose,
         );
         return mediaId;
       } catch (error) {

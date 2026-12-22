@@ -130,6 +130,8 @@ export async function uploadMedia(
   target: string,
   blob: Blob,
   signal?: AbortSignal,
+  // Only for a question the person spoke to an agent; never for the result of a call (ADL 2.5).
+  purpose?: "talk",
 ): Promise<{ mediaId: string }> {
   const bytes = await blob.arrayBuffer();
   const body = await call(fetchImpl, `${apiBase}/v1/devices/media`, {
@@ -139,6 +141,7 @@ export async function uploadMedia(
       "Content-Type": blob.type,
       "X-ADL-SHA256": await sha256Hex(bytes),
       "X-ADL-Target": target,
+      ...(purpose ? { "X-ADL-Purpose": purpose } : {}),
     },
     body: bytes,
     signal,
