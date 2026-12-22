@@ -10,7 +10,7 @@ import { useId } from "react";
 
 import { inputCls } from "@/components/settings/ui";
 import type { DevicePortNeed } from "@/lib/devices/api";
-import type { Choice } from "@/lib/devices/mapping";
+import { BOTH, canGiveBoth, currentPick, type Choice } from "@/lib/devices/mapping";
 import { useT } from "@/lib/i18n/use-t";
 
 export function PortRows({
@@ -20,6 +20,7 @@ export function PortRows({
   disabled,
   onPick,
   actions,
+  single,
 }: {
   ports: DevicePortNeed[];
   choices: Choice[];
@@ -28,6 +29,8 @@ export function PortRows({
   onPick: (port: string, device: string) => void;
   /** Extra controls under one port. */
   actions?: (port: DevicePortNeed) => React.ReactNode;
+  /** The port that may also be given both cameras. */
+  single?: string | null;
 }) {
   const t = useT();
   const base = useId();
@@ -45,8 +48,9 @@ export function PortRows({
         const id = `${base}-${port.name}`;
         const kind = t(`devicesPage.setup.kind.${port.kind}`);
         const options = choices.filter((c) => c.kind === port.kind);
-        const value = picked[port.name] ?? port.connected?.device_id ?? "";
+        const value = picked[port.name] ?? currentPick(port);
         const current = options.find((c) => c.device_id === value);
+        const both = port.name === single && (value === BOTH || canGiveBoth(options));
         return (
           <li key={port.name} className="space-y-1.5">
             <label htmlFor={id} className="flex flex-wrap items-baseline gap-x-2 text-sm font-medium">
@@ -54,14 +58,15 @@ export function PortRows({
               <span className="text-xs font-normal text-muted-foreground">{kind}</span>
             </label>
             {port.description ? <p className="break-words text-xs text-muted-foreground">{port.description}</p> : null}
-            {options.length > 1 || (options.length === 1 && value !== options[0].device_id) ? (
-              <select id={id} className={inputCls} value={current ? value : ""} disabled={disabled} onChange={(e) => onPick(port.name, e.target.value)}>
+            {both || options.length > 1 || (options.length === 1 && value !== options[0].device_id) ? (
+              <select id={id} className={inputCls} value={current || value === BOTH ? value : ""} disabled={disabled} onChange={(e) => onPick(port.name, e.target.value)}>
                 <option value="">{t("devicesPage.setup.map.none")}</option>
                 {options.map((choice) => (
                   <option key={choice.device_id} value={choice.device_id}>
                     {label(choice)}
                   </option>
                 ))}
+                {both ? <option value={BOTH}>{t("devicesPage.setup.map.both")}</option> : null}
               </select>
             ) : (
               <p id={id} className="break-words text-sm">

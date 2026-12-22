@@ -2071,7 +2071,8 @@
         "off": "am Telefon ausgeschaltet",
         "offline": "derzeit nicht erreichbar",
         "same": "Diese verwenden dasselbe Gerät: {{ports}}",
-        "failed": "Verbindung fehlgeschlagen: {{ports}}"
+        "failed": "Verbindung fehlgeschlagen: {{ports}}",
+        "both": "Beide Kameras: der Agent entscheidet"
       }
     },
     "title": "Geräte",

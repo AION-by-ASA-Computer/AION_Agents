@@ -2071,7 +2071,8 @@
         "off": "apagado en el teléfono",
         "offline": "no accesible ahora",
         "same": "Estos usan el mismo dispositivo: {{ports}}",
-        "failed": "No se pudo conectar: {{ports}}"
+        "failed": "No se pudo conectar: {{ports}}",
+        "both": "Las dos cámaras: decide el agente"
       }
     },
     "title": "Dispositivos",

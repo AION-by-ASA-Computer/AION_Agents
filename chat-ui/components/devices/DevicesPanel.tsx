@@ -55,7 +55,7 @@ import {
   type DevicePort,
   type PairingCode,
 } from "@/lib/devices/api";
-import { choices, connectCalls } from "@/lib/devices/mapping";
+import { bothPort, choices, connectCalls } from "@/lib/devices/mapping";
 import { errorKey, eventSource, newPendingNode } from "@/lib/devices/model";
 import { speechKind } from "@/lib/devices/speech";
 import { cameraGrant, phoneAgents, type AgentPhone } from "@/lib/devices/setup";
@@ -243,8 +243,8 @@ export function DevicesPanel() {
           onApply={({ agent }, picked) =>
             act(async () => {
               const missing: string[] = [];
-              for (const call of connectCalls(agent.ports, picked, choices(nodes))) {
-                missing.push(...(await api.connect(call.node, { agent: agent.slug, ports: call.ports })).missing);
+              for (const { node, ...body } of connectCalls(agent.ports, picked, choices(nodes), bothPort(agent))) {
+                missing.push(...(await api.connect(node, { agent: agent.slug, ...body })).missing);
               }
               if (missing.length) {
                 setToast({ message: t("devicesPage.setup.map.failed", { ports: missing.join(", ") }), variant: "error" });

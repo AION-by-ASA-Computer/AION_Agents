@@ -16,7 +16,7 @@ import { PairingQr } from "@/components/devices/PairDialog";
 import { PortRows } from "@/components/devices/PortRows";
 import { Dialog, Field, inputCls, Note, outlineBtn, solidBtn } from "@/components/settings/ui";
 import { type ChildDevice, DeviceApiError, type DeviceKind, type DeviceNode, type DevicesApi, type PairingCode } from "@/lib/devices/api";
-import { choices, hasChoice, propose, type Choice } from "@/lib/devices/mapping";
+import { bothPort, choices, connectCalls, hasChoice, propose, type Choice } from "@/lib/devices/mapping";
 import { speechKind } from "@/lib/devices/speech";
 import { confirmationDigits, errorKey, newPendingNode } from "@/lib/devices/model";
 import { missingKinds, pairLinkWithWant, unavailableKey, usableNodes, type AgentPhone } from "@/lib/devices/setup";
@@ -121,11 +121,14 @@ export function ConnectDialog({
   /** The ports of this dialog still to connect. */
   const unbound = agent.ports.filter((p) => !p.connected && asked.includes(p.kind));
 
-  const send = async (node: string, picked: Record<string, string>) => {
-    const ports = Object.fromEntries(Object.entries(picked).filter(([, device]) => device));
-    const named = Object.keys(ports).length > 0;
+  const send = async (node: string, picked: Record<string, string>, available: Choice[] = []) => {
+    // "Both" is sent as a camera plus the port's name in `both`.
+    const calls = connectCalls(unbound, picked, available, bothPort(agent));
+    const body = calls.find((c) => c.node === node);
+    const named = !!body;
     // With nothing to pick, the server is asked anyway: it says what is missing.
-    const result = await api.connect(node, { agent: agent.slug, ...(named ? { ports } : {}) });
+    const result = await api.connect(node, { agent: agent.slug, ...(body ? { ports: body.ports, both: body.both } : {}) });
+    const ports = body?.ports ?? {};
     onChanged();
     const left = [...result.missing, ...(named ? unbound.filter((p) => !ports[p.name]).map((p) => p.name) : [])];
     // The parts whose speech engine can be chosen, among the kinds this agent uses.
@@ -143,7 +146,7 @@ export function ConnectDialog({
     const available = choices(items.filter((n) => n.id === node.id));
     const picked = propose(unbound, available);
     if (hasChoice(unbound, available)) setStep({ kind: "assign", node: node.id, choices: available, picked });
-    else await send(node.id, picked);
+    else await send(node.id, picked, available);
   };
 
   /** Approval and connection in the same submit; an approval already done is not repeated. */
@@ -242,11 +245,12 @@ export function ConnectDialog({
               className="space-y-4"
               onSubmit={(e) => {
                 e.preventDefault();
-                void run(() => send(step.node, step.picked));
+                void run(() => send(step.node, step.picked, step.choices));
               }}
             >
               <PortRows
                 ports={unbound}
+                single={bothPort(agent)}
                 choices={step.choices}
                 picked={step.picked}
                 disabled={busy}
