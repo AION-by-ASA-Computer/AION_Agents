@@ -2142,6 +2142,8 @@
       "port_not_found": "Der Agent hat diesen Anschluss nicht mehr.",
       "port_kind_mismatch": "Dieser Teil des Geräts passt nicht zu diesem Anschluss.",
       "port_not_for_users": "Dieser Anschluss ist Firmengeräten vorbehalten.",
+      "too_many_attempts": "Zu viele falsche Nummern: Das Telefon wurde entfernt. Beginnen Sie mit einem neuen Code erneut.",
+      "node_not_approved": "Bestätigen Sie zuerst das Gerät mit der angezeigten Nummer.",
       "devices_disabled": "Dein Administrator hat Geräte deaktiviert: Du kannst sie nur entfernen.",
       "feature_not_allowed": "Deine Gruppe erlaubt diese Funktion nicht.",
       "device_limit_reached": "Du hast die maximale Anzahl an Geräten erreicht: Widerrufe eines.",

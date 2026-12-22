@@ -2142,6 +2142,8 @@
       "port_not_found": "El agente ya no tiene esta conexión.",
       "port_kind_mismatch": "Esta parte del dispositivo no sirve para esta conexión.",
       "port_not_for_users": "Esta conexión está reservada a los dispositivos de la empresa.",
+      "too_many_attempts": "Demasiados números erróneos: se ha quitado el teléfono. Empiece de nuevo con un código nuevo.",
+      "node_not_approved": "Primero confirme el dispositivo con el número que muestra.",
       "devices_disabled": "Tu administrador ha desactivado los dispositivos: solo puedes quitarlos.",
       "feature_not_allowed": "Tu grupo no permite esta función.",
       "device_limit_reached": "Has llegado al número máximo de dispositivos: revoca uno.",

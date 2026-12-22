@@ -2142,6 +2142,8 @@
       "port_not_found": "The agent no longer has this connection.",
       "port_kind_mismatch": "This part of the device does not fit this connection.",
       "port_not_for_users": "This connection is reserved for company devices.",
+      "too_many_attempts": "Too many wrong numbers: the phone was removed. Start again with a new code.",
+      "node_not_approved": "Confirm the device first, with the number it shows.",
       "devices_disabled": "Your administrator has turned devices off: you can only remove them.",
       "feature_not_allowed": "Your group does not allow this function.",
       "device_limit_reached": "You have reached the maximum number of devices: revoke one.",

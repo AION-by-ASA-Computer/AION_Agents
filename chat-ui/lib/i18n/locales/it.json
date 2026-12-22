@@ -2142,6 +2142,8 @@
       "port_not_found": "Questo collegamento non esiste più sull'agente.",
       "port_kind_mismatch": "Questa parte del dispositivo non è adatta a questo collegamento.",
       "port_not_for_users": "Questo collegamento è riservato ai dispositivi aziendali.",
+      "too_many_attempts": "Troppi numeri sbagliati: il telefono è stato rimosso. Ricomincia con un nuovo codice.",
+      "node_not_approved": "Conferma prima il dispositivo con il numero che mostra.",
       "devices_disabled": "L’amministratore ha disattivato i dispositivi: puoi solo rimuoverli.",
       "feature_not_allowed": "Il tuo gruppo non consente questa funzione.",
       "device_limit_reached": "Hai raggiunto il numero massimo di dispositivi: revocane uno.",

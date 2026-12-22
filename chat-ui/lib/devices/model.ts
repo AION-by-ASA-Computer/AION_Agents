@@ -161,6 +161,8 @@ const ERROR_CODES = new Set([
   "public_url_not_configured",
   "wrong_confirmation_code",
   "not_pending",
+  "too_many_attempts",
+  "node_not_approved",
   "device_not_found",
   "device_not_approved",
   "agent_not_found",

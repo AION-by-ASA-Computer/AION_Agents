@@ -2142,6 +2142,8 @@
       "port_not_found": "L'agent n'a plus cette connexion.",
       "port_kind_mismatch": "Cette partie de l'appareil ne convient pas à cette connexion.",
       "port_not_for_users": "Cette connexion est réservée aux appareils de l'entreprise.",
+      "too_many_attempts": "Trop de numéros erronés : le téléphone a été retiré. Recommencez avec un nouveau code.",
+      "node_not_approved": "Confirmez d'abord l'appareil avec le numéro qu'il affiche.",
       "devices_disabled": "Votre administrateur a désactivé les appareils : vous pouvez seulement les retirer.",
       "feature_not_allowed": "Votre groupe n’autorise pas cette fonction.",
       "device_limit_reached": "Vous avez atteint le nombre maximal d’appareils : révoquez-en un.",
