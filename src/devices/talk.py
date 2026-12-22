@@ -446,6 +446,7 @@ async def _transcribe(row: DeviceMedia) -> Dict[str, Any]:
     from src.tools.audio_transcribe import (
         STT_JOB_LOCK,
         build_engine_from_env,
+        resolve_language,
         transcribe_audio_to_text,
     )
 
@@ -454,6 +455,9 @@ async def _transcribe(row: DeviceMedia) -> Dict[str, Any]:
             return await transcribe_audio_to_text(
                 media.file_of(row),
                 engine=build_engine_from_env(),
+                # The deployment's language: detection is unreliable on the
+                # few seconds a person says into a phone.
+                language=resolve_language(""),
                 max_duration_sec=MAX_RECORDING_SEC,
             )
         finally:

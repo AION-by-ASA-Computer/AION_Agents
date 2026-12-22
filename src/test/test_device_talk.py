@@ -78,6 +78,7 @@ def fakes(env, monkeypatch):  # noqa: F811
         heard=threading.Event(),
         runs=[],
         transcribed=0,
+        languages=[],
     )
     state.release.set()
     state.heard.set()
@@ -86,8 +87,9 @@ def fakes(env, monkeypatch):  # noqa: F811
         while not gate.is_set():
             await asyncio.sleep(0.01)
 
-    async def transcribe_chunk(_pcm, _language):
+    async def transcribe_chunk(_pcm, language):
         state.transcribed += 1
+        state.languages.append(language)
         await wait(state.heard)
         segments = [(0.0, 1.0, state.said)] if state.said else []
         return stt.ChunkResult(segments=segments)
@@ -299,6 +301,26 @@ def test_happy_path(env, fakes):  # noqa: F811
     audit = _audit(env)
     assert "device.talk" in [op for op, _ in audit]
     assert not any(SAID in p or ANSWER in p for _, p in audit)
+
+
+@pytest.mark.parametrize(
+    "configured,expected", [("it", "it"), ("de", "de"), ("auto", None)]
+)
+def test_transcribes_in_the_configured_language(
+    env,  # noqa: F811
+    fakes,
+    monkeypatch,
+    configured,
+    expected,
+):
+    """The engine gets ``AION_STT_LANGUAGE``; it only detects when told to."""
+    monkeypatch.setenv("AION_STT_LANGUAGE", configured)
+    node = _phone(env)
+
+    ids = _start(env, node).json()
+    assert _final(env, node, ids["turnId"])["state"] == "done"
+
+    assert fakes.languages == [expected]
 
 
 def test_attended_only_for_devices_of_the_speaking_node(env, fakes):  # noqa: F811
