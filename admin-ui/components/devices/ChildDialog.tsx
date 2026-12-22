@@ -7,9 +7,6 @@ import { cn } from "@/lib/cn";
 import { useT } from "@/lib/i18n/use-t";
 import { Dialog } from "@/components/profiles/Dialog";
 import { ghostBtn, inputCls, solidBtn } from "@/components/ui/classes";
-import { EngineChoice } from "@/components/devices/EngineChoice";
-import { EngineForm } from "@/components/devices/EngineForm";
-import { useEngines } from "@/components/devices/engines";
 import { CONSENT_POLICIES, k, type Child, type ConsentPolicy } from "@/components/devices/shared";
 
 /** Grant capabilities and events of one device. */
@@ -24,8 +21,7 @@ export function ChildDialog({
   busy: boolean;
   t: ReturnType<typeof useT>;
   onClose: () => void;
-  /** `engine` is undefined when the choice was not touched. */
-  onSubmit: (body: Record<string, unknown>, engine?: string | null) => void;
+  onSubmit: (body: Record<string, unknown>) => void;
 }) {
   // Reserved by the protocol: it can never be granted.
   const capabilities = child.declared_capabilities.filter((c) => c !== "actuator.set");
@@ -35,11 +31,6 @@ export function ChildDialog({
   const [location, setLocation] = useState(child.location ?? "");
   const [policy, setPolicy] = useState<ConsentPolicy>(child.consent_policy);
 
-  const [engine, setEngine] = useState(child.speech_engine);
-  const [adding, setAdding] = useState(false);
-  // Only microphones and speakers have an engine; the kind of the latter is "tts".
-  const engineKind = child.class === "speaker" ? "tts" : "stt";
-  const { engines, defaultName, reload } = useEngines(engineKind);
   const boxes = (title: string, all: string[], value: string[], onChange: (next: string[]) => void) =>
     all.length > 0 && (
       <fieldset>
@@ -56,13 +47,12 @@ export function ChildDialog({
     );
 
   return (
-    <>
     <Dialog title={t(`${k}.child.title`, { name: child.name })} closeLabel={t(`${k}.close`)} onClose={onClose}>
       <form
         className="space-y-4"
         onSubmit={(e) => {
           e.preventDefault();
-          onSubmit({ capabilities: granted, events, name, location, consent_policy: policy }, engine === child.speech_engine ? undefined : engine);
+          onSubmit({ capabilities: granted, events, name, location, consent_policy: policy });
         }}
       >
         <div className="grid gap-4 sm:grid-cols-2">
@@ -87,17 +77,6 @@ export function ChildDialog({
             ))}
           </select>
         </label>
-        {(child.class === "microphone" || child.class === "speaker") && (
-          <EngineChoice
-            kind={engineKind}
-            value={engine}
-            engines={engines}
-            defaultName={defaultName}
-            own={child.declared_capabilities.includes(engineKind === "stt" ? "mic.transcribe" : "speaker.say")}
-            onChange={setEngine}
-            onAdd={() => setAdding(true)}
-          />
-        )}
         <div className="flex justify-end gap-2 pt-1">
           <button type="button" className={ghostBtn} onClick={onClose}>
             {t(`${k}.cancel`)}
@@ -108,17 +87,5 @@ export function ChildDialog({
         </div>
       </form>
     </Dialog>
-    {adding && (
-      <EngineForm
-        kind={engineKind}
-        onClose={() => setAdding(false)}
-        onSaved={(saved) => {
-          setAdding(false);
-          reload();
-          setEngine(saved.id);
-        }}
-      />
-    )}
-    </>
   );
 }
