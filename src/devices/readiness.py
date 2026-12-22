@@ -268,14 +268,16 @@ def _speech_check() -> Dict[str, Any]:
     from src.tools import speech_synthesis as tts
 
     settings = tts.load_settings()
-    if settings.mode != tts.MODE_REMOTE:
+    # ``remote``: the server makes the sound. A remote mode without an address
+    # does not, and is a mistake to report.
+    if not settings.remote and settings.mode != tts.MODE_REMOTE:
         return _check("speech", "speaker", OK, detail="device_voice")
-    if not settings.base_url or tts.last_error():
+    if not settings.remote or tts.last_error():
         return _check(
             "speech",
             "speaker",
             WARNING,
-            detail="server_voice_failed" if settings.base_url else "no_address",
+            detail="server_voice_failed" if settings.remote else "no_address",
             action="configure_tts",
         )
     return _check("speech", "speaker", OK, detail="server_voice")

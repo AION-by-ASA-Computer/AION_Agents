@@ -96,9 +96,9 @@ def test_the_key_is_write_only_and_dies_with_the_address(env):  # noqa: F811
 
 
 def test_people_never_see_or_enter_an_address(
-    env,
-    fakes,
-    monkeypatch,  # noqa: F811
+    env,  # noqa: F811
+    fakes,  # noqa: F811
+    monkeypatch,
 ):
     node = _phone(env)
     assert _set(env, REMOTE).status_code == 200
@@ -128,9 +128,9 @@ def test_only_agent_admins_choose_where_speech_goes(env):  # noqa: F811
 
 
 def test_a_failing_remote_engine_never_sends_the_recording_elsewhere(
-    env,
-    fakes,
-    monkeypatch,  # noqa: F811
+    env,  # noqa: F811
+    fakes,  # noqa: F811
+    monkeypatch,
 ):
     async def down(_pcm, _language):
         raise RuntimeError("engine down")
@@ -206,9 +206,9 @@ def test_each_agent_says_what_the_phone_sends(env, fakes, monkeypatch):  # noqa:
 
 
 def test_a_lost_recognition_is_an_error_not_a_server_fallback(
-    env,
-    fakes,
-    monkeypatch,  # noqa: F811
+    env,  # noqa: F811
+    fakes,  # noqa: F811
+    monkeypatch,
 ):
     _can_recognise(monkeypatch)
     node = _phone(env)
