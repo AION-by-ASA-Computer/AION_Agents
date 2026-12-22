@@ -336,7 +336,7 @@ def build_device_watch_tool(session_id: str, user_id: str, profile) -> Tool:
                 "maximum": longest,
                 "default": 8,
             },
-            **({"view": _VIEW} if ports.user_camera else {}),
+            **({"view": _VIEW} if ports.both_views else {}),
         },
         ports.required("question"),
     )
