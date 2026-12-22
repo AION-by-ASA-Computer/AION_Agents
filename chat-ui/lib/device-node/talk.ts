@@ -64,10 +64,23 @@ export function talkError(error: unknown): TalkError {
   if (name === "NotAllowedError" || name === "NotFoundError" || code === "permission_denied") return "no_mic";
   if (code === "not_in_foreground" || code === "privacy_mode") return "interrupted";
   if (code === "capability_busy") return "busy";
+  // The Gateway understood no words: the same advice as for an empty recording.
+  if (code === "no_speech") return "too_short";
   if (status === 429 || code === "rate_limited") return "rate";
   if (code.startsWith("transcription")) return "transcription";
   if (status === 403 || code === "talk_unavailable") return "unavailable";
   return "failed";
+}
+
+/** An answer may carry some markdown: a phone shows and reads it as plain words. */
+export function plainText(answer: string): string {
+  return answer
+    .replace(/^```.*$/gm, "")
+    .replace(/^#{1,6}\s+/gm, "")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/(\*\*|__|`)(.+?)\1/g, "$2")
+    .replace(/(^|[^*\w])\*([^*\s][^*\n]*?)\*(?![*\w])/g, "$1$2")
+    .trim();
 }
 
 export class TalkSession {
@@ -199,7 +212,7 @@ export class TalkSession {
       }
       await this.shown();
       if (stale()) return;
-      await this.speak(turn.text ?? "", generation);
+      await this.speak(plainText(turn.text ?? ""), generation);
     } catch (error) {
       if (stale()) return;
       this.recording = null;

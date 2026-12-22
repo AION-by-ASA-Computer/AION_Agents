@@ -75,7 +75,14 @@ export function TalkPanel({ node, state, talk, view }: { node: PhoneNode; state:
       </p>
     );
   }
-  if (!info?.available || info.agents.length === 0) return null;
+  if (!info?.available || info.agents.length === 0) {
+    // Disconnected while the page was open: the panel goes, the reason stays.
+    return error === "unavailable" ? (
+      <p role="alert" className="rounded-2xl border border-warning/60 bg-warning/10 p-4 text-center text-sm">
+        {t("device.talk.error.unavailable")}
+      </p>
+    ) : null;
+  }
 
   const listening = phase === "listening";
   const working = phase === "sending" || phase === "transcribing" || phase === "thinking";

@@ -7,7 +7,7 @@ import { after, before, describe, test } from "node:test";
 import type { MediaBackend } from "../media.ts";
 import { PhoneNode } from "../runtime.ts";
 import { MemoryNodeStore } from "../store.ts";
-import { MIN_AUDIO_BYTES, talkError, TalkSession, type TalkHost, type TalkTurn } from "../talk.ts";
+import { MIN_AUDIO_BYTES, plainText, talkError, TalkSession, type TalkHost, type TalkTurn } from "../talk.ts";
 import { MockGateway } from "../testing/mock-gateway.ts";
 import { wantedChildren } from "../want.ts";
 
@@ -188,6 +188,7 @@ test("errors map to messages", () => {
   assert.equal(talkError({ code: "privacy_mode" }), "interrupted");
   assert.equal(talkError({ status: 403, code: "feature_not_allowed" }), "unavailable");
   assert.equal(talkError(new Error("?")), "failed");
+  assert.equal(talkError({ code: "no_speech" }), "too_short");
 });
 
 // The real client against the mock gateway: authentication, upload and turn.
@@ -266,4 +267,10 @@ describe("talk through the phone node", () => {
 test("the want hint of a pairing link", () => {
   assert.deepEqual(wantedChildren("camera,microphone, speaker,camera"), ["camera-back", "mic", "speaker"]);
   assert.deepEqual(wantedChildren("toString,__proto__,admin"), []);
+});
+
+// Markdown in an answer is neither shown nor read aloud; ordinary punctuation stays.
+test("answers are plain words", () => {
+  assert.equal(plainText("## Stock\nI see **a desk** and *one* [laptop](http://x) in `bay_2`."), "Stock\nI see a desk and one laptop in bay_2.");
+  assert.equal(plainText("2 * 3 * 4 and file_name_x"), "2 * 3 * 4 and file_name_x");
 });
