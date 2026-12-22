@@ -1991,12 +1991,25 @@
       "deny": "No permitir",
       "message_title": "Mensaje de un agente",
       "ok": "OK",
-      "close": "Cerrar"
+      "close": "Cerrar",
+      "watch_title": "¿Dejar mirar por la cámara?",
+      "watch_text_front": "Un agente quiere mirar por la cámara frontal durante {{seconds}} segundos.",
+      "watch_text_back": "Un agente quiere mirar por la cámara trasera durante {{seconds}} segundos."
     },
     "forget": "Olvidar este teléfono",
     "forget_confirm": "¿Olvidar este teléfono? Necesitarás un nuevo código QR para vincularlo otra vez.",
     "forget_yes": "Olvidar",
-    "cancel": "Cancelar"
+    "cancel": "Cancelar",
+    "watch": {
+      "title_front": "Mirando por la cámara frontal",
+      "title_back": "Mirando por la cámara trasera",
+      "started_front": "Un agente ha empezado a mirar por la cámara frontal durante {{seconds}} segundos.",
+      "started_back": "Un agente ha empezado a mirar por la cámara trasera durante {{seconds}} segundos.",
+      "ended": "Observación terminada.",
+      "left": "Quedan {{seconds}} segundos",
+      "stop": "Detener",
+      "sending": "Enviando lo que se ha visto…"
+    }
   },
   "devicesPage": {
     "setup": {
@@ -2042,7 +2055,9 @@
         "off": "{{camera}}: apagada en el teléfono",
         "add_front": "Usar también la cámara frontal",
         "add_back": "Usar también la cámara trasera",
-        "absent": "{{camera}}: actívala en la página del teléfono para usarla"
+        "absent": "{{camera}}: actívala en la página del teléfono para usarla",
+        "watch_front": "Permitir mirar unos segundos (frontal)",
+        "watch_back": "Permitir mirar unos segundos (trasera)"
       }
     },
     "title": "Dispositivos",
@@ -2120,7 +2135,8 @@
       "location_get": "Leer la ubicación",
       "audio_open": "Abrir un canal de audio",
       "audio_flush": "Vaciar el canal de audio",
-      "audio_close": "Cerrar el canal de audio"
+      "audio_close": "Cerrar el canal de audio",
+      "camera_burst": "Mirar unos segundos"
     },
     "event": {
       "vision_motion": "Movimiento",

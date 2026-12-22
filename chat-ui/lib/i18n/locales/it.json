@@ -1991,12 +1991,25 @@
       "deny": "Non consentire",
       "message_title": "Messaggio da un agente",
       "ok": "OK",
-      "close": "Chiudi"
+      "close": "Chiudi",
+      "watch_title": "Lasciare guardare dalla fotocamera?",
+      "watch_text_front": "Un agente vuole guardare dalla fotocamera frontale per {{seconds}} secondi.",
+      "watch_text_back": "Un agente vuole guardare dalla fotocamera posteriore per {{seconds}} secondi."
     },
     "forget": "Dimentica questo telefono",
     "forget_confirm": "Dimenticare questo telefono? Per associarlo di nuovo servirà un nuovo codice QR.",
     "forget_yes": "Dimentica",
-    "cancel": "Annulla"
+    "cancel": "Annulla",
+    "watch": {
+      "title_front": "Sta guardando dalla fotocamera frontale",
+      "title_back": "Sta guardando dalla fotocamera posteriore",
+      "started_front": "Un agente ha iniziato a guardare dalla fotocamera frontale per {{seconds}} secondi.",
+      "started_back": "Un agente ha iniziato a guardare dalla fotocamera posteriore per {{seconds}} secondi.",
+      "ended": "Osservazione terminata.",
+      "left": "Mancano {{seconds}} secondi",
+      "stop": "Ferma",
+      "sending": "Invio di quanto visto…"
+    }
   },
   "devicesPage": {
     "setup": {
@@ -2042,7 +2055,9 @@
         "off": "{{camera}}: spenta sul telefono",
         "add_front": "Usa anche la fotocamera frontale",
         "add_back": "Usa anche la fotocamera posteriore",
-        "absent": "{{camera}}: accendila nella pagina del telefono per usarla"
+        "absent": "{{camera}}: accendila nella pagina del telefono per usarla",
+        "watch_front": "Permetti di guardare per qualche secondo (frontale)",
+        "watch_back": "Permetti di guardare per qualche secondo (posteriore)"
       }
     },
     "title": "Dispositivi",
@@ -2120,7 +2135,8 @@
       "location_get": "Leggere la posizione",
       "audio_open": "Aprire un canale audio",
       "audio_flush": "Svuotare il canale audio",
-      "audio_close": "Chiudere il canale audio"
+      "audio_close": "Chiudere il canale audio",
+      "camera_burst": "Guardare per qualche secondo"
     },
     "event": {
       "vision_motion": "Movimento",

@@ -1991,12 +1991,25 @@
       "deny": "Nicht erlauben",
       "message_title": "Nachricht von einem Agenten",
       "ok": "OK",
-      "close": "Schließen"
+      "close": "Schließen",
+      "watch_title": "Durch die Kamera zuschauen lassen?",
+      "watch_text_front": "Ein Agent möchte {{seconds}} Sekunden lang durch die Frontkamera schauen.",
+      "watch_text_back": "Ein Agent möchte {{seconds}} Sekunden lang durch die Rückkamera schauen."
     },
     "forget": "Dieses Telefon vergessen",
     "forget_confirm": "Dieses Telefon vergessen? Zum erneuten Koppeln benötigen Sie einen neuen QR-Code.",
     "forget_yes": "Vergessen",
-    "cancel": "Abbrechen"
+    "cancel": "Abbrechen",
+    "watch": {
+      "title_front": "Schaut durch die Frontkamera",
+      "title_back": "Schaut durch die Rückkamera",
+      "started_front": "Ein Agent schaut jetzt {{seconds}} Sekunden lang durch die Frontkamera.",
+      "started_back": "Ein Agent schaut jetzt {{seconds}} Sekunden lang durch die Rückkamera.",
+      "ended": "Beobachtung beendet.",
+      "left": "Noch {{seconds}} Sekunden",
+      "stop": "Stoppen",
+      "sending": "Gesehenes wird gesendet…"
+    }
   },
   "devicesPage": {
     "setup": {
@@ -2042,7 +2055,9 @@
         "off": "{{camera}}: am Telefon ausgeschaltet",
         "add_front": "Auch die Frontkamera verwenden",
         "add_back": "Auch die Rückkamera verwenden",
-        "absent": "{{camera}}: zum Verwenden auf der Telefonseite einschalten"
+        "absent": "{{camera}}: zum Verwenden auf der Telefonseite einschalten",
+        "watch_front": "Für einige Sekunden zuschauen lassen (vorne)",
+        "watch_back": "Für einige Sekunden zuschauen lassen (hinten)"
       }
     },
     "title": "Geräte",
@@ -2120,7 +2135,8 @@
       "location_get": "Standort auslesen",
       "audio_open": "Audiokanal öffnen",
       "audio_flush": "Audiokanal leeren",
-      "audio_close": "Audiokanal schließen"
+      "audio_close": "Audiokanal schließen",
+      "camera_burst": "Einige Sekunden lang zuschauen"
     },
     "event": {
       "vision_motion": "Bewegung",

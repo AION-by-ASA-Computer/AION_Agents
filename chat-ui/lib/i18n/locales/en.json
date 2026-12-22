@@ -1991,12 +1991,25 @@
       "deny": "Don't allow",
       "message_title": "Message from an agent",
       "ok": "OK",
-      "close": "Close"
+      "close": "Close",
+      "watch_title": "Let it watch through the camera?",
+      "watch_text_front": "An agent wants to watch through the front camera for {{seconds}} seconds.",
+      "watch_text_back": "An agent wants to watch through the back camera for {{seconds}} seconds."
     },
     "forget": "Forget this phone",
     "forget_confirm": "Forget this phone? You will need a new QR code to pair it again.",
     "forget_yes": "Forget",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "watch": {
+      "title_front": "Watching through the front camera",
+      "title_back": "Watching through the back camera",
+      "started_front": "An agent started watching through the front camera for {{seconds}} seconds.",
+      "started_back": "An agent started watching through the back camera for {{seconds}} seconds.",
+      "ended": "Watching ended.",
+      "left": "{{seconds}} seconds left",
+      "stop": "Stop",
+      "sending": "Sending what was seen…"
+    }
   },
   "devicesPage": {
     "setup": {
@@ -2042,7 +2055,9 @@
         "off": "{{camera}}: switched off on the phone",
         "add_front": "Also use the front camera",
         "add_back": "Also use the back camera",
-        "absent": "{{camera}}: turn it on in the phone page to use it"
+        "absent": "{{camera}}: turn it on in the phone page to use it",
+        "watch_front": "Let it watch for a few seconds (front)",
+        "watch_back": "Let it watch for a few seconds (back)"
       }
     },
     "title": "Devices",
@@ -2120,7 +2135,8 @@
       "location_get": "Read the location",
       "audio_open": "Open an audio channel",
       "audio_flush": "Flush the audio channel",
-      "audio_close": "Close the audio channel"
+      "audio_close": "Close the audio channel",
+      "camera_burst": "Watch for a few seconds"
     },
     "event": {
       "vision_motion": "Movement",

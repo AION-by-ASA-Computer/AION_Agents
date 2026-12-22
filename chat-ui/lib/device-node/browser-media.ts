@@ -5,7 +5,7 @@
  */
 
 import { bounded } from "./bounded.ts";
-import { awaitExposure, frameStats } from "./exposure.ts";
+import { awaitExposure, frameStats, isBlack } from "./exposure.ts";
 import type { CameraHandle, Facing, MediaBackend, PermissionKind } from "./media.ts";
 import { encodeWav } from "./wav.ts";
 
@@ -125,14 +125,23 @@ async function openCamera(facing: Facing): Promise<CameraHandle> {
     return frameStats(context.getImageData(0, 0, PROBE_SIZE, PROBE_SIZE).data);
   };
 
+  const encode = async (maxWidth: number, black: boolean) => {
+    const canvas = draw(maxWidth);
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
+    if (!blob) throw new DOMException("cannot encode", "EncodingError");
+    return { blob, width: canvas.width, height: canvas.height, black };
+  };
+  const settled = () => awaitExposure({ measure, nextFrame: () => nextFrame(video), openedAt });
+
   return {
     stream,
-    async snapshot(maxWidth) {
-      const { black } = await awaitExposure({ measure, nextFrame: () => nextFrame(video), openedAt });
-      const canvas = draw(maxWidth);
-      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
-      if (!blob) throw new DOMException("cannot encode", "EncodingError");
-      return { blob, width: canvas.width, height: canvas.height, black };
+    snapshot: async (maxWidth) => encode(maxWidth, (await settled()).black),
+    ready: async () => void (await settled()),
+    async still(maxSide) {
+      // `measure` also refuses a camera that has been stopped or lost.
+      const black = isBlack(measure());
+      const long = Math.max(video.videoWidth, video.videoHeight);
+      return encode(Math.min(video.videoWidth, Math.round((video.videoWidth * maxSide) / long)), black);
     },
     frame: (width) => createImageBitmap(draw(width)),
     onLost: (callback) => {

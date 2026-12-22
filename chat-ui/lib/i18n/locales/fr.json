@@ -1991,12 +1991,25 @@
       "deny": "Ne pas autoriser",
       "message_title": "Message d'un agent",
       "ok": "OK",
-      "close": "Fermer"
+      "close": "Fermer",
+      "watch_title": "Laisser regarder par la caméra ?",
+      "watch_text_front": "Un agent veut regarder par la caméra frontale pendant {{seconds}} secondes.",
+      "watch_text_back": "Un agent veut regarder par la caméra arrière pendant {{seconds}} secondes."
     },
     "forget": "Oublier ce téléphone",
     "forget_confirm": "Oublier ce téléphone ? Il faudra un nouveau code QR pour l'associer de nouveau.",
     "forget_yes": "Oublier",
-    "cancel": "Annuler"
+    "cancel": "Annuler",
+    "watch": {
+      "title_front": "Regarde par la caméra frontale",
+      "title_back": "Regarde par la caméra arrière",
+      "started_front": "Un agent a commencé à regarder par la caméra frontale pendant {{seconds}} secondes.",
+      "started_back": "Un agent a commencé à regarder par la caméra arrière pendant {{seconds}} secondes.",
+      "ended": "Observation terminée.",
+      "left": "Il reste {{seconds}} secondes",
+      "stop": "Arrêter",
+      "sending": "Envoi de ce qui a été vu…"
+    }
   },
   "devicesPage": {
     "setup": {
@@ -2042,7 +2055,9 @@
         "off": "{{camera}} : désactivée sur le téléphone",
         "add_front": "Utiliser aussi la caméra frontale",
         "add_back": "Utiliser aussi la caméra arrière",
-        "absent": "{{camera}} : activez-la sur la page du téléphone pour l'utiliser"
+        "absent": "{{camera}} : activez-la sur la page du téléphone pour l'utiliser",
+        "watch_front": "Autoriser à regarder quelques secondes (frontale)",
+        "watch_back": "Autoriser à regarder quelques secondes (arrière)"
       }
     },
     "title": "Appareils",
@@ -2120,7 +2135,8 @@
       "location_get": "Lire la position",
       "audio_open": "Ouvrir un canal audio",
       "audio_flush": "Vider le canal audio",
-      "audio_close": "Fermer le canal audio"
+      "audio_close": "Fermer le canal audio",
+      "camera_burst": "Regarder quelques secondes"
     },
     "event": {
       "vision_motion": "Mouvement",

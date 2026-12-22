@@ -6,11 +6,11 @@
  * the agent, never typed here.
  */
 
-import { Plus, Unplug } from "lucide-react";
+import { Eye, Plus, Unplug } from "lucide-react";
 
 import { Badge, Group, Note, outlineBtn, Row, RowList, solidBtn } from "@/components/settings/ui";
 import type { ChildDevice, DeviceNode } from "@/lib/devices/api";
-import { phoneCameras, unavailableKey, type AgentPhone, type PhoneCameras } from "@/lib/devices/setup";
+import { canAllowWatching, phoneCameras, unavailableKey, type AgentPhone, type PhoneCameras } from "@/lib/devices/setup";
 import { useT } from "@/lib/i18n/use-t";
 
 export function AgentsSection({
@@ -122,6 +122,20 @@ function Cameras({
   const name = (facing: "front" | "back") => t(`devicesPage.setup.camera.${facing}`);
   return (
     <div className="space-y-2 text-sm">
+      {phone.cameras
+        .filter(({ child, status }) => status === "ready" && canAllowWatching(child))
+        .map(({ child, facing }) => (
+          <button
+            key={`watch-${child.id}`}
+            type="button"
+            className={outlineBtn}
+            disabled={disabled}
+            onClick={() => onAllow(phone.node, child)}
+          >
+            <Eye className="h-3.5 w-3.5" aria-hidden />
+            {t(`devicesPage.setup.camera.watch_${facing}`)}
+          </button>
+        ))}
       {phone.cameras.map(({ child, facing, status }) =>
         status === "add" ? (
           <button

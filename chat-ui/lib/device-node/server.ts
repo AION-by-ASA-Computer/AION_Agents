@@ -42,6 +42,15 @@ const TOOLS: Record<string, { description: string; properties: Record<string, un
     description: "Take one photo and return its media id.",
     properties: { maxWidth: { type: "integer", minimum: 64, maximum: 4096 } },
   },
+  "camera.burst": {
+    description: "Take several photos spread evenly over some seconds and return their media ids.",
+    properties: {
+      seconds: { type: "integer", minimum: 1, maximum: 30 },
+      count: { type: "integer", minimum: 2, maximum: 16 },
+      maxWidth: { type: "integer", minimum: 64, maximum: 4096 },
+    },
+    required: ["seconds", "count"],
+  },
   "mic.record": {
     description: "Record audio for a number of seconds and return its media id.",
     properties: { seconds: { type: "integer", minimum: 1, maximum: 60 } },

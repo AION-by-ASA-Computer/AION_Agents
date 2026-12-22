@@ -8,6 +8,7 @@
  */
 
 import { bounded } from "./bounded.ts";
+import { runBurst } from "./burst.ts";
 import { backoffMs, NodeConnection, type LinkStatus } from "./connection.ts";
 import { EventHub } from "./events.ts";
 import {
@@ -40,6 +41,9 @@ const DISPLAY_TIMEOUT_SEC = 60;
 const SNAPSHOT_MAX_WIDTH = 1920;
 const EVENT_SNAPSHOT_WIDTH = 1280;
 const CAMERA_RETRY_MS = 5_000;
+/** What `camera.burst` offers; larger requests are cut to it. */
+const BURST_LIMITS = { maxSeconds: 15, maxCount: 16, maxWidth: 1280 };
+const BURST_WIDTH = 768;
 /** Longest wait for the browser to open a camera or hand over a picture. */
 const CAMERA_TIMEOUT_MS = 15_000;
 /** Time a recording may take on top of its length (access dialog, encoding). */
@@ -54,10 +58,17 @@ const MAX_UPLOAD_WAIT_MS = 10_000;
 const UNUSABLE: ReadonlySet<LinkStatus> = new Set(["pending_approval", "replaced", "revoked", "unknown_node"]);
 
 export type Prompt =
-  | { id: number; kind: "consent"; action: "camera.snapshot" | "mic.record"; target: ChildId; seconds?: number }
+  | { id: number; kind: "consent"; action: "camera.snapshot" | "camera.burst" | "mic.record"; target: ChildId; seconds?: number }
   | { id: number; kind: "display"; text: string; options: string[] };
 
-export type Capture = { target: ChildId; kind: "photo" | "audio"; endsAt?: number };
+export type Capture = {
+  target: ChildId;
+  kind: "photo" | "audio" | "watch";
+  endsAt?: number;
+  /** Watching only: its length, and the camera's stream to show while it lasts. */
+  seconds?: number;
+  preview?: unknown;
+};
 
 export type NodeState = {
   phase: "loading" | "unpaired" | "paired";
@@ -101,8 +112,8 @@ const CHILD_INFO: Record<ChildId, ChildInfo> = {
 };
 
 const CAPABILITIES: Record<ChildId, Record<string, Record<string, unknown>>> = {
-  "camera-back": { "camera.snapshot": { maxWidth: SNAPSHOT_MAX_WIDTH } },
-  "camera-front": { "camera.snapshot": { maxWidth: SNAPSHOT_MAX_WIDTH } },
+  "camera-back": { "camera.snapshot": { maxWidth: SNAPSHOT_MAX_WIDTH }, "camera.burst": BURST_LIMITS },
+  "camera-front": { "camera.snapshot": { maxWidth: SNAPSHOT_MAX_WIDTH }, "camera.burst": BURST_LIMITS },
   mic: { "mic.record": { maxSeconds: 60 } },
   speaker: { "speaker.say": {} },
   display: { "display.show": { maxOptions: 4 } },
@@ -134,6 +145,8 @@ export class PhoneNode implements DeviceHost {
   private operations = new Set<AbortController>();
   private settle: ((answer: { choice?: string; accepted: boolean }) => void) | null = null;
   private promptCounter = 0;
+  /** The observation going on: `stop` ends it and keeps what was seen. */
+  private burst: { signal: AbortSignal; stop: AbortController } | null = null;
   private manifestFingerprint = "";
   private emitting: Promise<void> = Promise.resolve();
 
@@ -468,7 +481,11 @@ export class PhoneNode implements DeviceHost {
   }
 
   private abortOperations(reason: AdlError) {
-    for (const controller of this.operations) controller.abort(reason);
+    for (const controller of this.operations) {
+      // Leaving the page ends an observation with what it has, instead of failing it.
+      if (reason.adlCode === "not_in_foreground" && controller.signal === this.burst?.signal) this.burst.stop.abort(reason);
+      else controller.abort(reason);
+    }
     this.settle?.({ accepted: false });
   }
 
@@ -529,6 +546,8 @@ export class PhoneNode implements DeviceHost {
     return {
       stream: first.stream,
       snapshot: async (maxWidth) => current().snapshot(maxWidth),
+      ready: async () => current().ready(),
+      still: async (maxSide) => current().still(maxSide),
       frame: async (width) => current().frame(width),
       onLost: () => {},
       stop: () => {},
@@ -748,6 +767,8 @@ export class PhoneNode implements DeviceHost {
       switch (name) {
         case "camera.snapshot":
           return await this.snapshot(id as CameraId, args, context.consent, controller.signal);
+        case "camera.burst":
+          return await this.watch(id as CameraId, args, context.consent, controller.signal);
         case "mic.record":
           return await this.recordAudio(args, context.consent, controller.signal);
         case "speaker.say":
@@ -823,7 +844,7 @@ export class PhoneNode implements DeviceHost {
 
   /** Personal mode asks before every capture; station mode only when the Gateway says so. */
   private async consent(
-    action: "camera.snapshot" | "mic.record",
+    action: "camera.snapshot" | "camera.burst" | "mic.record",
     target: ChildId,
     consent: ToolContext["consent"],
     signal: AbortSignal,
@@ -899,6 +920,79 @@ export class PhoneNode implements DeviceHost {
         };
       });
     } finally {
+      this.update({ capture: null });
+    }
+  }
+
+  /** The person's Stop button: ends the observation; what was seen is still sent. */
+  stopWatching(): void {
+    this.burst?.stop.abort();
+  }
+
+  private async watch(
+    target: CameraId,
+    args: Record<string, unknown>,
+    consent: ToolContext["consent"],
+    signal: AbortSignal,
+  ): Promise<ToolOutput> {
+    const asked = { seconds: Math.round(Number(args.seconds)), count: Math.round(Number(args.count)) };
+    if (!(asked.seconds >= 1 && asked.seconds <= 30)) throw new InvalidArguments("seconds must be between 1 and 30");
+    if (!(asked.count >= 2 && asked.count <= 16)) throw new InvalidArguments("count must be between 2 and 16");
+    const seconds = Math.min(asked.seconds, BURST_LIMITS.maxSeconds);
+    const count = Math.min(asked.count, BURST_LIMITS.maxCount);
+    const maxSide = Math.min(Number(args.maxWidth) || BURST_WIDTH, BURST_LIMITS.maxWidth);
+
+    // One question for the whole observation.
+    await this.consent("camera.burst", target, consent, signal, seconds);
+    if (this.state.capture) throw new AdlError("capability_busy");
+    this.update({ capture: { target, kind: "watch", seconds } });
+    const stop = new AbortController();
+    try {
+      return await this.withCamera(target, signal, async (camera) => {
+        await bounded(camera.ready(), CAMERA_TIMEOUT_MS, signal);
+        signal.throwIfAborted();
+        this.burst = { signal, stop };
+        const capturedAt = new Date().toISOString();
+        this.update({
+          capture: { target, kind: "watch", seconds, endsAt: Date.now() + seconds * 1000, preview: camera.stream },
+        });
+        let black = 0;
+        const result = await runBurst({
+          seconds,
+          count,
+          stop: stop.signal,
+          cancel: signal,
+          grab: async () => {
+            const shot = await bounded(camera.still(maxSide), CAMERA_TIMEOUT_MS, signal);
+            if (shot.black) black++;
+            return shot.blob;
+          },
+          upload: (blob) => this.upload(target, blob, signal),
+        });
+        // Fewer than two pictures show no change: say why instead.
+        if (result.frames.length < 2) {
+          if (stop.signal.reason instanceof AdlError) throw stop.signal.reason;
+          throw new AdlError(result.ended === "stopped" ? "user_declined" : "offline");
+        }
+        const frames = result.frames.map(({ sent, offsetMs }) => ({ mediaId: sent, offsetMs }));
+        const partial = result.ended !== "complete";
+        const dark = black === frames.length;
+        return {
+          structuredContent: {
+            frames,
+            seconds: result.seconds,
+            capturedAt,
+            ...(partial ? { partial: true } : {}),
+            ...(dark ? { warning: "picture_black" } : {}),
+          },
+          text:
+            `Watched ${result.seconds} s: ${frames.length} pictures` +
+            (partial ? " (ended early)" : "") +
+            (dark ? ", all black: the lens may be covered or the place is dark" : ""),
+        };
+      });
+    } finally {
+      this.burst = null;
       this.update({ capture: null });
     }
   }

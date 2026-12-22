@@ -23,11 +23,13 @@ type Fake = {
   /** Cameras opened, in order, and the highest number open at once. */
   opened: string[];
   most: number;
+  /** The camera stops giving pictures. */
+  unplugged: boolean;
 };
 
 /** Fake camera, microphone, speaker and person detector. */
 function fakeDevices(): Fake {
-  const fake = { open: 0, holdRecording: false, hang: null, black: false, opened: [], most: 0, lose: () => {}, emit: () => {} } as unknown as Fake;
+  const fake = { open: 0, holdRecording: false, hang: null, black: false, opened: [], most: 0, unplugged: false, lose: () => {}, emit: () => {} } as unknown as Fake;
   const jpeg = () => new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], { type: "image/jpeg" });
   const openCamera = async (facing: string): Promise<CameraHandle> => {
     // Deaf to cancellation, as `getUserMedia` is.
@@ -40,6 +42,11 @@ function fakeDevices(): Fake {
       stream: {},
       snapshot: async () =>
         fake.hang === "snapshot" ? new Promise<never>(() => {}) : { blob: jpeg(), width: 640, height: 480, black: fake.black },
+      ready: async () => {},
+      still: async () => {
+        if (fake.unplugged) throw new DOMException("camera stopped", "InvalidStateError");
+        return { blob: jpeg(), width: 768, height: 432, black: fake.black };
+      },
       frame: async () => ({}) as ImageBitmap,
       onLost: (callback) => (fake.lose = callback),
       stop: () => {
@@ -141,6 +148,7 @@ describe("phone node", () => {
     assert.deepEqual(tools.tools.map((t) => t.name), [
       "device.status",
       "camera.snapshot",
+      "camera.burst",
       "mic.record",
       "speaker.say",
       "display.show",
@@ -443,5 +451,86 @@ describe("phone node", () => {
     await node.setEnabled("camera-front", true);
     assert.equal(openWhileAsking, 0);
     await until(() => fake.open === 1);
+  });
+
+  const burst = (id: string, args: Record<string, unknown> = {}) =>
+    call(id, "camera.burst", { target: "camera-back", seconds: 2, count: 5, ...args });
+  /** Allows the observation and waits until it is running. */
+  const allow = async () => {
+    await until(() => !!node.getState().prompt);
+    node.answer(true);
+    await until(() => !!node.getState().capture?.endsAt);
+  };
+  const frames = (reply: JsonRpcMessage) => output(reply).frames as { mediaId: string; offsetMs: number }[];
+
+  // One question, then pictures spread over the time, first at 0 and last at the end.
+  test("burst asks once and sends evenly spaced pictures", async () => {
+    const reply = burst("w1");
+    await until(() => !!node.getState().prompt);
+    assert.equal((node.getState().prompt as { seconds?: number }).seconds, 2);
+    assert.equal(fake.open, 0);
+    await allow();
+    const result = await reply;
+    assert.equal(node.getState().prompt, null);
+    const offsets = frames(result).map((f) => f.offsetMs);
+    assert.equal(offsets.length, 5);
+    offsets.forEach((offset, i) => assert.ok(Math.abs(offset - i * 500) < 250, `picture ${i} at ${offset}`));
+    assert.equal(output(result).seconds, 2);
+    assert.equal(output(result).partial, undefined);
+    assert.equal(gateway.media.length - mediaBefore, 5);
+    assert.equal(fake.open, 0);
+  });
+
+  // Stop on the phone, leaving the page or a dead camera: what was seen is still sent.
+  for (const end of ["stop", "hidden", "lost"] as const) {
+    test(`burst ends as partial on ${end}`, async () => {
+      const reply = burst(`w-${end}`, { seconds: 4, count: 9 });
+      await allow();
+      await until(() => gateway.media.length - mediaBefore >= 2);
+      if (end === "stop") node.stopWatching();
+      else if (end === "hidden") await node.setVisible(false);
+      else fake.unplugged = true;
+      const result = await reply;
+      assert.equal(output(result).partial, true);
+      assert.ok(frames(result).length >= 2 && frames(result).length < 9);
+      assert.ok((output(result).seconds as number) < 4);
+      assert.equal(node.getState().capture, null);
+      assert.equal(fake.open, 0);
+    });
+  }
+
+  // Stop in chat, the privacy pause: an error, and nothing more leaves the phone.
+  for (const end of ["cancel", "pause"] as const) {
+    test(`burst uploads nothing more after ${end}`, async () => {
+      const reply = burst(`x-${end}`, { seconds: 4, count: 9 });
+      await allow();
+      await until(() => gateway.media.length - mediaBefore >= 1);
+      if (end === "cancel") cancel(`x-${end}`);
+      else await node.setPaused(true);
+      assert.equal(errorCode(await reply), end === "cancel" ? "timeout" : "privacy_mode");
+      const sent = gateway.media.length;
+      await new Promise((r) => setTimeout(r, 600));
+      assert.equal(gateway.media.length, sent);
+      assert.equal(node.getState().capture, null);
+      assert.equal(fake.open, 0);
+    });
+  }
+
+  // Stopped before there is anything to compare: a refusal, not a result.
+  test("burst stopped at once is declined", async () => {
+    const reply = burst("w2", { seconds: 4, count: 2 });
+    await allow();
+    node.stopWatching();
+    assert.equal(errorCode(await reply), "user_declined");
+  });
+
+  // Station mode with consent granted: no question; the other camera borrows the phone.
+  test("burst from the other camera in station mode", async () => {
+    await node.setMode("station");
+    fake.most = 1;
+    const reply = await gateway.call("camera.burst", { target: "camera-front", seconds: 1, count: 2 }, "granted");
+    assert.equal(frames(reply).length, 2);
+    await until(() => fake.open === 1 && !!node.getState().preview);
+    assert.equal(fake.most, 1);
   });
 });

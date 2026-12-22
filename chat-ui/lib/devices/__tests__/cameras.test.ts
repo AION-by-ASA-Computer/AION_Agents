@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { ChildDevice, DeviceAgent, DeviceNode } from "../api.ts";
-import { phoneCameras } from "../setup.ts";
+import { cameraGrant, canAllowWatching, phoneCameras } from "../setup.ts";
 
 const child = (facing: string, over: Partial<ChildDevice> = {}) =>
   ({
@@ -28,4 +28,20 @@ test("a second camera is offered, and a switched-off one is named", () => {
   assert.deepEqual(statuses(node([child("back", { state: "offline" })], false)), [["back", "offline"]]);
   assert.deepEqual(phoneCameras(agent, [node([child("back")])])!.absent, ["front"]);
   assert.equal(phoneCameras({ ports: [] } as unknown as DeviceAgent, []), null);
+});
+
+// Watching is added only where the phone offers it, without touching the rest of the approval.
+test("allowing to watch keeps the grant and the consent policy", () => {
+  const camera = child("back", {
+    declared_capabilities: ["camera.snapshot", "camera.burst"],
+    granted_events: ["vision.motion"],
+    consent_policy: "station",
+  });
+  assert.ok(canAllowWatching(camera));
+  assert.deepEqual(cameraGrant(camera), {
+    capabilities: ["camera.snapshot", "camera.burst"],
+    events: ["vision.motion"],
+    consent_policy: "station",
+  });
+  assert.ok(!canAllowWatching(child("back", { declared_capabilities: ["camera.snapshot"] })));
 });

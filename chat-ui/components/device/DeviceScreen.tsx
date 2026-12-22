@@ -15,6 +15,7 @@ import { ConfirmationCode } from "@/components/device/ConfirmationCode";
 import { DeviceToggles } from "@/components/device/DeviceToggles";
 import { PromptSheet } from "@/components/device/PromptSheet";
 import { TalkPanel, useTalk } from "@/components/device/TalkPanel";
+import { WatchOverlay } from "@/components/device/WatchOverlay";
 import { cn } from "@/lib/cn";
 import { usePhoneNode, useWakeLock } from "@/lib/device-node/react";
 import type { NodeState, PhoneNode } from "@/lib/device-node/runtime";
@@ -89,7 +90,7 @@ function Running({ node, state }: { node: PhoneNode; state: NodeState }) {
 
   return (
     <div className="min-h-[100dvh] bg-background text-foreground">
-      <div inert={!!prompt} className="mx-auto flex w-full max-w-md flex-col gap-4 px-4 pb-36 pt-4">
+      <div inert={!!prompt || state.capture?.kind === "watch"} className="mx-auto flex w-full max-w-md flex-col gap-4 px-4 pb-36 pt-4">
         <header className="flex flex-wrap items-center justify-between gap-2">
           <ChatBrand placement="topbar" className="h-7 max-w-[110px]" />
           <LinkBadge state={state} />
@@ -168,6 +169,8 @@ function Running({ node, state }: { node: PhoneNode; state: NodeState }) {
         <Footer node={node} started={started} />
       </div>
 
+      <WatchOverlay capture={state.capture} onStop={() => node.stopWatching()} />
+
       {prompt && <PromptSheet prompt={prompt} onAnswer={(ok, choice) => node.answer(ok, choice)} />}
 
       {/* Above every overlay: pausing must always be possible. */}
@@ -203,7 +206,8 @@ function LinkBadge({ state }: { state: NodeState }) {
 /** The on-screen indicator: visible whenever a photo is taken or audio recorded. */
 function CaptureBanner({ state }: { state: NodeState }) {
   const t = useT();
-  const { capture } = state;
+  // Watching has its own full screen (`WatchOverlay`).
+  const capture = state.capture?.kind === "watch" ? null : state.capture;
 
   return (
     <div aria-live="assertive">

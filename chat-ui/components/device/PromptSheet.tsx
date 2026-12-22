@@ -27,10 +27,11 @@ export function PromptSheet({
   useEffect(() => sheet.current?.focus(), [prompt.id]);
 
   const audio = prompt.kind === "consent" && prompt.action === "mic.record";
+  const watch = prompt.kind === "consent" && prompt.action === "camera.burst";
   const title =
     prompt.kind === "display"
       ? t("device.prompt.message_title")
-      : t(audio ? "device.prompt.audio_title" : "device.prompt.photo_title");
+      : t(audio ? "device.prompt.audio_title" : watch ? "device.prompt.watch_title" : "device.prompt.photo_title");
 
   return (
     <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/60 px-3 pb-[calc(6.5rem+env(safe-area-inset-bottom))] pt-4">
@@ -51,6 +52,10 @@ export function PromptSheet({
             ? prompt.text
             : audio
               ? t("device.prompt.audio_text", { seconds: prompt.seconds ?? 0 })
+              : watch
+                ? t(`device.prompt.watch_text_${prompt.target === "camera-front" ? "front" : "back"}`, {
+                    seconds: prompt.seconds ?? 0,
+                  })
               : t("device.prompt.photo_text", { device: t(`device.child.${prompt.target}`) })}
         </p>
         <div className="flex flex-col gap-2">

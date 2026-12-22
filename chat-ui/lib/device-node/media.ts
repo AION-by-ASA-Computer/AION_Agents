@@ -12,6 +12,10 @@ export interface CameraHandle {
   /** `MediaStream` in the browser, used for the live preview. */
   readonly stream: unknown;
   snapshot(maxWidth: number): Promise<Snapshot>;
+  /** Waits until exposure has settled; needed once before a series of `still`. */
+  ready(): Promise<void>;
+  /** The picture as it is now, at once, at most `maxSide` pixels on its long side. */
+  still(maxSide: number): Promise<Snapshot>;
   /** Small frame handed to the detection worker (raw pixels never leave the phone). */
   frame(width: number): Promise<ImageBitmap>;
   /** Called once if the track ends, is muted or stops delivering frames. */

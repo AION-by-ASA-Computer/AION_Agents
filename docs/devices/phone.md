@@ -36,6 +36,20 @@ set up), the page says so. Per-part permissions and manual connections are under
 **Advanced**. On a personal agent you choose what of your devices it can use in
 its **Devices** tab.
 
+## Watching for a few seconds
+
+`camera.burst` sends several photos spread evenly over some seconds (at most
+15 s and 16 pictures), so that an agent can tell what changes. One question
+covers the whole observation and names the camera and the duration. While it
+lasts the phone shows the live picture, the time left and a Stop button.
+
+- Stop on the phone, leaving the page or losing the camera: what was seen is
+  sent and marked `partial` (at least two pictures, else an error).
+- Stop in chat, privacy pause or a lost connection: nothing more is uploaded.
+
+An already approved camera must be allowed to watch once, from the agent's card
+on the Devices page.
+
 ## Photos
 
 With both cameras switched on, an agent can use either. A phone runs one camera

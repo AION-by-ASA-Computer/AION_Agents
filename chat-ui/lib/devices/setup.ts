@@ -109,3 +109,25 @@ export function phoneCameras(agent: DeviceAgent, nodes: DeviceNode[]): PhoneCame
   }
   return { node: node.id, cameras, absent };
 }
+
+const WATCH = "camera.burst";
+
+/** A camera that can also watch for a few seconds and was not allowed to yet. */
+export function canAllowWatching(child: ChildDevice): boolean {
+  return child.declared_capabilities.includes(WATCH) && !child.granted_capabilities.includes(WATCH);
+}
+
+/**
+ * The approval that lets the person's own agents use a camera: photos and, when
+ * the phone offers it, watching. It keeps what was granted and the consent
+ * policy; a camera new to it is asked for each time.
+ */
+export function cameraGrant(child: ChildDevice) {
+  const offered = ["camera.snapshot", WATCH].filter((c) => child.declared_capabilities.includes(c));
+  const approved = child.approval_state === "approved";
+  return {
+    capabilities: [...new Set([...(approved ? child.granted_capabilities : []), ...offered])],
+    events: approved ? child.granted_events : [],
+    consent_policy: approved ? child.consent_policy : ("ask" as const),
+  };
+}

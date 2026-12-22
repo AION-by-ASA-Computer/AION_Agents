@@ -55,7 +55,7 @@ import {
   type PairingCode,
 } from "@/lib/devices/api";
 import { errorKey, eventSource, newPendingNode } from "@/lib/devices/model";
-import { phoneAgents, type AgentPhone } from "@/lib/devices/setup";
+import { cameraGrant, phoneAgents, type AgentPhone } from "@/lib/devices/setup";
 import { getLocale } from "@/lib/i18n/i18n-store";
 import { useT } from "@/lib/i18n/use-t";
 import { useShellActions } from "@/lib/shell/shell-context";
@@ -237,12 +237,7 @@ export function DevicesPanel() {
           canChange={canChange}
           onConnect={setConnecting}
           onDisconnect={(agent, port) => void act(() => api.deletePort(agent, port))}
-          // The same least grant that connecting gives: a photo, asked for each time.
-          onAllowCamera={(node, child) =>
-            void act(() =>
-              api.approveChild(node, child.id, { capabilities: ["camera.snapshot"], events: [], consent_policy: "ask" }),
-            )
-          }
+          onAllowCamera={(node, child) => void act(() => api.approveChild(node, child.id, cameraGrant(child)))}
         />
 
         {nodes.length === 0 ? (
