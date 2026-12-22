@@ -91,8 +91,7 @@ than one agent, choose which one first.
 When the server has a voice configured, the phone plays the sound it sends, one
 sentence after the other, and keeps none of it. If a sound fails, the phone's own
 voice says the rest. Otherwise the phone speaks by itself, with the best voice
-installed for the page's language; with several, **Voice** on `/device` chooses
-one. Stop, a new question and the privacy pause silence it at once.
+installed for the page's language. Stop, a new question and the privacy pause silence it at once.
 
 A web page cannot tell whether the phone is silenced: if you hear nothing, check
 silent mode and the volume.
@@ -104,12 +103,9 @@ recognition. With the browser's, the phone sends only the words and no recording
 is stored; **the browser may send your voice to its maker**. The same consent,
 indicator and privacy pause apply.
 
-You choose on your computer, on the Devices page or right after connecting: the
-server's default (preselected), another engine your administrator offers, or the
-device's own. The choice belongs to the microphone, and likewise to the speaker, and holds for every
-agent. You never enter an address or a key. **Try**
-there says a sentence in the chosen voice, or turns one you say at the computer
-into text; the recording is not kept. The device's own engine is tried on the phone.
+Which one is used, and which voice a speaker has, is set for each agent by an
+administrator. There is nothing to choose here or on your computer. With more
+than one agent, `/device` follows the one you pick.
 
 The phone offers it only after seeing it start: switching the microphone on tries
 it for an instant and drops it at once. Some browsers and embedded views have the
