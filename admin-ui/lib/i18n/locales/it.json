@@ -313,7 +313,7 @@
       "discard_draft": "Scarta bozza",
       "tab_llm": "Modelli LLM",
       "tab_documents": "Documenti",
-      "tab_ports": "Porte"
+      "tab_devices": "Dispositivi"
     },
     "ai": {
       "toggle": "Affina con l’IA",
@@ -4205,7 +4205,10 @@
       "media_retention_hours": "Conserva le acquisizioni (ore)",
       "events_retention_days": "Conserva gli eventi (giorni)",
       "max_devices_per_user": "Nodi personali per utente",
-      "save": "Salva"
+      "save": "Salva",
+      "personal_kinds": "Gli utenti possono collegare i propri:",
+      "personal_kinds_hint": "Solo sulle porte destinate agli utenti, negli agenti che possono usare.",
+      "personal_kinds_none": "I dispositivi personali sono vietati: niente abbinamento, collegamento o uso."
     },
     "empty": {
       "title": "Nessun dispositivo",
@@ -4243,15 +4246,62 @@
       "cta": "Revoca"
     },
     "ports": {
-      "hint": "Un agente raggiunge solo i dispositivi collegati qui, con il nome che dai. Agli utenti serve anche una regola che consenta il dispositivo.",
-      "empty": "Nessun dispositivo collegato a questo agente.",
-      "name": "Nome della porta",
+      "hint": "Ogni porta è una cosa che l'agente può fare con un dispositivo fisico. Senza porte non ha strumenti per i dispositivi.",
+      "name": "Nome usato dall'agente",
       "device": "Dispositivo",
-      "choose": "Scegli un dispositivo",
       "device_policy": "Quello del dispositivo",
-      "connect": "Collega",
-      "remove": "Scollega {{port}}",
-      "save_first": "Salva prima l'agente."
+      "remove": "Rimuovi {{port}}",
+      "save_first": "I dispositivi si aggiungono a un agente salvato. Salvalo per continuare.",
+      "question": "Cosa deve poter fare questo agente?",
+      "ability": {
+        "camera": "Vedere",
+        "microphone": "Ascoltare",
+        "speaker": "Parlare",
+        "display": "Mostrare",
+        "sensor": "Leggere sensori"
+      },
+      "default_name": {
+        "camera": "occhi",
+        "microphone": "orecchie",
+        "speaker": "voce",
+        "display": "schermo",
+        "sensor": "sensi"
+      },
+      "name_taken": "Esiste già una porta con questo nome",
+      "who": "Chi collega il dispositivo?",
+      "by": {
+        "company": "Dispositivo aziendale",
+        "company_hint": "Lo scegli tu, uguale per tutti.",
+        "user": "Di ciascun utente",
+        "user_hint": "Ognuno collega il proprio telefono o computer dalla chat."
+      },
+      "later": "Scegli più tardi",
+      "add_and_pair": "Aggiungi e abbina",
+      "required": "Serve all'agente per funzionare",
+      "required_short": "obbligatoria",
+      "consent_min": "Consenso minimo",
+      "description": "Nota per gli utenti (facoltativa)",
+      "save": "Salva",
+      "edit": "Modifica {{port}}",
+      "nothing": "nessun dispositivo collegato",
+      "users_connected": "utenti collegati: {{count}}",
+      "status": {
+        "ready": "Pronta",
+        "not_connected": "Non collegata",
+        "offline": "Dispositivo non in linea",
+        "requirements_missing": "Manca qualcosa"
+      },
+      "save_agent": "Salva l'agente",
+      "test": "Prova",
+      "test_picture": "Foto scattata dalla prova",
+      "no_transcript": "Registrato, ma non è stato trascritto nulla.",
+      "test_ok": {
+        "camera": "Foto scattata.",
+        "microphone": "Registrazione eseguita.",
+        "speaker": "È stata pronunciata una frase di prova.",
+        "display": "Una frase di prova è sullo schermo.",
+        "sensor": "Lettura ricevuta."
+      }
     },
     "toast": {
       "saved": "Impostazioni salvate",
@@ -4272,8 +4322,63 @@
       "invalid_port_name": "Nome della porta non valido",
       "wrong_confirmation_code": "Il numero non corrisponde a quello del dispositivo",
       "too_many_attempts": "Troppi tentativi: il nodo è stato revocato, abbinalo di nuovo",
-      "not_pending": "Il nodo non è più in attesa di approvazione"
+      "not_pending": "Il nodo non è più in attesa di approvazione",
+      "port_not_found": "Porta non trovata",
+      "port_kind_mismatch": "Il dispositivo è di un altro tipo",
+      "port_not_for_company": "Questa porta la collega ciascun utente",
+      "description_too_long": "La nota è troppo lunga",
+      "device_not_connected": "Nessun dispositivo collegato",
+      "device_offline": "Il dispositivo non è in linea",
+      "permission_denied": "La cattura è disattivata per questo dispositivo",
+      "user_declined": "La persona al dispositivo ha rifiutato",
+      "unsupported": "Questo dispositivo non ha il permesso per farlo",
+      "media_upload_failed": "La cattura non è arrivata",
+      "devices_not_configured": "Attiva prima i dispositivi"
     },
-    "code_label": "Numero sul dispositivo"
+    "code_label": "Numero sul dispositivo",
+    "kind": {
+      "camera": "Telecamera",
+      "microphone": "Microfono",
+      "speaker": "Altoparlante",
+      "display": "Schermo",
+      "sensor": "Sensore"
+    },
+    "checks": {
+      "title": "Requisiti",
+      "ask_admin": "Chiedi a un amministratore che può farlo",
+      "downloading": "Download del modello",
+      "download_failed": "Download non riuscito. Controlla il log del server.",
+      "status": {
+        "ok": "A posto",
+        "missing": "Manca",
+        "warning": "Da controllare",
+        "unknown": "Non verificato"
+      },
+      "id": {
+        "feature_enabled": "Funzione dispositivi attiva",
+        "public_url": "Indirizzo pubblico per i dispositivi",
+        "public_url_reachable": "L'indirizzo risponde",
+        "vision_model": "Modello che legge le immagini",
+        "stt_engine": "Motore di trascrizione",
+        "stt_model": "Modello di trascrizione"
+      },
+      "detail": {
+        "disabled_by_server": "Disattivata dal server.",
+        "local_only": "Funziona solo su questo computer, non da un telefono.",
+        "unreachable_from_server": "Il server non l'ha raggiunto. Verificalo da un dispositivo.",
+        "not_tested": "Non ancora provato con un'immagine.",
+        "cannot_read_pictures": "Non ha saputo leggere l'immagine di prova.",
+        "remote": "Servizio di trascrizione esterno.",
+        "local": "Gira su questo server."
+      },
+      "action": {
+        "enable_feature": "Attiva",
+        "set_public_url": "Imposta l'indirizzo",
+        "test_vision": "Prova ora",
+        "choose_vision_model": "Scegli il modello",
+        "download_stt_model": "Scarica ({{size}} MB)",
+        "configure_stt": "Apri le impostazioni audio"
+      }
+    }
   }
 }

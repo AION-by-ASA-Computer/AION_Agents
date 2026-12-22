@@ -26,16 +26,58 @@ The feature is **off** until you enable it.
 3. **Pair a company node**: the page shows a link that works once, for ten minutes. Open it on the node.
 4. Type the six-digit number the node shows, then **approve** it. The number is never shown in AION, so approving needs a look at the device. Five wrong numbers revoke the node.
 5. **Approve each device** and choose what it may do (capabilities), which events are collected and its consent policy. Until then agents cannot reach it.
-6. Open the agent → **Ports** tab and connect the device under a name such as `front door`. An agent sees only the devices connected to it.
-7. Give the agent the `devices` tool group.
+6. Open the agent → **Devices** tab and say what it should be able to do (see [Ports](#ports)).
 
-People pair their **own** devices with the user API (`/v1/me/devices*`). A personal device is usable by its owner only. Administrators see that it exists and can revoke it, but cannot see its name, devices or captures.
+The Devices page also sets **which kinds people may connect** of their own (camera, microphone, speaker, screen by default). With none selected, personal devices are forbidden: no pairing, no connection, no use.
+
+Personal devices are usable by their owner only. Administrators see that they exist and can revoke them, but cannot see their name, devices or captures.
+
+## Ports
+
+A **port** is one thing an agent can do with a physical device, under a name the agent uses (`front door`, `ears`). The administrator who designs the agent declares it:
+
+| Field | Meaning |
+|---|---|
+| Kind | Camera, microphone, speaker, screen or sensor. Only a device of that kind can be connected |
+| Connected by | **Company**: the administrator picks one device, the same for everyone. **User**: each person connects their own |
+| Required | The agent needs it to work |
+| Minimum consent | Makes the consent stricter than the device's own, never looser |
+| Note | Shown to users (200 characters) |
+
+An agent gets the `device_*` tools when it has at least one port, and none without. Nothing else has to be ticked. An agent sees only what is connected to its ports.
+
+The server enforces the rules on every call, not only when connecting:
+
+- A personal device can never take the place of a company one, and a company port cannot be connected by a user.
+- Changing the kind or who connects a port removes the connections that no longer fit; deleting a port removes all of them.
+- For a user port the administrator sees how many people connected a device, never who.
+
+For a company port the tab offers **Add and pair** (the pairing link, the number to type and the permissions, without leaving the agent) and **Test**, which takes one photo, records 3 seconds, says a sentence or reads a value. A test follows the same consent rules as a chat and is logged the same way.
+
+The owner of a [private agent](../clients/private-profiles.md) declares its ports too; they are always connected by users.
+
+### People's own devices
+
+The user API lists the agents that accept a personal device (`GET /v1/me/devices/agents`) and connects a paired phone to one of them in a single step (`POST /v1/me/devices/{node}/connect`): the needed devices are approved with the least capability of their kind, consent *ask every time*, and connected. A device that was already approved is never given more than it had.
+
+## Requirements
+
+The Devices tab and the Devices page show what is missing before devices can work, with a button that fixes it:
+
+| Check | Needed by | When missing |
+|---|---|---|
+| Feature enabled | everything | Turn on |
+| Public address, and whether it answers | everything | Set it in the settings |
+| A model that reads pictures | cameras | **Try it now** sends a small generated picture to the model; the outcome is kept until the model changes |
+| Transcription engine and model | microphones | Download the model, with size and progress (the same as Settings → Audio). A missing Python library shows the command to run |
+
+A port is **ready** when nothing is missing and, for a company port, its device is online. The server never installs libraries, and never tries the model just to show the page.
 
 ## What an agent can do
 
 | Tool | Does | Needs capability |
 |---|---|---|
-| `device_list` | Lists connected devices, online state, capabilities | none |
+| `device_list` | Lists the ports: connected devices with online state and capabilities, and the empty ones | none |
 | `device_look` | Takes a photo and answers a question about it | `camera.snapshot` |
 | `device_listen` | Records and transcribes | `mic.record` |
 | `device_read` | Reads a sensor, position or status | `sensor.read`, `location.get`, `device.status` |
@@ -55,13 +97,13 @@ Every call checks, at that moment, all of the following. If one fails the call i
 | Check | Meaning |
 |---|---|
 | Feature enabled | Device settings, and no `AION_DEVICES_FORCE_DISABLE` |
-| Port | The device is connected to this agent |
+| Port | The agent has the port, and a device of its kind and side is connected |
 | Approval | Node and device approved, not revoked |
 | User access | Owner of a personal device, or a `device` rule for a company one. Nobody by default |
 | Capability | Granted at approval and still declared by the node |
 | Consent | See below |
 
-A person's own port wins over a company port with the same name. [Service accounts](../security/service-accounts.md) use company devices like every other chat feature.
+[Service accounts](../security/service-accounts.md) use company devices like every other chat feature.
 
 ## Consent
 
@@ -79,7 +121,7 @@ A schedule, automation or sub-agent turn has nobody to answer, so it can never s
 ## Privacy and security
 
 - Names, labels, event data and what a picture shows are **untrusted data**. They appear only in tool results, never in the system prompt.
-- The [activity log](../security/audit-chain.md) records pairing, approval, revocation, ports, settings and each capture request (device, capability, agent, chat). It never stores pictures, recordings, transcripts, descriptions or device names, because the log cannot be erased.
+- The [activity log](../security/audit-chain.md) records pairing, approval, revocation, port definitions and connections, settings and each capture request (device, capability, agent, chat). It never stores pictures, recordings, transcripts, descriptions or device names, because the log cannot be erased.
 - Pictures are re-encoded on upload, which removes EXIF and position data. Uploads are deleted after the configured retention (24 hours by default); the copy in a chat workspace follows the chat.
 - **Revoking** a node closes its connection at once and removes its devices from every agent.
 - Events are stored and can be read; they do not start anything on their own.
@@ -105,5 +147,6 @@ A phone browser only gives access to camera and microphone on an `https` page, s
 |---|---|
 | `invalid_signature` when a node connects | The public API URL differs from the address the node uses |
 | `public_url_not_configured` | No public URL in the settings or environment |
-| Device missing from `device_list` | No port on this agent, device not approved, or no rule for the user |
+| The agent has no device tools | It has no port |
+| A device shows as not connected in `device_list` | Nothing connected to the port, device not approved, or no rule for the user |
 | `user_declined` in an automation | The device asks for consent and the turn is unattended |

@@ -313,7 +313,7 @@
       "discard_draft": "Discard draft",
       "tab_llm": "LLM models",
       "tab_documents": "Documents",
-      "tab_ports": "Ports"
+      "tab_devices": "Devices"
     },
     "ai": {
       "toggle": "Refine with AI",
@@ -4205,7 +4205,10 @@
       "media_retention_hours": "Keep captures (hours)",
       "events_retention_days": "Keep events (days)",
       "max_devices_per_user": "Personal nodes per user",
-      "save": "Save"
+      "save": "Save",
+      "personal_kinds": "Users may connect their own:",
+      "personal_kinds_hint": "Only to ports meant for users, on agents they may use.",
+      "personal_kinds_none": "Personal devices are forbidden: no pairing, no connection, no use."
     },
     "empty": {
       "title": "No devices yet",
@@ -4243,15 +4246,62 @@
       "cta": "Revoke"
     },
     "ports": {
-      "hint": "An agent reaches only the devices connected here, by the name you give. Users also need a rule allowing the device.",
-      "empty": "No device connected to this agent.",
-      "name": "Port name",
+      "hint": "Each port is one thing this agent can do with a physical device. Without ports it has no device tools.",
+      "name": "Name the agent uses",
       "device": "Device",
-      "choose": "Choose a device",
       "device_policy": "The device's own",
-      "connect": "Connect",
-      "remove": "Disconnect {{port}}",
-      "save_first": "Save the agent first."
+      "remove": "Remove {{port}}",
+      "save_first": "Devices belong to a saved agent. Save it to add them.",
+      "question": "What should this agent be able to do?",
+      "ability": {
+        "camera": "See",
+        "microphone": "Listen",
+        "speaker": "Speak",
+        "display": "Show",
+        "sensor": "Read sensors"
+      },
+      "default_name": {
+        "camera": "eyes",
+        "microphone": "ears",
+        "speaker": "voice",
+        "display": "screen",
+        "sensor": "senses"
+      },
+      "name_taken": "A port with this name already exists",
+      "who": "Who connects the device?",
+      "by": {
+        "company": "Company device",
+        "company_hint": "You choose it, the same for everyone.",
+        "user": "Each user's own",
+        "user_hint": "Everyone connects their phone or computer from the chat."
+      },
+      "later": "Choose later",
+      "add_and_pair": "Add and pair",
+      "required": "The agent needs it to work",
+      "required_short": "required",
+      "consent_min": "Minimum consent",
+      "description": "Note for users (optional)",
+      "save": "Save",
+      "edit": "Edit {{port}}",
+      "nothing": "nothing connected",
+      "users_connected": "users connected: {{count}}",
+      "status": {
+        "ready": "Ready",
+        "not_connected": "Not connected",
+        "offline": "Device offline",
+        "requirements_missing": "Something is missing"
+      },
+      "save_agent": "Save the agent",
+      "test": "Test",
+      "test_picture": "Picture taken by the test",
+      "no_transcript": "Recorded, but nothing was transcribed.",
+      "test_ok": {
+        "camera": "Photo taken.",
+        "microphone": "Recording made.",
+        "speaker": "A test sentence was spoken.",
+        "display": "A test sentence is on the screen.",
+        "sensor": "Reading received."
+      }
     },
     "toast": {
       "saved": "Settings saved",
@@ -4272,8 +4322,63 @@
       "invalid_port_name": "Invalid port name",
       "wrong_confirmation_code": "The number does not match the one on the device",
       "too_many_attempts": "Too many attempts: the node was revoked, pair it again",
-      "not_pending": "The node is no longer waiting for approval"
+      "not_pending": "The node is no longer waiting for approval",
+      "port_not_found": "Port not found",
+      "port_kind_mismatch": "This device is of another kind",
+      "port_not_for_company": "Each user connects this port",
+      "description_too_long": "The note is too long",
+      "device_not_connected": "Nothing is connected",
+      "device_offline": "The device is offline",
+      "permission_denied": "Capture is off for this device",
+      "user_declined": "The person at the device refused",
+      "unsupported": "This device was not allowed to do that",
+      "media_upload_failed": "The capture did not arrive",
+      "devices_not_configured": "Turn devices on first"
     },
-    "code_label": "Number on the device"
+    "code_label": "Number on the device",
+    "kind": {
+      "camera": "Camera",
+      "microphone": "Microphone",
+      "speaker": "Speaker",
+      "display": "Screen",
+      "sensor": "Sensor"
+    },
+    "checks": {
+      "title": "Requirements",
+      "ask_admin": "Ask an administrator with access to it",
+      "downloading": "Downloading the model",
+      "download_failed": "The download failed. Check the server log.",
+      "status": {
+        "ok": "Ready",
+        "missing": "Missing",
+        "warning": "Check this",
+        "unknown": "Not verified"
+      },
+      "id": {
+        "feature_enabled": "Devices turned on",
+        "public_url": "Public address for devices",
+        "public_url_reachable": "The address answers",
+        "vision_model": "Model that reads pictures",
+        "stt_engine": "Transcription engine",
+        "stt_model": "Transcription model"
+      },
+      "detail": {
+        "disabled_by_server": "Turned off by the server.",
+        "local_only": "It works only on this computer, not from a phone.",
+        "unreachable_from_server": "The server could not reach it. Check it from a device.",
+        "not_tested": "Not tried with a picture yet.",
+        "cannot_read_pictures": "It could not read the test picture.",
+        "remote": "External transcription service.",
+        "local": "Runs on this server."
+      },
+      "action": {
+        "enable_feature": "Turn on",
+        "set_public_url": "Set the address",
+        "test_vision": "Try it now",
+        "choose_vision_model": "Choose a model",
+        "download_stt_model": "Download ({{size}} MB)",
+        "configure_stt": "Open audio settings"
+      }
+    }
   }
 }

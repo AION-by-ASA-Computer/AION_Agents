@@ -313,7 +313,7 @@
       "discard_draft": "Descartar borrador",
       "tab_llm": "Modelos LLM",
       "tab_documents": "Documentos",
-      "tab_ports": "Puertos"
+      "tab_devices": "Dispositivos"
     },
     "ai": {
       "toggle": "Refinar con IA",
@@ -4205,7 +4205,10 @@
       "media_retention_hours": "Conservar capturas (horas)",
       "events_retention_days": "Conservar eventos (días)",
       "max_devices_per_user": "Nodos personales por usuario",
-      "save": "Guardar"
+      "save": "Guardar",
+      "personal_kinds": "Los usuarios pueden conectar los suyos:",
+      "personal_kinds_hint": "Solo en los puertos para usuarios, en los agentes que pueden usar.",
+      "personal_kinds_none": "Los dispositivos personales están prohibidos: sin emparejar, conectar ni usar."
     },
     "empty": {
       "title": "Aún no hay dispositivos",
@@ -4243,15 +4246,62 @@
       "cta": "Revocar"
     },
     "ports": {
-      "hint": "Un agente solo alcanza los dispositivos conectados aquí, con el nombre que les dé. Los usuarios necesitan además una regla que permita el dispositivo.",
-      "empty": "Ningún dispositivo conectado a este agente.",
-      "name": "Nombre del puerto",
+      "hint": "Cada puerto es algo que el agente puede hacer con un dispositivo. Sin puertos no tiene herramientas de dispositivo.",
+      "name": "Nombre que usa el agente",
       "device": "Dispositivo",
-      "choose": "Elija un dispositivo",
       "device_policy": "El del dispositivo",
-      "connect": "Conectar",
-      "remove": "Desconectar {{port}}",
-      "save_first": "Guarde primero el agente."
+      "remove": "Quitar {{port}}",
+      "save_first": "Los dispositivos pertenecen a un agente guardado. Guárdalo primero.",
+      "question": "¿Qué debe poder hacer este agente?",
+      "ability": {
+        "camera": "Ver",
+        "microphone": "Escuchar",
+        "speaker": "Hablar",
+        "display": "Mostrar",
+        "sensor": "Leer sensores"
+      },
+      "default_name": {
+        "camera": "ojos",
+        "microphone": "oídos",
+        "speaker": "voz",
+        "display": "pantalla",
+        "sensor": "sentidos"
+      },
+      "name_taken": "Ya existe un puerto con ese nombre",
+      "who": "¿Quién conecta el dispositivo?",
+      "by": {
+        "company": "Dispositivo de la empresa",
+        "company_hint": "Lo eliges tú, igual para todos.",
+        "user": "El de cada usuario",
+        "user_hint": "Cada uno conecta su teléfono u ordenador desde el chat."
+      },
+      "later": "Elegir más tarde",
+      "add_and_pair": "Añadir y emparejar",
+      "required": "El agente lo necesita",
+      "required_short": "obligatorio",
+      "consent_min": "Consentimiento mínimo",
+      "description": "Nota para los usuarios (opcional)",
+      "save": "Guardar",
+      "edit": "Editar {{port}}",
+      "nothing": "nada conectado",
+      "users_connected": "usuarios conectados: {{count}}",
+      "status": {
+        "ready": "Listo",
+        "not_connected": "Sin conectar",
+        "offline": "Dispositivo sin conexión",
+        "requirements_missing": "Falta algo"
+      },
+      "save_agent": "Guardar el agente",
+      "test": "Probar",
+      "test_picture": "Foto de la prueba",
+      "no_transcript": "Grabado, pero no se transcribió nada.",
+      "test_ok": {
+        "camera": "Foto tomada.",
+        "microphone": "Grabación realizada.",
+        "speaker": "Se pronunció una frase de prueba.",
+        "display": "Hay una frase de prueba en pantalla.",
+        "sensor": "Lectura recibida."
+      }
     },
     "toast": {
       "saved": "Ajustes guardados",
@@ -4272,8 +4322,63 @@
       "invalid_port_name": "Nombre de puerto no válido",
       "wrong_confirmation_code": "El número no coincide con el del dispositivo",
       "too_many_attempts": "Demasiados intentos: el nodo se ha revocado, emparéjelo de nuevo",
-      "not_pending": "El nodo ya no espera aprobación"
+      "not_pending": "El nodo ya no espera aprobación",
+      "port_not_found": "Puerto no encontrado",
+      "port_kind_mismatch": "El dispositivo es de otro tipo",
+      "port_not_for_company": "Cada usuario conecta este puerto",
+      "description_too_long": "La nota es demasiado larga",
+      "device_not_connected": "No hay nada conectado",
+      "device_offline": "El dispositivo está sin conexión",
+      "permission_denied": "La captura está desactivada en este dispositivo",
+      "user_declined": "Rechazado en el dispositivo",
+      "unsupported": "Este dispositivo no tiene permiso para eso",
+      "media_upload_failed": "La captura no llegó",
+      "devices_not_configured": "Activa primero los dispositivos"
     },
-    "code_label": "Número en el dispositivo"
+    "code_label": "Número en el dispositivo",
+    "kind": {
+      "camera": "Cámara",
+      "microphone": "Micrófono",
+      "speaker": "Altavoz",
+      "display": "Pantalla",
+      "sensor": "Sensor"
+    },
+    "checks": {
+      "title": "Requisitos",
+      "ask_admin": "Pídelo a un administrador con acceso",
+      "downloading": "Descargando el modelo",
+      "download_failed": "La descarga falló. Revisa el registro del servidor.",
+      "status": {
+        "ok": "Correcto",
+        "missing": "Falta",
+        "warning": "Revisar",
+        "unknown": "Sin verificar"
+      },
+      "id": {
+        "feature_enabled": "Dispositivos activados",
+        "public_url": "Dirección pública para dispositivos",
+        "public_url_reachable": "La dirección responde",
+        "vision_model": "Modelo que lee imágenes",
+        "stt_engine": "Motor de transcripción",
+        "stt_model": "Modelo de transcripción"
+      },
+      "detail": {
+        "disabled_by_server": "Desactivado por el servidor.",
+        "local_only": "Solo funciona en este equipo, no desde un teléfono.",
+        "unreachable_from_server": "El servidor no la alcanza. Compruébalo desde un dispositivo.",
+        "not_tested": "Aún no probado con una imagen.",
+        "cannot_read_pictures": "No pudo leer la imagen de prueba.",
+        "remote": "Servicio de transcripción externo.",
+        "local": "Se ejecuta en este servidor."
+      },
+      "action": {
+        "enable_feature": "Activar",
+        "set_public_url": "Configurar la dirección",
+        "test_vision": "Probar ahora",
+        "choose_vision_model": "Elegir modelo",
+        "download_stt_model": "Descargar ({{size}} MB)",
+        "configure_stt": "Abrir ajustes de audio"
+      }
+    }
   }
 }

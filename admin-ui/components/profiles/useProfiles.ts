@@ -74,7 +74,8 @@ function normalize(data: Partial<Profile> & { name?: string }): Profile {
     skills: Array.isArray(data.skills) ? data.skills : [],
     critical_skills: Array.isArray(data.critical_skills) ? data.critical_skills : [],
     mcp_servers: Array.isArray(data.mcp_servers) ? data.mcp_servers : [],
-    native_tool_groups: Array.isArray(data.native_tool_groups) ? data.native_tool_groups : [],
+    // Device tools follow the agent's ports: an old ticked group means nothing.
+    native_tool_groups: Array.isArray(data.native_tool_groups) ? data.native_tool_groups.filter((g: string) => g !== "devices") : [],
     subagents: Array.isArray(data.subagents) ? data.subagents : [],
     // Always present (null = system default) so the save payload sends them
     // explicitly and the dirty check compares like with like.

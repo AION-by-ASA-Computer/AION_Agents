@@ -32,11 +32,12 @@ import { PickerList, type PickerItem } from "@/components/profiles/PickerList";
 import { NATIVE_TOOL_BUNDLES, profileSlug, useProfiles } from "@/components/profiles/useProfiles";
 import { ProfileLlmSection } from "@/components/profiles/ProfileLlmSection";
 import { ProfileDocumentsSection } from "@/components/profiles/ProfileDocumentsSection";
-import { AgentPortsSection } from "@/components/devices/AgentPortsSection";
+import { AgentDevicesSection } from "@/components/devices/AgentDevicesSection";
+import { adminCall } from "@/components/devices/shared";
 import { useAdminAccess, useCanWrite } from "@/lib/auth/admin-access";
 import { canUseResource } from "@/lib/auth/permissions";
 
-type Tab = "instructions" | "skills" | "tools" | "subagents" | "llm" | "documents" | "ports";
+type Tab = "instructions" | "skills" | "tools" | "subagents" | "llm" | "documents" | "devices";
 
 /** All / attached segmented control shared by the skills and tools pickers. */
 function AttachedFilter({
@@ -146,6 +147,19 @@ export default function ProfilesPage() {
   // Number of knowledge documents of the agent, shown on the "Documenti" tab
   // like the other tabs' counts. Fetched when the agent changes (the tab
   // itself refreshes it after uploads / deletes through `onCount`).
+  // Number of device ports shown on the tab; null without the `devices` permission.
+  const [portCount, setPortCount] = useState<number | null>(null);
+  useEffect(() => {
+    if (!currentSlug || !isPersisted) return;
+    let alive = true;
+    adminCall<{ items: unknown[] }>(`/admin/devices/ports/${encodeURIComponent(currentSlug)}`)
+      .then((out) => alive && setPortCount("data" in out ? out.data.items.length : null))
+      .catch(() => alive && setPortCount(null));
+    return () => {
+      alive = false;
+      setPortCount(null);
+    };
+  }, [currentSlug, isPersisted]);
   const [docCount, setDocCount] = useState<number | null>(null);
   useEffect(() => {
     if (!currentSlug || !isPersisted) return;
@@ -310,8 +324,8 @@ export default function ProfilesPage() {
     { id: "llm", label: t(`${k}.editor.tab_llm`) },
     // Knowledge documents every chat of the agent can read (src/agent_documents.py).
     { id: "documents", label: t(`${k}.editor.tab_documents`), count: docCount ?? undefined },
-    // Physical devices this agent can reach (docs/devices/).
-    { id: "ports", label: t(`${k}.editor.tab_ports`) },
+    // Physical devices this agent can use, one port each (docs/devices/).
+    { id: "devices", label: t(`${k}.editor.tab_devices`), count: portCount ?? undefined },
   ];
 
   const showEmpty = p.listLoaded && p.profiles.length === 0 && !selected;
@@ -538,7 +552,7 @@ export default function ProfilesPage() {
                   </div>
 
                   <div className="flex shrink-0 items-center gap-2 border-t border-border/60 px-3 sm:px-4">
-                    <div role="tablist" aria-label={t(`${k}.editor.tabs_aria`)} className="no-scrollbar flex min-w-0 flex-1 gap-1 overflow-x-auto">
+                    <div role="tablist" aria-label={t(`${k}.editor.tabs_aria`)} className="flex min-w-0 flex-1 flex-wrap gap-x-1">
                       {tabs.map((x) => {
                         const active = tab === x.id;
                         return (
@@ -766,13 +780,15 @@ export default function ProfilesPage() {
                       />
                     )}
 
-                    {/* "Ports": named connections to company devices. */}
-                    {tab === "ports" && (
-                      <AgentPortsSection
+                    {/* "Devices": what the agent can see, hear, say and read. */}
+                    {tab === "devices" && (
+                      <AgentDevicesSection
                         key={profileSlug(selected)}
                         slug={profileSlug(selected)}
                         persisted={isPersisted}
                         readOnly={!canWrite}
+                        onSaveAgent={() => void p.save()}
+                        onCount={setPortCount}
                       />
                     )}
                   </div>
