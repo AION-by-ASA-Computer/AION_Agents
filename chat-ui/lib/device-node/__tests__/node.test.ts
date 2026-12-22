@@ -25,11 +25,13 @@ type Fake = {
   most: number;
   /** The camera stops giving pictures. */
   unplugged: boolean;
+  holdSound: boolean;
+  played: number[];
 };
 
 /** Fake camera, microphone, speaker and person detector. */
 function fakeDevices(): Fake {
-  const fake = { open: 0, holdRecording: false, hang: null, black: false, opened: [], most: 0, unplugged: false, lose: () => {}, emit: () => {} } as unknown as Fake;
+  const fake = { open: 0, holdRecording: false, holdSound: false, played: [], hang: null, black: false, opened: [], most: 0, unplugged: false, lose: () => {}, emit: () => {} } as unknown as Fake;
   const jpeg = () => new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], { type: "image/jpeg" });
   const openCamera = async (facing: string): Promise<CameraHandle> => {
     // Deaf to cancellation, as `getUserMedia` is.
@@ -56,7 +58,7 @@ function fakeDevices(): Fake {
     };
   };
   fake.media = {
-    support: () => ({ camera: true, microphone: true, speaker: true }),
+    support: () => ({ camera: true, microphone: true, speaker: true, playback: true }),
     requestPermission: async () => {},
     permissionState: async () => "granted",
     openCamera,
@@ -67,6 +69,10 @@ function fakeDevices(): Fake {
         signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
       }),
     say: async () => {},
+    play: async (sound, signal) => {
+      fake.played.push(sound.size);
+      if (fake.holdSound) await new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
+    },
     unlockSpeech: () => {},
   };
   fake.detector = (_camera, callbacks) => {
@@ -151,6 +157,7 @@ describe("phone node", () => {
       "camera.burst",
       "mic.record",
       "speaker.say",
+      "speaker.play",
       "display.show",
     ]);
     // Cameras declare their events in Personal mode too, so they can be granted in advance.
@@ -193,6 +200,42 @@ describe("phone node", () => {
     assert.deepEqual(output(await call), { choice: "No", dismissed: false });
     assert.equal(output(await gateway.call("device.status", { target: "mic" })).state, "online");
     assert.equal(errorCode(await gateway.call("mic.record", { target: "speaker" })), "unknown_target");
+  });
+
+  // A sound of the server is fetched with the ticket, played, and only from the media path.
+  test("plays a sound the server made and nothing else", async () => {
+    gateway.sounds.set("tts_1", { type: "audio/wav", bytes: Buffer.from("RIFF0000") });
+    const play = (mediaPath: string) => gateway.call("speaker.play", { target: "speaker", mediaPath });
+    assert.deepEqual(output(await play("/v1/devices/media/tts_1")), { played: true });
+    assert.deepEqual(fake.played, [8]);
+    for (const path of ["https://evil.example/a.wav", "/v1/devices/media/../talk", "/v1/devices/media/..", "/v1/devices/talk"]) {
+      assert.equal((await play(path)).error?.code, -32602, path);
+    }
+    assert.ok((await play("/v1/devices/media/gone")).error);
+    gateway.sounds.set("page", { type: "text/html", bytes: Buffer.from("<p>") });
+    assert.ok((await play("/v1/devices/media/page")).error);
+    assert.deepEqual(fake.played, [8]);
+  });
+
+  // Holding the talk button silences the agent, or the microphone would record it.
+  test("a spoken question and the pause stop a sound", async () => {
+    gateway.sounds.set("tts_2", { type: "audio/mpeg", bytes: Buffer.from("ID3") });
+    fake.holdSound = fake.holdRecording = true;
+    const playing = () => gateway.call("speaker.play", { target: "speaker", mediaPath: "/v1/devices/media/tts_2" });
+    let reply = playing();
+    await until(() => fake.played.length === 1);
+    const question = new AbortController();
+    const recording = node.talkHost().record(new AbortController().signal, question.signal);
+    assert.equal(errorCode(await reply), "capability_busy");
+    question.abort();
+    await assert.rejects(recording);
+    fake.played = [];
+    reply = playing();
+    await until(() => fake.played.length === 1);
+    await node.setPaused(true);
+    assert.equal(errorCode(await reply), "privacy_mode");
+    await node.setPaused(false);
+    fake.holdSound = fake.holdRecording = false;
   });
 
   // Privacy pause interrupts a running recording, refuses new captures and reports offline.

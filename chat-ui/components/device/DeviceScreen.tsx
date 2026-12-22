@@ -15,6 +15,7 @@ import { ConfirmationCode } from "@/components/device/ConfirmationCode";
 import { DeviceToggles } from "@/components/device/DeviceToggles";
 import { PromptSheet } from "@/components/device/PromptSheet";
 import { TalkPanel, useTalk } from "@/components/device/TalkPanel";
+import { VoiceChoice } from "@/components/device/VoiceChoice";
 import { WatchOverlay } from "@/components/device/WatchOverlay";
 import { cn } from "@/lib/cn";
 import { usePhoneNode, useWakeLock } from "@/lib/device-node/react";
@@ -164,6 +165,7 @@ function Running({ node, state }: { node: PhoneNode; state: NodeState }) {
             {t("device.devices_title")}
           </h2>
           <DeviceToggles node={node} state={state} />
+          {settings.enabled.speaker && state.supported.speaker ? <VoiceChoice node={node} chosen={settings.voice} /> : null}
         </section>
 
         <Footer node={node} started={started} />

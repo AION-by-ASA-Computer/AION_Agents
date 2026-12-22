@@ -2009,6 +2009,13 @@
       "left": "Noch {{seconds}} Sekunden",
       "stop": "Stoppen",
       "sending": "Gesehenes wird gesendet…"
+    },
+    "voice": {
+      "label": "Stimme",
+      "sample": "Hallo, so klinge ich.",
+      "hint": "Wird verwendet, wenn der Ton nicht vom Server kommt.",
+      "silent": "Kein Ton? Stummschaltung und Lautstärke prüfen.",
+      "try": "Anhören"
     }
   },
   "devicesPage": {

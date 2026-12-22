@@ -2009,6 +2009,13 @@
       "left": "{{seconds}} seconds left",
       "stop": "Stop",
       "sending": "Sending what was seen…"
+    },
+    "voice": {
+      "label": "Voice",
+      "sample": "Hello, this is how I sound.",
+      "hint": "Used when the sound does not come from the server.",
+      "silent": "No sound? Check silent mode and the volume.",
+      "try": "Listen to it"
     }
   },
   "devicesPage": {

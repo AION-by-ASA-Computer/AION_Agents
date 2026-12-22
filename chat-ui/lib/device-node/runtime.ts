@@ -12,8 +12,10 @@ import { runBurst } from "./burst.ts";
 import { backoffMs, NodeConnection, type LinkStatus } from "./connection.ts";
 import { EventHub } from "./events.ts";
 import {
+  fetchSound,
   GatewayError,
   generateNodeKey,
+  isSoundPath,
   openSession,
   pairNode,
   talkRequests,
@@ -48,6 +50,8 @@ const BURST_WIDTH = 768;
 const CAMERA_TIMEOUT_MS = 15_000;
 /** Time a recording may take on top of its length (access dialog, encoding). */
 const RECORD_GRACE_MS = 30_000;
+/** Backstop for one sound or sentence, waiting for the one before it included. */
+const SOUND_TIMEOUT_MS = 10 * 60_000;
 /** Longest question the Gateway accepts. */
 const TALK_MAX_SEC = 60;
 /** Capability each part needs when somebody asks the phone to offer it. */
@@ -115,7 +119,7 @@ const CAPABILITIES: Record<ChildId, Record<string, Record<string, unknown>>> = {
   "camera-back": { "camera.snapshot": { maxWidth: SNAPSHOT_MAX_WIDTH }, "camera.burst": BURST_LIMITS },
   "camera-front": { "camera.snapshot": { maxWidth: SNAPSHOT_MAX_WIDTH }, "camera.burst": BURST_LIMITS },
   mic: { "mic.record": { maxSeconds: 60 } },
-  speaker: { "speaker.say": {} },
+  speaker: { "speaker.say": {}, "speaker.play": { formats: ["audio/wav", "audio/mpeg"] } },
   display: { "display.show": { maxOptions: 4 } },
 };
 
@@ -145,6 +149,10 @@ export class PhoneNode implements DeviceHost {
   private operations = new Set<AbortController>();
   private settle: ((answer: { choice?: string; accepted: boolean }) => void) | null = null;
   private promptCounter = 0;
+  /** End of the last sound or sentence asked for: they are heard one at a time, in order. */
+  private sound: Promise<unknown> = Promise.resolve();
+  /** What the agent is saying through a tool call; a spoken question silences it. */
+  private voices = new Set<AbortController>();
   /** The observation going on: `stop` ends it and keeps what was seen. */
   private burst: { signal: AbortSignal; stop: AbortController } | null = null;
   private manifestFingerprint = "";
@@ -218,13 +226,28 @@ export class PhoneNode implements DeviceHost {
         bus: "builtin",
         stableId: "builtin",
         state: this.childState(id),
-        capabilities: { ...CAPABILITIES[id], "device.status": {} },
+        capabilities: { ...this.capabilities(id), "device.status": {} },
         // What the camera can report, whatever the mode: the owner grants events in
         // advance and keeps them across mode changes. They are only ever sent while
         // Station mode watches with this camera.
         events: isCamera(id) ? ["vision.motion", "vision.person_entered", "vision.person_left"] : [],
       })),
     };
+  }
+
+  private capabilities(id: ChildId) {
+    if (id !== "speaker" || this.deps.media.support().playback) return CAPABILITIES[id];
+    return { "speaker.say": CAPABILITIES.speaker["speaker.say"] };
+  }
+
+  /** The preferred installed voice; `undefined` goes back to the best one. */
+  setVoice(voice: string | undefined): void {
+    this.saveSettings({ voice });
+  }
+
+  /** Reads a sentence with the voice now chosen, for the person to hear it. */
+  trySpeech(text: string, signal: AbortSignal): Promise<void> {
+    return this.speak(text, undefined, signal);
   }
 
   /** Recomputes the children and tells the Gateway if the manifest changed. */
@@ -662,7 +685,8 @@ export class PhoneNode implements DeviceHost {
       stop: (turnId) => this.withTicket((api) => api.stop(turnId)),
       record: (stop, cancel) => this.recordQuestion(stop, cancel),
       upload: (audio, signal) => this.upload("mic", audio, signal, "talk"),
-      say: (text, signal) => this.deps.media.say(text, undefined, signal),
+      say: (text, signal) => this.speak(text, undefined, signal),
+      play: (mediaPath, signal) => this.playSound(mediaPath, signal),
       wait: (ms, signal) =>
         new Promise((resolve) => {
           const timer = setTimeout(resolve, ms);
@@ -677,7 +701,9 @@ export class PhoneNode implements DeviceHost {
   private talkTicket: { value: string; expiresAt: number } | null = null;
 
   /** Runs a talk call with a valid ticket, renewing an expired one once. */
-  private async withTicket<T>(run: (api: ReturnType<typeof talkRequests>) => Promise<T>): Promise<T> {
+  private async withTicket<T>(
+    run: (api: ReturnType<typeof talkRequests>, ticket: string, apiBase: string) => Promise<T>,
+  ): Promise<T> {
     for (let renewed = false; ; renewed = true) {
       if (!this.identity) throw new AdlError("offline");
       let ticket: string;
@@ -692,7 +718,8 @@ export class PhoneNode implements DeviceHost {
         ticket = this.talkTicket.value;
       }
       try {
-        return await run(talkRequests(this.deps.fetchImpl, this.identity.apiBase, ticket));
+        const { apiBase } = this.identity;
+        return await run(talkRequests(this.deps.fetchImpl, apiBase, ticket), ticket, apiBase);
       } catch (error) {
         if (renewed || !(error instanceof GatewayError) || error.code !== "invalid_ticket") throw error;
         this.connection?.dropTicket();
@@ -705,6 +732,8 @@ export class PhoneNode implements DeviceHost {
     if (this.state.settings.paused) throw new AdlError("privacy_mode");
     if (!this.visible) throw new AdlError("not_in_foreground");
     if (this.state.capture) throw new AdlError("capability_busy");
+    // A new question: whatever the agent is saying stops, or the microphone would hear it.
+    this.voices.forEach((voice) => voice.abort(new AdlError("capability_busy")));
     const controller = this.newOperation();
     const drop = () => controller.abort(new DOMException("cancelled", "AbortError"));
     cancel.addEventListener("abort", drop);
@@ -773,6 +802,8 @@ export class PhoneNode implements DeviceHost {
           return await this.recordAudio(args, context.consent, controller.signal);
         case "speaker.say":
           return await this.say(args, controller.signal);
+        case "speaker.play":
+          return await this.play(args, controller.signal);
         default:
           return await this.show(args, controller.signal);
       }
@@ -1024,9 +1055,68 @@ export class PhoneNode implements DeviceHost {
 
   private async say(args: Record<string, unknown>, signal: AbortSignal): Promise<ToolOutput> {
     const text = String(args.text ?? "").slice(0, 1000);
-    await this.deps.media.say(text, typeof args.language === "string" ? args.language : undefined, signal);
-    signal.throwIfAborted();
+    const language = typeof args.language === "string" ? args.language : undefined;
+    await this.voiced(signal, (own) => this.speak(text, language, own));
     return { structuredContent: { spoken: true }, text: "Spoken" };
+  }
+
+  private async play(args: Record<string, unknown>, signal: AbortSignal): Promise<ToolOutput> {
+    const { mediaPath } = args;
+    if (!isSoundPath(mediaPath)) throw new InvalidArguments("mediaPath must be a path under /v1/devices/media/");
+    try {
+      await this.voiced(signal, (own) => this.playSound(mediaPath, own));
+    } catch (error) {
+      // Not an upload: the catch-all of `callTool` would name it as one.
+      if (error instanceof GatewayError) throw new Error(`sound not available: ${error.code}`);
+      // Sound still locked is not a refusal by the person: a plain failure lets the Gateway use `speaker.say`.
+      if ((error as Error)?.name === "NotAllowedError") throw new Error("sound is locked");
+      throw error;
+    }
+    return { structuredContent: { played: true }, text: "Played" };
+  }
+
+  /** Runs what a tool call says, stopping it also when the person starts a question. */
+  private async voiced(signal: AbortSignal, run: (signal: AbortSignal) => Promise<void>): Promise<void> {
+    if (this.state.capture?.kind === "audio") throw new AdlError("capability_busy");
+    const own = new AbortController();
+    const forward = () => own.abort(signal.reason);
+    if (signal.aborted) forward();
+    else signal.addEventListener("abort", forward, { once: true });
+    this.voices.add(own);
+    try {
+      await run(own.signal);
+      own.signal.throwIfAborted();
+    } catch (error) {
+      throw own.signal.aborted ? own.signal.reason : error;
+    } finally {
+      this.voices.delete(own);
+      signal.removeEventListener("abort", forward);
+    }
+  }
+
+  /** Waits for the sound before this one; giving up is immediate on abort. */
+  private queued(signal: AbortSignal, run: () => Promise<void>): Promise<void> {
+    const result = this.sound.then(() => {
+      signal.throwIfAborted();
+      return run();
+    });
+    this.sound = result.catch(() => {});
+    return bounded(result, SOUND_TIMEOUT_MS, signal);
+  }
+
+  private speak(text: string, language: string | undefined, signal: AbortSignal): Promise<void> {
+    return this.queued(signal, () => this.deps.media.say(text, language, signal, this.state.settings.voice));
+  }
+
+  private playSound(mediaPath: string, signal: AbortSignal): Promise<void> {
+    return this.queued(signal, async () => {
+      // The sound lives in this variable only, and goes away once heard.
+      const sound = await this.withTicket((_, ticket, apiBase) =>
+        fetchSound(this.deps.fetchImpl, apiBase, ticket, mediaPath, signal),
+      );
+      signal.throwIfAborted();
+      await this.deps.media.play(sound, signal);
+    });
   }
 
   private async show(args: Record<string, unknown>, signal: AbortSignal): Promise<ToolOutput> {

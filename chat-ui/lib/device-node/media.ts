@@ -26,7 +26,8 @@ export interface CameraHandle {
 export type PermissionKind = "camera" | "microphone";
 
 export interface MediaBackend {
-  support(): { camera: boolean; microphone: boolean; speaker: boolean };
+  /** `playback`: the phone can also play a sound made by the server. */
+  support(): { camera: boolean; microphone: boolean; speaker: boolean; playback?: boolean };
   /** Asks the browser for access and releases the device again. */
   requestPermission(kind: PermissionKind, facing?: Facing): Promise<void>;
   permissionState(kind: PermissionKind): Promise<"granted" | "denied" | "prompt" | "unknown">;
@@ -36,7 +37,9 @@ export interface MediaBackend {
    * Aborting `stop` ends it early and keeps the audio; aborting `signal` drops it.
    */
   record(seconds: number, signal: AbortSignal, stop?: AbortSignal): Promise<Blob>;
-  say(text: string, language: string | undefined, signal: AbortSignal): Promise<void>;
+  say(text: string, language: string | undefined, signal: AbortSignal, voice?: string): Promise<void>;
+  /** Plays a WAV or MP3 held in memory; resolves when it has been heard. */
+  play(sound: Blob, signal: AbortSignal): Promise<void>;
   /** Must run inside a tap: iOS only lets speech start from a gesture. */
   unlockSpeech(): void;
 }

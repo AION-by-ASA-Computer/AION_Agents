@@ -43,6 +43,10 @@ export class MockGateway {
   talkDelay = 1;
   transcript = "What do you see?";
   answer = "I see a desk with a laptop.";
+  /** Sounds served to `speaker.play`, by media id. */
+  readonly sounds = new Map<string, { type: string; bytes: Buffer }>();
+  /** Set to have finished turns speak with the server's voice. */
+  speech: { seq: number; mediaPath: string; text: string }[] | undefined;
 
   private nonces = new Map<string, string>();
   /** Tests set this to make the next upload answer 401 invalid_ticket. */
@@ -178,6 +182,14 @@ export class MockGateway {
       return reply(200, { mediaId: media.mediaId, expiresAt: new Date(Date.now() + 3_600_000).toISOString() });
     }
 
+    if (req.method === "GET" && req.url?.startsWith("/v1/devices/media/")) {
+      const ticket = req.headers.authorization?.replace("Bearer ", "") ?? "";
+      if (!this.tickets.has(ticket)) return fail(401, "invalid_ticket");
+      const sound = this.sounds.get(req.url.slice("/v1/devices/media/".length));
+      if (!sound) return fail(404, "media_not_found");
+      return void res.writeHead(200, { "Content-Type": sound.type }).end(sound.bytes);
+    }
+
     if (req.url?.startsWith("/v1/devices/talk")) {
       const ticket = req.headers.authorization?.replace("Bearer ", "") ?? "";
       if (!this.tickets.has(ticket)) return fail(401, "invalid_ticket");
@@ -207,7 +219,8 @@ export class MockGateway {
       const poll = turn.polls++;
       if (poll < this.talkDelay) return reply(200, { state: "transcribing" });
       if (poll < this.talkDelay * 2) return reply(200, { state: "running", transcript: this.transcript });
-      return reply(200, { state: "done", transcript: this.transcript, text: this.answer });
+      const spoken = this.speech ? { speech: this.speech, speechState: "done" } : {};
+      return reply(200, { state: "done", transcript: this.transcript, text: this.answer, ...spoken });
     }
 
     const body = raw.length ? (JSON.parse(raw.toString()) as Record<string, string & Record<string, string>>) : {};

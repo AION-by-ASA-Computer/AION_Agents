@@ -51,6 +51,10 @@ function scripted(turns: (TalkTurn | Error)[] = [{ state: "done", transcript: "h
           reject(signal.reason);
         });
       }),
+    play: async (mediaPath) => {
+      log.push(`play ${mediaPath}`);
+      if (mediaPath.includes("broken")) throw new Error("cannot decode");
+    },
     wait: async () => tick(),
   };
   return {
@@ -96,6 +100,59 @@ test("a recording without words is not sent", async () => {
   await until(() => talk.getState().phase === "idle");
   assert.equal(talk.getState().error, "too_short");
   assert.deepEqual(fake.log, []);
+});
+
+const sound = (seq: number, name = `m${seq}`) => ({ seq, mediaPath: `/v1/devices/media/${name}`, text: `s${seq}` });
+const heard = (log: string[]) => log.filter((line) => /^(play|say)/.test(line)).map((line) => line.replace("/v1/devices/media/", ""));
+const ask = async (turns: TalkTurn[]) => {
+  const fake = scripted(turns);
+  const talk = await ready(fake);
+  talk.begin();
+  talk.finish();
+  return { fake, talk };
+};
+
+// Server voice: sounds play while later ones are still being made, then the turn ends.
+test("plays the server's sounds in order while the answer is still being made", async () => {
+  const { fake, talk } = await ask([
+    { state: "running", speech: [sound(0)], speechState: "pending" },
+    { state: "done", text: "s0 s1", speech: [sound(0), sound(1)], speechState: "pending" },
+    { state: "done", text: "s0 s1", speech: [sound(0), sound(1)], speechState: "done" },
+  ]);
+  await until(() => talk.getState().phase === "idle" && heard(fake.log).length === 2);
+  assert.deepEqual(heard(fake.log), ["play m0", "play m1"]);
+  assert.ok(fake.log.indexOf("play /v1/devices/media/m0") < fake.log.lastIndexOf("poll"), "played before the last poll");
+  assert.equal(talk.getState().answer, "s0 s1");
+});
+
+// A sound that fails hands over to the phone's voice; nothing is said twice.
+test("after a failed sound the phone's voice says the rest once", async () => {
+  const { fake, talk } = await ask([
+    { state: "done", text: "all", speech: [sound(0), sound(1, "broken"), sound(2)], speechState: "failed", speechRest: "tail" },
+  ]);
+  for (const line of ["say s1", "say s2", "say tail"]) {
+    await until(() => fake.log.includes(line));
+    fake.finishSpeech();
+  }
+  await until(() => talk.getState().phase === "idle");
+  assert.deepEqual(heard(fake.log), ["play m0", "play broken", "say s1", "say s2", "say tail"]);
+});
+
+// The server voice gave up before the first sound.
+test("when no sound was made the rest is the whole answer", async () => {
+  const { fake } = await ask([{ state: "done", text: "hello", speech: [], speechState: "failed", speechRest: "hello" }]);
+  await until(() => fake.log.includes("say hello"));
+  assert.deepEqual(heard(fake.log), ["say hello"]);
+});
+
+// A new question silences the answer and drops the turn still being spoken.
+test("a new question stops the sounds and the earlier turn", async () => {
+  const { fake, talk } = await ask([{ state: "running", speech: [sound(0, "broken")], speechState: "pending" }]);
+  await until(() => fake.log.includes("say s0"));
+  talk.begin();
+  assert.equal(talk.getState().phase, "listening");
+  await until(() => fake.log.includes("silence") && fake.log.includes("stop t1"));
+  talk.stop();
 });
 
 // Stop silences the answer and cancels the turn on the Gateway.
@@ -207,6 +264,7 @@ describe("talk through the phone node", () => {
         signal.addEventListener("abort", () => reject(signal.reason));
       }),
     say: async (text) => void spoken.push(text),
+    play: async () => {},
     unlockSpeech: () => {},
   };
   let gateway: MockGateway;

@@ -1,5 +1,5 @@
 /**
- * Browser implementation of `MediaBackend`: camera, microphone and speech.
+ * Browser implementation of `MediaBackend`: camera, microphone, speech and sound.
  * Frames and audio stay in memory; nothing is written to disk and only a
  * requested snapshot or recording is ever uploaded.
  */
@@ -7,6 +7,7 @@
 import { bounded } from "./bounded.ts";
 import { awaitExposure, frameStats, isBlack } from "./exposure.ts";
 import type { CameraHandle, Facing, MediaBackend, PermissionKind } from "./media.ts";
+import { pickVoice } from "./voice.ts";
 import { encodeWav } from "./wav.ts";
 
 const AUDIO_RATE = 16_000;
@@ -157,10 +158,11 @@ async function openCamera(facing: Facing): Promise<CameraHandle> {
 }
 
 /**
- * iOS Safari moves sound to the earpiece while the microphone is in use; naming
- * the session puts it back on the loudspeaker afterwards. Ignored elsewhere.
+ * iOS Safari moves sound to the earpiece while the microphone is in use, and
+ * mutes a page's sound when the phone is on silent; naming the session avoids
+ * both ("playback" is the loudspeaker, silent switch ignored). Ignored elsewhere.
  */
-function audioSession(type: "play-and-record" | "auto") {
+function audioSession(type: "play-and-record" | "playback" | "auto") {
   const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
   if (session) session.type = type;
 }
@@ -220,13 +222,69 @@ async function record(seconds: number, signal: AbortSignal, stop?: AbortSignal):
   }
 }
 
-function say(text: string, language: string | undefined, signal: AbortSignal): Promise<void> {
+/** One context for the page: iOS only lets it start from a tap, then it can play at any time. */
+let context: AudioContext | null = null;
+const audioContext = () => (context ??= new AudioContext());
+
+/** Time allowed on top of a sound's own length before giving it up. */
+const PLAY_GRACE_MS = 5_000;
+
+async function play(sound: Blob, signal: AbortSignal): Promise<void> {
+  signal.throwIfAborted();
+  audioSession("playback");
+  try {
+    const ctx = audioContext();
+    // Without an earlier tap `resume` stays pending for ever.
+    if (ctx.state !== "running") await bounded(ctx.resume(), 1_000, signal);
+    if (ctx.state !== "running") throw new DOMException("sound is locked", "NotAllowedError");
+    const buffer = await ctx.decodeAudioData(await sound.arrayBuffer());
+    signal.throwIfAborted();
+    await new Promise<void>((resolve, reject) => {
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.connect(ctx.destination);
+      const finish = (error?: unknown) => {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", abort);
+        source.onended = null;
+        source.disconnect();
+        if (error) reject(error);
+        else resolve();
+      };
+      const abort = () => {
+        source.stop();
+        finish(signal.reason);
+      };
+      const timer = setTimeout(
+        () => {
+          source.stop();
+          finish(new DOMException("sound timed out", "TimeoutError"));
+        },
+        buffer.duration * 1000 + PLAY_GRACE_MS,
+      );
+      source.onended = () => finish();
+      signal.addEventListener("abort", abort, { once: true });
+      source.start();
+    });
+  } finally {
+    audioSession("auto");
+  }
+}
+
+function say(text: string, language: string | undefined, signal: AbortSignal, voice?: string): Promise<void> {
   return new Promise((resolve, reject) => {
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = language || document.documentElement.lang || "en";
+    const installed = pickVoice(speechSynthesis.getVoices(), utterance.lang, voice);
+    if (installed) {
+      utterance.voice = installed;
+      utterance.lang = installed.lang;
+    }
+    audioSession("playback");
     const finish = (error?: unknown) => {
       clearTimeout(timer);
       signal.removeEventListener("abort", abort);
+      audioSession("auto");
       if (error) reject(error);
       else resolve();
     };
@@ -255,6 +313,7 @@ export const browserMedia: MediaBackend = {
       camera: capture,
       microphone: capture && typeof MediaRecorder !== "undefined" && typeof OfflineAudioContext !== "undefined",
       speaker: typeof window !== "undefined" && "speechSynthesis" in window,
+      playback: typeof AudioContext !== "undefined",
     };
   },
   async requestPermission(kind: PermissionKind, facing?: Facing) {
@@ -275,7 +334,17 @@ export const browserMedia: MediaBackend = {
   openCamera,
   record,
   say,
+  play,
   unlockSpeech() {
+    if (typeof AudioContext !== "undefined") {
+      // A silent sample started inside the tap is what unlocks sound on iOS.
+      const ctx = audioContext();
+      void ctx.resume().catch(() => {});
+      const source = ctx.createBufferSource();
+      source.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
+      source.connect(ctx.destination);
+      source.start();
+    }
     // Safari ignores an empty utterance, so a silent space is spoken.
     if (!("speechSynthesis" in window) || speechSynthesis.speaking) return;
     const silent = new SpeechSynthesisUtterance(" ");

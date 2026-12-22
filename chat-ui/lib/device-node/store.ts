@@ -23,6 +23,8 @@ export type Settings = {
   stationCamera: CameraId;
   /** Privacy pause survives reloads: only the person can lift it. */
   paused: boolean;
+  /** `voiceURI` of the installed voice the person prefers; unset = the best one. */
+  voice?: string;
   /** Manifest revision, kept so it never goes backwards. */
   revision: number;
 };

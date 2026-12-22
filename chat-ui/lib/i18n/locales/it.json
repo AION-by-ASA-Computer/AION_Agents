@@ -2009,6 +2009,13 @@
       "left": "Mancano {{seconds}} secondi",
       "stop": "Ferma",
       "sending": "Invio di quanto visto…"
+    },
+    "voice": {
+      "label": "Voce",
+      "sample": "Ciao, questa è la mia voce.",
+      "hint": "Si usa quando l'audio non arriva dal server.",
+      "silent": "Non senti niente? Controlla il silenzioso e il volume.",
+      "try": "Ascoltala"
     }
   },
   "devicesPage": {

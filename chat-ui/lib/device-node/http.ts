@@ -1,6 +1,6 @@
 /**
- * The HTTP calls a Node makes to the Gateway: pair, challenge, session and media
- * upload (ADL section 2), plus "talk to the agent" (`/v1/devices/talk`, a
+ * The HTTP calls a Node makes to the Gateway: pair, challenge, session, media
+ * upload and the download of sound to play (ADL section 2), plus "talk to the agent" (`/v1/devices/talk`, a
  * question asked from the phone). These are the only endpoints the Node
  * ever invokes, and they carry no cookie and no chat token: the Node identity is
  * separate from the person's account.
@@ -147,6 +147,47 @@ export async function uploadMedia(
     signal,
   });
   return { mediaId: String(body.mediaId) };
+}
+
+const SOUND_TYPES = ["audio/wav", "audio/mpeg"];
+const MAX_SOUND_BYTES = 10 * 1024 * 1024;
+/** Only this path, under the paired API base: never an address the server writes in full. */
+const SOUND_PATH = /^\/v1\/devices\/media\/(?!\.\.?$)[A-Za-z0-9_.~-]+$/;
+
+export const isSoundPath = (mediaPath: unknown): mediaPath is string =>
+  typeof mediaPath === "string" && SOUND_PATH.test(mediaPath);
+
+/** Downloads a sound the server made for this Node. It stays in memory only. */
+export async function fetchSound(
+  fetchImpl: FetchLike,
+  apiBase: string,
+  ticket: string,
+  mediaPath: string,
+  signal: AbortSignal,
+): Promise<Blob> {
+  if (!isSoundPath(mediaPath)) throw new GatewayError(0, "invalid_media_path");
+  let response: Response;
+  try {
+    response = await fetchImpl(`${apiBase}${mediaPath}`, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${ticket}` },
+      cache: "no-store",
+      credentials: "omit",
+      redirect: "error",
+      signal,
+    });
+  } catch (error) {
+    signal.throwIfAborted();
+    throw new GatewayError(0, (error as Error)?.name === "AbortError" ? "aborted" : "network_error");
+  }
+  if (!response.ok) {
+    const body = (await response.json().catch(() => ({}))) as { detail?: { code?: string } };
+    throw new GatewayError(response.status, body.detail?.code ?? `http_${response.status}`);
+  }
+  const sound = await response.blob();
+  const type = sound.type.split(";")[0].trim().toLowerCase();
+  if (!SOUND_TYPES.includes(type) || sound.size > MAX_SOUND_BYTES) throw new GatewayError(0, "unsupported_sound");
+  return sound;
 }
 
 /** "Talk to the agent" calls, authenticated with the same ticket as the media upload. */

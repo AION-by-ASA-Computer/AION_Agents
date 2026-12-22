@@ -85,6 +85,17 @@ than one agent, choose which one first.
 - On iPhone the voice starts only after you have touched the button. If the phone
   cannot speak, the answer is still on screen.
 
+## The voice
+
+When the server has a voice configured, the phone plays the sound it sends, one
+sentence after the other, and keeps none of it. If a sound fails, the phone's own
+voice says the rest. Otherwise the phone speaks by itself, with the best voice
+installed for the page's language; with several, **Voice** on `/device` chooses
+one. Stop, a new question and the privacy pause silence it at once.
+
+A web page cannot tell whether the phone is silenced: if you hear nothing, check
+silent mode and the volume.
+
 ## Pair a phone without an agent
 
 1. Open the pairing link (a QR code pointing to

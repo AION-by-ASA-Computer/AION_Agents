@@ -2,7 +2,9 @@
  * "Talk to the agent" on the phone: one spoken question and its answer.
  *
  * The state machine behind the hold-to-talk button (`components/device/TalkPanel`):
- * record → upload → start a turn → poll it → speak the answer. Framework-free and
+ * record → upload → start a turn → poll it → speak the answer. The answer is
+ * heard either as sounds made by the server, played while the turn is still
+ * polled, or in the phone's own voice. Framework-free and
  * with every effect injected (`TalkHost`), so it runs under `node --test`.
  *
  * Rules that shape it: the privacy pause cancels everything, a hidden page never
@@ -19,7 +21,14 @@ export type TalkTurn = {
   transcript?: string;
   text?: string;
   error?: { code?: string };
+  /** Present only when the server makes the voice; append-only, in order. */
+  speech?: SpeechItem[];
+  speechState?: "pending" | "done" | "failed";
+  /** When `failed`: the words that follow the last item. */
+  speechRest?: string;
 };
+
+export type SpeechItem = { seq: number; mediaPath: string; text: string };
 
 export type TalkPhase = "idle" | "listening" | "sending" | "transcribing" | "thinking" | "speaking";
 
@@ -46,10 +55,14 @@ export interface TalkHost {
   turn(turnId: string): Promise<TalkTurn>;
   stop(turnId: string): Promise<void>;
   say(text: string, signal: AbortSignal): Promise<void>;
+  /** Fetches and plays one sound of the server. */
+  play(mediaPath: string, signal: AbortSignal): Promise<void>;
   wait(ms: number, signal: AbortSignal): Promise<void>;
 }
 
 export const POLL_MS = 1000;
+/** Faster while sounds are still being made: each wait is heard as a pause. */
+export const SPEECH_POLL_MS = 400;
 /** Consecutive failed polls before giving up (a phone changes network often). */
 const POLL_PATIENCE = 8;
 /** WAV header plus 0.3 s of 16 kHz mono PCM: anything shorter holds no words. */
@@ -81,6 +94,70 @@ export function plainText(answer: string): string {
     .replace(/(\*\*|__|`)(.+?)\1/g, "$2")
     .replace(/(^|[^*\w])\*([^*\s][^*\n]*?)\*(?![*\w])/g, "$1$2")
     .trim();
+}
+
+/**
+ * The server's sounds of one answer, heard in order. Once one of them fails the
+ * phone's voice takes over for it and everything after, so that each sentence
+ * is said exactly once.
+ */
+class Playback {
+  private items: SpeechItem[] = [];
+  private rest = "";
+  private closed = false;
+  private wake: (() => void) | null = null;
+
+  /** `items` is the whole list so far: only what is new is added. */
+  feed(items: SpeechItem[]) {
+    this.items.push(...items.slice(this.items.length));
+    this.wake?.();
+  }
+
+  /** No more sounds will come; `rest` is said after them. */
+  close(rest: string) {
+    this.rest = rest;
+    this.closed = true;
+    this.wake?.();
+  }
+
+  get heard(): string {
+    return this.items.map((item) => item.text).join(" ");
+  }
+
+  get empty(): boolean {
+    return this.items.length === 0 && !this.rest;
+  }
+
+  async run(host: TalkHost, signal: AbortSignal): Promise<void> {
+    const say = (text: string) => host.say(text, signal).catch(() => {});
+    let next = 0;
+    let ownVoice = false;
+    while (!signal.aborted) {
+      const item = this.items[next];
+      if (item) {
+        next++;
+        if (!ownVoice) {
+          try {
+            await host.play(item.mediaPath, signal);
+            continue;
+          } catch {
+            if (signal.aborted) return;
+            ownVoice = true;
+          }
+        }
+        await say(item.text);
+        continue;
+      }
+      if (this.closed) {
+        if (this.rest) await say(this.rest);
+        return;
+      }
+      await new Promise<void>((resolve) => {
+        this.wake = resolve;
+        signal.addEventListener("abort", () => resolve(), { once: true });
+      });
+    }
+  }
 }
 
 export class TalkSession {
@@ -135,6 +212,11 @@ export class TalkSession {
     const { phase, agent } = this.state;
     if (!agent || (phase !== "idle" && phase !== "speaking")) return;
     this.speaking?.abort();
+    this.speaking = null;
+    // An answer still being made is dropped: the Gateway takes one question at a time.
+    this.waiting?.abort();
+    if (this.turnId) void this.host.stop(this.turnId).catch(() => {});
+    this.turnId = null;
     const generation = ++this.generation;
     this.recording = { stop: new AbortController(), cancel: new AbortController() };
     this.update({ phase: "listening", transcript: "", answer: "", error: null });
@@ -203,7 +285,16 @@ export class TalkSession {
       this.conversations.set(agent, started.conversationId);
       this.update({ phase: "transcribing" });
 
-      const turn = await this.follow(started.turnId, generation);
+      const playback = new Playback();
+      let playing: Promise<void> | null = null;
+      /** Starts the server's sounds as soon as there is one and the page is in front. */
+      const listen = () => {
+        if (playing || playback.empty || !this.visible) return;
+        this.speaking = new AbortController();
+        this.update({ phase: "speaking" });
+        playing = playback.run(this.host, this.speaking.signal);
+      };
+      const turn = await this.follow(started.turnId, generation, playback, listen);
       if (!turn || stale()) return;
       this.turnId = null;
       if (turn.state === "error") {
@@ -212,9 +303,17 @@ export class TalkSession {
       }
       await this.shown();
       if (stale()) return;
-      await this.speak(plainText(turn.text ?? ""), generation);
+      const answer = plainText(turn.text ?? "");
+      // No speech fields: the server has no voice for this phone, so it speaks the text itself.
+      if (turn.speechState === undefined && !playing) return await this.speak(answer, generation);
+      this.update({ answer });
+      playback.close(turn.speechState === "failed" ? (turn.speechRest ?? "") : "");
+      listen();
+      await playing;
+      if (!stale()) this.update({ phase: "idle" });
     } catch (error) {
       if (stale()) return;
+      this.speaking?.abort();
       this.recording = null;
       this.turnId = null;
       this.update({ phase: "idle", error: talkError(error) });
@@ -223,9 +322,16 @@ export class TalkSession {
     }
   }
 
-  /** Polls until the turn ends; `null` if it was stopped meanwhile. */
-  private async follow(turnId: string, generation: number): Promise<TalkTurn | null> {
+  /** Polls until the turn and its sounds are complete; `null` if it was stopped meanwhile. */
+  private async follow(
+    turnId: string,
+    generation: number,
+    playback: Playback,
+    listen: () => void,
+  ): Promise<TalkTurn | null> {
     let failures = 0;
+    /** The finished answer, while only its sounds are still awaited. */
+    let answered: TalkTurn | null = null;
     for (;;) {
       await this.shown();
       if (generation !== this.generation) return null;
@@ -236,22 +342,37 @@ export class TalkSession {
       } catch (error) {
         const status = (error as { status?: number }).status ?? 0;
         // A refusal is final; a network or server hiccup is retried.
-        if ((status >= 400 && status < 500 && status !== 429) || ++failures >= POLL_PATIENCE) throw error;
+        if ((status >= 400 && status < 500 && status !== 429) || ++failures >= POLL_PATIENCE) {
+          // The answer is here and only sounds were missing: end with what there is.
+          if (answered) return { ...answered, speechState: "done" };
+          throw error;
+        }
         await this.pause(generation);
         continue;
       }
       if (generation !== this.generation) return null;
       if (turn.transcript !== undefined) this.update({ transcript: turn.transcript });
-      if (turn.state === "done" || turn.state === "error") return turn;
-      this.update({ phase: turn.state === "running" ? "thinking" : "transcribing" });
-      await this.pause(generation);
+      if (turn.state === "error") return turn;
+      if (turn.speech?.length) {
+        playback.feed(turn.speech);
+        if (turn.state !== "done") this.update({ answer: playback.heard });
+        listen();
+      }
+      if (turn.state === "done") {
+        if (turn.speechState !== "pending") return turn;
+        answered = turn;
+        this.update({ answer: plainText(turn.text ?? "") });
+      } else if (this.state.phase !== "speaking") {
+        this.update({ phase: turn.state === "running" ? "thinking" : "transcribing" });
+      }
+      await this.pause(generation, turn.speechState === "pending" ? SPEECH_POLL_MS : POLL_MS);
     }
   }
 
-  private async pause(generation: number): Promise<void> {
+  private async pause(generation: number, ms = POLL_MS): Promise<void> {
     if (generation !== this.generation) return;
     this.waiting = new AbortController();
-    await this.host.wait(POLL_MS, this.waiting.signal).catch(() => {});
+    await this.host.wait(ms, this.waiting.signal).catch(() => {});
   }
 
   private async speak(answer: string, generation: number) {

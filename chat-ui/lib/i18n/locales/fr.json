@@ -2009,6 +2009,13 @@
       "left": "Il reste {{seconds}} secondes",
       "stop": "Arrêter",
       "sending": "Envoi de ce qui a été vu…"
+    },
+    "voice": {
+      "label": "Voix",
+      "sample": "Bonjour, voici ma voix.",
+      "hint": "Utilisée quand le son ne vient pas du serveur.",
+      "silent": "Aucun son ? Vérifiez le mode silencieux et le volume.",
+      "try": "Écouter"
     }
   },
   "devicesPage": {

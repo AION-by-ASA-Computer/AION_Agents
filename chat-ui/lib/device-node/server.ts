@@ -61,6 +61,11 @@ const TOOLS: Record<string, { description: string; properties: Record<string, un
     properties: { text: { type: "string", maxLength: 1000 }, language: { type: "string" } },
     required: ["text"],
   },
+  "speaker.play": {
+    description: "Play a sound made by the server.",
+    properties: { mediaPath: { type: "string" } },
+    required: ["mediaPath"],
+  },
   "display.show": {
     description: "Show a message or question on the screen and return the person's choice.",
     properties: {
