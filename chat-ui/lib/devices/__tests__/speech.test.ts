@@ -24,8 +24,8 @@ test("default first, then the administrator's engines, then the device's own whe
 
 test("a speaker whose default is its own voice does not list it twice", () => {
   assert.deepEqual(engineValues(speaker, engines({ items: [], default: { name: "" } }), "tts"), [""]);
-  // Not offered to people until the server applies it.
-  assert.equal(speechKind(speaker), null);
+  assert.equal(speechKind(speaker), "tts");
+  assert.deepEqual(engineValues(speaker, engines()), ["", "e1", "device"]);
 });
 
 test("what was chosen stays visible after it stops being offered", () => {

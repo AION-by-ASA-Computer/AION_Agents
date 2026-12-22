@@ -17,11 +17,9 @@ export type SpeechEngines = {
   deviceAllowed: boolean;
 };
 
-/**
- * What can be chosen for this part. Speakers are left out until the server
- * applies their choice: add `child.class === "speaker" ? "tts"` then.
- */
-export const speechKind = (child: ChildDevice): SpeechKind | null => (child.class === "microphone" ? "stt" : null);
+/** What can be chosen for this part: a microphone listens, a speaker talks. */
+export const speechKind = (child: ChildDevice): SpeechKind | null =>
+  child.class === "microphone" ? "stt" : child.class === "speaker" ? "tts" : null;
 
 /** True when the saved engine was removed or withdrawn: the default is in use. */
 export const engineGone = (chosen: string | null | undefined, engines: SpeechEngines) =>
