@@ -21,9 +21,12 @@ def resolve_agent_mode(
     ``subagent`` (a task delegated through ``delegate_to_agent``) also runs in
     ``normal`` mode: the sub-agent must execute the task, never stop at a plan
     waiting for an approval nobody can give from its read-only conversation.
+
+    ``device_voice`` (spoken into a phone) is ``normal`` too: the phone cannot
+    show or approve a plan.
     """
     src = (message_source or "user_input").strip()
-    if src in ("internal_trigger", "scheduled_trigger", "subagent"):
+    if src in ("internal_trigger", "scheduled_trigger", "subagent", "device_voice"):
         return "normal"
 
     resolved = (agent_mode or "normal").strip().lower() or "normal"

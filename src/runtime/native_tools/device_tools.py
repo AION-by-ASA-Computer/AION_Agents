@@ -64,6 +64,7 @@ def _execute(
         profile_slug=profile_slug,
         # Read here: the context of the turn does not follow onto the loop.
         attended=device_turn.turn_is_attended(),
+        attended_node=device_turn.attended_node(),
     )
     try:
         out = json.dumps({"ok": True, **_run(work(turn))}, ensure_ascii=False)

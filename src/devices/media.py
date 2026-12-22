@@ -177,6 +177,19 @@ async def get_media(media_id: str, tenant: str) -> Optional[DeviceMedia]:
     return row if expires > datetime.now(timezone.utc) else None
 
 
+async def discard(row: DeviceMedia) -> None:
+    """Delete one upload before it expires (a recording already used)."""
+    try:
+        file_of(row).unlink(missing_ok=True)
+    except OSError as exc:
+        # The row stays, so ``delete_expired`` retries the file.
+        logger.warning("could not delete device media %s: %s", row.id, exc)
+        return
+    async with get_async_session_maker()() as session:
+        await session.execute(delete(DeviceMedia).where(DeviceMedia.id == row.id))
+        await session.commit()
+
+
 async def delete_expired(now: Optional[datetime] = None) -> int:
     """Remove expired files and rows."""
     now = now or datetime.now(timezone.utc)

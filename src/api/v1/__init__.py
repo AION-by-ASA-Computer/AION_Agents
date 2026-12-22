@@ -26,6 +26,7 @@ from . import (
     telegram_webhook,
     tools_web,
     extensions,
+    device_talk,
     devices,
     me_devices,
 )
@@ -69,4 +70,5 @@ api_v1_router.include_router(telegram_webhook.router)
 api_v1_router.include_router(extensions.router)
 # Device gateway: node endpoints (node tickets only) and the owner's devices.
 api_v1_router.include_router(devices.router)
+api_v1_router.include_router(device_talk.router)
 api_v1_router.include_router(me_devices.router)

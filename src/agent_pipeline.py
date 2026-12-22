@@ -1502,7 +1502,8 @@ class AgentPipeline:
             # read-only transcript like a normal user message.
             user_role = (
                 "user"
-                if _msg_src in ("user_input", "scheduled_trigger", "subagent")
+                if _msg_src
+                in ("user_input", "scheduled_trigger", "subagent", "device_voice")
                 else "internal"
             )
             _merged_meta = {}

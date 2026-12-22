@@ -521,6 +521,14 @@ async def _lifespan(app: FastAPI):
 
     # Device gateway: expired captures, old events and stale pending nodes.
     _device_maintenance_task = None
+    # A turn killed by a crash leaves its "running" flag in redis: clear it.
+    try:
+        from src.devices import talk as _device_talk
+
+        await _device_talk.recover()
+    except Exception as e:  # noqa: BLE001
+        logger.warning("device talk recovery: %s", e)
+
     try:
         from src.devices.maintenance import maintenance_loop
 
@@ -561,6 +569,12 @@ async def _lifespan(app: FastAPI):
             await _telegram_gateway.stop()
         except Exception as e:
             logger.warning("telegram gateway shutdown: %s", e)
+    try:
+        from src.devices import talk as _device_talk
+
+        await _device_talk.shutdown()
+    except Exception as e:  # noqa: BLE001
+        logger.warning("device talk shutdown: %s", e)
     # Nodes reconnect with backoff: tell them this is a restart, not a refusal.
     try:
         from src.devices.gateway import gateway as _device_gateway

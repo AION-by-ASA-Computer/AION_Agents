@@ -36,6 +36,9 @@ from src.runtime.redis_client import (
 
 logger = logging.getLogger("aion.headless_turn")
 
+# ``text`` of a successful turn that produced no answer.
+NO_TEXT_OUTPUT = "(no text output)"
+
 
 @dataclass
 class HeadlessTurnResult:
@@ -251,7 +254,7 @@ async def run_headless_turn(
         # Prefer the saved final text; streamed tokens are only a fallback.
         result.text = (final_text if final_text is not None else "".join(parts)).strip()
         if not result.text and not result.error:
-            result.text = "(no text output)"
+            result.text = NO_TEXT_OUTPUT
     except Exception as e:
         logger.exception("%s: turn failed", log_label)
         result.error = str(e)

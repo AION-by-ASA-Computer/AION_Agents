@@ -36,6 +36,13 @@ class Turn:
     user_id: str
     profile_slug: str
     attended: bool
+    # Set for a turn spoken into a node: attended for its devices only.
+    attended_node: Optional[str] = None
+
+    def attended_for(self, node_id: str) -> bool:
+        return self.attended or (
+            self.attended_node is not None and self.attended_node == node_id
+        )
 
 
 async def _ports(turn: Turn) -> tuple[List[bindings.Port], Principal]:
@@ -121,10 +128,11 @@ async def invoke(
     policy = consent.effective_policy(
         port.child.consent_policy, port.binding.consent_policy
     )
+    attended = turn.attended_for(port.node.id)
     answer = consent.decide(
         tool,
         policy,
-        attended=turn.attended,
+        attended=attended,
         session_id=turn.session_id,
         device_id=port.child.id,
     )
@@ -140,7 +148,7 @@ async def invoke(
                 "capability": tool,
                 "profile": turn.profile_slug,
                 "session_id": turn.session_id,
-                "attended": turn.attended,
+                "attended": attended,
                 "consent": answer,
             },
             critical=True,
