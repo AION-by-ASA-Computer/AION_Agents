@@ -79,7 +79,6 @@ from .version_check import router as version_check_router
 from .admin_diagnostics import router as diagnostics_router
 from .admin_sso import router as admin_sso_router
 from .admin_whatsapp import router as admin_whatsapp_router
-from .admin_speech import router as admin_speech_router
 from .admin_stt import router as admin_stt_router
 from .admin_tts import router as admin_tts_router
 from .admin_extensions import router as admin_extensions_router
@@ -333,7 +332,6 @@ router.include_router(diagnostics_router)
 router.include_router(admin_sso_router)
 router.include_router(admin_whatsapp_router)
 router.include_router(admin_stt_router)
-router.include_router(admin_speech_router)
 router.include_router(admin_tts_router)
 # /admin/service-accounts: non-human accounts used by integrations via API keys.
 router.include_router(admin_service_accounts_router)

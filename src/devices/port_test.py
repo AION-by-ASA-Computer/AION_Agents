@@ -14,10 +14,10 @@ from src.devices import (
     actions,
     bindings,
     media,
+    port_speech,
     ports,
     registry,
     speech,
-    speech_engines,
 )
 from src.devices.errors import DeviceError
 from src.devices.protocol import vocabulary as v
@@ -59,15 +59,15 @@ async def _run(turn, port: bindings.Port, kind: str) -> Dict[str, Any]:
     if kind == "microphone":
         from src.tools.audio_transcribe import transcribe_audio_to_text
 
-        choice = await speech_engines.resolve(port.child)
-        if choice.source == speech_engines.DEVICE:
+        choice = port_speech.choice_for(port.definition, port.child)
+        if choice.source == port_speech.DEVICE:
             heard = await actions.hear_on_device(turn, port, LISTEN_SECONDS)
             return {"transcript": heard["transcript"]}
-        speech_engines.require_ready(choice)
+        port_speech.require_ready(choice)
         media_id, row, _ = await _capture(
             turn, port, "mic.record", {"seconds": LISTEN_SECONDS}, LISTEN_SECONDS + 20
         )
-        engine, language = speech_engines.transcriber(choice)
+        engine, language = port_speech.transcriber(choice)
         result = await transcribe_audio_to_text(
             Path(media.file_of(row)),
             engine=engine,

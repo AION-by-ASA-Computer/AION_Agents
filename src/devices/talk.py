@@ -17,7 +17,7 @@ import logging
 import time
 import uuid
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from sqlalchemy import select
 
@@ -31,7 +31,7 @@ from src.access.principal import Principal, load_principal
 from src.data.audit import record_admin_action
 from src.data.engine import get_async_session_maker
 from src.data.models import Conversation, Device, DeviceMedia, User
-from src.devices import bindings, media, registry, speech, speech_engines
+from src.devices import bindings, media, port_speech, registry, speech
 from src.devices import ports as definitions
 from src.devices import settings as device_settings
 from src.devices import turn as device_turn
@@ -75,7 +75,7 @@ class Access:
     node: Device
     user_id: str
     principal: Principal
-    # agent slug -> (display name, ids of this node's microphones on its ports)
+    # agent slug -> (display name, this node's connections on that agent)
     agents: Dict[str, tuple[str, Set[str]]]
 
 
@@ -146,7 +146,24 @@ def _spawn(coro) -> asyncio.Task:
 # -- access ------------------------------------------------------------------
 
 
-async def _microphone_ports(node: Device, principal: Principal) -> Dict[str, Set[str]]:
+@dataclass(frozen=True)
+class AgentPorts:
+    """This node's connections on one agent. Each list is sorted by port name;
+    the first port of a kind says which engine talk uses."""
+
+    microphones: Tuple[bindings.Port, ...]
+    speakers: Tuple[bindings.Port, ...]
+
+    @property
+    def microphone_ids(self) -> Set[str]:
+        return {port.child.id for port in self.microphones}
+
+    def transcription(self) -> port_speech.Choice:
+        first = self.microphones[0]
+        return port_speech.choice_for(first.definition, first.child)
+
+
+async def _agent_ports(node: Device, principal: Principal) -> Dict[str, AgentPorts]:
     """Agents with a ``user`` microphone port connected to this node.
 
     ``bindings.usable_ports`` decides what counts, as it does for a tool call:
@@ -158,17 +175,30 @@ async def _microphone_ports(node: Device, principal: Principal) -> Dict[str, Set
         for d in await definitions.list_definitions(node.tenant_id)
         if d.provided_by == definitions.BY_USER and d.kind == "microphone"
     }
-    found: Dict[str, Set[str]] = {}
+    found: Dict[str, AgentPorts] = {}
     for slug in sorted(declared):
-        for port in await bindings.usable_ports(node.tenant_id, slug, principal):
-            if (
-                port.node.id == node.id
+        mine = sorted(
+            (
+                port
+                for port in await bindings.usable_ports(node.tenant_id, slug, principal)
                 # The owner's own connection, never a company one.
+                if port.node.id == node.id
                 and port.binding.scope == principal.user_row_id
-                and port.child.device_class == "microphone"
-                and "mic.record" in registry.effective_capabilities(port.child)
-            ):
-                found.setdefault(slug, set()).add(port.child.id)
+            ),
+            key=lambda port: port.name,
+        )
+
+        def of_kind(kind: str, capability: str) -> Tuple[bindings.Port, ...]:
+            return tuple(
+                port
+                for port in mine
+                if port.child.device_class == kind
+                and capability in registry.effective_capabilities(port.child)
+            )
+
+        microphones = of_kind("microphone", "mic.record")
+        if microphones:
+            found[slug] = AgentPorts(microphones, of_kind("speaker", "speaker.play"))
     return found
 
 
@@ -220,15 +250,15 @@ async def access_of(node_id: str) -> Access:
     ):
         raise DeviceError("feature_not_allowed", 403, "Devices are not allowed")
     agents = {}
-    for slug, children in (await _microphone_ports(node, principal)).items():
+    for slug, connected in (await _agent_ports(node, principal)).items():
         name = _usable_agent_name(principal, slug)
         if name is not None:
-            agents[slug] = (name, children)
+            agents[slug] = (name, connected)
     return Access(node, sanitize_user_id(owner.identifier), principal, agents)
 
 
-def _require_agent(access: Access, agent: str) -> Set[str]:
-    """This node's microphones on ``agent``; one code for "no such agent",
+def _require_agent(access: Access, agent: str) -> AgentPorts:
+    """This node's connections on ``agent``; one code for "no such agent",
     "not yours" and "not connected", so nothing is revealed."""
     if agent not in access.agents:
         raise DeviceError(
@@ -238,67 +268,44 @@ def _require_agent(access: Access, agent: str) -> Set[str]:
 
 
 async def overview(node: Device) -> Dict[str, Any]:
-    """Body of ``GET /v1/devices/talk``."""
+    """Body of ``GET /v1/devices/talk``. Each agent says what to send it: the
+    engine is the one of that agent's microphone port."""
     try:
         access = await access_of(node.id)
     except DeviceError as exc:
         if exc.code in ("personal_devices_disabled", "feature_not_allowed"):
             return {"available": False, "reason": "disabled", "agents": []}
         raise
-    mine = await _node_choices(node.id)
-    agents = [
-        {"slug": slug, "name": name}
-        for slug, (name, _) in sorted(access.agents.items())
-    ]
-    usable = list(mine.values()) or [speech_engines.Choice(speech_engines.DEFAULT)]
-    reason = None
-    if _unsupported(mine):
-        reason = speech_engines.UNSUPPORTED_CODE
-    elif not any(
-        c.source == speech_engines.DEVICE or speech_engines.ready(c) for c in usable
-    ):
-        reason = "transcription_unavailable"
-    out = {"available": reason is None, "agents": agents, "transcription": _mode(mine)}
-    if reason:
-        out["reason"] = reason
+    agents = []
+    for slug, (name, connected) in sorted(access.agents.items()):
+        choice = connected.transcription()
+        reason = None
+        if choice.source == port_speech.UNSUPPORTED:
+            reason = port_speech.UNSUPPORTED_CODE
+        elif choice.source != port_speech.DEVICE and not port_speech.ready(choice):
+            reason = "transcription_unavailable"
+        item = {
+            "slug": slug,
+            "name": name,
+            "available": reason is None,
+            "transcription": _mode(choice),
+        }
+        if reason:
+            item["reason"] = reason
+        agents.append(item)
+    # Top level: whether talking works at all.
+    out: Dict[str, Any] = {"available": True, "agents": agents}
+    if agents and not any(a["available"] for a in agents):
+        out.update(available=False, reason=agents[0]["reason"])
+    elif not agents and not port_speech.ready(port_speech.INTEGRATED_CHOICE):
+        out.update(available=False, reason="transcription_unavailable")
     return out
 
 
-async def _choices(children: Set[str]) -> Dict[str, speech_engines.Choice]:
-    """The speech engine of each of these microphones."""
-    async with get_async_session_maker()() as session:
-        rows = [await session.get(Device, child) for child in children]
-    return {row.id: await speech_engines.resolve(row) for row in rows if row}
-
-
-def _recognises(choices) -> bool:
-    """Whether the phone turns speech into text by itself."""
-    own = (speech_engines.DEVICE, speech_engines.UNSUPPORTED)
-    return any(c.source in own for c in choices.values())
-
-
-async def _node_choices(node_id: str) -> Dict[str, speech_engines.Choice]:
-    """The engines of this node's approved microphones."""
-    async with get_async_session_maker()() as session:
-        rows = await session.execute(
-            select(Device.id).where(
-                Device.parent_id == node_id,
-                Device.device_class == "microphone",
-                Device.approval_state == registry.APPROVED,
-                Device.revoked_at.is_(None),
-            )
-        )
-        children = set(rows.scalars())
-    return await _choices(children)
-
-
-def _mode(choices) -> str:
+def _mode(choice: port_speech.Choice) -> str:
     """What the phone has to send: ``device`` its text, ``server`` a recording."""
-    return "device" if _recognises(choices) else "server"
-
-
-def _unsupported(choices) -> bool:
-    return any(c.source == speech_engines.UNSUPPORTED for c in choices.values())
+    own = (port_speech.DEVICE, port_speech.UNSUPPORTED)
+    return "device" if choice.source in own else "server"
 
 
 # -- starting, reading, stopping ---------------------------------------------
@@ -377,18 +384,16 @@ async def start(
             _hush(previous)
     try:
         access = await access_of(node.id)
-        microphones = _require_agent(access, agent)
-        mine = await _node_choices(node.id)
-        mode = _mode(mine)
-        row, choice = None, None
+        connected = _require_agent(access, agent)
+        choice = connected.transcription()
+        mode = _mode(choice)
+        row = None
         if media_id is not None:
-            row = await _recording(access, media_id, microphones)
-        if _unsupported(mine):
+            row = await _recording(access, media_id, connected.microphone_ids)
+        if choice.source == port_speech.UNSUPPORTED:
             if row is not None:
                 await media.discard(row)
-            speech_engines.require_ready(
-                speech_engines.Choice(speech_engines.UNSUPPORTED)
-            )
+            port_speech.require_ready(choice)
         if mode != ("device" if text is not None else "server"):
             # The choice changed under the page. A recording made for the
             # server is not transcribed once the phone is to do it.
@@ -401,8 +406,7 @@ async def start(
                 detail={"transcription": mode},
             )
         if row is not None:
-            choice = (await _choices({row.device_id}))[row.device_id]
-            speech_engines.require_ready(choice)
+            port_speech.require_ready(choice)
         if not (
             conversation_id
             and await _reusable_conversation(conversation_id, access, agent)
@@ -515,9 +519,7 @@ async def _watch(turn: TalkTurn) -> None:
 # -- the turn itself ---------------------------------------------------------
 
 
-async def _transcribe(
-    row: DeviceMedia, choice: speech_engines.Choice
-) -> Dict[str, Any]:
+async def _transcribe(row: DeviceMedia, choice: port_speech.Choice) -> Dict[str, Any]:
     """Transcribe the recording once and delete it, whatever happens."""
     from src.tools.audio_transcribe import STT_JOB_LOCK, transcribe_audio_to_text
 
@@ -525,7 +527,7 @@ async def _transcribe(
         try:
             # The chosen engine, and only that one. A language is always given:
             # detection is unreliable on the few seconds said into a phone.
-            engine, language = speech_engines.transcriber(choice)
+            engine, language = port_speech.transcriber(choice)
             return await transcribe_audio_to_text(
                 media.file_of(row),
                 engine=engine,
@@ -553,7 +555,7 @@ async def _transcribe(
 async def _run(
     turn: TalkTurn,
     row: Optional[DeviceMedia],
-    choice: Optional[speech_engines.Choice],
+    choice: Optional[port_speech.Choice],
     text: Optional[str],
 ) -> None:
     try:
@@ -637,35 +639,18 @@ async def _answer(turn: TalkTurn, transcript: str) -> None:
 # -- the server voice --------------------------------------------------------
 
 
-async def _player(node_id: str) -> Optional[Device]:
-    """This node's speaker that can play a sound, if it has one."""
-    async with get_async_session_maker()() as session:
-        children = (
-            await session.execute(
-                select(Device).where(
-                    Device.parent_id == node_id,
-                    Device.device_class == "speaker",
-                    Device.approval_state == registry.APPROVED,
-                    Device.revoked_at.is_(None),
-                )
-            )
-        ).scalars()
-        for child in children:
-            if "speaker.play" in registry.effective_capabilities(child):
-                return child
-    return None
-
-
 async def _start_speech(turn: TalkTurn, answer: str) -> None:
-    """Begin making the sound of the answer, when the server voice applies.
+    """Begin making the sound of the answer, when the server voice applies: the
+    agent has a speaker port on this node whose engine is not the device's own.
 
     Sets ``speech_state`` before returning, so that the first poll that sees the
     answer also knows that sounds are coming.
     """
-    child = await _player(turn.node_id)
-    if child is None:
+    speakers = _require_agent(await access_of(turn.node_id), turn.agent).speakers
+    if not speakers:
         return
-    settings, is_default = await speech_engines.voice(child)
+    child = speakers[0].child
+    settings, is_default = port_speech.voice(speakers[0].definition, child)
     if not settings.remote:
         return
     text = tts.limit_text(tts.clean_for_speech(answer), v.SAY_MAX_CHARS)
