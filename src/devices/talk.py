@@ -245,27 +245,23 @@ async def overview(node: Device) -> Dict[str, Any]:
         if exc.code in ("personal_devices_disabled", "feature_not_allowed"):
             return {"available": False, "reason": "disabled", "agents": []}
         raise
-    agents, hears = [], []
-    for slug, (name, children) in sorted(access.agents.items()):
-        choices = await _choices(children)
-        by_phone = _recognises(choices)
-        hears.append(by_phone or any(map(speech_engines.ready, choices.values())))
-        agents.append(
-            {
-                "slug": slug,
-                "name": name,
-                # "device": send the text; "server": upload the recording.
-                "transcription": "device" if by_phone else "server",
-            }
-        )
-    default = speech_engines.Choice(speech_engines.DEFAULT)
-    if not (any(hears) if hears else speech_engines.ready(default)):
-        return {
-            "available": False,
-            "reason": "transcription_unavailable",
-            "agents": agents,
-        }
-    return {"available": True, "agents": agents}
+    mine = await _node_choices(node.id)
+    agents = [
+        {"slug": slug, "name": name}
+        for slug, (name, _) in sorted(access.agents.items())
+    ]
+    usable = list(mine.values()) or [speech_engines.Choice(speech_engines.DEFAULT)]
+    reason = None
+    if _unsupported(mine):
+        reason = speech_engines.UNSUPPORTED_CODE
+    elif not any(
+        c.source == speech_engines.DEVICE or speech_engines.ready(c) for c in usable
+    ):
+        reason = "transcription_unavailable"
+    out = {"available": reason is None, "agents": agents, "transcription": _mode(mine)}
+    if reason:
+        out["reason"] = reason
+    return out
 
 
 async def _choices(children: Set[str]) -> Dict[str, speech_engines.Choice]:
@@ -277,7 +273,32 @@ async def _choices(children: Set[str]) -> Dict[str, speech_engines.Choice]:
 
 def _recognises(choices) -> bool:
     """Whether the phone turns speech into text by itself."""
-    return any(c.source == speech_engines.DEVICE for c in choices.values())
+    own = (speech_engines.DEVICE, speech_engines.UNSUPPORTED)
+    return any(c.source in own for c in choices.values())
+
+
+async def _node_choices(node_id: str) -> Dict[str, speech_engines.Choice]:
+    """The engines of this node's approved microphones."""
+    async with get_async_session_maker()() as session:
+        rows = await session.execute(
+            select(Device.id).where(
+                Device.parent_id == node_id,
+                Device.device_class == "microphone",
+                Device.approval_state == registry.APPROVED,
+                Device.revoked_at.is_(None),
+            )
+        )
+        children = set(rows.scalars())
+    return await _choices(children)
+
+
+def _mode(choices) -> str:
+    """What the phone has to send: ``device`` its text, ``server`` a recording."""
+    return "device" if _recognises(choices) else "server"
+
+
+def _unsupported(choices) -> bool:
+    return any(c.source == speech_engines.UNSUPPORTED for c in choices.values())
 
 
 # -- starting, reading, stopping ---------------------------------------------
@@ -357,28 +378,30 @@ async def start(
     try:
         access = await access_of(node.id)
         microphones = _require_agent(access, agent)
-        choices = await _choices(microphones)
+        mine = await _node_choices(node.id)
+        mode = _mode(mine)
         row, choice = None, None
-        if text is not None:
-            if not _recognises(choices):
-                raise DeviceError(
-                    "speech_engine_not_device", 409, "Send the recording instead"
-                )
-        else:
-            if not any(
-                speech_engines.ready(c)
-                for c in choices.values()
-                if c.source != speech_engines.DEVICE
-            ) and not _recognises(choices):
-                raise DeviceError(
-                    "transcription_unavailable", 503, "Transcription is not ready"
-                )
+        if media_id is not None:
             row = await _recording(access, media_id, microphones)
-            choice = choices[row.device_id]
-            if choice.source == speech_engines.DEVICE:
-                # This microphone's recordings are not to be transcribed here.
+        if _unsupported(mine):
+            if row is not None:
                 await media.discard(row)
-                raise DeviceError("speech_engine_device", 409, "Send the text instead")
+            speech_engines.require_ready(
+                speech_engines.Choice(speech_engines.UNSUPPORTED)
+            )
+        if mode != ("device" if text is not None else "server"):
+            # The choice changed under the page. A recording made for the
+            # server is not transcribed once the phone is to do it.
+            if row is not None:
+                await media.discard(row)
+            raise DeviceError(
+                "speech_engine_changed",
+                409,
+                "The transcription engine changed",
+                detail={"transcription": mode},
+            )
+        if row is not None:
+            choice = (await _choices({row.device_id}))[row.device_id]
             speech_engines.require_ready(choice)
         if not (
             conversation_id

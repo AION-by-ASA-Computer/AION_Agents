@@ -25,7 +25,7 @@ def http_error(exc: DeviceError) -> HTTPException:
         headers = {"Retry-After": str(exc.retry_after or DEFAULT_RETRY_AFTER_SEC)}
     return HTTPException(
         exc.status,
-        detail={"code": exc.code, "message": exc.message},
+        detail={"code": exc.code, "message": exc.message, **exc.detail},
         headers=headers,
     )
 

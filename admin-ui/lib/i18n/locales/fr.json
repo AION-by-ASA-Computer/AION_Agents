@@ -4396,7 +4396,8 @@
       "transcription_unavailable": "La transcription n'est pas prête : rien n'a été enregistré. Utilisez l'action sous Prérequis.",
       "transcription_failed": "Enregistrement effectué, mais la transcription a échoué. Consultez le journal du serveur.",
       "speech_engine_not_available": "Ce moteur n'est pas disponible pour cet appareil.",
-      "speech_engine_not_found": "Ce moteur n'existe plus."
+      "speech_engine_not_found": "Ce moteur n'existe plus.",
+      "speech_engine_unsupported": "Cet appareil ne peut plus reconnaître la voix lui-même. Choisissez un autre moteur."
     },
     "code_label": "Numéro sur l'appareil",
     "kind": {

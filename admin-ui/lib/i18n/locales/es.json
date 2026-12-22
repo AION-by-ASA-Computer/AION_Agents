@@ -4396,7 +4396,8 @@
       "transcription_unavailable": "La transcripción no está preparada, así que no se grabó nada. Usa la acción de Requisitos.",
       "transcription_failed": "Se grabó, pero la transcripción falló. Revisa el registro del servidor.",
       "speech_engine_not_available": "Este motor no está disponible para este dispositivo.",
-      "speech_engine_not_found": "Este motor ya no existe."
+      "speech_engine_not_found": "Este motor ya no existe.",
+      "speech_engine_unsupported": "Este dispositivo ya no puede reconocer la voz por sí mismo. Elige otro motor."
     },
     "code_label": "Número en el dispositivo",
     "kind": {

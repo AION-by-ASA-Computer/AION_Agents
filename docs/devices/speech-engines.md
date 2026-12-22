@@ -58,9 +58,15 @@ devices.
 
 - `mic.transcribe {seconds, language?}` answers `{text, seconds, capturedAt, language?}`.
   A device approved for `mic.record` may be asked to transcribe if it declares both.
-- `GET /v1/devices/talk` gives every agent `transcription`: `server` (upload the
-  recording and send `mediaId`) or `device` (send `text`, at most 4000 characters).
-  Sending the wrong one answers `409 speech_engine_device` or
-  `409 speech_engine_not_device`.
+- `GET /v1/devices/talk` says `transcription` for the node's microphone: `server`
+  (upload the recording and send `mediaId`) or `device` (send `text`, at most 4000
+  characters). Sending the other one answers `409 speech_engine_changed` with the
+  current `transcription`: reload and ask the person to repeat.
+- A microphone set to its own engine that no longer declares `mic.transcribe`
+  answers `409 speech_engine_unsupported`. No recording is sent to the server instead.
+- `POST /v1/me/devices/speech-engines/test?kind=stt|tts&engine=default|<id>` tries
+  an engine. `stt`: the recording is the raw body, the answer `{ok, text}`. `tts`:
+  empty body, the answer is the sound; `409 speech_engine_on_device` when the
+  default is the device's own voice.
 
 See [Talk to an agent](talk.md) and the [node API](protocol.md).

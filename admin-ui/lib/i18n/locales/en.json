@@ -4396,7 +4396,8 @@
       "transcription_unavailable": "Transcription is not set up, so nothing was recorded. Use the action under Requirements.",
       "transcription_failed": "The recording was made, but transcription failed. Check the server log.",
       "speech_engine_not_available": "This engine is not available for this device.",
-      "speech_engine_not_found": "This engine no longer exists."
+      "speech_engine_not_found": "This engine no longer exists.",
+      "speech_engine_unsupported": "This device can no longer recognise speech by itself. Choose another engine."
     },
     "code_label": "Number on the device",
     "kind": {

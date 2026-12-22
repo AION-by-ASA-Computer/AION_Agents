@@ -10,8 +10,8 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.responses import FileResponse, JSONResponse
 
 from src.access.policy import FEATURE_DEVICES, can_use_feature
 from src.access.principal import load_principal
@@ -31,10 +31,16 @@ from src.devices import (
     registry,
     service,
     speech_engines,
+    speech_try,
 )
+from src.api.v1.devices import _limit
+from src.tools import speech_synthesis as tts
 from src.devices import settings as device_settings
 from src.devices.access import can_use_device
 from src.devices.errors import DeviceError
+
+# "Try" calls a speech service: a few per minute per person.
+TRY_LIMIT = (10, 60)
 
 router = APIRouter(prefix="/me/devices", tags=["v1-me-devices"])
 
@@ -149,10 +155,54 @@ async def my_speech_engines(
             for row in await speech_engines.list_engines(tenant, kind)
             if row.enabled and row.available_to_users
         ],
-        "default": {"name": speech_engines.default_name(kind)},
+        "default": speech_engines.default_info(kind),
         # Whether "the device's own" may be offered (a speaker's always may).
         "deviceAllowed": kind == speech_engines.TTS or current.allow_device_stt,
     }
+
+
+@router.post("/speech-engines/test")
+@device_errors
+async def try_speech_engine(
+    kind: str,
+    request: Request,
+    engine: str = "default",
+    auth: ChatAuthIdentity = Depends(_feature),
+) -> Response:
+    """ "Try" before choosing. Voice: empty body, a fixed sentence comes back.
+    Transcription: a recording as the raw body, ``{ok, text}`` comes back.
+    The device's own engine is tried by the page itself."""
+    await device_settings.require_enabled()
+    await _require_personal()
+    await _limit(f"devtry:{_user_id(auth)}", TRY_LIMIT)
+    if kind not in speech_engines.KINDS:
+        raise DeviceError("invalid_kind", 422)
+    choice = speech_engines.Choice(speech_engines.DEFAULT)
+    if engine != "default":
+        row = await speech_engines.get_engine(engine, device_settings.tenant_id())
+        if not (row and row.kind == kind and row.enabled and row.available_to_users):
+            raise DeviceError(speech_engines.UNAVAILABLE, 422)
+        choice = speech_engines.Choice(speech_engines.CATALOGUE, row)
+    data = await speech_try.read_sample(request)
+    if kind == speech_engines.STT:
+        result = await speech_try.transcribe(choice, data)
+        # People never see what an engine answered.
+        result.pop("message", None)
+        return JSONResponse(result)
+    settings = (
+        speech_engines.tts_settings(choice.engine)
+        if choice.engine
+        else tts.load_settings()
+    )
+    if not settings.remote:
+        raise DeviceError("speech_engine_on_device", 409, "Try it on the device")
+    try:
+        sound = await speech_try.voice(settings)
+    except tts.SpeechError as exc:
+        raise DeviceError(exc.code, 502)
+    return Response(
+        sound.data, media_type=sound.mime, headers={"Cache-Control": "no-store"}
+    )
 
 
 @router.get("/events")

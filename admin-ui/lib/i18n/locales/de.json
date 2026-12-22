@@ -4396,7 +4396,8 @@
       "transcription_unavailable": "Die Transkription ist nicht eingerichtet, daher wurde nichts aufgenommen. Nutzen Sie die Aktion unter Voraussetzungen.",
       "transcription_failed": "Aufgenommen, aber die Transkription ist fehlgeschlagen. Prüfen Sie das Serverprotokoll.",
       "speech_engine_not_available": "Diese Engine ist für dieses Gerät nicht verfügbar.",
-      "speech_engine_not_found": "Diese Engine gibt es nicht mehr."
+      "speech_engine_not_found": "Diese Engine gibt es nicht mehr.",
+      "speech_engine_unsupported": "Dieses Gerät kann Sprache nicht mehr selbst erkennen. Wählen Sie eine andere Engine."
     },
     "code_label": "Nummer auf dem Gerät",
     "kind": {

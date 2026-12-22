@@ -5,8 +5,11 @@ what, and where a recording goes. The engines are local fakes.
 from __future__ import annotations
 
 import io
+import json
 import wave
 
+from src.data.engine import get_async_session_maker
+from src.data.models import Device
 from src.test import test_device_talk
 from src.test.test_device_talk import (  # noqa: F401
     _final,
@@ -153,7 +156,7 @@ def test_own_recognition_in_talk(env, fakes):  # noqa: F811
 
     res = say(text="hello")
     assert res.status_code == 409
-    assert res.json()["detail"]["code"] == "speech_engine_not_device"
+    assert res.json()["detail"]["code"] == "speech_engine_changed"
     # This phone declares mic.record only, so its own engine is refused.
     assert _choose(env, node, "device").status_code == 422
     assert say(text="hello", mediaId="m").status_code == 422
@@ -173,10 +176,10 @@ def test_phone_recognition_answers_and_can_be_forbidden(env, fakes, monkeypatch)
     media_id = _record(node)
     assert _choose(env, node, "device").json()["speech_engine"] == "device"
     overview = env.client.get("/v1/devices/talk", headers=_h(node)).json()
-    assert overview["agents"][0]["transcription"] == "device"
+    assert overview["transcription"] == "device"
 
     res = _start(env, node, media_id=media_id)
-    assert res.json()["detail"]["code"] == "speech_engine_device"
+    assert res.json()["detail"]["code"] == "speech_engine_changed"
     res = env.client.post(
         "/v1/devices/talk",
         headers=_h(node),
@@ -194,11 +197,11 @@ def test_phone_recognition_answers_and_can_be_forbidden(env, fakes, monkeypatch)
     )
     assert _mine(env)["deviceAllowed"] is False
     overview = env.client.get("/v1/devices/talk", headers=_h(node)).json()
-    assert overview["agents"][0]["transcription"] == "server"
+    assert overview["transcription"] == "server"
     res = env.client.post(
         "/v1/devices/talk", headers=_h(node), json={"agent": AGENT, "text": "hi"}
     )
-    assert res.json()["detail"]["code"] == "speech_engine_not_device"
+    assert res.json()["detail"]["code"] == "speech_engine_changed"
 
 
 def test_port_test_uses_the_device_recognition_without_a_recording(env, monkeypatch):  # noqa: F811
@@ -285,3 +288,50 @@ def test_each_speaker_uses_its_own_voice_engine(env, voice, monkeypatch):  # noq
     assert choose("device").status_code == 200
     assert _speak(env, "Hello.")["voice"] == "device"
     assert len(voice.requests) == asked and node.said == ["Hello."]
+
+
+def test_a_lost_recognition_is_an_error_not_a_server_fallback(env, fakes, monkeypatch):  # noqa: F811
+    _can_recognise(monkeypatch)
+    node = _phone(env)
+    assert _choose(env, node, "device").status_code == 200
+    media_id = _record(node)
+
+    async def forget():
+        async with get_async_session_maker()() as session:
+            child = await session.get(Device, node.child_row_id)
+            child.manifest_json = json.dumps({"capabilities": {"mic.record": {}}})
+            await session.commit()
+
+    env.call(forget)
+    overview = env.client.get("/v1/devices/talk", headers=_h(node)).json()
+    assert overview["reason"] == "speech_engine_unsupported"
+    assert overview["transcription"] == "device"
+    res = _start(env, node, media_id=media_id)
+    assert res.json()["detail"]["code"] == "speech_engine_unsupported"
+    assert fakes.transcribed == 0
+
+
+def test_people_try_only_what_is_offered(env, monkeypatch):  # noqa: F811
+    async def heard(_pcm, language):
+        return stt.ChunkResult(segments=[(0.0, 1.0, "good morning")], language=language)
+
+    monkeypatch.setattr(
+        stt, "remote_engine", lambda **_: stt.SttEngine("remote", "x", 30.0, heard)
+    )
+    hidden = _add(env)
+    offered = _add(env, name="Offered", available_to_users=True)
+
+    def attempt(engine, kind="stt"):
+        return env.client.post(
+            f"/v1/me/devices/speech-engines/test?kind={kind}&engine={engine}",
+            headers=env.h["alice"],
+            content=_wav(),
+        )
+
+    assert attempt(offered).json() == {"ok": True, "text": "good morning"}
+    for engine, kind in ((hidden, "stt"), (offered, "tts"), ("se_none", "stt")):
+        assert attempt(engine, kind).status_code == 422, (engine, kind)
+    monkeypatch.setenv("AION_TTS_MODE", "device")
+    res = attempt("default", "tts")
+    assert res.json()["detail"]["code"] == "speech_engine_on_device"
+    assert _mine(env, kind="tts")["default"] == {"name": "", "source": "device"}

@@ -299,7 +299,8 @@ def test_happy_path(env, fakes):  # noqa: F811
     overview = env.client.get("/v1/devices/talk", headers=_h(node)).json()
     assert overview == {
         "available": True,
-        "agents": [{"slug": AGENT, "name": "Aion Std", "transcription": "server"}],
+        "agents": [{"slug": AGENT, "name": "Aion Std"}],
+        "transcription": "server",
     }
     res = _start(env, node)
     assert res.status_code == 202, res.text

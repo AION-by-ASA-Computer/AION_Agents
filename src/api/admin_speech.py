@@ -7,11 +7,10 @@ Included in the ``/admin`` router: reading needs the area ``settings`` or
 
 from __future__ import annotations
 
-import tempfile
-from pathlib import Path
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, Request, Response
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from src.api.auth_login import ChatAuthIdentity, require_admin_role
@@ -20,13 +19,12 @@ from src.data.audit import record_admin_action
 from src.data.models import SpeechEngine
 from src.devices import settings as device_settings
 from src.devices import speech_engines as engines
+from src.devices import speech_try
 from src.devices.errors import DeviceError
 from src.tools import speech_synthesis as tts
 
 router = APIRouter(prefix="/speech/engines", tags=["admin_speech"])
 
-_MAX_SAMPLE_BYTES = 5 * 1024 * 1024
-_SAMPLE_SENTENCE = "This is how AION will sound. Questa è la voce di AION."
 _ONE_LINE = r"^[^\r\n]*$"
 
 
@@ -98,7 +96,7 @@ async def list_speech_engines(kind: Optional[str] = None) -> Dict[str, Any]:
             _view(row, used.get(row.id, 0))
             for row in await engines.list_engines(tenant, kind)
         ],
-        "defaults": {k: {"name": engines.default_name(k)} for k in engines.KINDS},
+        "defaults": {k: engines.default_info(k) for k in engines.KINDS},
     }
 
 
@@ -144,42 +142,16 @@ async def test_speech_engine(engine_id: str, request: Request) -> Response:
     row = await engines.get_engine(engine_id, device_settings.tenant_id())
     if row is None:
         raise DeviceError("speech_engine_not_found", 404)
-    data = bytearray()
-    async for chunk in request.stream():
-        data.extend(chunk)
-        if len(data) > _MAX_SAMPLE_BYTES:
-            raise DeviceError("media_too_large", 413, "Recording too large")
+    data = await speech_try.read_sample(request)
     if row.kind == engines.TTS:
-        text = SampleBody.model_validate_json(bytes(data) or b"{}").text
+        text = SampleBody.model_validate_json(data or b"{}").text
         try:
-            sound = await tts.OpenAiSpeechEngine(engines.tts_settings(row)).synthesize(
-                text.strip() or _SAMPLE_SENTENCE, (tts.WAV, tts.MP3)
-            )
+            sound = await speech_try.voice(engines.tts_settings(row), text)
         except tts.SpeechError as exc:
             raise DeviceError(exc.code, 502, exc.detail or exc.code)
         return Response(
             sound.data, media_type=sound.mime, headers={"Cache-Control": "no-store"}
         )
-    return await _transcribe_sample(row, bytes(data))
-
-
-async def _transcribe_sample(row: SpeechEngine, data: bytes) -> Response:
-    """Transcribe what the administrator just said; nothing is kept."""
-    from fastapi.responses import JSONResponse
-
-    from src.tools.audio_transcribe import transcribe_audio_to_text
-
-    choice = engines.Choice(engines.CATALOGUE, row)
-    engines.require_ready(choice)
-    engine, language = engines.transcriber(choice)
-    with tempfile.TemporaryDirectory() as folder:
-        path = Path(folder) / "sample"
-        path.write_bytes(data)
-        result = await transcribe_audio_to_text(
-            path, engine=engine, language=language, max_duration_sec=30
-        )
-    if result.get("ok") or result.get("error") == "empty":
-        return JSONResponse({"ok": True, "text": result.get("text", "")})
     return JSONResponse(
-        {"ok": False, "message": str(result.get("message") or "")[:300]}
+        await speech_try.transcribe(engines.Choice(engines.CATALOGUE, row), data)
     )

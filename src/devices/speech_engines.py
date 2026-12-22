@@ -35,6 +35,10 @@ _OWN = {STT: "mic.transcribe", TTS: "speaker.say"}
 DEFAULT = "default"
 DEVICE = "device"
 CATALOGUE = "engine"
+# The device's own recognition is chosen but it no longer has one: an error,
+# never a recording sent to the server instead.
+UNSUPPORTED = "unsupported"
+UNSUPPORTED_CODE = "speech_engine_unsupported"
 UNAVAILABLE = "speech_engine_not_available"
 
 
@@ -79,6 +83,10 @@ async def resolve(child: Device) -> Choice:
     removed, switched off or withdrawn) means the default."""
     value = child.speech_engine
     if value == DEVICE:
+        if kind_of(child) == STT and _OWN[STT] not in registry.declared_capabilities(
+            child
+        ):
+            return Choice(UNSUPPORTED)
         current = await device_settings.get_settings(child.tenant_id)
         if can_use_own(child, current):
             return Choice(DEVICE)
@@ -122,6 +130,10 @@ def require_ready(choice: Choice) -> None:
     from src.devices import actions
     from src.tools.audio_transcribe import can_decode
 
+    if choice.source == UNSUPPORTED:
+        raise DeviceError(
+            UNSUPPORTED_CODE, 409, "This device cannot recognise speech by itself"
+        )
     if choice.source == DEFAULT:
         actions.require_transcription()
     elif choice.source == CATALOGUE and not can_decode():
@@ -189,21 +201,25 @@ def key_of(row: SpeechEngine) -> str:
     return decrypt_value(row.api_key_encrypted) if row.api_key_encrypted else ""
 
 
-def default_name(kind: str) -> str:
-    """What the default is, for "Default: ..." next to the choice. No address."""
+def default_info(kind: str) -> Dict[str, str]:
+    """What the default is, for "Default: ..." next to the choice. ``source``
+    says where the voice or text goes: the AION ``server``, a ``service`` chosen
+    by the company, or the ``device``. No address."""
+    import os
+
     from src.tools import audio_transcribe as stt
     from src.tools import speech_synthesis as tts
 
     if kind == STT:
         if stt.is_remote_stt_enabled():
-            import os
-
-            return os.environ.get("AION_STT_MODEL", "").strip() or "remote service"
-        return f"whisper {stt.local_model_name()}"
+            model = os.environ.get("AION_STT_MODEL", "").strip()
+            return {"name": model or "remote service", "source": "service"}
+        return {"name": f"whisper {stt.local_model_name()}", "source": "server"}
     settings = tts.load_settings()
     if not settings.remote:
-        return ""
-    return " ".join(p for p in (settings.model, settings.voice) if p) or "server"
+        return {"name": "", "source": "device"}
+    name = " ".join(p for p in (settings.model, settings.voice) if p)
+    return {"name": name or "server", "source": "service"}
 
 
 # -- catalogue ---------------------------------------------------------------
