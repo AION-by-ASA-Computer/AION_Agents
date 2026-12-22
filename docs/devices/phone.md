@@ -38,6 +38,11 @@ its **Devices** tab.
 
 ## Photos
 
+Which device each part of an agent uses is chosen on the Devices page: the agent's
+card lists them with a proposal already filled in (never the same camera twice
+while another is free), changeable at any time. The phone page does not hold
+this choice.
+
 With both cameras switched on, an agent can use either. A phone runs one camera
 at a time, so in Station mode a photo from the other camera pauses watching for
 a moment; watching resumes however the capture ends.

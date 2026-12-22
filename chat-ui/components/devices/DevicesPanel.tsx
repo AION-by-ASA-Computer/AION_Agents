@@ -54,6 +54,7 @@ import {
   type DevicePort,
   type PairingCode,
 } from "@/lib/devices/api";
+import { choices, connectCalls } from "@/lib/devices/mapping";
 import { errorKey, eventSource, newPendingNode } from "@/lib/devices/model";
 import { phoneAgents, type AgentPhone } from "@/lib/devices/setup";
 import { getLocale } from "@/lib/i18n/i18n-store";
@@ -237,11 +238,16 @@ export function DevicesPanel() {
           canChange={canChange}
           onConnect={setConnecting}
           onDisconnect={(agent, port) => void act(() => api.deletePort(agent, port))}
-          // The same least grant that connecting gives: a photo, asked for each time.
-          onAllowCamera={(node, child) =>
-            void act(() =>
-              api.approveChild(node, child.id, { capabilities: ["camera.snapshot"], events: [], consent_policy: "ask" }),
-            )
+          onApply={({ agent }, picked) =>
+            act(async () => {
+              const missing: string[] = [];
+              for (const call of connectCalls(agent.ports, picked, choices(nodes))) {
+                missing.push(...(await api.connect(call.node, { agent: agent.slug, ports: call.ports })).missing);
+              }
+              if (missing.length) {
+                setToast({ message: t("devicesPage.setup.map.failed", { ports: missing.join(", ") }), variant: "error" });
+              }
+            })
           }
         />
 

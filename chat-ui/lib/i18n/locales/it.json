@@ -2036,13 +2036,15 @@
       },
       "camera": {
         "front": "Fotocamera frontale",
-        "back": "Fotocamera posteriore",
-        "ready": "{{camera}}: pronta",
-        "offline": "{{camera}}: ora non raggiungibile",
-        "off": "{{camera}}: spenta sul telefono",
-        "add_front": "Usa anche la fotocamera frontale",
-        "add_back": "Usa anche la fotocamera posteriore",
-        "absent": "{{camera}}: accendila nella pagina del telefono per usarla"
+        "back": "Fotocamera posteriore"
+      },
+      "map": {
+        "none": "Non collegato",
+        "nothing": "Nessun dispositivo da collegare ({{kind}}): accendilo nella pagina del telefono",
+        "off": "spenta sul telefono",
+        "offline": "ora non raggiungibile",
+        "same": "Usano lo stesso dispositivo: {{ports}}",
+        "failed": "Collegamento non riuscito: {{ports}}"
       }
     },
     "title": "Dispositivi",

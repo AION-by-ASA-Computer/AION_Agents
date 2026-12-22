@@ -76,6 +76,8 @@ export type DevicePortNeed = {
   required: boolean;
   description: string | null;
   consent_min: ConsentPolicy | null;
+  /** Which camera the designer of the agent meant; only a hint for the proposal. */
+  facing?: "front" | "back" | null;
   connected: { device_id: string; device_name: string; node_id: string; online: boolean } | null;
 };
 

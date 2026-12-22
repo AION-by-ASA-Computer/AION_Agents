@@ -12,8 +12,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { CheckCircle2, Loader2, Smartphone, Plus } from "lucide-react";
 
 import { PairingQr } from "@/components/devices/PairDialog";
+import { PortRows } from "@/components/devices/PortRows";
 import { Dialog, Field, inputCls, Note, outlineBtn, solidBtn } from "@/components/settings/ui";
 import { DeviceApiError, type DeviceKind, type DeviceNode, type DevicesApi, type PairingCode } from "@/lib/devices/api";
+import { choices, hasChoice, propose, type Choice } from "@/lib/devices/mapping";
 import { confirmationDigits, errorKey, newPendingNode } from "@/lib/devices/model";
 import { missingKinds, pairLinkWithWant, unavailableKey, usableNodes, type AgentPhone } from "@/lib/devices/setup";
 import { useT } from "@/lib/i18n/use-t";
@@ -25,6 +27,7 @@ type Step =
   | { kind: "choose"; nodes: DeviceNode[] }
   | { kind: "pair"; pairing: PairingCode; known: ReadonlySet<string> }
   | { kind: "number"; node: DeviceNode }
+  | { kind: "assign"; node: string; choices: Choice[]; picked: Record<string, string> }
   | { kind: "done"; node: string; missing: DeviceKind[] };
 
 export function ConnectDialog({
@@ -111,10 +114,26 @@ export function ConnectDialog({
     return () => window.clearInterval(timer);
   }, [api, known]);
 
-  const connect = async (node: { id: string; name: string }) => {
-    const result = await api.connect(node.id, { agent: agent.slug });
+  /** The ports of this dialog still to connect. */
+  const unbound = agent.ports.filter((p) => !p.connected && asked.includes(p.kind));
+
+  const send = async (node: string, picked: Record<string, string>) => {
+    const ports = Object.fromEntries(Object.entries(picked).filter(([, device]) => device));
+    const named = Object.keys(ports).length > 0;
+    // With nothing to pick, the server is asked anyway: it says what is missing.
+    const result = await api.connect(node, { agent: agent.slug, ...(named ? { ports } : {}) });
     onChanged();
-    setStep({ kind: "done", node: node.id, missing: missingKinds(agent, result.missing) });
+    const left = [...result.missing, ...(named ? unbound.filter((p) => !ports[p.name]).map((p) => p.name) : [])];
+    setStep({ kind: "done", node, missing: missingKinds(agent, left) });
+  };
+
+  /** Connects at once when there is nothing to choose; otherwise shows the proposal first. */
+  const connect = async (node: { id: string }) => {
+    const { items } = await api.list();
+    const available = choices(items.filter((n) => n.id === node.id));
+    const picked = propose(unbound, available);
+    if (hasChoice(unbound, available)) setStep({ kind: "assign", node: node.id, choices: available, picked });
+    else await send(node.id, picked);
   };
 
   /** Approval and connection in the same submit; an approval already done is not repeated. */
@@ -208,6 +227,28 @@ export function ConnectDialog({
             </form>
           ) : null}
 
+          {step.kind === "assign" ? (
+            <form
+              className="space-y-4"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void run(() => send(step.node, step.picked));
+              }}
+            >
+              <PortRows
+                ports={unbound}
+                choices={step.choices}
+                picked={step.picked}
+                disabled={busy}
+                onPick={(port, device) => setStep({ ...step, picked: { ...step.picked, [port]: device } })}
+              />
+              <button type="submit" className={solidBtn} disabled={busy || !Object.values(step.picked).some(Boolean)}>
+                {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
+                {t("devicesPage.setup.connect")}
+              </button>
+            </form>
+          ) : null}
+
           {step.kind === "done" ? (
             step.missing.length ? (
               <div className="space-y-3">
@@ -216,7 +257,7 @@ export function ConnectDialog({
                   type="button"
                   className={outlineBtn}
                   disabled={busy}
-                  onClick={() => void run(() => connect({ id: step.node, name: "" }))}
+                  onClick={() => void run(() => connect({ id: step.node }))}
                 >
                   {t("devicesPage.setup.retry")}
                 </button>
