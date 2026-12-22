@@ -59,7 +59,7 @@ def fake(monkeypatch, tmp_path):
 
     package = tmp_path / "package"
     (package / "config").mkdir(parents=True)
-    for name in local_tts.MODELS:
+    for name in [m.folder for m in local_tts.MODELS.values()]:
         (package / "config" / f"{name}.yaml").write_text(
             "weights_path: hf://x/y\nweights_path_without_voice_cloning: hf://x/z\n"
             "flow_lm:\n  lookup_table:\n    tokenizer_path: hf://x/t\n"
@@ -70,8 +70,29 @@ def fake(monkeypatch, tmp_path):
     monkeypatch.setitem(sys.modules, "pocket_tts", module)
     monkeypatch.setattr(local_tts, "library_available", lambda: True)
     monkeypatch.setattr(local_tts, "_loaded", None)
+    monkeypatch.setattr(local_tts, "_states", type(local_tts._states)())
+    monkeypatch.setattr(local_tts, "_speeds", {})
+    # Downloads become empty files where the real ones would be.
+    state.fetched = []
+
+    def fetch(name, path, revision):
+        state.fetched.append((name, path, revision))
+        file = local_tts.models_dir() / name / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(b"")
+
+    state.fetch = local_tts._fetch
+    monkeypatch.setattr(local_tts, "_fetch", fetch)
     monkeypatch.setenv("AION_DATA_DIR", str(tmp_path / "data"))
-    for key in ("MODE", "LOCAL_MODEL", "BASE_URL", "LANGUAGE", "MODEL", "VOICE"):
+    for key in (
+        "MODE",
+        "LOCAL_MODEL",
+        "LOCAL_VOICE",
+        "BASE_URL",
+        "LANGUAGE",
+        "MODEL",
+        "VOICE",
+    ):
         monkeypatch.setenv(f"AION_TTS_{key}", "")
     tts.reset_state()
     yield state
@@ -97,8 +118,9 @@ def say(text="Ciao.", **kw):
 
 def test_no_voice_is_non_commercial():
     """Some catalogue voices forbid commercial use: they must never be listed."""
-    voices = {m.voice for m in local_tts.MODELS.values()}
-    assert not voices & {"cosette", "jean"}
+    assert not set(local_tts.VOICES) & {"cosette", "jean", "rafael", "daan"}
+    assert {v.license for v in local_tts.VOICES.values()} == {"CC BY 4.0", "CC0"}
+    assert all(m.voice in local_tts.VOICES for m in local_tts.MODELS.values())
 
 
 def test_off_is_the_default_and_the_old_name_still_means_off(fake, monkeypatch):
@@ -187,6 +209,7 @@ def test_download_fetches_only_the_pinned_files(fake, monkeypatch):
     monkeypatch.setattr(
         "huggingface_hub.hf_hub_download", lambda **kw: asked.append(kw)
     )
+    monkeypatch.setattr(local_tts, "_fetch", fake.fetch)
     local_tts.download("italian")
     assert {a["repo_id"] for a in asked} == {local_tts.REPO}
     assert all(a["revision"] for a in asked)
@@ -227,6 +250,106 @@ def test_admin_tries_the_integrated_voice(fake):
         assert client.post("/tts/test", json=body).headers["content-type"] == (
             "audio/wav"
         )
+
+
+# -- choosing the model and the voice -----------------------------------------
+
+
+def test_changing_voice_never_reloads_the_model(fake, monkeypatch):
+    local(monkeypatch)
+    install("italian")
+    asyncio.run(local_tts.ensure_voice("italian", "anna"))
+    say("Uno.")
+    monkeypatch.setenv("AION_TTS_LOCAL_VOICE", "anna")
+    say("Due.")
+    assert [voice for voice, _ in fake.said] == ["giovanni", "anna"]
+    assert len(fake.loads) == 1
+    assert local_tts.last_speed("italian") > 0
+    assert tts.integrated_status().name == "Pocket TTS (italian, anna)"
+
+
+def test_only_a_few_voices_are_kept_in_memory(fake, monkeypatch):
+    local(monkeypatch)
+    install("italian")
+    for index, voice in enumerate(["anna", "eve", "jane", "mary", "paul"]):
+        asyncio.run(local_tts.ensure_voice("italian", voice))
+        monkeypatch.setenv("AION_TTS_LOCAL_VOICE", voice)
+        say(f"Frase {index}.")
+    assert list(local_tts._states) == ["eve", "jane", "mary", "paul"]
+
+
+def test_another_language_keeps_its_own_voice(fake, monkeypatch):
+    """The chosen voice belongs to the configured language."""
+    local(monkeypatch)
+    install("italian")
+    install("german")
+    asyncio.run(local_tts.ensure_voice("italian", "anna"))
+    asyncio.run(local_tts.ensure_voice("german", "anna"))
+    monkeypatch.setenv("AION_TTS_LOCAL_VOICE", "anna")
+    say("Hallo.", language="de")
+    say("Ciao.", language="it")
+    assert [voice for voice, _ in fake.said] == ["juergen", "anna"]
+
+
+def test_the_configured_size_is_preferred_for_a_language(fake, monkeypatch):
+    for name in ("italian", "italian_24l", "german", "german_24l"):
+        install(name)
+    assert local_tts.model_for("it", "italian_24l") == "italian_24l"
+    assert local_tts.model_for("de", "italian_24l") == "german_24l"
+    assert local_tts.model_for("de", "italian") == "german"
+    assert local_tts.model_for("", "italian_24l") == "italian_24l"
+
+
+def test_saving_and_trying_fetch_the_voice_and_nothing_else(fake, monkeypatch):
+    app = FastAPI()
+    app.include_router(admin_tts.router)
+    monkeypatch.setattr(admin_tts, "write_admin_overrides", lambda _values: None)
+    monkeypatch.setattr(admin_tts, "reload_env_into_process", lambda: None)
+    body = {"mode": "local", "local_model": "italian", "local_voice": "anna"}
+    with TestClient(app) as client:
+        # Trying without the model fetches nothing.
+        assert client.post("/tts/test", json=body).status_code == 502
+        assert not fake.fetched
+        assert client.put("/tts/settings", json=body).status_code == 200
+        assert [path for _, path, _ in fake.fetched] == [
+            "languages/italian/embeddings/anna.safetensors"
+        ]
+        install("italian")
+        assert client.post("/tts/test", json=body).status_code == 200
+        assert fake.said[-1][0] == "anna" and len(fake.fetched) == 1
+        status = client.get("/tts/local-models").json()
+        italian = next(m for m in status["models"] if m["name"] == "italian")
+        assert "anna" in italian["voices_installed"] and italian["speed"] > 0
+        assert len(status["voices"]) == 23
+        refused = client.put("/tts/settings", json={**body, "local_voice": "cosette"})
+        assert refused.json()["detail"]["code"] == "unknown_voice"
+
+
+def test_a_speaker_port_may_have_its_own_voice(fake, monkeypatch):
+    """Two agents can sound different; people pick only installed voices."""
+    from src.devices import port_speech
+    from src.devices.errors import DeviceError
+
+    local(monkeypatch)
+    install("italian")
+    speech = port_speech.draft("speaker", None, {"mode": "integrated", "voice": "eve"})
+    assert port_speech.dump(speech) == '{"mode": "integrated", "voice": "eve"}'
+    with pytest.raises(DeviceError) as missing:
+        port_speech.require_voice_installed(speech)
+    assert missing.value.code == "speech_voice_not_installed"
+    asyncio.run(port_speech.fetch_voice(speech))
+    port_speech.require_voice_installed(speech)
+    settings, is_default = port_speech.integrated_settings(speech)
+    assert not is_default
+    say("Ciao.", settings=settings)
+    assert fake.said[-1][0] == "eve"
+    with pytest.raises(DeviceError):
+        port_speech.draft("speaker", None, {"mode": "integrated", "voice": "jean"})
+    # A microphone has no voice, and old port rows keep their shape.
+    plain = port_speech.draft(
+        "microphone", None, {"mode": "integrated", "voice": "eve"}
+    )
+    assert port_speech.dump(plain) == '{"mode": "integrated"}'
 
 
 # -- the "Listen" button ------------------------------------------------------

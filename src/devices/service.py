@@ -231,6 +231,8 @@ async def save_port(
             await _check_own_engine(
                 tenant, profile_slug, name, kind, device_id if set_device else ...
             )
+        if not remote_speech:
+            port_speech.require_voice_installed(chosen)
         stored = port_speech.dump(chosen)
     row = await ports.save_definition(
         tenant, profile_slug, name, actor=actor, speech=stored, **fields

@@ -2893,13 +2893,14 @@
         "library_missing": "Esta instalación no incluye la biblioteca de la voz integrada.",
         "model_missing": "Descarga primero el modelo.",
         "busy": "La voz está ocupada, inténtalo en un momento.",
-        "failed": "La voz integrada no pudo producir el audio."
+        "failed": "La voz integrada no pudo producir el audio.",
+        "voice_download_failed": "No se ha podido descargar la voz."
       },
       "local": "Voz integrada",
       "local_hint": "Funciona en el procesador de este servidor. El texto no sale de tu empresa.",
       "off": "Desactivada",
       "off_hint": "Los teléfonos y altavoces usan su propia voz; los mensajes del chat no tienen botón Escuchar.",
-      "local_model": "Idioma y voz",
+      "local_model": "Idioma y modelo",
       "local_model_hint": "Se usa cuando no se pide un idioma. Los demás idiomas descargados se usan cuando se pide uno.",
       "model_info": "Voz {{voice}} · {{size}} MB",
       "installed": "En el servidor",
@@ -2917,7 +2918,18 @@
         "french": "Francés",
         "german": "Alemán",
         "spanish": "Español"
-      }
+      },
+      "tiers": {
+        "fast": "Rápido",
+        "quality": "Alta calidad"
+      },
+      "slower": "más lento: necesita un servidor más rápido",
+      "voice_default": "La del modelo ({{voice}})",
+      "accent": "Voz en {{language}}: puede tener acento.",
+      "voice_origin": "Origen: {{source}} ({{license}}).",
+      "voice_fetch": "{{size}} MB, se descarga al probarla o guardarla.",
+      "speed_measured": "Última velocidad medida: {{speed}} segundos de audio por segundo.",
+      "speed_slow": "Más lento que el tiempo real ({{speed}} segundos de audio por segundo): las respuestas se oirán con pausas. Elige un modelo rápido."
     }
   },
   "admin_feedback": {
@@ -4424,7 +4436,10 @@
       "speech_address_required": "Introduce la dirección del servidor.",
       "speech_engine_on_device": "Este funciona en el dispositivo: pruébalo allí.",
       "invalid_recording": "Eso no es una grabación.",
-      "media_too_large": "La grabación es demasiado grande."
+      "media_too_large": "La grabación es demasiado grande.",
+      "speech_voice_unknown": "Esta voz no existe.",
+      "speech_voice_not_installed": "Esta voz aún no está en el servidor. Pídela a un administrador.",
+      "speech_voice_download_failed": "No se ha podido descargar la voz."
     },
     "code_label": "Número en el dispositivo",
     "kind": {
@@ -4513,7 +4528,9 @@
       "open_settings": "Abrir Ajustes → Audio",
       "remote_hint_microphone": "Un servicio de voz en un endpoint compatible con OpenAI: las grabaciones se envían allí.",
       "remote_hint_speaker": "Un servicio de voz en un endpoint compatible con OpenAI: el texto de la respuesta se envía allí.",
-      "if_supported": "Funciona si el dispositivo de la persona lo admite."
+      "if_supported": "Funciona si el dispositivo de la persona lo admite.",
+      "voice_settings": "Como en Ajustes ({{voice}})",
+      "voice_hint": "Solo para este agente. Una voz de otro idioma puede tener acento."
     }
   }
 }

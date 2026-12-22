@@ -43,6 +43,7 @@ class TtsValues(BaseModel):
     # "device" is the former name of "off".
     mode: str = Field(default=tts.MODE_OFF, pattern="^(off|device|local|remote)$")
     local_model: str = Field(default=local_tts.DEFAULT_MODEL, max_length=40)
+    local_voice: str = Field(default="", max_length=40)
     base_url: str = Field(default="", max_length=500, pattern=r"^(https?://\S+)?$")
     api_key: Optional[str] = Field(default=None, max_length=2000, pattern=r"^[^\r\n]*$")
     model: str = Field(default="", max_length=200, pattern=r"^[^\r\n]*$")
@@ -63,6 +64,7 @@ def _view() -> Dict[str, Any]:
     return {
         "mode": s.mode,
         "local_model": s.local_model,
+        "local_voice": s.local_voice,
         "base_url": s.base_url,
         "has_key": bool(s.api_key),
         "model": s.model,
@@ -84,6 +86,19 @@ def _key_for(body: TtsValues) -> str:
     return saved.api_key if same else ""
 
 
+async def _fetch_voice(body: TtsValues) -> None:
+    """Trying or saving a voice is what downloads its file."""
+    if body.local_voice and body.local_voice not in local_tts.VOICES:
+        raise HTTPException(422, {"code": "unknown_voice"})
+    if body.mode != tts.MODE_LOCAL:
+        return
+    voice = body.local_voice or local_tts.MODELS[body.local_model].voice
+    try:
+        await local_tts.ensure_voice(body.local_model, voice)
+    except local_tts.LocalTtsError as exc:
+        raise HTTPException(502, {"code": exc.code, "message": exc.detail})
+
+
 @router.get("/settings")
 async def get_tts_settings() -> Dict[str, Any]:
     return _view()
@@ -95,9 +110,11 @@ async def put_tts_settings(body: TtsValues) -> Dict[str, Any]:
         raise HTTPException(422, {"code": "address_required"})
     if body.local_model not in local_tts.MODELS:
         raise HTTPException(422, {"code": "unknown_model"})
+    await _fetch_voice(body)
     values = {
         "AION_TTS_MODE": tts.MODE_OFF if body.mode == "device" else body.mode,
         "AION_TTS_LOCAL_MODEL": body.local_model,
+        "AION_TTS_LOCAL_VOICE": body.local_voice,
         "AION_TTS_BASE_URL": tts.normalize_base_url(body.base_url),
         "AION_TTS_API_KEY": _key_for(body),
         "AION_TTS_MODEL": body.model.strip(),
@@ -124,10 +141,14 @@ async def test_voice(body: TtsTest) -> Response:
         raise HTTPException(422, {"code": "unknown_model"})
     if not local and not body.base_url.strip():
         raise HTTPException(422, {"code": "address_required"})
+    # A missing model is reported by the synthesis; nothing is fetched for it.
+    if local and local_tts.installed(body.local_model):
+        await _fetch_voice(body)
     settings = replace(
         tts.Settings(),
         mode=tts.MODE_LOCAL if local else tts.MODE_REMOTE,
         local_model=body.local_model,
+        local_voice=body.local_voice,
         base_url=tts.normalize_base_url(body.base_url),
         api_key=_key_for(body),
         model=body.model.strip(),
@@ -217,11 +238,28 @@ def _models_status() -> Dict[str, Any]:
             {
                 "name": m.name,
                 "language": m.code,
+                "tier": m.tier,
                 "voice": m.voice,
                 "installed": local_tts.installed(m.name),
                 "size_bytes": m.size_bytes,
+                "voices_installed": [
+                    v for v in local_tts.VOICES if local_tts.voice_installed(m.name, v)
+                ],
+                # Seconds of sound per second of work, once it has spoken.
+                "speed": local_tts.last_speed(m.name),
             }
             for m in local_tts.MODELS.values()
+        ],
+        "voices": [
+            {
+                "name": v.name,
+                "language": v.code,
+                "license": v.license,
+                "source": v.source,
+                "size_fast": v.size_fast,
+                "size_quality": v.size_quality,
+            }
+            for v in local_tts.VOICES.values()
         ],
         "download": {**_download, "progress": _progress()},
     }

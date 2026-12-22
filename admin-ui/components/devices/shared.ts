@@ -75,7 +75,17 @@ export interface PortSpeech {
 }
 
 /** What Settings → Audio has, for the "integrated" option. */
-export type SpeechDefaults = Record<"microphone" | "speaker", { name: string; source: "server" | "service"; available: boolean }>;
+export type SpeechDefaults = Record<
+  "microphone" | "speaker",
+  {
+    name: string;
+    source: "server" | "service";
+    available: boolean;
+    /** Speaker only, with the integrated text to speech: the voices a port can name. */
+    default_voice?: string;
+    voices?: { name: string; language: string; installed: boolean }[];
+  }
+>;
 
 /** One port of an agent (`GET /admin/devices/ports/{agent}`). */
 export interface Port {

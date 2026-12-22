@@ -46,7 +46,11 @@ async def voice(user_id: str, speech: port_speech.Speech, text: str = "") -> tts
             return await engine.synthesize(said, formats)
         if not port_speech.integrated_info("speaker")["available"]:
             raise DeviceError(port_speech.UNAVAILABLE, 409, "No integrated voice")
-        return await tts.synthesize(user_id, said, formats)
+        await port_speech.fetch_voice(speech)
+        settings, is_default = port_speech.integrated_settings(speech)
+        return await tts.synthesize(
+            user_id, said, formats, settings=None if is_default else settings
+        )
     except tts.SpeechError as exc:
         raise DeviceError(exc.code, 502, exc.detail or exc.code)
 

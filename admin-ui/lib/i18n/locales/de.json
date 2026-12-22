@@ -2893,13 +2893,14 @@
         "library_missing": "Diese Installation enthält die Bibliothek der integrierten Stimme nicht.",
         "model_missing": "Laden Sie zuerst das Modell herunter.",
         "busy": "Die Stimme ist beschäftigt, versuchen Sie es gleich erneut.",
-        "failed": "Die integrierte Stimme konnte den Ton nicht erzeugen."
+        "failed": "Die integrierte Stimme konnte den Ton nicht erzeugen.",
+        "voice_download_failed": "Die Stimme konnte nicht heruntergeladen werden."
       },
       "local": "Integrierte Stimme",
       "local_hint": "Läuft auf dem Prozessor dieses Servers. Der Text verlässt Ihr Unternehmen nicht.",
       "off": "Aus",
       "off_hint": "Telefone und Lautsprecher nutzen ihre eigene Stimme; Chatnachrichten haben keine Schaltfläche zum Anhören.",
-      "local_model": "Sprache und Stimme",
+      "local_model": "Sprache und Modell",
       "local_model_hint": "Wird verwendet, wenn keine Sprache verlangt wird. Andere heruntergeladene Sprachen werden sonst genutzt.",
       "model_info": "Stimme {{voice}} · {{size}} MB",
       "installed": "Auf dem Server",
@@ -2917,7 +2918,18 @@
         "french": "Französisch",
         "german": "Deutsch",
         "spanish": "Spanisch"
-      }
+      },
+      "tiers": {
+        "fast": "Schnell",
+        "quality": "Hohe Qualität"
+      },
+      "slower": "langsamer: braucht einen schnelleren Server",
+      "voice_default": "Standard des Modells ({{voice}})",
+      "accent": "Stimme ({{language}}): möglicherweise mit Akzent.",
+      "voice_origin": "Quelle: {{source}} ({{license}}).",
+      "voice_fetch": "{{size}} MB, wird beim Testen oder Speichern heruntergeladen.",
+      "speed_measured": "Zuletzt gemessen: {{speed}} Sekunden Audio pro Sekunde.",
+      "speed_slow": "Langsamer als Echtzeit ({{speed}} Sekunden Audio pro Sekunde): Antworten haben Pausen. Wählen Sie ein schnelles Modell."
     }
   },
   "admin_feedback": {
@@ -4424,7 +4436,10 @@
       "speech_address_required": "Geben Sie die Serveradresse ein.",
       "speech_engine_on_device": "Diese läuft auf dem Gerät: dort testen.",
       "invalid_recording": "Das ist keine Aufnahme.",
-      "media_too_large": "Die Aufnahme ist zu groß."
+      "media_too_large": "Die Aufnahme ist zu groß.",
+      "speech_voice_unknown": "Diese Stimme gibt es nicht.",
+      "speech_voice_not_installed": "Diese Stimme ist noch nicht auf dem Server. Fragen Sie einen Administrator.",
+      "speech_voice_download_failed": "Die Stimme konnte nicht heruntergeladen werden."
     },
     "code_label": "Nummer auf dem Gerät",
     "kind": {
@@ -4513,7 +4528,9 @@
       "open_settings": "Einstellungen → Audio öffnen",
       "remote_hint_microphone": "Ein Sprachdienst mit OpenAI-kompatiblem Endpunkt: Aufnahmen werden dorthin gesendet.",
       "remote_hint_speaker": "Ein Sprachdienst mit OpenAI-kompatiblem Endpunkt: Der Antworttext wird dorthin gesendet.",
-      "if_supported": "Funktioniert, wenn das Gerät der Person es unterstützt."
+      "if_supported": "Funktioniert, wenn das Gerät der Person es unterstützt.",
+      "voice_settings": "Wie in den Einstellungen ({{voice}})",
+      "voice_hint": "Nur für diesen Agenten. Eine Stimme einer anderen Sprache kann einen Akzent haben."
     }
   }
 }

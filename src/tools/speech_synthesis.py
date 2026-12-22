@@ -76,6 +76,8 @@ class Settings:
 
     mode: str = MODE_OFF
     local_model: str = local_tts.DEFAULT_MODEL
+    # Integrated voice; "" is the model's default. ``voice`` is the remote one.
+    local_voice: str = ""
     base_url: str = ""
     api_key: str = ""
     model: str = ""
@@ -124,9 +126,11 @@ def load_settings() -> Settings:
 
     mode = env("MODE")
     model = env("LOCAL_MODEL")
+    voice = env("LOCAL_VOICE")
     return Settings(
         mode=mode if mode in (MODE_LOCAL, MODE_REMOTE) else MODE_OFF,
         local_model=model if model in local_tts.MODELS else local_tts.DEFAULT_MODEL,
+        local_voice=voice if voice in local_tts.VOICES else "",
         base_url=normalize_base_url(env("BASE_URL")),
         api_key=env("API_KEY"),
         model=env("MODEL"),
@@ -344,9 +348,11 @@ class LocalSpeechEngine:
     ) -> Sound:
         if WAV not in formats:
             raise SpeechError("bad_audio", "The integrated voice produces WAV only")
-        name = local_tts.model_for(language, self.settings.local_model)
+        configured = self.settings.local_model
+        name = local_tts.model_for(language, configured)
+        voice = local_tts.voice_for(name, configured, self.settings.local_voice)
         try:
-            data = await local_tts.speak(name, text, MAX_SOUND_SECONDS)
+            data = await local_tts.speak(name, voice, text, MAX_SOUND_SECONDS)
         except local_tts.LocalTtsError as exc:
             raise SpeechError(exc.code, exc.detail)
         return check_sound(data, formats)
@@ -374,7 +380,8 @@ def integrated_status() -> IntegratedTts:
     display name. Used by the device settings and by chat."""
     s = load_settings()
     if s.mode == MODE_LOCAL:
-        name = f"{local_tts.ENGINE_NAME} ({s.local_model})"
+        chosen = ", ".join(p for p in (s.local_model, s.local_voice) if p)
+        name = f"{local_tts.ENGINE_NAME} ({chosen})"
         if not local_tts.library_available():
             return IntegratedTts(False, name, "library_missing")
         if not local_tts.installed(s.local_model):

@@ -19,12 +19,15 @@ import { k, type PortSpeech, type SpeechDefaults, type SpeechMode } from "@/comp
 import { SpeechTry } from "@/components/devices/SpeechTry";
 
 const m = `${k}.speech`;
+const voiceName = (name: string) => name.split("_").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
 
 export interface SpeechForm {
   mode: SpeechMode;
   base_url: string;
   model: string;
   voice: string;
+  /** Voice of the integrated text to speech; "" follows Settings. */
+  local_voice: string;
   speed: string;
   language: string;
   timeout: string;
@@ -39,7 +42,8 @@ export function speechForm(kind: string, saved: PortSpeech | null): SpeechForm {
     mode: saved?.mode ?? (kind === "speaker" ? "device" : "integrated"),
     base_url: saved?.base_url ?? "",
     model: saved?.model ?? "",
-    voice: saved?.voice ?? "",
+    voice: saved?.mode === "integrated" ? "" : (saved?.voice ?? ""),
+    local_voice: saved?.mode === "integrated" ? (saved.voice ?? "") : "",
     speed: saved?.speed == null ? "" : String(saved.speed),
     language: saved?.language ?? "",
     timeout: String(saved?.timeout ?? 30),
@@ -50,6 +54,7 @@ export function speechForm(kind: string, saved: PortSpeech | null): SpeechForm {
 
 /** The write shape of the API. */
 export function speechBody(form: SpeechForm) {
+  if (form.mode === "integrated") return { mode: form.mode, voice: form.local_voice };
   if (form.mode !== "remote") return { mode: form.mode };
   return {
     mode: form.mode,
@@ -159,6 +164,21 @@ export function SpeechFields({
         </label>
       ))}
 
+      {kind === "speaker" && value.mode === "integrated" && defaults?.voices && (
+        <label className="block text-sm font-medium">
+          {t(`${m}.voice`)}
+          <select className={cn(inputCls, "mt-1.5")} value={value.local_voice} onChange={(e) => set({ local_voice: e.target.value })}>
+            <option value="">{t(`${m}.voice_settings`, { voice: voiceName(defaults.default_voice ?? "") })}</option>
+            {defaults.voices.map((v) => (
+              <option key={v.name} value={v.name}>
+                {`${voiceName(v.name)} (${v.language.toUpperCase()})`}
+              </option>
+            ))}
+          </select>
+          <span className="mt-1 block text-xs font-normal text-muted-foreground">{t(`${m}.voice_hint`)}</span>
+        </label>
+      )}
+
       {value.mode === "remote" && (
         <div className="space-y-3 rounded-xl border border-border p-3">
           {text("base_url", t(`${m}.url`), { placeholder: "http://speech.local:8000/v1" })}
@@ -202,7 +222,7 @@ export function SpeechFields({
       )}
 
       {((value.mode === "integrated" && defaults?.available) || (value.mode === "remote" && value.base_url.trim())) && (
-        <SpeechTry key={value.mode} kind={kind} path={testPath} body={{ kind, port, speech: speechBody(value) }} />
+        <SpeechTry key={`${value.mode}-${value.local_voice}`} kind={kind} path={testPath} body={{ kind, port, speech: speechBody(value) }} />
       )}
     </fieldset>
   );

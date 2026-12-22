@@ -2893,13 +2893,14 @@
         "library_missing": "This installation does not include the integrated voice library.",
         "model_missing": "Download the model first.",
         "busy": "The voice is busy, try again shortly.",
-        "failed": "The integrated voice could not produce the sound."
+        "failed": "The integrated voice could not produce the sound.",
+        "voice_download_failed": "The voice could not be downloaded."
       },
       "local": "Integrated voice",
       "local_hint": "Runs on this server's processor. The text never leaves your company.",
       "off": "Off",
       "off_hint": "Phones and speakers use their own voice; chat messages have no Listen button.",
-      "local_model": "Language and voice",
+      "local_model": "Language and model",
       "local_model_hint": "Used when no language is asked for. Other downloaded languages are used when one is.",
       "model_info": "Voice {{voice}} · {{size}} MB",
       "installed": "On the server",
@@ -2917,7 +2918,18 @@
         "french": "French",
         "german": "German",
         "spanish": "Spanish"
-      }
+      },
+      "tiers": {
+        "fast": "Fast",
+        "quality": "High quality"
+      },
+      "slower": "slower: needs a faster server",
+      "voice_default": "Model default ({{voice}})",
+      "accent": "{{language}} voice: may have an accent.",
+      "voice_origin": "Source: {{source}} ({{license}}).",
+      "voice_fetch": "{{size}} MB, downloaded when you try or save it.",
+      "speed_measured": "Last measured speed: {{speed}} seconds of sound per second.",
+      "speed_slow": "Slower than real time ({{speed}} seconds of sound per second): answers will be heard with pauses. Choose a fast model."
     }
   },
   "admin_feedback": {
@@ -4424,7 +4436,10 @@
       "speech_address_required": "Enter the server address.",
       "speech_engine_on_device": "This one runs on the device: try it there.",
       "invalid_recording": "That is not a recording.",
-      "media_too_large": "The recording is too large."
+      "media_too_large": "The recording is too large.",
+      "speech_voice_unknown": "This voice does not exist.",
+      "speech_voice_not_installed": "This voice is not on the server yet. Ask an administrator.",
+      "speech_voice_download_failed": "The voice could not be downloaded."
     },
     "code_label": "Number on the device",
     "kind": {
@@ -4513,7 +4528,9 @@
       "open_settings": "Open Settings → Audio",
       "remote_hint_microphone": "A speech service on an OpenAI-compatible endpoint: recordings are sent to it.",
       "remote_hint_speaker": "A speech service on an OpenAI-compatible endpoint: the text of the answer is sent to it.",
-      "if_supported": "Works if the person's device supports it."
+      "if_supported": "Works if the person's device supports it.",
+      "voice_settings": "Same as Settings ({{voice}})",
+      "voice_hint": "Only for this agent. A voice of another language may have an accent."
     }
   }
 }

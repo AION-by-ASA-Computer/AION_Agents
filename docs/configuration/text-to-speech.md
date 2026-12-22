@@ -24,28 +24,53 @@ In the admin panel open **Settings → Audio → From text to voice**:
 
 It is [Kyutai Pocket TTS](https://github.com/kyutai-labs/pocket-tts), about 100 million parameters, running on CPU.
 
-No model is included. Choose a language and press **Download**: the files are saved in
+No model is included. Choose a language and size and press **Download**: the files are saved in
 `<AION_DATA_DIR>/models/pocket-tts` and survive updates. They come from
 [`kyutai/pocket-tts-without-voice-cloning`](https://huggingface.co/kyutai/pocket-tts-without-voice-cloning)
-on Hugging Face, which needs no account; the server must be able to reach it for the download only.
+on Hugging Face, which needs no account; the server must be able to reach it for downloads only.
 
-| Language | Voice | Download |
-|---|---|---|
-| Italian | `giovanni` | 223 MB |
-| English | `alba` | 226 MB |
-| French | `estelle` | 227 MB |
-| German | `juergen` | 225 MB |
-| Spanish | `lola` | 225 MB |
+| Language | Fast | High quality | Default voice |
+|---|---|---|---|
+| Italian | `italian`, about 225 MB | `italian_24l`, about 690 MB | `giovanni` |
+| English | `english`, about 225 MB | `english_24l`, about 1.3 GB | `alba` |
+| French | `french`, about 225 MB | `french_24l`, about 700 MB | `estelle` |
+| German | `german`, about 225 MB | `german_24l`, about 700 MB | `juergen` |
+| Spanish | `spanish`, about 225 MB | `spanish_24l`, about 690 MB | `lola` |
 
-`AION_TTS_LOCAL_MODEL` (`italian`, `english`, ...) is the language used when none is asked for. A request in
-another downloaded language uses that language.
+The high quality models sound better and are slower: choose one only if the server is fast enough. After
+**Try the voice** the page shows how many seconds of sound the server makes per second; below 1, answers are
+heard with pauses.
 
-**Licences.** The library is MIT. The model and voice files are licensed
-[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): keep the attribution "Pocket TTS by Kyutai" if you
-redistribute them or their output where the licence asks for it. Kyutai forbids using the model to imitate
-people without their consent or to deceive. AION offers only the voices above; some other voices of the
-catalogue are non-commercial and are never downloaded. The source recording of the German voice has no licence
-statement of its own: it is covered by the CC BY 4.0 licence of the files Kyutai publishes.
+`AION_TTS_LOCAL_MODEL` is the model used when no language is asked for. A request in another language uses a
+downloaded model of that language, of the same size if there is one.
+
+### Voices
+
+Any voice below works with any model; a voice of another language may have an accent. `AION_TTS_LOCAL_VOICE`
+sets it (empty: the model's default), and a speaker port with the integrated voice may name its own. A voice
+file (4 to 8 MB with a fast model, 15 to 31 MB with a high quality one) is downloaded when an administrator
+tries or saves it, once for each model. The chosen voice is used for the language of the configured model;
+other languages keep their default voice. Private agents can pick only voices already on the server.
+
+| Voice | Language | Recording | Licence |
+|---|---|---|---|
+| `alba` | English | Alba MacKenna | CC BY 4.0 |
+| `anna`, `azelma`, `charles`, `eponine`, `eve`, `fantine`, `george`, `jane`, `mary`, `michael`, `paul`, `vera` | English | [VCTK corpus](https://datashare.ed.ac.uk/handle/10283/3443), University of Edinburgh (cleaned by ai-coustics) | CC BY 4.0 |
+| `javert`, `marius` | English | Kyutai voice donations | CC0 |
+| `bill_boerst`, `caro_davy`, `peter_yearsley`, `stuart_bell` | English | [Voice-Zero](https://github.com/OwenTyme/voice-zero), from LibriVox | CC0 |
+| `estelle` | French | Kyutai's own recording | CC0 |
+| `giovanni` | Italian | Mozilla Common Voice | CC0 |
+| `lola` | Spanish | Mozilla Common Voice | CC0 |
+| `juergen` | German | Published by Kyutai, origin not stated | CC BY 4.0 (the published files) |
+
+Origins and licences are those of
+[`kyutai/tts-voices`](https://huggingface.co/kyutai/tts-voices) and of the library's voice list.
+
+**Licences.** The library is MIT. The model files are licensed
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): keep the attribution "Pocket TTS by Kyutai", and
+credit the recording of a CC BY 4.0 voice, if you redistribute them or their output where the licence asks for
+it. Kyutai forbids using the model to imitate people without their consent or to deceive. Voices whose source
+forbids commercial use (`cosette`, `jean`) or is not documented are never offered or downloaded.
 
 **Installation.** The library is optional (`requirements-tts.txt`). The Docker image includes it with the CPU
 build of PyTorch (about 150 to 200 MB to download, several hundred MB once installed, x86_64 and arm64);
@@ -61,8 +86,8 @@ pip install -r requirements-tts.txt
 
 (On macOS and Windows the first command is not needed.)
 
-Sentences are made one at a time, with a short queue. The integrated voice ignores the voice, speed and style
-fields below, which belong to a voice server.
+Sentences are made one at a time, with a short queue. Changing voice does not reload the model. The integrated
+voice ignores the voice, speed and style fields below, which belong to a voice server.
 
 ## Listen button in chat
 
@@ -102,7 +127,7 @@ a sentence in your browser with the values in the form, saved or not.
 
 The same values are available to automation at `GET` and `PUT /admin/tts/settings`; `POST /admin/tts/test`
 returns the sound.
-`GET /admin/tts/local-models` lists the integrated models with size and licence, and
+`GET /admin/tts/local-models` lists the integrated models and voices with size and licence, and
 `POST /admin/tts/local-models/{name}/download` downloads one.
 
 ## When the voice server fails

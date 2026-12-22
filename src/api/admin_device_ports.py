@@ -195,6 +195,7 @@ async def put_agent_port(
                 body.kind
             ):
                 await _require_agent_admin(auth, profile.slug)
+                await port_speech.fetch_voice(chosen)
     await service.save_port(
         tenant,
         profile.slug,

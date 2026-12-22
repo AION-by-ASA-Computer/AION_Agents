@@ -2893,13 +2893,14 @@
         "library_missing": "Cette installation n'inclut pas la bibliothèque de la voix intégrée.",
         "model_missing": "Téléchargez d'abord le modèle.",
         "busy": "La voix est occupée, réessayez dans un instant.",
-        "failed": "La voix intégrée n'a pas pu produire le son."
+        "failed": "La voix intégrée n'a pas pu produire le son.",
+        "voice_download_failed": "La voix n'a pas pu être téléchargée."
       },
       "local": "Voix intégrée",
       "local_hint": "Fonctionne sur le processeur de ce serveur. Le texte ne quitte pas votre entreprise.",
       "off": "Désactivée",
       "off_hint": "Les téléphones et haut-parleurs utilisent leur propre voix ; les messages du chat n'ont pas de bouton Écouter.",
-      "local_model": "Langue et voix",
+      "local_model": "Langue et modèle",
       "local_model_hint": "Utilisée quand aucune langue n'est demandée. Les autres langues téléchargées servent quand une langue est demandée.",
       "model_info": "Voix {{voice}} · {{size}} Mo",
       "installed": "Sur le serveur",
@@ -2917,7 +2918,18 @@
         "french": "Français",
         "german": "Allemand",
         "spanish": "Espagnol"
-      }
+      },
+      "tiers": {
+        "fast": "Rapide",
+        "quality": "Haute qualité"
+      },
+      "slower": "plus lente : nécessite un serveur plus rapide",
+      "voice_default": "Voix du modèle ({{voice}})",
+      "accent": "Voix en {{language}} : un accent est possible.",
+      "voice_origin": "Source : {{source}} ({{license}}).",
+      "voice_fetch": "{{size}} Mo, téléchargée à l'essai ou à l'enregistrement.",
+      "speed_measured": "Dernière vitesse mesurée : {{speed}} secondes de son par seconde.",
+      "speed_slow": "Plus lente que le temps réel ({{speed}} secondes de son par seconde) : les réponses auront des pauses. Choisissez un modèle rapide."
     }
   },
   "admin_feedback": {
@@ -4424,7 +4436,10 @@
       "speech_address_required": "Saisissez l'adresse du serveur.",
       "speech_engine_on_device": "Celui-ci s'exécute sur l'appareil : essayez-le là.",
       "invalid_recording": "Ce n'est pas un enregistrement.",
-      "media_too_large": "L'enregistrement est trop volumineux."
+      "media_too_large": "L'enregistrement est trop volumineux.",
+      "speech_voice_unknown": "Cette voix n'existe pas.",
+      "speech_voice_not_installed": "Cette voix n'est pas encore sur le serveur. Demandez à un administrateur.",
+      "speech_voice_download_failed": "La voix n'a pas pu être téléchargée."
     },
     "code_label": "Numéro sur l'appareil",
     "kind": {
@@ -4513,7 +4528,9 @@
       "open_settings": "Ouvrir Paramètres → Audio",
       "remote_hint_microphone": "Un service vocal sur un endpoint compatible OpenAI : les enregistrements y sont envoyés.",
       "remote_hint_speaker": "Un service vocal sur un endpoint compatible OpenAI : le texte de la réponse y est envoyé.",
-      "if_supported": "Fonctionne si l'appareil de la personne le permet."
+      "if_supported": "Fonctionne si l'appareil de la personne le permet.",
+      "voice_settings": "Comme dans les paramètres ({{voice}})",
+      "voice_hint": "Pour cet agent seulement. Une voix d'une autre langue peut avoir un accent."
     }
   }
 }

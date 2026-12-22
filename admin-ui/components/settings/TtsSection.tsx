@@ -28,18 +28,31 @@ const m = `${K}.tts`;
 const POLL_MS = 2500;
 
 type Mode = "off" | "local" | "remote";
-type LocalModel = { name: string; voice: string; installed: boolean; size_bytes: number };
+type LocalModel = {
+  name: string;
+  language: string;
+  tier: "fast" | "quality";
+  voice: string;
+  installed: boolean;
+  size_bytes: number;
+  voices_installed: string[];
+  /** Seconds of sound per second of work; null until the model has spoken. */
+  speed: number | null;
+};
+type LocalVoice = { name: string; language: string; license: string; source: string; size_fast: number; size_quality: number };
 type LocalStatus = {
   library_available: boolean;
   license: string;
   attribution: string;
   source_url: string;
   models: LocalModel[];
+  voices: LocalVoice[];
   download: { model: string | null; state: "idle" | "running" | "done" | "error"; error: string | null; progress: number | null };
 };
 type Saved = {
   mode: Mode;
   local_model: string;
+  local_voice: string;
   base_url: string;
   has_key: boolean;
   model: string;
@@ -53,6 +66,7 @@ type Saved = {
 type Form = {
   mode: Mode;
   local_model: string;
+  local_voice: string;
   base_url: string;
   api_key: string | null;
   model: string;
@@ -66,6 +80,7 @@ type Form = {
 const toForm = (s: Saved): Form => ({
   mode: s.mode,
   local_model: s.local_model,
+  local_voice: s.local_voice,
   base_url: s.base_url,
   api_key: null,
   model: s.model,
@@ -143,7 +158,7 @@ export function TtsSection({ t, notify }: { t: T; notify: Notify }) {
   const explain = async (res: Response) => {
     const detail = (await res.json().catch(() => null))?.detail;
     const code = typeof detail?.code === "string" ? detail.code : "";
-    const known = ["library_missing", "model_missing", "busy", "failed", "no_voice_engine", "unauthorized", "rejected", "timeout", "unreachable", "bad_audio", "too_large", "too_long", "address_required"];
+    const known = ["library_missing", "model_missing", "voice_download_failed", "busy", "failed", "no_voice_engine", "unauthorized", "rejected", "timeout", "unreachable", "bad_audio", "too_large", "too_long", "address_required"];
     const text = known.includes(code) ? t(`${m}.errors.${code}`) : t(`${m}.errors.other`);
     return detail?.message ? `${text} (${detail.message})` : text;
   };
@@ -187,6 +202,8 @@ export function TtsSection({ t, notify }: { t: T; notify: Notify }) {
       const res = await post("test", "POST", { ...toBody(form), text: t(`${m}.sample`) });
       if (res.ok) setSoundUrl(URL.createObjectURL(await res.blob()));
       else setProblem(await explain(res));
+      // Trying fetches the voice and measures the speed: show both.
+      if (form.mode === "local") await loadModels();
     } catch {
       setProblem(t(`${m}.errors.other`));
     } finally {
@@ -221,6 +238,13 @@ export function TtsSection({ t, notify }: { t: T; notify: Notify }) {
   const chosen = local?.models.find((x) => x.name === form.local_model);
   const downloadingThis = downloading && local?.download.model === form.local_model;
   const megabytes = (bytes: number) => Math.round(bytes / 1_000_000);
+  // The language names are keyed by the fast model of each language.
+  const languageName = (code: string) => {
+    const fast = local?.models.find((x) => x.language === code && x.tier === "fast");
+    return fast ? t(`${m}.languages.${fast.name}`) : code;
+  };
+  const voiceName = (name: string) => name.split("_").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+  const voice = local?.voices.find((v) => v.name === (form.local_voice || chosen?.voice));
 
   const trial = !readOnly && (
     <div className="flex flex-wrap items-center gap-3 md:col-span-2">
@@ -257,8 +281,8 @@ export function TtsSection({ t, notify }: { t: T; notify: Notify }) {
             label={t(`${m}.local_model`)}
             options={local.models.map((x) => ({
               value: x.name,
-              title: t(`${m}.languages.${x.name}`),
-              description: t(`${m}.model_info`, { voice: x.voice, size: megabytes(x.size_bytes) }),
+              title: `${languageName(x.language)} · ${t(`${m}.tiers.${x.tier}`)}`,
+              description: `${t(`${m}.model_info`, { voice: voiceName(x.voice), size: megabytes(x.size_bytes) })}${x.tier === "quality" ? ` · ${t(`${m}.slower`)}` : ""}`,
               extra: (
                 <span className={`text-[11px] font-medium ${x.installed ? "text-success" : "text-muted-foreground"}`}>
                   {t(x.installed ? `${m}.installed` : `${m}.to_download`)}
@@ -267,6 +291,28 @@ export function TtsSection({ t, notify }: { t: T; notify: Notify }) {
             }))}
           />
           <div className="flex flex-col gap-3 border-t border-border px-5 py-4">
+            {chosen && (
+              <label className="block text-sm font-medium">
+                {t(`${m}.voice`)}
+                <select className={`${inputCls} mt-1.5`} value={form.local_voice} disabled={readOnly} onChange={(e) => change({ local_voice: e.target.value })}>
+                  <option value="">{t(`${m}.voice_default`, { voice: voiceName(chosen.voice) })}</option>
+                  {local.voices.map((v) => (
+                    <option key={v.name} value={v.name}>
+                      {`${voiceName(v.name)} · ${languageName(v.language)}`}
+                    </option>
+                  ))}
+                </select>
+                {voice && (
+                  <span className="mt-1 block text-xs font-normal leading-relaxed text-muted-foreground">
+                    {voice.language !== chosen.language && `${t(`${m}.accent`, { language: languageName(voice.language) })} `}
+                    {t(`${m}.voice_origin`, { source: voice.source, license: voice.license })}{" "}
+                    {chosen.voices_installed.includes(voice.name)
+                      ? t(`${m}.installed`)
+                      : t(`${m}.voice_fetch`, { size: megabytes(chosen.tier === "quality" ? voice.size_quality : voice.size_fast) })}
+                  </span>
+                )}
+              </label>
+            )}
             <p className="text-xs leading-relaxed text-muted-foreground">
               {t(`${m}.license`, { license: local.license, attribution: local.attribution })}{" "}
               <a className="underline" href={local.source_url} target="_blank" rel="noreferrer">
@@ -288,6 +334,11 @@ export function TtsSection({ t, notify }: { t: T; notify: Notify }) {
               <Note tone="warn">{t(`${m}.download_error`, { error: local.download.error || "" })}</Note>
             )}
             {chosen?.installed && local.library_available && trial}
+            {chosen?.speed != null && (
+              <Note tone={chosen.speed < 1 ? "warn" : undefined}>
+                {t(`${m}.${chosen.speed < 1 ? "speed_slow" : "speed_measured"}`, { speed: chosen.speed })}
+              </Note>
+            )}
           </div>
         </Group>
       )}
