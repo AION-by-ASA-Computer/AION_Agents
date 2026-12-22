@@ -426,8 +426,6 @@ def child_view(child: Device) -> Dict[str, Any]:
         "approval_state": child.approval_state,
         "consent_policy": child.consent_policy,
         "facing": facing(child),
-        # Chosen engine of a microphone or speaker (None = AION default).
-        "speech_engine": child.speech_engine,
         "declared_capabilities": declared_capabilities(child),
         "declared_events": list(manifest.get("events") or []),
         "granted_capabilities": granted_of(child)["capabilities"],

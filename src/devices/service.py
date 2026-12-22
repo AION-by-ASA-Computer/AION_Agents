@@ -12,7 +12,7 @@ from typing import Any, Dict, Optional
 
 from src.data.audit import record_admin_action
 from src.data.models import Device
-from src.devices import bindings, pairing, ports, registry, speech_engines
+from src.devices import bindings, pairing, port_speech, ports, registry
 from src.devices.errors import DeviceError
 from src.devices.gateway import gateway
 from src.devices.protocol import frames
@@ -37,20 +37,9 @@ async def _audit(
 
 async def view(node: Device, *, reveal: bool = True) -> Dict[str, Any]:
     children = await registry.list_children(node.id)
-    out = registry.node_view(
+    return registry.node_view(
         node, children, online=gateway.is_online(node.id), reveal=reveal
     )
-    for row, item in zip(children, out.get("children", [])):
-        item["effective"] = await speech_engines.effective(row)
-    return out
-
-
-async def _child(row: Device) -> Dict[str, Any]:
-    """A child as the APIs return it, with the engine it uses now."""
-    return {
-        **registry.child_view(row),
-        "effective": await speech_engines.effective(row),
-    }
 
 
 async def approve_node(node: Device, *, actor: str, **fields: Any) -> Dict[str, Any]:
@@ -80,32 +69,19 @@ async def approve_child(
         },
     )
     await gateway.resync(node.id)
-    return await _child(child)
+    return registry.child_view(child)
 
 
 async def disable_child(node: Device, child_id: str, *, actor: str) -> Dict[str, Any]:
     child = await registry.disable_child(node, child_id)
     await _audit(node, actor, "device.child.disable", child.id, {"node_id": node.id})
     await gateway.resync(node.id)
-    return await _child(child)
+    return registry.child_view(child)
 
 
 async def update(
     node: Device, child_id: Optional[str], *, actor: str, **fields: Any
 ) -> Dict[str, Any]:
-    if "speech_engine" in fields:
-        choice = fields.pop("speech_engine")
-        if not child_id:
-            raise DeviceError("speech_engine_not_available", 422)
-        chosen = await speech_engines.set_choice(node, child_id, choice)
-        # Where a recording or a text goes: worth a record.
-        await _audit(
-            node,
-            actor,
-            "device.speech_engine",
-            chosen.id,
-            {"speech_engine": chosen.speech_engine},
-        )
     row = await registry.update_device(node, child_id, **fields)
     if fields.get("consent_policy") is not None:
         # Changes what may be captured: worth a record. Renames are not.
@@ -117,7 +93,7 @@ async def update(
             {"consent_policy": row.consent_policy},
         )
     if child_id:
-        return await _child(row)
+        return registry.child_view(row)
     return await view(row)
 
 
@@ -195,6 +171,26 @@ async def _check_company_device(tenant: str, device_id: str, kind: str) -> None:
         raise DeviceError("port_kind_mismatch", 409)
 
 
+async def _check_own_engine(
+    tenant: str, profile_slug: str, name: str, kind: str, device_id: Any
+) -> None:
+    """``422`` when the company device that will serve the port cannot use its
+    own engine. ``device_id`` ``...`` means "the one connected now"."""
+    if device_id is ...:
+        found = await bindings.list_ports(
+            tenant, profile_slug=profile_slug, scopes=[ports.COMPANY_SCOPE]
+        )
+        wanted = ports.normalize_port(name)
+        child = next((p.child for p in found if p.name == wanted), None)
+    else:
+        child = await registry.get_device(device_id, tenant) if device_id else None
+    if child is not None and child.device_class == kind:
+        if not port_speech.can_use_own(kind, child):
+            raise DeviceError(
+                port_speech.UNAVAILABLE, 422, "This device cannot do it by itself"
+            )
+
+
 async def save_port(
     tenant: str,
     profile_slug: str,
@@ -203,22 +199,55 @@ async def save_port(
     actor: str,
     set_device: bool = False,
     device_id: Optional[str] = None,
+    speech: Optional[Dict[str, Any]] = None,
+    remote_speech: bool = True,
     **fields: Any,
 ):
     """Define a port and, when ``set_device``, connect or disconnect the
-    company device of it."""
+    company device of it.
+
+    ``speech`` (the write shape) sets the engine of a microphone or speaker;
+    None keeps it. ``remote_speech`` is False where the caller is not an
+    administrator. Everything is checked before anything is written."""
     if set_device and device_id:
         if fields.get("provided_by") != ports.BY_COMPANY:
             raise DeviceError("port_not_for_company", 422)
         await _check_company_device(tenant, device_id, fields.get("kind"))
-    row = await ports.save_definition(tenant, profile_slug, name, actor=actor, **fields)
+    stored = None
+    if speech is not None:
+        kind = str(fields.get("kind"))
+        if speech.get("mode") == port_speech.REMOTE and not remote_speech:
+            raise DeviceError("speech_remote_not_allowed", 422)
+        previous = await ports.get_definition(tenant, profile_slug, name)
+        chosen = port_speech.draft(
+            kind,
+            previous.speech if previous and previous.kind == kind else None,
+            speech,
+        )
+        if (
+            chosen.mode == port_speech.DEVICE
+            and fields.get("provided_by") == ports.BY_COMPANY
+        ):
+            await _check_own_engine(
+                tenant, profile_slug, name, kind, device_id if set_device else ...
+            )
+        stored = port_speech.dump(chosen)
+    row = await ports.save_definition(
+        tenant, profile_slug, name, actor=actor, speech=stored, **fields
+    )
     await record_admin_action(
         tenant_id=tenant,
         actor=actor,
         operation="device.port.set",
         resource_type="agent",
         resource_id=profile_slug,
-        payload={"port": row.name, "kind": row.kind, "provided_by": row.provided_by},
+        payload={
+            "port": row.name,
+            "kind": row.kind,
+            "provided_by": row.provided_by,
+            # Where recordings or texts go; no address or key.
+            **({"speech": port_speech.of(row).mode} if port_speech.of(row) else {}),
+        },
     )
     if set_device and row.provided_by == ports.BY_COMPANY:
         if device_id:

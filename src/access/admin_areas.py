@@ -230,9 +230,6 @@ _RULES: Tuple[
     # members, memory moderation and the per-tenant limits.
     (None, r"/admin/(projects|project-settings)(/.*)?", KIND_AREA, (_PJ,), None),
     # Device gateway (page Dispositivi and the Ports section of the agent).
-    # Speech engines: chosen in the device dialogs, defined in Settings.
-    (("GET",), r"/admin/speech/engines", KIND_AREA, (_ST, AREA_DEVICES), None),
-    (None, r"/admin/speech(/.*)?", KIND_AREA, (_ST,), None),
     (
         None,
         r"/admin/(devices|device-settings)(/.*)?",

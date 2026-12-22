@@ -7,7 +7,7 @@ The request models are used by ``v1/me_devices.py`` and ``admin_devices.py``.
 from __future__ import annotations
 
 from functools import wraps
-from typing import Any, Awaitable, Callable, Dict, List, Optional
+from typing import Any, Awaitable, Callable, List, Optional
 
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
@@ -62,16 +62,6 @@ class UpdateDeviceBody(BaseModel):
     name: Optional[str] = Field(None, max_length=120)
     location: Optional[str] = Field(None, max_length=120)
     consent_policy: Optional[str] = None
-    # Microphone or speaker: "default" (or null), "device", or an engine id.
-    speech_engine: Optional[str] = Field(None, max_length=64)
-
-    def changes(self) -> Dict[str, Any]:
-        """The fields to apply: ``speech_engine`` only when sent, since null
-        means "back to the default"."""
-        out = self.model_dump()
-        if "speech_engine" not in self.model_fields_set:
-            del out["speech_engine"]
-        return out
 
 
 class PortBody(BaseModel):
@@ -79,6 +69,20 @@ class PortBody(BaseModel):
     consent_policy: Optional[str] = None
     # A person's single camera port only: let it use both cameras of the phone.
     both_views: bool = False
+
+
+class SpeechBody(BaseModel):
+    """``speech`` of a microphone or speaker port. ``api_key``: omitted keeps
+    the saved key, "" removes it. Only ``mode`` matters unless ``remote``."""
+
+    mode: str = Field(..., pattern="^(integrated|device|remote)$")
+    base_url: str = Field("", max_length=500, pattern=r"^(https?://\S+)?$")
+    api_key: Optional[str] = Field(None, max_length=2000, pattern=r"^[^\r\n]*$")
+    model: str = Field("", max_length=200, pattern=r"^[^\r\n]*$")
+    voice: str = Field("", max_length=200, pattern=r"^[^\r\n]*$")
+    speed: Optional[float] = Field(None, ge=0.25, le=4)
+    language: str = Field("", max_length=16, pattern=r"^[A-Za-z-]*$")
+    timeout: int = Field(30, ge=1, le=120)
 
 
 def profile_slug_or_404(name: str) -> str:

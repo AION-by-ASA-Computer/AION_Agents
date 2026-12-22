@@ -36,10 +36,6 @@ class Settings:
     # Kinds users may connect with their own devices; empty forbids them.
     personal_kinds: Tuple[str, ...] = ("camera", "microphone", "speaker", "display")
 
-    # Whether people may let their phone recognise speech by itself (the
-    # browser may send the voice to its maker).
-    allow_device_stt: bool = True
-
     def as_dict(self) -> Dict[str, Any]:
         return {**asdict(self), "personal_kinds": list(self.personal_kinds)}
 
@@ -74,7 +70,6 @@ async def get_settings(tenant: Optional[str] = None) -> Settings:
             events_retention_days=row.events_retention_days,
             max_devices_per_user=row.max_devices_per_user,
             personal_kinds=_kinds(row.personal_kinds),
-            allow_device_stt=bool(row.allow_device_stt),
         )
 
 

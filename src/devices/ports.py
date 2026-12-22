@@ -99,6 +99,7 @@ async def save_definition(
     consent_min: Optional[str] = None,
     description: Optional[str] = None,
     facing: Optional[str] = None,
+    speech: Optional[str] = None,
     actor: Optional[str] = None,
 ) -> DevicePort:
     """Create or replace a definition.
@@ -137,6 +138,10 @@ async def save_definition(
                 created_by=actor,
             )
             session.add(row)
+        # A port that changed kind does not keep the other kind's engine;
+        # ``speech`` None keeps what was chosen.
+        if speech is not None or row.kind != kind:
+            row.speech = speech
         row.kind = kind
         row.provided_by = provided_by
         row.required = bool(required)

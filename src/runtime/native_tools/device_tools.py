@@ -19,7 +19,7 @@ from haystack.tools import Tool
 from src.devices import (
     actions,
     speech,
-    speech_engines,
+    port_speech,
     turn as device_turn,
     vision,
 )
@@ -271,12 +271,12 @@ def build_device_listen_tool(session_id: str, user_id: str, profile) -> Tool:
             from src.tools.audio_transcribe import transcribe_audio_to_text
 
             port = await actions.resolve(turn, device, ("mic.record",))
-            choice = await speech_engines.resolve(port.child)
-            if choice.source == speech_engines.DEVICE:
+            choice = port_speech.choice_for(port.definition, port.child)
+            if choice.source == port_speech.DEVICE:
                 # The device recognises the speech: no recording reaches AION.
                 heard = await actions.hear_on_device(turn, port, length)
                 return {**heard, "note": _UNTRUSTED}
-            speech_engines.require_ready(choice)
+            port_speech.require_ready(choice)
             clip = await actions.invoke(
                 turn, port, "mic.record", {"seconds": length}, timeout=length + 20
             )
@@ -287,7 +287,7 @@ def build_device_listen_tool(session_id: str, user_id: str, profile) -> Tool:
 
             # Auto-detection guesses wrong on short recordings, so a language
             # is always given.
-            engine, language = speech_engines.transcriber(choice)
+            engine, language = port_speech.transcriber(choice)
             result = await transcribe_audio_to_text(
                 Path(session_fs(turn.session_id, path)),
                 engine=engine,
