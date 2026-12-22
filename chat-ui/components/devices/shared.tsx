@@ -6,6 +6,7 @@
  */
 
 import { capabilityKey, eventKey, toggle } from "@/lib/devices/model";
+import type { EffectiveConsent } from "@/lib/devices/api";
 import { useT } from "@/lib/i18n/use-t";
 
 /** Translated name of a capability or event; vendor names are shown as sent. */
@@ -57,4 +58,10 @@ export function CheckList({
       </ul>
     </fieldset>
   );
+}
+
+/** "Without asking: the phone is in station mode": the rule that applies and where it comes from. */
+export function useConsentLine() {
+  const t = useT();
+  return ({ policy, source }: EffectiveConsent) => `${t(`devicesPage.effective.${policy}`)}: ${t(`devicesPage.effective.why_${source}`)}`;
 }

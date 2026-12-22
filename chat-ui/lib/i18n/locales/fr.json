@@ -1963,7 +1963,14 @@
       "no_wakelock": "Ce navigateur ne peut pas garder l'écran allumé. Désactivez le verrouillage automatique.",
       "enable": "Activez cette caméra ci-dessous pour commencer l'observation.",
       "privacy": "La vidéo reste sur ce téléphone. Seules les photos demandées et les images d'événements sont envoyées.",
-      "other": "Si l'agent demande l'autre caméra, la surveillance s'interrompt un instant."
+      "other": "Si l'agent demande l'autre caméra, la surveillance s'interrompt un instant.",
+      "unattended": "Sans demander",
+      "pictures": "Prendre des photos sans demander",
+      "pictures_hint": "Avec les deux caméras, quand un agent a besoin d'une image.",
+      "listen": "Écouter sans demander",
+      "listen_hint": "L'agent peut enregistrer sans poser de question.",
+      "unattended_note": "Le téléphone indique toujours quand il prend une photo ou enregistre. Le mode Confidentialité arrête tout. Un agent ou vos réglages peuvent tout de même exiger une confirmation.",
+      "notice": "En mode Station, ce téléphone prend des photos sans demander. Vous pouvez le désactiver plus bas."
     },
     "capture": {
       "question": "Enregistrement de votre question",
@@ -2200,6 +2207,16 @@
       "invalid_port_name": "Nom non valide : pas de « / », 64 caractères maximum.",
       "network_error": "Le serveur est inaccessible.",
       "generic": "L’opération a échoué. Réessayez."
+    },
+    "effective": {
+      "station": "Sans demander",
+      "session": "Demande une fois par discussion",
+      "ask": "Demande",
+      "never": "Jamais",
+      "why_device": "réglage de cet appareil",
+      "why_phone": "le téléphone est en mode Station",
+      "why_port": "l'agent l'exige",
+      "why_binding": "votre choix pour cet agent"
     }
   }
 }

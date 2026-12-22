@@ -1963,7 +1963,14 @@
       "no_wakelock": "Este navegador no puede mantener la pantalla encendida. Desactiva el bloqueo automático.",
       "enable": "Activa esta cámara más abajo para empezar a observar.",
       "privacy": "El vídeo se queda en este teléfono. Solo se envían las fotos solicitadas y las de los eventos.",
-      "other": "Si el agente pide la otra cámara, la vigilancia se detiene un momento."
+      "other": "Si el agente pide la otra cámara, la vigilancia se detiene un momento.",
+      "unattended": "Sin preguntar",
+      "pictures": "Hacer fotos sin preguntar",
+      "pictures_hint": "Con cualquiera de las dos cámaras, cuando un agente necesite una imagen.",
+      "listen": "Escuchar sin preguntar",
+      "listen_hint": "El agente puede grabar sin preguntar.",
+      "unattended_note": "El teléfono siempre muestra cuándo hace una foto o graba. La privacidad lo detiene todo. Un agente o tus ajustes pueden seguir exigiendo una confirmación.",
+      "notice": "En modo Estación este teléfono hace fotos sin preguntar. Puedes desactivarlo más abajo."
     },
     "capture": {
       "question": "Grabando tu pregunta",
@@ -2200,6 +2207,16 @@
       "invalid_port_name": "Nombre no válido: sin «/», 64 caracteres como máximo.",
       "network_error": "No se puede contactar con el servidor.",
       "generic": "No se ha podido completar. Inténtalo de nuevo."
+    },
+    "effective": {
+      "station": "Sin preguntar",
+      "session": "Pregunta una vez por chat",
+      "ask": "Pregunta",
+      "never": "Nunca",
+      "why_device": "ajuste de este dispositivo",
+      "why_phone": "el teléfono está en modo Estación",
+      "why_port": "lo exige el agente",
+      "why_binding": "tu elección para este agente"
     }
   }
 }

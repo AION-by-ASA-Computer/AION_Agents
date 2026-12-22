@@ -1963,7 +1963,14 @@
       "no_wakelock": "Dieser Browser kann den Bildschirm nicht eingeschaltet lassen. Deaktivieren Sie die automatische Sperre.",
       "enable": "Schalten Sie diese Kamera unten ein, um die Beobachtung zu starten.",
       "privacy": "Das Video bleibt auf diesem Telefon. Gesendet werden nur angeforderte Fotos und Ereignisbilder.",
-      "other": "Fragt der Agent nach der anderen Kamera, pausiert die Überwachung kurz."
+      "other": "Fragt der Agent nach der anderen Kamera, pausiert die Überwachung kurz.",
+      "unattended": "Ohne Nachfrage",
+      "pictures": "Fotos ohne Nachfrage aufnehmen",
+      "pictures_hint": "Mit beiden Kameras, wenn ein Agent ein Bild braucht.",
+      "listen": "Ohne Nachfrage zuhören",
+      "listen_hint": "Der Agent kann ohne Rückfrage aufnehmen.",
+      "unattended_note": "Das Telefon zeigt immer an, wenn es fotografiert oder aufnimmt. Privatsphäre stoppt alles. Ein Agent oder deine Einstellungen können trotzdem eine Bestätigung verlangen.",
+      "notice": "Im Stationsmodus nimmt dieses Telefon Fotos ohne Nachfrage auf. Unten kannst du das ausschalten."
     },
     "capture": {
       "question": "Ihre Frage wird aufgenommen",
@@ -2200,6 +2207,16 @@
       "invalid_port_name": "Ungültiger Name: kein „/“, höchstens 64 Zeichen.",
       "network_error": "Der Server ist nicht erreichbar.",
       "generic": "Das hat nicht geklappt. Versuche es erneut."
+    },
+    "effective": {
+      "station": "Ohne Nachfrage",
+      "session": "Fragt einmal pro Chat",
+      "ask": "Fragt",
+      "never": "Nie",
+      "why_device": "für dieses Gerät eingestellt",
+      "why_phone": "das Telefon ist im Stationsmodus",
+      "why_port": "der Agent verlangt es",
+      "why_binding": "deine Wahl für diesen Agenten"
     }
   }
 }

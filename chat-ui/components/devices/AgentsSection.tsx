@@ -14,6 +14,7 @@ import { Badge, Group, Note, outlineBtn, Row, RowList, solidBtn } from "@/compon
 import type { ChildDevice, DeviceNode } from "@/lib/devices/api";
 import { bothPort, choices as choicesOf, currentPick, propose, sharedDevices, type Choice } from "@/lib/devices/mapping";
 import { canAllowWatching, PHONE_KINDS, unavailableKey, type AgentPhone } from "@/lib/devices/setup";
+import { useConsentLine } from "@/components/devices/shared";
 import { useT } from "@/lib/i18n/use-t";
 
 type Handlers = {
@@ -99,6 +100,7 @@ function AgentPorts({
     return null;
   };
 
+  const consentLine = useConsentLine();
   return (
     <div className="w-full space-y-3">
       <PortRows
@@ -110,8 +112,13 @@ function AgentPorts({
         onPick={(port, device) => setEdited((now) => ({ ...now, [port]: device }))}
         actions={(port) => {
           const camera = childOf(port.connected?.device_id);
+          const rule =
+            port.kind === "camera" || port.kind === "microphone"
+              ? (port.effective_consent ?? port.connected?.effective_consent)
+              : null;
           return port.connected ? (
             <div className="flex flex-wrap items-center gap-2">
+              {rule ? <p className="w-full text-xs text-muted-foreground">{consentLine(rule)}</p> : null}
               <Badge tone={port.connected.online ? "success" : "neutral"}>
                 {t(port.connected.online ? "devicesPage.status.online" : "devicesPage.status.offline")}
               </Badge>

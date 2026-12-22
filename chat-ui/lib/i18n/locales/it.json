@@ -1963,7 +1963,14 @@
       "no_wakelock": "Questo browser non può tenere acceso lo schermo. Disattiva il blocco automatico.",
       "enable": "Attiva qui sotto questa fotocamera per iniziare a osservare.",
       "privacy": "Il video resta su questo telefono. Vengono inviate solo le foto richieste e quelle degli eventi.",
-      "other": "Se l'agente chiede l'altra fotocamera, la sorveglianza si ferma per un momento."
+      "other": "Se l'agente chiede l'altra fotocamera, la sorveglianza si ferma per un momento.",
+      "unattended": "Senza chiedere",
+      "pictures": "Scatta foto senza chiedere",
+      "pictures_hint": "Con entrambe le fotocamere, quando un agente ha bisogno di un'immagine.",
+      "listen": "Ascolta senza chiedere",
+      "listen_hint": "L'agente può registrare senza domande.",
+      "unattended_note": "Il telefono mostra sempre quando scatta o registra. La privacy ferma tutto. Un agente o le tue impostazioni possono comunque richiedere una conferma.",
+      "notice": "In modalità Stazione questo telefono scatta foto senza chiedere. Puoi disattivarlo più sotto."
     },
     "capture": {
       "question": "Registrazione della tua domanda",
@@ -2200,6 +2207,16 @@
       "invalid_port_name": "Nome non valido: niente «/», al massimo 64 caratteri.",
       "network_error": "Server non raggiungibile.",
       "generic": "Operazione non riuscita. Riprova."
+    },
+    "effective": {
+      "station": "Senza chiedere",
+      "session": "Chiede una volta per chat",
+      "ask": "Chiede",
+      "never": "Mai",
+      "why_device": "impostazione di questo dispositivo",
+      "why_phone": "il telefono è in modalità Stazione",
+      "why_port": "lo richiede l'agente",
+      "why_binding": "la tua scelta per questo agente"
     }
   }
 }

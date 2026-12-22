@@ -14,6 +14,7 @@ import { AuthAlert, AuthShell, AuthHeading, authOutlineBtnCls, authPrimaryBtnCls
 import { ConfirmationCode } from "@/components/device/ConfirmationCode";
 import { DeviceToggles } from "@/components/device/DeviceToggles";
 import { PromptSheet } from "@/components/device/PromptSheet";
+import { Switch } from "@/components/ui/Switch";
 import { TalkPanel, useTalk } from "@/components/device/TalkPanel";
 import { WatchOverlay } from "@/components/device/WatchOverlay";
 import { cn } from "@/lib/cn";
@@ -113,12 +114,20 @@ function Running({ node, state }: { node: PhoneNode; state: NodeState }) {
             <button
               type="button"
               className={cn(view.info?.available ? authOutlineBtnCls : authPrimaryBtnCls, "h-14 text-base")}
-              onClick={() => void node.start()}
+              onClick={() => {
+                node.acknowledgeStation();
+                void node.start();
+              }}
             >
               <Play className="h-5 w-5" aria-hidden />
               {t("device.start")}
             </button>
             <p className="text-center text-sm text-muted-foreground">{t("device.start_hint")}</p>
+            {station && !settings.stationNotice && settings.unattendedCamera !== false && (
+              <p role="status" className="rounded-xl border border-warning/60 bg-warning/10 p-3 text-center text-sm">
+                {t("device.station.notice")}
+              </p>
+            )}
           </div>
         )}
 
@@ -207,14 +216,17 @@ function LinkBadge({ state }: { state: NodeState }) {
 function CaptureBanner({ state }: { state: NodeState }) {
   const t = useT();
   // Watching has its own full screen (`WatchOverlay`).
-  const capture = state.capture?.kind === "watch" ? null : state.capture;
+  const capture =
+    state.capture?.kind === "watch"
+      ? null
+      : (state.capture ?? (state.photoNotice ? ({ target: "camera-back", kind: "photo" } as const) : null));
 
   return (
     <div aria-live="assertive">
       {capture && (
         <div className="sticky top-2 z-30 flex items-center gap-3 rounded-2xl bg-destructive p-4 font-semibold text-destructive-foreground">
           <span aria-hidden className="h-3 w-3 shrink-0 animate-pulse rounded-full bg-current" />
-          {capture.endsAt ? (
+          {"endsAt" in capture && capture.endsAt ? (
             <Countdown key={capture.endsAt} endsAt={capture.endsAt} />
           ) : (
             // No end time: a spoken question, which lasts as long as the person holds the button.
@@ -272,6 +284,24 @@ function Station({ node, state }: { node: PhoneNode; state: NodeState }) {
       {typeof navigator !== "undefined" && !("wakeLock" in navigator) && (
         <p className="text-sm text-muted-foreground">{t("device.station.no_wakelock")}</p>
       )}
+      <fieldset className="flex flex-col gap-3 rounded-xl border border-border/70 p-3">
+        <legend className="px-1 text-sm font-semibold">{t("device.station.unattended")}</legend>
+        <Switch
+          id="station-camera-unattended"
+          checked={settings.unattendedCamera !== false}
+          onChange={(on) => node.setUnattended("camera", on)}
+          label={t("device.station.pictures")}
+          description={t("device.station.pictures_hint")}
+        />
+        <Switch
+          id="station-mic-unattended"
+          checked={settings.unattendedMic === true}
+          onChange={(on) => node.setUnattended("mic", on)}
+          label={t("device.station.listen")}
+          description={t("device.station.listen_hint")}
+        />
+        <p className="text-xs text-muted-foreground">{t("device.station.unattended_note")}</p>
+      </fieldset>
       <label className="flex flex-col gap-1 text-sm font-medium">
         {t("device.station.camera")}
         <select

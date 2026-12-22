@@ -32,6 +32,8 @@ export type ManifestChild = {
   indicator: "screen" | "none";
   /** Cameras only: `front` looks at the person holding the phone. */
   facing?: "front" | "back";
+  /** Whoever is at the device allows captures without a question, until it is withdrawn. */
+  unattended?: true;
 };
 
 export type Manifest = {

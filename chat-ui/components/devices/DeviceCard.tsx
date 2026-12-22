@@ -9,7 +9,7 @@ import { useState } from "react";
 import { Camera, Loader2, Mic, Monitor, Pencil, Smartphone, Trash2, Volume2, Cpu } from "lucide-react";
 
 import { Advanced } from "@/components/devices/Advanced";
-import { useDeviceNames } from "@/components/devices/shared";
+import { useConsentLine, useDeviceNames } from "@/components/devices/shared";
 import { Badge, dangerBtn, Field, Group, inputCls, Note, outlineBtn, RowList, Row, solidBtn } from "@/components/settings/ui";
 import type { ChildDevice, DeviceNode } from "@/lib/devices/api";
 import { childOnline, confirmationDigits, needsConsent } from "@/lib/devices/model";
@@ -86,6 +86,7 @@ export function DeviceCard({
 }) {
   const t = useT();
   const names = useDeviceNames();
+  const consentLine = useConsentLine();
   const pending = node.approval_state === "pending";
   const lastSeen = node.last_seen_at ? new Date(node.last_seen_at).toLocaleString(getLocale()) : null;
 
@@ -164,7 +165,11 @@ export function DeviceCard({
                     description={
                       approved
                         ? [
-                            needsConsent(child.granted_capabilities) ? t(`devicesPage.consent.${child.consent_policy}`) : null,
+                            needsConsent(child.granted_capabilities)
+                              ? child.effective_consent
+                                ? consentLine(child.effective_consent)
+                                : t(`devicesPage.consent.${child.consent_policy}`)
+                              : null,
                             granted.join(", ") || t("devicesPage.part.status_only"),
                           ]
                             .filter(Boolean)

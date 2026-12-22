@@ -40,6 +40,8 @@ import { DEFAULT_SETTINGS, type Identity, type NodeStore, type Settings } from "
 import type { TalkHost } from "./talk.ts";
 
 const CONSENT_TIMEOUT_MS = 30_000;
+/** A photo takes a fraction of a second: its banner stays at least this long. */
+const PHOTO_NOTICE_MS = 2_500;
 const DISPLAY_TIMEOUT_SEC = 60;
 const SNAPSHOT_MAX_WIDTH = 1920;
 const EVENT_SNAPSHOT_WIDTH = 1280;
@@ -89,6 +91,8 @@ export type NodeState = {
   started: boolean;
   prompt: Prompt | null;
   capture: Capture | null;
+  /** A picture was just taken or is being taken. */
+  photoNotice: boolean;
   /** Stream of the station camera, for the live preview. */
   preview: unknown;
   detector: "off" | DetectorStatus;
@@ -152,6 +156,7 @@ export class PhoneNode implements DeviceHost {
   private operations = new Set<AbortController>();
   private settle: ((answer: { choice?: string; accepted: boolean }) => void) | null = null;
   private promptCounter = 0;
+  private photoTimer: ReturnType<typeof setTimeout> | undefined;
   /** End of the last sound or sentence asked for: they are heard one at a time, in order. */
   private sound: Promise<unknown> = Promise.resolve();
   /** What the agent is saying through a tool call; a spoken question silences it. */
@@ -176,6 +181,7 @@ export class PhoneNode implements DeviceHost {
       started: false,
       prompt: null,
       capture: null,
+      photoNotice: false,
       preview: null,
       detector: "off",
       person: false,
@@ -208,6 +214,18 @@ export class PhoneNode implements DeviceHost {
     return CHILD_IDS.filter((id) => supported[id] && this.state.settings.enabled[id]);
   }
 
+  /**
+   * Whether the person holding the phone allows captures by this part without a
+   * question: station mode, its switch on, and they have been told so. Sent to
+   * the Gateway, and required here as well before a prompt is ever skipped.
+   */
+  private unattended(id: ChildId): boolean {
+    const { mode, paused, stationNotice, unattendedCamera, unattendedMic } = this.state.settings;
+    if (mode !== "station" || paused || !stationNotice) return false;
+    if (isCamera(id)) return unattendedCamera !== false;
+    return id === "mic" && unattendedMic === true;
+  }
+
   private childState(id: ChildId): ChildState {
     // In station mode the other camera stays available: the station pauses for it.
     if (this.state.settings.paused || !this.visible) return "offline";
@@ -229,6 +247,7 @@ export class PhoneNode implements DeviceHost {
         bus: "builtin",
         stableId: "builtin",
         state: this.childState(id),
+        ...(this.unattended(id) ? { unattended: true as const } : {}),
         capabilities: { ...this.capabilities(id), "device.status": {} },
         // What the camera can report, whatever the mode: the owner grants events in
         // advance and keeps them across mode changes. They are only ever sent while
@@ -491,9 +510,25 @@ export class PhoneNode implements DeviceHost {
   // --- modes, pause, foreground ----------------------------------------------
 
   async setMode(mode: Settings["mode"]): Promise<void> {
-    this.saveSettings({ mode });
+    // Choosing Station shows what it allows, with its switches, right below.
+    this.saveSettings({ mode, ...(mode === "station" ? { stationNotice: true } : {}) });
     this.changed();
     await this.syncStation();
+  }
+
+  /**
+   * The person tapped Start under the notice that station mode does not ask:
+   * phones that were already stations before get the switches only from here.
+   */
+  acknowledgeStation(): void {
+    if (this.state.settings.mode !== "station" || this.state.settings.stationNotice) return;
+    this.saveSettings({ stationNotice: true });
+    this.changed();
+  }
+
+  setUnattended(part: "camera" | "mic", on: boolean): void {
+    this.saveSettings({ stationNotice: true, ...(part === "camera" ? { unattendedCamera: on } : { unattendedMic: on }) });
+    this.changed();
   }
 
   async setStationCamera(stationCamera: CameraId): Promise<void> {
@@ -678,6 +713,7 @@ export class PhoneNode implements DeviceHost {
       const controller = this.newOperation();
       try {
         this.update({ capture: { target, kind: "photo" } });
+        this.showPhoto();
         const shot = await bounded(camera.snapshot(EVENT_SNAPSHOT_WIDTH), CAMERA_TIMEOUT_MS, controller.signal);
         const mediaId = await this.upload(target, shot.blob, controller.signal);
         media.push({ mediaId, mime: shot.blob.type, role: "snapshot" });
@@ -925,7 +961,7 @@ export class PhoneNode implements DeviceHost {
     this.settle?.({ accepted, choice });
   }
 
-  /** Personal mode asks before every capture; station mode only when the Gateway says so. */
+  /** Asks before a capture, unless both the phone's own switch and the Gateway say not to. */
   private async consent(
     action: "camera.snapshot" | "camera.burst" | "mic.record" | "mic.transcribe",
     target: ChildId,
@@ -933,7 +969,7 @@ export class PhoneNode implements DeviceHost {
     signal: AbortSignal,
     seconds?: number,
   ) {
-    if (this.state.settings.mode === "station" && consent === "granted") return;
+    if (this.unattended(target) && consent === "granted") return;
     const answer = await this.ask({ kind: "consent", action, target, seconds }, CONSENT_TIMEOUT_MS, signal);
     signal.throwIfAborted();
     if (answer.timedOut) throw new AdlError("timeout");
@@ -977,6 +1013,13 @@ export class PhoneNode implements DeviceHost {
     }
   }
 
+  /** Keeps the "taking a picture" banner up long enough to be noticed: nobody was asked. */
+  private showPhoto() {
+    clearTimeout(this.photoTimer);
+    this.update({ photoNotice: true });
+    this.photoTimer = setTimeout(() => this.update({ photoNotice: false }), PHOTO_NOTICE_MS);
+  }
+
   private async snapshot(
     target: CameraId,
     args: Record<string, unknown>,
@@ -987,6 +1030,7 @@ export class PhoneNode implements DeviceHost {
     if (this.state.capture) throw new AdlError("capability_busy");
     const maxWidth = Math.min(Number(args.maxWidth) || SNAPSHOT_MAX_WIDTH, SNAPSHOT_MAX_WIDTH);
     this.update({ capture: { target, kind: "photo" } });
+    this.showPhoto();
     try {
       return await this.withCamera(target, signal, async (camera) => {
         signal.throwIfAborted();

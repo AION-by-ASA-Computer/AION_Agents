@@ -1963,7 +1963,14 @@
       "no_wakelock": "This browser cannot keep the screen on. Turn off auto-lock.",
       "enable": "Turn on this camera below to start watching.",
       "privacy": "Video stays on this phone. Only requested photos and event snapshots are sent.",
-      "other": "If the agent asks for the other camera, watching pauses for a moment."
+      "other": "If the agent asks for the other camera, watching pauses for a moment.",
+      "unattended": "Without asking",
+      "pictures": "Take pictures without asking",
+      "pictures_hint": "With either camera, whenever an agent needs a picture.",
+      "listen": "Listen without asking",
+      "listen_hint": "The agent can record without a question.",
+      "unattended_note": "The phone always shows when it takes a picture or records. Privacy stops everything. An agent or your settings can still require a question.",
+      "notice": "In Station mode this phone takes pictures without asking. You can turn this off below."
     },
     "capture": {
       "question": "Recording your question",
@@ -2200,6 +2207,16 @@
       "invalid_port_name": "Invalid name: no “/”, at most 64 characters.",
       "network_error": "The server cannot be reached.",
       "generic": "That did not work. Try again."
+    },
+    "effective": {
+      "station": "Without asking",
+      "session": "Asks once per chat",
+      "ask": "Asks",
+      "never": "Never",
+      "why_device": "set for this device",
+      "why_phone": "the phone is in station mode",
+      "why_port": "the agent requires it",
+      "why_binding": "your choice for this agent"
     }
   }
 }

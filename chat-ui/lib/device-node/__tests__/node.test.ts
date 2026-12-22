@@ -271,9 +271,55 @@ describe("phone node", () => {
     fake.holdSound = fake.holdRecording = false;
   });
 
+  // Station mode is the consent of whoever holds the phone, per part; the Gateway must agree too.
+  test("station mode takes pictures without asking and keeps asking for the rest", async () => {
+    const marked = async () =>
+      (await manifest()).children.filter((c) => (c as { unattended?: boolean }).unattended).map((c) => c.id);
+    const shot = (id: string, consent = "granted") => gateway.call("camera.snapshot", { target: id }, consent);
+    /** Runs a call that must show the prompt, and declines it. */
+    const asks = async (call: Promise<JsonRpcMessage>) => {
+      await until(() => node.getState().prompt?.kind === "consent");
+      node.answer(false);
+      assert.equal(errorCode(await call), "user_declined");
+    };
+    assert.deepEqual(await marked(), [], "personal mode");
+    await node.setMode("station");
+    assert.deepEqual(await marked(), ["camera-back", "camera-front"]);
+    for (const id of ["camera-back", "camera-front"]) {
+      assert.ok(output(await shot(id)).mediaId, `${id} without a prompt`);
+      assert.equal(node.getState().photoNotice, true, "and still shown");
+    }
+    await asks(shot("camera-back", "required"));
+    await asks(gateway.call("mic.record", { target: "mic", seconds: 1 }, "granted"));
+    node.setUnattended("mic", true);
+    assert.deepEqual(await marked(), ["camera-back", "camera-front", "mic"]);
+    node.setUnattended("camera", false);
+    assert.deepEqual(await marked(), ["mic"]);
+    await asks(shot("camera-front"));
+    await node.setPaused(true);
+    assert.deepEqual(await marked(), [], "privacy withdraws it");
+    await node.setPaused(false);
+    await node.setMode("personal");
+    assert.deepEqual(await marked(), []);
+    assert.ok(gateway.received.some(changed));
+  });
+
+  // A phone that was a station before this existed has not been told yet.
+  test("an older station asks until Start is tapped under the notice", async () => {
+    await store.setSettings({ ...(await store.getSettings()), mode: "station" });
+    node.stopLive();
+    await until(() => !gateway.socket);
+    await node.load();
+    const marked = async () => node.getManifest().children.some((c) => c.unattended);
+    assert.equal(await marked(), false);
+    node.acknowledgeStation();
+    assert.equal(await marked(), true);
+  });
+
   // Privacy pause interrupts a running recording, refuses new captures and reports offline.
   test("privacy pause wins", async () => {
     await node.setMode("station");
+    node.setUnattended("mic", true);
     fake.holdRecording = true;
     const call = gateway.call("mic.record", { target: "mic", seconds: 30 }, "granted");
     await until(() => node.getState().capture?.kind === "audio");

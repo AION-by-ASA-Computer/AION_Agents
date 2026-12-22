@@ -9,6 +9,9 @@
 
 export type ConsentPolicy = "station" | "session" | "ask" | "never";
 
+/** Whether a capture asks on the device, after every setting, and which setting decided. */
+export type EffectiveConsent = { policy: ConsentPolicy; source: "device" | "phone" | "port" | "binding" };
+
 export type ChildDevice = {
   id: string;
   key: string;
@@ -24,6 +27,8 @@ export type ChildDevice = {
   declared_events: string[];
   granted_capabilities: string[];
   granted_events: string[];
+  /** Absent on older servers. */
+  effective_consent?: EffectiveConsent | null;
 };
 
 /** One paired device (the "node") with the parts it offers. */
@@ -57,6 +62,7 @@ export type DevicePort = {
   location: string | null;
   consent_policy: ConsentPolicy | null;
   personal: boolean;
+  effective_consent?: EffectiveConsent | null;
 };
 
 export type DeviceEvent = {
@@ -79,7 +85,8 @@ export type DevicePortNeed = {
   /** Which camera the designer of the agent meant; only a hint for the proposal. */
   facing?: "front" | "back" | null;
   /** `both`: the agent may use this camera and the other one of the device, as it sees fit. */
-  connected: { device_id: string; device_name: string; node_id: string; online: boolean; both?: boolean } | null;
+  connected: { device_id: string; device_name: string; node_id: string; online: boolean; both?: boolean; effective_consent?: EffectiveConsent | null } | null;
+  effective_consent?: EffectiveConsent | null;
 };
 
 /** An agent the person may use that has ports for their own devices. */

@@ -21,6 +21,12 @@ export type Settings = {
   enabled: Partial<Record<ChildId, boolean>>;
   mode: "personal" | "station";
   stationCamera: CameraId;
+  /** Station mode: take pictures without asking (every camera). Unset = yes. */
+  unattendedCamera?: boolean;
+  /** Station mode: listen without asking. Unset = no. */
+  unattendedMic?: boolean;
+  /** The person has been told that station mode does not ask; nothing is skipped before. */
+  stationNotice?: boolean;
   /** Privacy pause survives reloads: only the person can lift it. */
   paused: boolean;
   /** The browser's speech recognition was seen to start here; unset = not tried yet. */

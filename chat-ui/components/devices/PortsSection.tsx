@@ -6,6 +6,7 @@
  * their own port names; a part fits a port of its kind.
  */
 
+import { useConsentLine } from "@/components/devices/shared";
 import { useState } from "react";
 import { Loader2, Unplug } from "lucide-react";
 
@@ -43,6 +44,7 @@ export function PortsSection({
 }) {
   const t = useT();
   const parts = connectableChildren(nodes);
+  const consentLine = useConsentLine();
   const [agent, setAgent] = useState("");
   const [portName, setPortName] = useState("");
   const [deviceId, setDeviceId] = useState("");
@@ -83,7 +85,9 @@ export function PortsSection({
                     {target ? null : <Badge tone="warning">{t("devicesPage.ports.inactive")}</Badge>}
                   </span>
                 }
-                description={`${p.node_name} / ${p.device_name}${consent ? ` · ${t(`devicesPage.consent.${consent}`)}` : ""}`}
+                description={`${p.node_name} / ${p.device_name}${
+                  consent ? ` · ${p.effective_consent ? consentLine(p.effective_consent) : t(`devicesPage.consent.${consent}`)}` : ""
+                }`}
               >
                 <button
                   type="button"
