@@ -1,50 +1,52 @@
 ---
 title: Speech engines of microphones and speakers
 sidebar_position: 4
-description: How each microphone or speaker chooses who turns its speech into text, and where recordings go.
+description: How each agent port chooses who turns speech into text and text into voice, and where recordings go.
 ---
 
 # Speech engines of microphones and speakers
 
-Every microphone uses one engine to turn speech into text, and every speaker one
-to turn text into a voice. You choose it when you approve the device, and you
-can change it later.
+Every microphone and speaker [port](overview.md#ports) of an agent has a speech
+engine. You set it in **Agents → the agent → Devices**, when you add the port or
+when you edit it. Two agents may use the same phone with different engines.
 
-| Choice | What happens |
-|---|---|
-| **AION default** (preselected) | The engine set in **Settings → Audio**. Changes there apply to the device too. |
-| **Another engine** | One row of the catalogue. |
-| **The device's own** | The device recognises the speech, or speaks, by itself. Only text travels. Offered only if the device can do it. |
+| Microphone | Speaker | What happens |
+|---|---|---|
+| **Integrated STT** (default) | **Integrated TTS** | The engine set in **Settings → Audio**. Disabled in the form until it is set up there. |
+| **Device STT** | **Device TTS** (default) | The device recognises the speech, or speaks, by itself. Only text travels. |
+| **Remote STT** | **Remote TTS** | A speech service on an OpenAI-compatible endpoint, whose fields open in the form. |
 
-## The catalogue
+For a company port, **Device** is offered only if the connected device can do
+it. For a port each person connects, it works if their device supports it.
 
-**Settings → Audio → Other engines** lists the engines besides the default. You
-can also add one from the device dialogs. Each has a name, a server address, an
-access key (saved encrypted, never shown again), a model and a time limit.
+**Try** runs the values in the form, saved or not: a speaker says a sentence,
+a microphone records one and shows what was understood. Nothing is kept.
 
-Tick **People may choose it** to offer an engine to people for their own
-devices. They see its name only and can never enter an address or a key.
+## Who can set it
 
-**Try** records a sentence in your browser, sends it to that engine only, and
-shows what it understood. The recording is not kept.
+Changing an engine needs both the **Devices** and the **Agents** permission for
+that agent. People cannot set it: their own private agents offer the integrated
+and device engines only, and never an address or a key.
 
-## Speakers
+## The remote service
 
-A speaker that can play sound gets the answer from its engine, sentence by
-sentence. If the engine fails, the device says the rest with its own voice,
-which sends the text nowhere new. See
-[The server voice](talk.md#the-server-voice).
+Address, access key, model, language and time limit; for a speaker also voice
+and speed. The key is saved encrypted and never shown again. Changing the
+address removes the saved key, and choosing another engine removes the whole
+service. Deleting the port deletes its settings.
 
 ## Where a recording goes
 
-A recording is sent only to the chosen engine. If that engine fails, the person
+A recording is sent only to the port's engine. If that engine fails, the person
 gets an error: AION does not try another one.
 
-An engine that is deleted, switched off or no longer offered to people is
-replaced by the default, and the device page says so. The same happens when the
-administrator forbids phone recognition: the saved choice is kept, and device
-views give `effective` (`{source, name}`, `source` being `server`, `service` or
-`device`; `null` when nothing would work) next to `speech_engine`.
+## Speakers
+
+A speaker that can play sound gets the answer from the integrated or remote
+voice, sentence by sentence. If that fails, the device says the rest with its
+own voice, which sends the text nowhere new. A speaker that can only play
+sound, and has no voice of its own, uses the integrated voice. See
+[The server voice](talk.md#the-server-voice).
 
 ## The device's own recognition
 
@@ -53,23 +55,26 @@ reaches AION. The same consent and permission checks as for a recording apply,
 and the text is treated as untrusted input.
 
 On a phone this is the browser's speech recognition, which may send the voice to
-the browser's maker (for example Apple or Google). Untick **Phones may
-recognise speech themselves** on the Devices page to forbid it for people's own
-devices.
+the browser's maker (for example Apple or Google). The form says so next to the
+choice.
 
-## For node developers
+## For developers
 
+- A port carries `speech`: `{mode: "integrated"|"device"|"remote", base_url, model,
+  voice, speed, language, timeout, has_key}`, `null` for other kinds. Writing takes
+  the same fields plus `api_key` (absent keeps it, `""` removes it); leaving
+  `speech` out keeps the choice. User-facing APIs return `{mode}` only.
+- `POST /admin/devices/ports/{agent}/speech-test` with `{kind, port?, speech,
+  text?, audio?}` (`audio`: base64, at most 15 seconds) tries the values. With a
+  port name and no `api_key`, the saved key is used only if the address is
+  unchanged.
 - `mic.transcribe {seconds, language?}` answers `{text, seconds, capturedAt, language?}`.
   A device approved for `mic.record` may be asked to transcribe if it declares both.
-- `GET /v1/devices/talk` says `transcription` for the node's microphone: `server`
-  (upload the recording and send `mediaId`) or `device` (send `text`, at most 4000
+- `GET /v1/devices/talk` says `transcription` for each agent: `server` (upload
+  the recording and send `mediaId`) or `device` (send `text`, at most 4000
   characters). Sending the other one answers `409 speech_engine_changed` with the
   current `transcription`: reload and ask the person to repeat.
-- A microphone set to its own engine that no longer declares `mic.transcribe`
+- A microphone set to the device engine that does not declare `mic.transcribe`
   answers `409 speech_engine_unsupported`. No recording is sent to the server instead.
-- `POST /v1/me/devices/speech-engines/test?kind=stt|tts&engine=default|<id>` tries
-  an engine. `stt`: the recording is the raw body, the answer `{ok, text}`. `tts`:
-  empty body, the answer is the sound; `409 speech_engine_on_device` when the
-  default is the device's own voice.
 
 See [Talk to an agent](talk.md) and the [node API](protocol.md).

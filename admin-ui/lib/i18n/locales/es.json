@@ -4279,9 +4279,7 @@
       "save": "Guardar",
       "personal_kinds": "Los usuarios pueden conectar los suyos:",
       "personal_kinds_hint": "Solo en los puertos para usuarios, en los agentes que pueden usar.",
-      "personal_kinds_none": "Los dispositivos personales están prohibidos: sin emparejar, conectar ni usar.",
-      "allow_device_stt": "Los teléfonos pueden reconocer la voz por sí mismos",
-      "allow_device_stt_hint": "Las personas podrán elegirlo para su propio micrófono. El navegador puede enviar la voz a su fabricante (Apple, Google)."
+      "personal_kinds_none": "Los dispositivos personales están prohibidos: sin emparejar, conectar ni usar."
     },
     "empty": {
       "title": "Aún no hay dispositivos",
@@ -4421,8 +4419,12 @@
       "transcription_unavailable": "La transcripción no está preparada, así que no se grabó nada. Usa la acción de Requisitos.",
       "transcription_failed": "Se grabó, pero la transcripción falló. Revisa el registro del servidor.",
       "speech_engine_not_available": "Este motor no está disponible para este dispositivo.",
-      "speech_engine_not_found": "Este motor ya no existe.",
-      "speech_engine_unsupported": "Este dispositivo ya no puede reconocer la voz por sí mismo. Elige otro motor."
+      "speech_engine_unsupported": "Este dispositivo ya no puede reconocer la voz por sí mismo. Elige otro motor.",
+      "speech_needs_agent_admin": "Solo quien administra este agente puede cambiar su motor de voz.",
+      "speech_address_required": "Introduce la dirección del servidor.",
+      "speech_engine_on_device": "Este funciona en el dispositivo: pruébalo allí.",
+      "invalid_recording": "Eso no es una grabación.",
+      "media_too_large": "La grabación es demasiado grande."
     },
     "code_label": "Número en el dispositivo",
     "kind": {
@@ -4464,7 +4466,7 @@
         "server_voice": "Se usa el servidor de voz.",
         "server_voice_failed": "El último intento con el servidor de voz falló; se usa la voz del dispositivo.",
         "no_address": "El servidor de voz no tiene dirección.",
-        "chosen": "Los micrófonos usan el motor elegido para ellos."
+        "chosen": "Los puertos de este agente usan sus propios motores."
       },
       "action": {
         "enable_feature": "Activar",
@@ -4474,26 +4476,9 @@
         "download_stt_model": "Descargar ({{size}} MB)",
         "configure_stt": "Abrir ajustes de audio",
         "configure_tts": "Configurar la voz"
-      },
-      "other_engine": "También puedes elegir otro motor en el micrófono."
+      }
     },
-    "engine": {
-      "choice_stt": "Motor de transcripción",
-      "choice_tts": "Motor de voz",
-      "default": "Predeterminado de AION",
-      "default_named": "Predeterminado: {{name}}",
-      "device": "El del dispositivo",
-      "device_hint_stt": "El dispositivo convierte él mismo la voz en texto y a AION no llega ninguna grabación. Un teléfono o navegador puede enviar la voz a su fabricante (por ejemplo Apple o Google).",
-      "device_hint_tts": "El dispositivo lee el texto con su propia voz.",
-      "unavailable": "Motor no disponible: se usa el predeterminado",
-      "add": "Añadir un motor",
-      "change": "Editar",
-      "delete": "Eliminar",
-      "new_stt": "Nuevo motor de transcripción",
-      "new_tts": "Nuevo motor de voz",
-      "edit_stt": "Motor de transcripción",
-      "edit_tts": "Motor de voz",
-      "name": "Nombre",
+    "speech": {
       "url": "Dirección del servidor",
       "key": "Clave de acceso",
       "key_saved": "Hay una clave guardada. Escribe para sustituirla.",
@@ -4506,11 +4491,6 @@
       "speed": "Velocidad",
       "language": "Idioma",
       "timeout": "Tiempo máximo (segundos)",
-      "users": "Las personas pueden elegirlo",
-      "users_hint": "Para sus propios dispositivos. Solo ven el nombre.",
-      "enabled": "Activado",
-      "disabled": "desactivado",
-      "save": "Guardar motor",
       "try_voice": "Probar: escuchar una frase",
       "record": "Probar: di una frase",
       "stop": "Detener",
@@ -4518,13 +4498,22 @@
       "nothing_heard": "No se ha entendido ninguna palabra.",
       "failed": "La prueba no ha funcionado.",
       "mic_denied": "El navegador no ha dado acceso al micrófono.",
-      "others_title": "Otros motores",
-      "others_hint": "Un micrófono o altavoz concreto puede usar uno de estos en lugar del predeterminado.",
-      "list_stt": "Transcripción",
-      "list_tts": "Voz",
-      "none": "Todavía ninguno.",
-      "delete_title": "¿Eliminar {{name}}?",
-      "delete_body": "Dispositivos que lo usan: {{count}}. Vuelven al predeterminado."
+      "device_hint_microphone": "El dispositivo convierte él mismo la voz en texto y a AION no llega ninguna grabación. Un teléfono o navegador puede enviar la voz a su fabricante (por ejemplo Apple o Google).",
+      "device_hint_speaker": "El dispositivo lee el texto con su propia voz.",
+      "title_microphone": "Reconocimiento de voz",
+      "title_speaker": "Voz",
+      "integrated_microphone": "STT integrado",
+      "integrated_speaker": "TTS integrado",
+      "device_microphone": "STT del dispositivo",
+      "device_speaker": "TTS del dispositivo",
+      "remote_microphone": "STT remoto",
+      "remote_speaker": "TTS remoto",
+      "integrated_named": "Como en Ajustes → Audio: {{name}}",
+      "not_configured": "Aún sin configurar.",
+      "open_settings": "Abrir Ajustes → Audio",
+      "remote_hint_microphone": "Un servicio de voz en un endpoint compatible con OpenAI: las grabaciones se envían allí.",
+      "remote_hint_speaker": "Un servicio de voz en un endpoint compatible con OpenAI: el texto de la respuesta se envía allí.",
+      "if_supported": "Funciona si el dispositivo de la persona lo admite."
     }
   }
 }

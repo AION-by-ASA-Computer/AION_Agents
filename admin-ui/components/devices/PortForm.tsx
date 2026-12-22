@@ -15,12 +15,15 @@ import { ghostBtn, inputCls, outlineBtn, solidBtn } from "@/components/ui/classe
 import { ChildDialog } from "@/components/devices/ChildDialog";
 import { PairingDialog } from "@/components/devices/PairingDialog";
 import { PendingApproval } from "@/components/devices/PendingApproval";
-import { CONSENT_POLICIES, k, type Call, type Child, type DeviceNode, type PairingCode, type Port, type PortKind } from "@/components/devices/shared";
+import { SpeechFields, speechBody, speechForm } from "@/components/devices/SpeechFields";
+import { CONSENT_POLICIES, k, type Call, type Child, type DeviceNode, type PairingCode, type Port, type PortKind, type SpeechDefaults } from "@/components/devices/shared";
 
 export function PortForm({
   kind,
   port,
   nodes,
+  base,
+  speechDefaults,
   busy,
   call,
   onSave,
@@ -30,6 +33,9 @@ export function PortForm({
   /** The port being edited; `null` for a new one. */
   port: Port | null;
   nodes: DeviceNode[];
+  /** `/admin/devices/ports/{agent}`, for "Try". */
+  base: string;
+  speechDefaults: SpeechDefaults | null;
   busy: boolean;
   call: Call;
   onSave: (name: string, body: Record<string, unknown>) => void;
@@ -50,6 +56,17 @@ export function PortForm({
   const children = company.flatMap((node) => (node.children ?? []).filter((c) => c.class === kind).map((child) => ({ node, child })));
   const approved = children.filter((x) => x.child.approval_state === "approved");
 
+  // Microphones and speakers: where recordings or texts go.
+  const speechKind = kind === "microphone" || kind === "speaker" ? kind : null;
+  const [speech, setSpeech] = useState(() => speechForm(kind, port?.speech ?? null));
+  const [speechTouched, setSpeechTouched] = useState(false);
+  const bound = by === "company" ? children.find((x) => x.child.id === device)?.child : undefined;
+  // A connected company device that cannot do it itself; a person's device is not known here.
+  const canOwn = !bound || bound.declared_capabilities.includes(kind === "speaker" ? "speaker.say" : "mic.transcribe");
+  const mode = speech.mode === "device" && !canOwn ? "integrated" : speech.mode;
+  // Sent only when chosen, so that saving something else needs no extra right.
+  const sendSpeech = speechKind && (speechTouched || (port?.speech?.mode === "device" && !canOwn));
+
   const save = () =>
     onSave(name.trim(), {
       kind,
@@ -59,6 +76,7 @@ export function PortForm({
       description: description.trim() || null,
       ...(kind === "camera" ? { facing: facing || null } : {}),
       ...(by === "company" ? { device_id: device || null } : {}),
+      ...(sendSpeech ? { speech: speechBody({ ...speech, mode }) } : {}),
     });
 
   return (
@@ -146,6 +164,22 @@ export function PortForm({
               </div>
             ))}
         </div>
+      )}
+
+      {speechKind && (
+        <SpeechFields
+          kind={speechKind}
+          value={{ ...speech, mode }}
+          onChange={(next) => {
+            setSpeech(next);
+            setSpeechTouched(true);
+          }}
+          canOwn={canOwn}
+          userProvided={by === "user"}
+          defaults={speechDefaults?.[speechKind]}
+          testPath={`${base}/speech-test`}
+          port={port?.name}
+        />
       )}
 
       <label className="flex items-center gap-2 text-sm">

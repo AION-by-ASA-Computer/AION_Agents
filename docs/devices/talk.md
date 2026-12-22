@@ -23,8 +23,8 @@ a turn belongs to the node, not to the ticket.
 - A microphone of **this** node, with `mic.record` granted, connected by the owner to a microphone
   [port](overview.md#ports) of the agent that each person connects themselves. Personal microphones must
   be among the kinds people may connect.
-- A transcription engine that is ready now: the remote service is configured, or the local model is
-  already on disk. A request never starts a model download.
+- A [speech engine](speech-engines.md) that is ready now, as set on that agent's microphone port. A
+  request never starts a model download.
 
 All of it is checked when the turn starts and again every second while it runs: revoking the node,
 removing a permission, changing or removing the port, or forbidding personal microphones stops the turn.
@@ -33,19 +33,21 @@ removing a permission, changing or removing the port, or forbidding personal mic
 
 | Method and path | Body | Answer |
 |---|---|---|
-| `GET /v1/devices/talk` | | `{available, reason?, agents: [{slug, name}]}` with `reason` `transcription_unavailable` or `disabled` |
+| `GET /v1/devices/talk` | | `{available, reason?, agents: [{slug, name, available, transcription, reason?}]}` |
 | `POST /v1/devices/talk` | `{agent, mediaId or text, conversationId?}` | `202 {turnId, conversationId}` |
 | `GET /v1/devices/talk/{turnId}` | | `{state, transcript?, text?, error?: {code}, speech?, speechState?, speechRest?}` |
 | `POST /v1/devices/talk/{turnId}/stop` | | same as `GET` |
 
-Send `text` only when the agent's `transcription` is `device`: the phone recognised the speech
-itself. See [Speech engines](speech-engines.md).
+Each agent says what to send: `text` when its `transcription` is `device` (the phone recognised the
+speech itself), `mediaId` when it is `server`. An agent's `reason` is `transcription_unavailable` or
+`speech_engine_unsupported`. The top-level `available` is false only when talking does not work at all
+(`reason` `disabled`, or that of the agents). See [Speech engines](speech-engines.md).
 
 `mediaId` is an audio recording (`audio/wav`, `audio/ogg` or `audio/webm`, at most 60 seconds) this node
 uploaded for that microphone. The upload carries the header `X-ADL-Purpose: talk`, which the node sets on
 spoken requests only. Such a recording can be used by this endpoint alone, and is accepted even right
 after a stopped turn; without the header, an upload that may be the late capture of a stopped call is
-refused with `409 request_cancelled`. It is used once and deleted after transcription. The language is `AION_STT_LANGUAGE` (default `it`; `auto` detects it, which is unreliable on short recordings).
+refused with `409 request_cancelled`. It is used once and deleted after transcription. The language is the remote engine's, otherwise `AION_STT_LANGUAGE` (default `it`; `auto` detects it, which is unreliable on short recordings).
 
 `state` is `transcribing`, `running`, `done` or `error`. Poll about once a second. A finished turn can be
 read for ten minutes; turns are kept in memory and do not survive a restart.
@@ -58,8 +60,9 @@ One turn at a time per node.
 
 ## The server voice
 
-When a [voice server](../configuration/text-to-speech.md) is set and the node has an approved speaker that
-declares `speaker.play` (and is granted `speaker.say` or `speaker.play`), the finished turn also carries:
+When the agent has a speaker port connected to this node that can play sound (`speaker.play`), and its
+[engine](speech-engines.md) is a remote voice, or the integrated one while a
+[voice server](../configuration/text-to-speech.md) is set, the finished turn also carries:
 
 | Field | Meaning |
 |---|---|
@@ -84,7 +87,7 @@ Refused requests (`{"detail": {"code", "message"}}`):
 | 401 | `invalid_ticket` |
 | 403 | `personal_device_required`, `personal_devices_disabled`, `feature_not_allowed`, `agent_not_available` |
 | 404 | `media_not_found`, `turn_not_found` |
-| 409 | `capability_busy` |
+| 409 | `capability_busy`, `speech_engine_changed`, `speech_engine_unsupported` |
 | 415 | `media_type_not_allowed` |
 | 429 | `rate_limited` |
 | 503 | `devices_disabled`, `transcription_unavailable` |

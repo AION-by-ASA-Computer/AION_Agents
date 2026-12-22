@@ -17,9 +17,8 @@ import { ghostBtn, outlineBtn, solidBtn } from "@/components/ui/classes";
 import { StatusBadge } from "@/components/service-accounts/shared";
 import { PortForm } from "@/components/devices/PortForm";
 import { PortTest } from "@/components/devices/PortTest";
-import { PortEngine } from "@/components/devices/PortEngine";
 import { Requirements } from "@/components/devices/Requirements";
-import { PORT_KINDS, adminCall, errorText, k, type Call, type DeviceNode, type Port, type PortKind } from "@/components/devices/shared";
+import { PORT_KINDS, adminCall, errorText, k, type Call, type DeviceNode, type Port, type PortKind, type SpeechDefaults } from "@/components/devices/shared";
 
 const KIND_ICONS = { camera: Camera, microphone: Mic, speaker: Volume2, display: Monitor, sensor: Thermometer } as const;
 const STATUS_TONES = { ready: "success", not_connected: "warning", offline: "muted", requirements_missing: "danger" } as const;
@@ -41,6 +40,7 @@ export function AgentDevicesSection({
   const t = useT();
   const [ports, setPorts] = useState<Port[] | null>(null);
   const [nodes, setNodes] = useState<DeviceNode[]>([]);
+  const [speechDefaults, setSpeechDefaults] = useState<SpeechDefaults | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   // What is being added or edited.
@@ -58,11 +58,12 @@ export function AgentDevicesSection({
   useEffect(() => {
     if (!persisted) return;
     let cancelled = false;
-    Promise.all([adminCall<{ items: Port[] }>(base), adminCall<{ items: DeviceNode[] }>("/admin/devices")]).then(([p, d]) => {
+    Promise.all([adminCall<{ items: Port[]; speech_defaults: SpeechDefaults }>(base), adminCall<{ items: DeviceNode[] }>("/admin/devices")]).then(([p, d]) => {
       if (cancelled) return;
       // Without the permission the API refuses: say so instead of an empty list.
       if (!("data" in p)) return setError(errorText(t, p));
       setPorts(p.data.items);
+      setSpeechDefaults(p.data.speech_defaults);
       onCount(p.data.items.length);
       if ("data" in d) setNodes(d.data.items);
     });
@@ -156,9 +157,6 @@ export function AgentDevicesSection({
                       {port.provided_by === "company" && (port.status === "ready" || port.status === "requirements_missing") && (
                         <PortTest base={`${base}/${encodeURIComponent(port.name)}`} kind={port.kind} />
                       )}
-                      {port.provided_by === "company" && (port.kind === "microphone" || port.kind === "speaker") && port.device && (
-                        <PortEngine kind={port.kind === "speaker" ? "tts" : "stt"} nodeId={port.device.node_id} childId={port.device.id} value={port.device.speech_engine} own={port.device.own_engine} onSaved={reload} />
-                      )}
                     </>
                   )}
                 </li>
@@ -189,6 +187,8 @@ export function AgentDevicesSection({
               kind={editing.kind}
               port={editing.port}
               nodes={nodes}
+              base={base}
+              speechDefaults={speechDefaults}
               busy={busy}
               call={call}
               onClose={() => setEditing(null)}

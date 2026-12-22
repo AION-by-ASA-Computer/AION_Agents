@@ -6,7 +6,9 @@ description: Choose the voice that reads answers aloud, integrated in AION or on
 
 # Voice for spoken answers (text to speech)
 
-This page is for administrators. It sets which voice speakers and paired phones use when an agent speaks.
+This page is for administrators. It sets the integrated voice. A speaker uses it when its port asks for
+it; each port may also use the device's own voice (the default) or a remote one. See
+[Speech engines](../devices/speech-engines.md).
 
 In the admin panel open **Settings → Audio → From text to voice**:
 

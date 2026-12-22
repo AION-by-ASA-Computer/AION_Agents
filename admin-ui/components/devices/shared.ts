@@ -37,8 +37,6 @@ export interface Child {
   declared_events: string[];
   granted_capabilities: string[];
   granted_events: string[];
-  /** Microphones and speakers: null = default, "device", or an engine id. */
-  speech_engine: string | null;
 }
 
 /** A node. Personal nodes come without name, location and children. */
@@ -62,6 +60,23 @@ export interface DeviceNode {
 export const PORT_KINDS = ["camera", "microphone", "speaker", "display", "sensor"] as const;
 export type PortKind = (typeof PORT_KINDS)[number];
 
+export type SpeechMode = "integrated" | "device" | "remote";
+
+/** The speech engine of a port as the API returns it; the key is write-only. */
+export interface PortSpeech {
+  mode: SpeechMode;
+  base_url: string;
+  model: string;
+  voice: string;
+  speed: number | null;
+  language: string;
+  timeout: number;
+  has_key: boolean;
+}
+
+/** What Settings → Audio has, for the "integrated" option. */
+export type SpeechDefaults = Record<"microphone" | "speaker", { name: string; source: "server" | "service"; available: boolean }>;
+
 /** One port of an agent (`GET /admin/devices/ports/{agent}`). */
 export interface Port {
   name: string;
@@ -70,7 +85,9 @@ export interface Port {
   required: boolean;
   consent_min: ConsentPolicy | null;
   description: string;
-  device: { id: string; name: string; node_id: string; node_name: string; location: string | null; online: boolean; speech_engine: string | null; own_engine: boolean } | null;
+  device: { id: string; name: string; node_id: string; node_name: string; location: string | null; online: boolean; own_engine: boolean } | null;
+  /** Microphones and speakers; `null` for the other kinds. */
+  speech: PortSpeech | null;
   users_connected: number;
   status: "ready" | "not_connected" | "offline" | "requirements_missing";
   /** Camera ports: the camera the designer means, if any. */
@@ -104,8 +121,6 @@ export interface Settings {
   effective_public_api_url: string | null;
   force_disabled: boolean;
   max_connections: number;
-  /** Whether people may let their phone recognise speech by itself. */
-  allow_device_stt: boolean;
 }
 
 /** Pairing code, shown once. */
