@@ -2894,7 +2894,8 @@
         "model_missing": "Laden Sie zuerst das Modell herunter.",
         "busy": "Die Stimme ist beschäftigt, versuchen Sie es gleich erneut.",
         "failed": "Die integrierte Stimme konnte den Ton nicht erzeugen.",
-        "voice_download_failed": "Die Stimme konnte nicht heruntergeladen werden."
+        "voice_download_failed": "Die Stimme konnte nicht heruntergeladen werden.",
+        "voice_missing": "Die Datei dieser Stimme liegt für dieses Modell nicht auf dem Server: Es wird die Standardstimme des Modells verwendet. Wählen Sie eine andere."
       },
       "local": "Integrierte Stimme",
       "local_hint": "Läuft auf dem Prozessor dieses Servers. Der Text verlässt Ihr Unternehmen nicht.",
@@ -2929,7 +2930,20 @@
       "voice_origin": "Quelle: {{source}} ({{license}}).",
       "voice_fetch": "{{size}} MB, wird beim Testen oder Speichern heruntergeladen.",
       "speed_measured": "Zuletzt gemessen: {{speed}} Sekunden Audio pro Sekunde.",
-      "speed_slow": "Langsamer als Echtzeit ({{speed}} Sekunden Audio pro Sekunde): Antworten haben Pausen. Wählen Sie ein schnelles Modell."
+      "speed_slow": "Langsamer als Echtzeit ({{speed}} Sekunden Audio pro Sekunde): Antworten haben Pausen. Wählen Sie ein schnelles Modell.",
+      "voices_of": "Stimmen ({{language}})",
+      "voices_foreign": "Fremdsprachige Stimmen (möglicherweise mit Akzent)",
+      "gender": {
+        "f": "weiblich",
+        "m": "männlich"
+      },
+      "voices": {
+        "aion_giulia": "Synthetische Stimme: Frau, etwa 30, herzlich und freundlich.",
+        "aion_elena": "Synthetische Stimme: Frau, etwa 45, professionell und beruhigend.",
+        "aion_sofia": "Synthetische Stimme: Frau, etwa 23, lebhaft.",
+        "aion_marco": "Synthetische Stimme: Mann, etwa 35, warm und natürlich.",
+        "aion_lorenzo": "Synthetische Stimme: Mann, etwa 50, tief, Erzähler."
+      }
     }
   },
   "admin_feedback": {

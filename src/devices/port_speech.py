@@ -271,6 +271,8 @@ async def fetch_voice(speech: Speech) -> None:
     try:
         await local_tts.ensure_voice(settings.local_model, settings.local_voice)
     except local_tts.LocalTtsError as exc:
+        if exc.code == "voice_missing":
+            raise DeviceError("speech_voice_not_installed", 422, exc.detail)
         raise DeviceError("speech_voice_download_failed", 502, exc.detail)
 
 
@@ -304,6 +306,7 @@ def _voices() -> Dict[str, Any]:
                 "installed": local_tts.voice_installed(model, v.name),
             }
             for v in local_tts.VOICES.values()
+            if local_tts.voice_offered(model, v.name)
         ],
     }
 

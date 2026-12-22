@@ -12,6 +12,7 @@ import Link from "next/link";
 import { cn } from "@/lib/cn";
 import { useT } from "@/lib/i18n/use-t";
 import { apiBase } from "@/lib/api";
+import { groupVoices, languageName, voiceName } from "@/lib/voices";
 import { apiFetch } from "@/lib/api/headers";
 import { filterModelsForKind, modelIdsFromProbe, runModelProbe } from "@/lib/llm-probe";
 import { inputCls, outlineBtn } from "@/components/ui/classes";
@@ -19,7 +20,6 @@ import { k, type PortSpeech, type SpeechDefaults, type SpeechMode } from "@/comp
 import { SpeechTry } from "@/components/devices/SpeechTry";
 
 const m = `${k}.speech`;
-const voiceName = (name: string) => name.split("_").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
 
 export interface SpeechForm {
   mode: SpeechMode;
@@ -94,6 +94,14 @@ export function SpeechFields({
   const [found, setFound] = useState<number | null>(null);
   const [error, setError] = useState("");
   const set = (patch: Partial<SpeechForm>) => onChange({ ...value, ...patch });
+  const voices = defaults?.voices ?? [];
+  const groups = groupVoices(voices, defaults?.language ?? "");
+  const missing = value.local_voice !== "" && !voices.some((v) => v.name === value.local_voice);
+  const voiceOption = (v: (typeof voices)[number]) => (
+    <option key={v.name} value={v.name}>
+      {v.language === defaults?.language ? voiceName(v.name) : `${voiceName(v.name)} · ${languageName(t, v.language)}`}
+    </option>
+  );
   // A speaker speaks by itself unless told otherwise; a microphone is transcribed.
   const order: SpeechMode[] = kind === "speaker" ? ["device", "integrated", "remote"] : ["integrated", "device", "remote"];
   const options = order.filter((mode) => mode !== "device" || canOwn);
@@ -169,12 +177,12 @@ export function SpeechFields({
           {t(`${m}.voice`)}
           <select className={cn(inputCls, "mt-1.5")} value={value.local_voice} onChange={(e) => set({ local_voice: e.target.value })}>
             <option value="">{t(`${m}.voice_settings`, { voice: voiceName(defaults.default_voice ?? "") })}</option>
-            {defaults.voices.map((v) => (
-              <option key={v.name} value={v.name}>
-                {`${voiceName(v.name)} (${v.language.toUpperCase()})`}
-              </option>
-            ))}
+            {missing && <option value={value.local_voice}>{voiceName(value.local_voice)}</option>}
+            <optgroup label={t("admin_settings.tts.voices_of", { language: languageName(t, defaults.language ?? "") })}>{groups.own.map(voiceOption)}</optgroup>
+            <optgroup label={t("admin_settings.tts.voices_foreign")}>{groups.foreign.map(voiceOption)}</optgroup>
           </select>
+          {missing && <span className="mt-1 block text-xs font-normal text-warning">{t("admin_devices.errors.speech_voice_not_installed")}</span>}
+          {value.local_voice.startsWith("aion_") && !missing && <span className="mt-1 block text-xs font-normal">{t(`admin_settings.tts.voices.${value.local_voice}`)}</span>}
           <span className="mt-1 block text-xs font-normal text-muted-foreground">{t(`${m}.voice_hint`)}</span>
         </label>
       )}

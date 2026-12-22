@@ -17,6 +17,7 @@ import { Download, Loader2, Save, Volume2 } from "lucide-react";
 import { filterModelsForKind, modelIdsFromProbe, runModelProbe } from "@/lib/llm-probe";
 import { apiFetch } from "@/lib/api/headers";
 import { apiBase } from "@/lib/api";
+import { groupVoices, languageName as nameOfLanguage, voiceName } from "@/lib/voices";
 import { inputCls, outlineBtn, solidBtn } from "@/components/ui/classes";
 import { ChoiceList, Field, FieldGrid, Group, ModelField, Note, ProbeBar, SecretInput, SectionHead, TextInput, useSettingsReadOnly } from "./ui";
 import { useProbe } from "./useProbe";
@@ -36,10 +37,21 @@ type LocalModel = {
   installed: boolean;
   size_bytes: number;
   voices_installed: string[];
+  /** Installed, or downloadable when tried or saved. */
+  voices_offered: string[];
   /** Seconds of sound per second of work; null until the model has spoken. */
   speed: number | null;
 };
-type LocalVoice = { name: string; language: string; license: string; source: string; size_fast: number; size_quality: number };
+type LocalVoice = {
+  name: string;
+  language: string;
+  license: string;
+  source: string;
+  gender: "" | "f" | "m";
+  synthetic: boolean;
+  size_fast: number | null;
+  size_quality: number | null;
+};
 type LocalStatus = {
   library_available: boolean;
   license: string;
@@ -158,7 +170,7 @@ export function TtsSection({ t, notify }: { t: T; notify: Notify }) {
   const explain = async (res: Response) => {
     const detail = (await res.json().catch(() => null))?.detail;
     const code = typeof detail?.code === "string" ? detail.code : "";
-    const known = ["library_missing", "model_missing", "voice_download_failed", "busy", "failed", "no_voice_engine", "unauthorized", "rejected", "timeout", "unreachable", "bad_audio", "too_large", "too_long", "address_required"];
+    const known = ["library_missing", "model_missing", "voice_download_failed", "voice_missing", "busy", "failed", "no_voice_engine", "unauthorized", "rejected", "timeout", "unreachable", "bad_audio", "too_large", "too_long", "address_required"];
     const text = known.includes(code) ? t(`${m}.errors.${code}`) : t(`${m}.errors.other`);
     return detail?.message ? `${text} (${detail.message})` : text;
   };
@@ -238,12 +250,16 @@ export function TtsSection({ t, notify }: { t: T; notify: Notify }) {
   const chosen = local?.models.find((x) => x.name === form.local_model);
   const downloadingThis = downloading && local?.download.model === form.local_model;
   const megabytes = (bytes: number) => Math.round(bytes / 1_000_000);
-  // The language names are keyed by the fast model of each language.
-  const languageName = (code: string) => {
-    const fast = local?.models.find((x) => x.language === code && x.tier === "fast");
-    return fast ? t(`${m}.languages.${fast.name}`) : code;
-  };
-  const voiceName = (name: string) => name.split("_").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+  const languageName = (code: string) => nameOfLanguage(t, code);
+  const offered = local?.voices.filter((v) => chosen?.voices_offered.includes(v.name)) ?? [];
+  const groups = groupVoices(offered, chosen?.language ?? "");
+  // A saved voice whose file is gone stays visible, so that it can be changed.
+  const missing = form.local_voice !== "" && !!chosen && !chosen.voices_offered.includes(form.local_voice);
+  const voiceOption = (v: LocalVoice) => (
+    <option key={v.name} value={v.name}>
+      {[voiceName(v.name), v.gender && t(`${m}.gender.${v.gender}`), v.language !== chosen?.language && languageName(v.language)].filter(Boolean).join(" · ")}
+    </option>
+  );
   const voice = local?.voices.find((v) => v.name === (form.local_voice || chosen?.voice));
 
   const trial = !readOnly && (
@@ -277,7 +293,11 @@ export function TtsSection({ t, notify }: { t: T; notify: Notify }) {
         <Group title={t(`${m}.local_model`)} description={t(`${m}.local_model_hint`)}>
           <ChoiceList<string>
             value={form.local_model}
-            onChange={(local_model) => change({ local_model })}
+            onChange={(local_model) => {
+              // A voice the other model cannot use does not follow to it.
+              const offeredThere = local.models.find((x) => x.name === local_model)?.voices_offered ?? [];
+              change({ local_model, local_voice: offeredThere.includes(form.local_voice) ? form.local_voice : "" });
+            }}
             label={t(`${m}.local_model`)}
             options={local.models.map((x) => ({
               value: x.name,
@@ -296,19 +316,19 @@ export function TtsSection({ t, notify }: { t: T; notify: Notify }) {
                 {t(`${m}.voice`)}
                 <select className={`${inputCls} mt-1.5`} value={form.local_voice} disabled={readOnly} onChange={(e) => change({ local_voice: e.target.value })}>
                   <option value="">{t(`${m}.voice_default`, { voice: voiceName(chosen.voice) })}</option>
-                  {local.voices.map((v) => (
-                    <option key={v.name} value={v.name}>
-                      {`${voiceName(v.name)} · ${languageName(v.language)}`}
-                    </option>
-                  ))}
+                  {missing && <option value={form.local_voice}>{voiceName(form.local_voice)}</option>}
+                  <optgroup label={t(`${m}.voices_of`, { language: languageName(chosen.language) })}>{groups.own.map(voiceOption)}</optgroup>
+                  <optgroup label={t(`${m}.voices_foreign`)}>{groups.foreign.map(voiceOption)}</optgroup>
                 </select>
-                {voice && (
+                {missing && <span className="mt-1 block text-xs font-normal text-warning">{t(`${m}.errors.voice_missing`)}</span>}
+                {voice && !missing && (
                   <span className="mt-1 block text-xs font-normal leading-relaxed text-muted-foreground">
+                    {voice.synthetic && `${t(`${m}.voices.${voice.name}`)} `}
                     {voice.language !== chosen.language && `${t(`${m}.accent`, { language: languageName(voice.language) })} `}
                     {t(`${m}.voice_origin`, { source: voice.source, license: voice.license })}{" "}
                     {chosen.voices_installed.includes(voice.name)
                       ? t(`${m}.installed`)
-                      : t(`${m}.voice_fetch`, { size: megabytes(chosen.tier === "quality" ? voice.size_quality : voice.size_fast) })}
+                      : t(`${m}.voice_fetch`, { size: megabytes((chosen.tier === "quality" ? voice.size_quality : voice.size_fast) ?? 0) })}
                   </span>
                 )}
               </label>

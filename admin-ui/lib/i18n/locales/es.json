@@ -2894,7 +2894,8 @@
         "model_missing": "Descarga primero el modelo.",
         "busy": "La voz está ocupada, inténtalo en un momento.",
         "failed": "La voz integrada no pudo producir el audio.",
-        "voice_download_failed": "No se ha podido descargar la voz."
+        "voice_download_failed": "No se ha podido descargar la voz.",
+        "voice_missing": "El archivo de esta voz no está en el servidor para este modelo: se usa la voz predeterminada del modelo. Elige otra."
       },
       "local": "Voz integrada",
       "local_hint": "Funciona en el procesador de este servidor. El texto no sale de tu empresa.",
@@ -2929,7 +2930,20 @@
       "voice_origin": "Origen: {{source}} ({{license}}).",
       "voice_fetch": "{{size}} MB, se descarga al probarla o guardarla.",
       "speed_measured": "Última velocidad medida: {{speed}} segundos de audio por segundo.",
-      "speed_slow": "Más lento que el tiempo real ({{speed}} segundos de audio por segundo): las respuestas se oirán con pausas. Elige un modelo rápido."
+      "speed_slow": "Más lento que el tiempo real ({{speed}} segundos de audio por segundo): las respuestas se oirán con pausas. Elige un modelo rápido.",
+      "voices_of": "Voces en {{language}}",
+      "voices_foreign": "Voces extranjeras (pueden tener acento)",
+      "gender": {
+        "f": "mujer",
+        "m": "hombre"
+      },
+      "voices": {
+        "aion_giulia": "Voz sintética: mujer de unos 30 años, cálida y cordial.",
+        "aion_elena": "Voz sintética: mujer de unos 45 años, profesional y tranquilizadora.",
+        "aion_sofia": "Voz sintética: mujer de unos 23 años, vivaz.",
+        "aion_marco": "Voz sintética: hombre de unos 35 años, cálido y natural.",
+        "aion_lorenzo": "Voz sintética: hombre de unos 50 años, grave, de narrador."
+      }
     }
   },
   "admin_feedback": {

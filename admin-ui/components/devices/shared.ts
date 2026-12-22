@@ -83,6 +83,8 @@ export type SpeechDefaults = Record<
     available: boolean;
     /** Speaker only, with the integrated text to speech: the voices a port can name. */
     default_voice?: string;
+    /** Native language of the model in Settings. */
+    language?: string;
     voices?: { name: string; language: string; installed: boolean }[];
   }
 >;

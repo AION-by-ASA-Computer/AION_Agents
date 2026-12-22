@@ -63,7 +63,28 @@ other languages keep their default voice. Private agents can pick only voices al
 | `lola` | Spanish | Mozilla Common Voice | CC0 |
 | `juergen` | German | Published by Kyutai, origin not stated | CC BY 4.0 (the published files) |
 
-Origins and licences are those of
+#### AION's Italian voices
+
+Five voices are synthetic: designed from a written description with Qwen3-TTS VoiceDesign (Apache 2.0) and
+converted to Pocket TTS voices. They imitate no real person. They work with `italian` and `italian_24l` only.
+
+| Voice | Who it sounds like | Licence |
+|---|---|---|
+| Giulia (`aion_giulia`) | woman, about 30, warm and friendly | Apache 2.0 / CC BY 4.0 |
+| Elena (`aion_elena`) | woman, about 45, professional and reassuring | Apache 2.0 / CC BY 4.0 |
+| Sofia (`aion_sofia`) | woman, about 23, lively | Apache 2.0 / CC BY 4.0 |
+| Marco (`aion_marco`) | man, about 35, warm and natural | Apache 2.0 / CC BY 4.0 |
+| Lorenzo (`aion_lorenzo`) | man, about 50, deep, a narrator | Apache 2.0 / CC BY 4.0 |
+
+Their files are not in Kyutai's repository and no place to download them from is set yet. Each appears in the
+menus only when its file is on the server, at
+`<AION_DATA_DIR>/models/pocket-tts/<model>/languages/<model>/embeddings/<voice>.safetensors`, for example
+`.../italian_24l/languages/italian_24l/embeddings/aion_giulia.safetensors`. A saved voice whose file is missing
+is replaced by the model's default voice.
+
+The menus list the voices of the model's language first, then the foreign ones.
+
+Origins and licences of the other voices are those of
 [`kyutai/tts-voices`](https://huggingface.co/kyutai/tts-voices) and of the library's voice list.
 
 **Licences.** The library is MIT. The model files are licensed

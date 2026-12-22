@@ -96,7 +96,8 @@ async def _fetch_voice(body: TtsValues) -> None:
     try:
         await local_tts.ensure_voice(body.local_model, voice)
     except local_tts.LocalTtsError as exc:
-        raise HTTPException(502, {"code": exc.code, "message": exc.detail})
+        status = 422 if exc.code == "voice_missing" else 502
+        raise HTTPException(status, {"code": exc.code, "message": exc.detail})
 
 
 @router.get("/settings")
@@ -225,6 +226,15 @@ def _progress() -> Optional[float]:
     return round(min(done / model.size_bytes, 0.99), 3)
 
 
+def _voice_size(voice: str, tier: str) -> Optional[int]:
+    """Size of ``voice`` for a model of ``tier``, from any model that has it."""
+    for m in local_tts.MODELS.values():
+        size = local_tts.voice_size(m.name, voice) if m.tier == tier else None
+        if size:
+            return size
+    return None
+
+
 def _models_status() -> Dict[str, Any]:
     """What can be downloaded, under which licence, and what is on disk."""
     return {
@@ -245,6 +255,9 @@ def _models_status() -> Dict[str, Any]:
                 "voices_installed": [
                     v for v in local_tts.VOICES if local_tts.voice_installed(m.name, v)
                 ],
+                "voices_offered": [
+                    v for v in local_tts.VOICES if local_tts.voice_offered(m.name, v)
+                ],
                 # Seconds of sound per second of work, once it has spoken.
                 "speed": local_tts.last_speed(m.name),
             }
@@ -256,10 +269,14 @@ def _models_status() -> Dict[str, Any]:
                 "language": v.code,
                 "license": v.license,
                 "source": v.source,
-                "size_fast": v.size_fast,
-                "size_quality": v.size_quality,
+                "gender": v.gender,
+                "synthetic": v.synthetic,
+                "size_fast": _voice_size(v.name, local_tts.FAST),
+                "size_quality": _voice_size(v.name, local_tts.QUALITY),
             }
             for v in local_tts.VOICES.values()
+            # A voice no model can offer is not listed at all.
+            if any(local_tts.voice_offered(m, v.name) for m in local_tts.MODELS)
         ],
         "download": {**_download, "progress": _progress()},
     }

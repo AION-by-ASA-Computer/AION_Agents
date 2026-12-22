@@ -75,7 +75,7 @@ def fake(monkeypatch, tmp_path):
     # Downloads become empty files where the real ones would be.
     state.fetched = []
 
-    def fetch(name, path, revision):
+    def fetch(name, path, revision, repo=local_tts.REPO):
         state.fetched.append((name, path, revision))
         file = local_tts.models_dir() / name / path
         file.parent.mkdir(parents=True, exist_ok=True)
@@ -119,7 +119,8 @@ def say(text="Ciao.", **kw):
 def test_no_voice_is_non_commercial():
     """Some catalogue voices forbid commercial use: they must never be listed."""
     assert not set(local_tts.VOICES) & {"cosette", "jean", "rafael", "daan"}
-    assert {v.license for v in local_tts.VOICES.values()} == {"CC BY 4.0", "CC0"}
+    published = [v for v in local_tts.VOICES.values() if not v.synthetic]
+    assert {v.license for v in published} == {"CC BY 4.0", "CC0"}
     assert all(m.voice in local_tts.VOICES for m in local_tts.MODELS.values())
 
 
@@ -350,6 +351,80 @@ def test_a_speaker_port_may_have_its_own_voice(fake, monkeypatch):
         "microphone", None, {"mode": "integrated", "voice": "eve"}
     )
     assert port_speech.dump(plain) == '{"mode": "integrated"}'
+
+
+# -- AION's own voices --------------------------------------------------------
+
+
+def put_voice(model: str, voice: str, size: int = 7) -> None:
+    """A voice file copied by hand into the models folder."""
+    file = local_tts.voice_path(model, voice)
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_bytes(b"x" * size)
+
+
+def test_an_own_voice_is_never_downloaded_and_hidden_without_its_file(
+    fake, monkeypatch
+):
+    local(monkeypatch)
+    install("italian")
+    app = FastAPI()
+    app.include_router(admin_tts.router)
+    monkeypatch.setattr(admin_tts, "write_admin_overrides", lambda _values: None)
+    monkeypatch.setattr(admin_tts, "reload_env_into_process", lambda: None)
+    body = {"mode": "local", "local_model": "italian", "local_voice": "aion_marco"}
+    with TestClient(app) as client:
+        assert len(client.get("/tts/local-models").json()["voices"]) == 23
+        for call, path in ((client.post, "/tts/test"), (client.put, "/tts/settings")):
+            answer = call(path, json=body)
+            assert answer.status_code == 422
+            assert answer.json()["detail"]["code"] == "voice_missing"
+        assert not fake.fetched
+        put_voice("italian", "aion_marco", size=11)
+        assert client.put("/tts/settings", json=body).status_code == 200
+        status = client.get("/tts/local-models").json()
+    marco = next(v for v in status["voices"] if v["name"] == "aion_marco")
+    assert (marco["size_fast"], marco["size_quality"], marco["gender"]) == (
+        11,
+        None,
+        "m",
+    )
+    offered = {m["name"]: m["voices_offered"] for m in status["models"]}
+    assert "aion_marco" in offered["italian"]
+    assert "aion_marco" not in offered["italian_24l"] + offered["english"]
+    assert not fake.fetched
+
+
+def test_an_own_voice_speaks_italian_only_and_falls_back_when_gone(fake, monkeypatch):
+    local(monkeypatch)
+    install("italian")
+    put_voice("italian", "aion_giulia")
+    assert local_tts.voice_path("english", "aion_giulia") is None
+    monkeypatch.setenv("AION_TTS_LOCAL_VOICE", "aion_giulia")
+    say("Uno.")
+    local_tts.voice_path("italian", "aion_giulia").unlink()
+    say("Due.")
+    assert [voice for voice, _ in fake.said] == ["aion_giulia", "giovanni"]
+
+
+def test_a_port_with_a_missing_own_voice_says_so(fake, monkeypatch):
+    from src.devices import port_speech
+    from src.devices.errors import DeviceError
+
+    local(monkeypatch)
+    install("italian")
+    speech = port_speech.draft(
+        "speaker", None, {"mode": "integrated", "voice": "aion_elena"}
+    )
+    with pytest.raises(DeviceError) as missing:
+        asyncio.run(port_speech.fetch_voice(speech))
+    assert missing.value.code == "speech_voice_not_installed"
+    names = [v["name"] for v in port_speech.integrated_info("speaker")["voices"]]
+    assert "aion_elena" not in names and not fake.fetched
+    put_voice("italian", "aion_elena")
+    asyncio.run(port_speech.fetch_voice(speech))
+    names = [v["name"] for v in port_speech.integrated_info("speaker")["voices"]]
+    assert "aion_elena" in names
 
 
 # -- the "Listen" button ------------------------------------------------------

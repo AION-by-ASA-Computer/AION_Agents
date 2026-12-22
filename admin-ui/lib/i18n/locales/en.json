@@ -2894,7 +2894,8 @@
         "model_missing": "Download the model first.",
         "busy": "The voice is busy, try again shortly.",
         "failed": "The integrated voice could not produce the sound.",
-        "voice_download_failed": "The voice could not be downloaded."
+        "voice_download_failed": "The voice could not be downloaded.",
+        "voice_missing": "This voice's file is not on this server for this model: the model's default voice is used. Choose another voice."
       },
       "local": "Integrated voice",
       "local_hint": "Runs on this server's processor. The text never leaves your company.",
@@ -2929,7 +2930,20 @@
       "voice_origin": "Source: {{source}} ({{license}}).",
       "voice_fetch": "{{size}} MB, downloaded when you try or save it.",
       "speed_measured": "Last measured speed: {{speed}} seconds of sound per second.",
-      "speed_slow": "Slower than real time ({{speed}} seconds of sound per second): answers will be heard with pauses. Choose a fast model."
+      "speed_slow": "Slower than real time ({{speed}} seconds of sound per second): answers will be heard with pauses. Choose a fast model.",
+      "voices_of": "Voices in {{language}}",
+      "voices_foreign": "Foreign voices (may have an accent)",
+      "gender": {
+        "f": "female",
+        "m": "male"
+      },
+      "voices": {
+        "aion_giulia": "Synthetic voice: woman, about 30, warm and friendly.",
+        "aion_elena": "Synthetic voice: woman, about 45, professional and reassuring.",
+        "aion_sofia": "Synthetic voice: woman, about 23, lively.",
+        "aion_marco": "Synthetic voice: man, about 35, warm and natural.",
+        "aion_lorenzo": "Synthetic voice: man, about 50, deep, a narrator."
+      }
     }
   },
   "admin_feedback": {

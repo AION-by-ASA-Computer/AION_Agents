@@ -8,7 +8,8 @@ Licences: the ``pocket-tts`` library is MIT, the weights are CC BY 4.0
 (attribution in ``ATTRIBUTION``), each voice has the licence of its recording
 (``VOICES``). The files come from the repository *without voice cloning*, which
 needs no account or token, and only the voices listed here are ever fetched:
-some others published there are non-commercial.
+some others published there are non-commercial. AION's own synthetic voices
+(``aion_*``) are not in that repository (``AION_VOICES_SOURCE``).
 See ``docs/configuration/text-to-speech.md``.
 
 The library is optional (``requirements-tts.txt``) and is imported only when a
@@ -54,9 +55,14 @@ class Voice:
     code: str
     license: str
     source: str
-    # Size of the voice state for the fast and the high quality models.
-    size_fast: int
-    size_quality: int
+    # Size of the voice state for the fast and the high quality models; 0 for
+    # AION's own voices, whose size is read from the file.
+    size_fast: int = 0
+    size_quality: int = 0
+    gender: str = ""
+    # AION's own synthetic voice: not in Kyutai's repository, and only usable
+    # with the models of its language.
+    synthetic: bool = False
 
     def size(self, tier: str) -> int:
         return self.size_quality if tier == QUALITY else self.size_fast
@@ -66,6 +72,23 @@ _VCTK = ("en", "CC BY 4.0", "VCTK, University of Edinburgh")
 _DONATED = ("en", "CC0", "Kyutai voice donations")
 _ZERO = ("en", "CC0", "Voice-Zero (LibriVox)")
 _COMMON = ("CC0", "Mozilla Common Voice")
+# (repository, revision) AION's own voices are published at. Empty while no
+# place is decided: such a voice then exists only if its file was put on the
+# server, and nothing is ever requested for it.
+AION_VOICES_SOURCE: Optional[Tuple[str, str]] = None
+
+
+def _synthetic(name: str, gender: str) -> Voice:
+    """A voice designed from a written description; it imitates no real person."""
+    return Voice(
+        name,
+        "it",
+        "Apache 2.0 / CC BY 4.0",
+        "AION, synthetic",
+        gender=gender,
+        synthetic=True,
+    )
+
 
 VOICES: Dict[str, Voice] = {
     v.name: v
@@ -93,6 +116,11 @@ VOICES: Dict[str, Voice] = {
         Voice("giovanni", "it", *_COMMON, 4_130_608, 16_522_552),
         Voice("lola", "es", *_COMMON, 5_457_720, 21_831_000),
         Voice("juergen", "de", "CC BY 4.0", "Kyutai", 6_096_696, 24_386_904),
+        _synthetic("aion_giulia", "f"),
+        _synthetic("aion_elena", "f"),
+        _synthetic("aion_sofia", "f"),
+        _synthetic("aion_marco", "m"),
+        _synthetic("aion_lorenzo", "m"),
     )
 }
 
@@ -220,18 +248,56 @@ def installed(name: str) -> bool:
     return all((root / path).is_file() for path, _ in _files(model))
 
 
-def voice_installed(name: str, voice: str) -> bool:
+def _usable(model: Model, voice: str) -> bool:
+    """AION's voices were made for one language; the others speak any."""
+    found = VOICES.get(voice)
+    return found is not None and (not found.synthetic or found.code == model.code)
+
+
+def voice_path(name: str, voice: str) -> Optional[Path]:
+    """Where the state of ``voice`` for model ``name`` lives; None for a pair
+    that does not exist. Both names are catalogue keys, never free text."""
     model = MODELS.get(name)
-    if model is None or voice not in VOICES:
+    if model is None or not _usable(model, voice):
+        return None
+    return models_dir() / name / _voice_file(model, voice)
+
+
+def voice_installed(name: str, voice: str) -> bool:
+    path = voice_path(name, voice)
+    return path is not None and path.is_file()
+
+
+def _source(voice: str) -> Optional[Tuple[str, str]]:
+    """(repository, revision) ``voice`` is downloaded from, if anywhere."""
+    if VOICES[voice].synthetic:
+        return AION_VOICES_SOURCE
+    return REPO, _VOICES_REVISION
+
+
+def voice_offered(name: str, voice: str) -> bool:
+    """Whether a menu may list it: on the server, or something can fetch it."""
+    if voice_path(name, voice) is None:
         return False
-    return (models_dir() / name / _voice_file(model, voice)).is_file()
+    return voice_installed(name, voice) or _source(voice) is not None
 
 
-def _fetch(name: str, path: str, revision: str) -> None:
+def voice_size(name: str, voice: str) -> Optional[int]:
+    """Bytes of the voice file: the published size, else that of the file."""
+    path = voice_path(name, voice)
+    if path is None:
+        return None
+    known = VOICES[voice].size(MODELS[name].tier)
+    if known:
+        return known
+    return path.stat().st_size if path.is_file() else None
+
+
+def _fetch(name: str, path: str, revision: str, repo: str = REPO) -> None:
     from huggingface_hub import hf_hub_download
 
     hf_hub_download(
-        repo_id=REPO,
+        repo_id=repo,
         filename=path,
         revision=revision,
         local_dir=models_dir() / name,
@@ -252,10 +318,12 @@ async def ensure_voice(name: str, voice: str) -> None:
     model = MODELS[name]
     if voice not in VOICES or voice_installed(name, voice):
         return
+    source = _source(voice) if _usable(model, voice) else None
+    if source is None:
+        raise LocalTtsError("voice_missing", "The voice file is not on this server")
+    repo, revision = source
     try:
-        await asyncio.to_thread(
-            _fetch, name, _voice_file(model, voice), _VOICES_REVISION
-        )
+        await asyncio.to_thread(_fetch, name, _voice_file(model, voice), revision, repo)
     except Exception as exc:  # network, disk full, Hugging Face errors
         logger.warning("voice %s download failed: %s", voice, type(exc).__name__)
         raise LocalTtsError("voice_download_failed", type(exc).__name__)
