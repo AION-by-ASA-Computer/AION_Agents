@@ -200,6 +200,19 @@ def build_device_list_tool(session_id: str, user_id: str, profile) -> Tool:
     )
 
 
+async def _vision_provider(turn: actions.Turn, profile) -> Optional[str]:
+    """Model that reads pictures: device settings, else the chat's, else the agent's."""
+    from src.devices import settings as device_settings
+    from src.runtime.profile_llm import defaults_of
+
+    current = await device_settings.get_settings()
+    return (
+        current.vision_provider_slug
+        or device_turn.session_provider(turn.session_id)
+        or defaults_of(profile).provider
+    )
+
+
 def build_device_look_tool(session_id: str, user_id: str, profile) -> Tool:
     ports = _Ports(profile, _CAMERA)
 
@@ -209,9 +222,6 @@ def build_device_look_tool(session_id: str, user_id: str, profile) -> Tool:
         device = ports.pick(device)
 
         async def work(turn: actions.Turn) -> Dict[str, Any]:
-            from src.devices import settings as device_settings
-            from src.runtime.profile_llm import defaults_of
-
             port = await actions.resolve(turn, device, ("camera.snapshot",), view)
             shot = await actions.invoke(
                 turn, port, "camera.snapshot", {"maxWidth": 1920}
@@ -219,12 +229,7 @@ def build_device_look_tool(session_id: str, user_id: str, profile) -> Tool:
             path, mime, data = await actions.fetch_media(
                 turn, port, shot.get("mediaId"), "image"
             )
-            current = await device_settings.get_settings()
-            provider = (
-                current.vision_provider_slug
-                or device_turn.session_provider(turn.session_id)
-                or defaults_of(profile).provider
-            )
+            provider = await _vision_provider(turn, profile)
             answer = await vision.describe(data, mime, question, provider)
             return {
                 "answer": answer,
@@ -246,6 +251,91 @@ def build_device_look_tool(session_id: str, user_id: str, profile) -> Tool:
         {
             "device": ports.schema(),
             "question": {"type": "string", "description": "What to find out"},
+            **({"view": _VIEW} if ports.user_camera else {}),
+        },
+        ports.required("question"),
+    )
+
+
+def build_device_watch_tool(session_id: str, user_id: str, profile) -> Tool:
+    ports = _Ports(profile, _CAMERA)
+    longest = (
+        v.WATCH_MAX_SECONDS_COMPANY
+        if any(d.provided_by == "company" for d in ports.fitting or [])
+        else v.WATCH_MAX_SECONDS
+    )
+
+    def device_watch(
+        question: str,
+        device: Optional[str] = None,
+        seconds: int = 8,
+        view: Optional[str] = None,
+    ) -> str:
+        device = ports.pick(device)
+
+        async def work(turn: actions.Turn) -> Dict[str, Any]:
+            from src.devices import readiness, watch
+            from src.devices import settings as device_settings
+
+            port = await actions.resolve(
+                turn, device, ("camera.burst", "camera.snapshot"), view
+            )
+            watch.check(port)
+            # Before recording anyone: can the model make sense of it?
+            provider = await _vision_provider(turn, profile)
+            if not await readiness.can_compare(device_settings.tenant_id(), provider):
+                raise DeviceError(
+                    "watching_unavailable",
+                    503,
+                    "The vision model cannot compare several pictures, so watching "
+                    "is not available. Nothing was recorded; a photo still works.",
+                )
+            seen = await watch.capture(turn, port, watch.clamp_seconds(port, seconds))
+            side = f", {view} camera" if view else ""
+            answer = await vision.describe_frames(
+                [(f.offset, f.data, f.mime) for f in seen.frames],
+                f"Camera '{port.name}'{side}: {len(seen.frames)} frames of one scene "
+                f"over {seen.seconds} seconds, in time order.",
+                question,
+                provider,
+                side=v.WATCH_MAX_SIDE,
+            )
+            return {
+                "answer": answer,
+                "seconds": seen.seconds,
+                "frames": len(seen.frames),
+                "files": [f.path for f in seen.frames],
+                **({"partial": True} if seen.partial else {}),
+                **(
+                    actions.picture_warning({"warning": "picture_black"})
+                    if seen.black
+                    else {}
+                ),
+                "note": _UNTRUSTED,
+            }
+
+        inp = {
+            "device": device,
+            "question": question,
+            "seconds": seconds,
+            "view": view,
+        }
+        return _execute("device_watch", session_id, user_id, profile.slug, inp, work)
+
+    return _tool(
+        "device_watch",
+        "Watch through a connected camera for a few seconds and say what happens: "
+        "use it for movement, actions or changes, and device_look for one moment.",
+        device_watch,
+        {
+            "device": ports.schema(),
+            "question": {"type": "string", "description": "What to find out"},
+            "seconds": {
+                "type": "integer",
+                "minimum": v.WATCH_MIN_SECONDS,
+                "maximum": longest,
+                "default": 8,
+            },
             **({"view": _VIEW} if ports.user_camera else {}),
         },
         ports.required("question"),
@@ -509,6 +599,7 @@ def build_device_call_tool(session_id: str, user_id: str, profile) -> Tool:
 DEVICE_TOOL_FACTORIES = {
     "device_list": build_device_list_tool,
     "device_look": build_device_look_tool,
+    "device_watch": build_device_watch_tool,
     "device_listen": build_device_listen_tool,
     "device_read": build_device_read_tool,
     "device_say": build_device_say_tool,

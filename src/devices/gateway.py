@@ -115,6 +115,8 @@ class DeviceGateway:
         self._connections: Dict[str, Connection] = {}
         # (node, child) -> calls in flight, and until when uploads are refused.
         self._busy: Counter = Counter()
+        # (node, child) -> [pictures uploaded, pictures asked] of a running burst
+        self._bursts: Dict[Tuple[str, str], list] = {}
         self._abandoned: Dict[Tuple[str, str], float] = {}
         self.loop: Optional[asyncio.AbstractEventLoop] = None
 
@@ -364,8 +366,12 @@ class DeviceGateway:
         *,
         consent: str,
         timeout: float,
+        frames: int = 0,
     ) -> mcp_types.CallToolResult:
-        """``tools/call`` on one child. The caller has done every check."""
+        """``tools/call`` on one child. The caller has done every check.
+
+        ``frames``: pictures a burst will upload, see :meth:`free_upload`.
+        """
         conn = self._connections.get(node_id)
         if conn is None:
             raise DeviceError("offline", 409, "The device is offline")
@@ -383,6 +389,8 @@ class DeviceGateway:
             raise DeviceError("capability_busy", 409, "The device is busy")
         self._abandoned.pop(key, None)
         self._busy[key] += 1
+        if frames:
+            self._bursts[key] = [0, frames]
         try:
             return await conn.session.call_tool(
                 tool,
@@ -399,6 +407,8 @@ class DeviceGateway:
                 self._abandon(key)
             raise
         finally:
+            if frames:
+                self._bursts.pop(key, None)
             self._busy[key] -= 1
             if not self._busy[key]:
                 del self._busy[key]
@@ -408,6 +418,18 @@ class DeviceGateway:
         """A call was given up: refuse its capture if no other call wants one."""
         if self._busy.get(key) == 1:
             self._abandoned[key] = time.monotonic() + LATE_UPLOAD_SEC
+
+    def free_upload(self, node_id: str, child_key: str) -> bool:
+        """True for a picture of a running burst that is not to be rate limited.
+
+        The first one counts, so a burst costs one upload of the Node's limit;
+        only as many as were asked for are free, and only while it runs.
+        """
+        burst = self._bursts.get((node_id, child_key))
+        if burst is None:
+            return False
+        burst[0] += 1
+        return 1 < burst[0] <= burst[1]
 
     def rejects_upload(self, node_id: str, child_key: str) -> bool:
         """True for an upload that can only belong to a cancelled call."""

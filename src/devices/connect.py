@@ -40,7 +40,12 @@ def _manifest_order(node: Device) -> Dict[str, int]:
 
 def _declared_minimum(child: Device) -> List[str]:
     declared = set(registry.declared_capabilities(child))
-    return [c for c in _MINIMUM[child.device_class] if c in declared]
+    out = [c for c in _MINIMUM[child.device_class] if c in declared]
+    # A newly approved camera may also watch for a few seconds. One approved
+    # before is left as it is: the person or an admin allows it there.
+    if "camera.snapshot" in out and "camera.burst" in declared:
+        out.append("camera.burst")
+    return out
 
 
 def _usable_as_is(child: Device) -> bool:

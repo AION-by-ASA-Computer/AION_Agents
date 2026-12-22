@@ -220,6 +220,7 @@ async def invoke(
     arguments: Dict[str, Any],
     *,
     timeout: float = 15.0,
+    frames: int = 0,
 ) -> Dict[str, Any]:
     """Run one tool on the device and return its ``structuredContent``."""
     if tool not in registry.effective_capabilities(port.child):
@@ -262,6 +263,7 @@ async def invoke(
             consent=answer,
             # A question on the device needs time for a person to read it.
             timeout=timeout + (45 if answer == consent.ASK else 0),
+            frames=frames,
         )
     except McpError as exc:
         data = exc.error.data if isinstance(exc.error.data, dict) else {}
@@ -305,7 +307,11 @@ def _refusal(code: str, answer: str, otherwise: str) -> DeviceError:
 
 
 async def fetch_media(
-    turn: Turn, port: bindings.Port, media_id: Any, kind: str
+    turn: Turn,
+    port: bindings.Port,
+    media_id: Any,
+    kind: str,
+    stem: Optional[str] = None,
 ) -> tuple[str, str, bytes]:
     """Copy an upload of *this* device into the session workspace.
 
@@ -319,7 +325,9 @@ async def fetch_media(
         raise DeviceError("media_upload_failed", 502, "Unexpected media type")
     source = media.file_of(row)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    name = f"{port.child.child_key}-{stamp}-{row.id[-6:]}{source.suffix}"
+    # ``stem`` groups related captures (the pictures of one watch) in one folder.
+    name = stem or f"{port.child.child_key}-{stamp}-{row.id[-6:]}"
+    name += source.suffix
     relative = f"derived/devices/{name}"
     target = session_fs(turn.session_id, relative)
 

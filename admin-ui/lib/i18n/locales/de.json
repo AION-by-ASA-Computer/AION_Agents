@@ -4223,7 +4223,8 @@
       "location": "Standort",
       "capabilities": "Was Agenten tun dürfen",
       "events": "Zu erfassende Ereignisse",
-      "save": "Speichern"
+      "save": "Speichern",
+      "can_watch": "Kann auch ein paar Sekunden beobachten: camera.burst erlauben."
     },
     "consent": {
       "label": "Zustimmung vor Aufnahmen",
@@ -4363,7 +4364,8 @@
         "public_url_reachable": "Adresse erreichbar",
         "vision_model": "Modell, das Bilder liest",
         "stt_engine": "Transkriptions-Engine",
-        "stt_model": "Transkriptionsmodell"
+        "stt_model": "Transkriptionsmodell",
+        "vision_compare": "Das Modell kann mehrere Bilder vergleichen"
       },
       "detail": {
         "disabled_by_server": "Vom Server abgeschaltet.",
@@ -4372,7 +4374,8 @@
         "not_tested": "Noch nicht mit einem Bild getestet.",
         "cannot_read_pictures": "Das Testbild konnte nicht gelesen werden.",
         "remote": "Externer Transkriptionsdienst.",
-        "local": "Läuft auf diesem Server."
+        "local": "Läuft auf diesem Server.",
+        "cannot_compare_pictures": "Es kann nicht mehrere Bilder vergleichen, daher können Agenten nicht beobachten."
       },
       "action": {
         "enable_feature": "Aktivieren",

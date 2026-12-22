@@ -45,7 +45,9 @@ _REACH_TTL_SEC = 60
 # url -> (checked at, reachable); spares the server a request per page load.
 _reachable: Dict[str, tuple] = {}
 # Outcomes kept per model, so switching back does not ask for a new test.
-_MAX_OUTCOMES = 8
+_MAX_OUTCOMES = 16
+# Outcome of the "can compare several pictures" test, next to the plain one.
+_COMPARE = ":compare"
 
 
 def _check(
@@ -170,14 +172,79 @@ async def _vision_check(tenant: str, profile: Any) -> Dict[str, Any]:
     )
 
 
-def _test_picture() -> bytes:
-    """A 64x64 red PNG, built by hand to need no imaging library."""
+async def _compare_check(tenant: str, profile: Any) -> Dict[str, Any]:
+    """Watching needs a model that takes several pictures at once. Never
+    ``missing``: photos work without it."""
+    try:
+        key = await _model_key(await vision_provider(tenant, profile))
+    except Exception:  # noqa: BLE001 - reported by the check above
+        return _check("vision_compare", "camera", UNKNOWN, detail="not_tested")
+    outcome = (await _outcomes(tenant)).get(key + _COMPARE)
+    if outcome:
+        return _check("vision_compare", "camera", OK)
+    return _check(
+        "vision_compare",
+        "camera",
+        UNKNOWN if outcome is None else WARNING,
+        detail="not_tested" if outcome is None else "cannot_compare_pictures",
+        action="test_vision" if outcome is None else "choose_vision_model",
+    )
+
+
+async def _remember(tenant: str, results: Dict[str, bool]) -> None:
+    async with get_async_session_maker()() as session:
+        row = await session.get(DeviceSettings, tenant)
+        if row is None:
+            raise DeviceError("devices_not_configured", 409)
+        outcomes = await _outcomes(tenant)
+        for key, passed in results.items():
+            outcomes.pop(key, None)
+            outcomes[key] = passed
+        row.vision_check = json.dumps(dict(list(outcomes.items())[-_MAX_OUTCOMES:]))
+        await session.commit()
+
+
+async def _compares(provider: Optional[str]) -> bool:
+    """Show the model a red picture then a blue one and ask for both, in order."""
+    answer = await vision.describe_frames(
+        [
+            (0.0, _test_picture(), "image/png"),
+            (1.0, _test_picture((16, 16, 216)), "image/png"),
+        ],
+        "Two test frames.",
+        "Name the main colour of each frame, in order, with one word each.",
+        provider,
+        side=64,
+    )
+    text = answer.lower()
+    first = [text.find(w) for w in ("red", "ross") if w in text]
+    second = [text.find(w) for w in ("blue", "blu") if w in text]
+    return bool(first and second) and min(first) < min(second)
+
+
+async def can_compare(tenant: str, provider: Optional[str]) -> bool:
+    """Whether ``provider`` can watch, testing it once if nobody did.
+
+    Asked before anything is recorded. A model that cannot be reached raises and
+    is not remembered as unable.
+    """
+    key = await _model_key(provider) + _COMPARE
+    known = (await _outcomes(tenant)).get(key)
+    if known is not None:
+        return known
+    passed = await _compares(provider)
+    await _remember(tenant, {key: passed})
+    return passed
+
+
+def _test_picture(colour: tuple = (216, 16, 16)) -> bytes:
+    """A 64x64 one-colour PNG, built by hand to need no imaging library."""
 
     def chunk(kind: bytes, data: bytes) -> bytes:
         body = kind + data
         return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
 
-    pixels = (b"\x00" + b"\xd8\x10\x10" * 64) * 64
+    pixels = (b"\x00" + bytes(colour) * 64) * 64
     return (
         b"\x89PNG\r\n\x1a\n"
         + chunk(b"IHDR", struct.pack(">IIBBBBB", 64, 64, 8, 2, 0, 0, 0))
@@ -203,15 +270,13 @@ async def test_vision(tenant: str, profile: Any = None) -> bool:
         passed = "red" in answer.lower() or "ross" in answer.lower()
     except DeviceError:
         key, passed = await _model_key(provider), False
-    async with get_async_session_maker()() as session:
-        row = await session.get(DeviceSettings, tenant)
-        if row is None:
-            raise DeviceError("devices_not_configured", 409)
-        outcomes = await _outcomes(tenant)
-        outcomes.pop(key, None)
-        outcomes[key] = passed
-        row.vision_check = json.dumps(dict(list(outcomes.items())[-_MAX_OUTCOMES:]))
-        await session.commit()
+    results = {key: passed}
+    if passed:
+        try:
+            results[key + _COMPARE] = await _compares(provider)
+        except DeviceError:
+            results[key + _COMPARE] = False
+    await _remember(tenant, results)
     return passed
 
 
@@ -276,6 +341,7 @@ async def checks(
     out = await _general(tenant)
     if "camera" in wanted:
         out.append(await _vision_check(tenant, profile))
+        out.append(await _compare_check(tenant, profile))
     if "microphone" in wanted:
         out.extend(_stt_checks())
     allowed = set(areas or ())

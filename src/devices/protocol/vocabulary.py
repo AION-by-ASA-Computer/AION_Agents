@@ -23,6 +23,7 @@ STANDARD_TOOLS = frozenset(
     {
         "device.status",
         "camera.snapshot",
+        "camera.burst",
         "camera.clip",
         "mic.record",
         "speaker.say",
@@ -40,7 +41,14 @@ STANDARD_TOOLS = frozenset(
 RESERVED_TOOLS = frozenset({"actuator.set"})
 # Tools that read the physical world around a person: they need consent.
 CAPTURE_TOOLS = frozenset(
-    {"camera.snapshot", "camera.clip", "mic.record", "location.get", "audio.open"}
+    {
+        "camera.snapshot",
+        "camera.burst",
+        "camera.clip",
+        "mic.record",
+        "location.get",
+        "audio.open",
+    }
 )
 # Status is always allowed on an approved child.
 ALWAYS_GRANTED = frozenset({"device.status"})
@@ -69,3 +77,11 @@ SAY_MAX_CHARS = 1000
 DISPLAY_MAX_OPTIONS = 4
 CLIP_MAX_SECONDS = 15
 RECORD_MAX_SECONDS = 60
+# Watching: how long, how many pictures (about one a second) and how large.
+WATCH_MIN_SECONDS = 2
+WATCH_MAX_SECONDS = 15
+# A company camera is a fixed post: it may watch longer than a phone.
+WATCH_MAX_SECONDS_COMPANY = 30
+WATCH_MIN_FRAMES = 6
+WATCH_MAX_FRAMES = 16
+WATCH_MAX_SIDE = 768

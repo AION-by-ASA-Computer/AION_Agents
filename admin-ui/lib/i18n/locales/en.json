@@ -4223,7 +4223,8 @@
       "location": "Location",
       "capabilities": "What agents may do",
       "events": "Events to collect",
-      "save": "Save"
+      "save": "Save",
+      "can_watch": "It can also watch for a few seconds: allow camera.burst."
     },
     "consent": {
       "label": "Consent before capturing",
@@ -4363,7 +4364,8 @@
         "public_url_reachable": "The address answers",
         "vision_model": "Model that reads pictures",
         "stt_engine": "Transcription engine",
-        "stt_model": "Transcription model"
+        "stt_model": "Transcription model",
+        "vision_compare": "The model can compare several pictures"
       },
       "detail": {
         "disabled_by_server": "Turned off by the server.",
@@ -4372,7 +4374,8 @@
         "not_tested": "Not tried with a picture yet.",
         "cannot_read_pictures": "It could not read the test picture.",
         "remote": "External transcription service.",
-        "local": "Runs on this server."
+        "local": "Runs on this server.",
+        "cannot_compare_pictures": "It cannot compare several pictures, so agents cannot watch."
       },
       "action": {
         "enable_feature": "Turn on",

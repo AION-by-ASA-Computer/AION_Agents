@@ -85,6 +85,8 @@ A camera of a phone may declare `facing`: `front` (towards the person holding it
 
 ## Tools and events
 
+`camera.burst` takes `seconds` and `count` (2 to 16) and `maxWidth`, uploads that many pictures spread over the time, first at 0 and last at the end, and answers `{frames: [{mediaId, offsetMs}], seconds, capturedAt, partial?}`. One consent covers the burst, and the person can stop it: with at least two pictures the answer has `partial: true`, with fewer it is an error. After `notifications/cancelled` nothing more is uploaded. A camera result may carry `warning: "picture_black"`.
+
 A node refuses a call to a camera or microphone the person switched off with `unknown_target`, and the agent is told in words.
 
 Every tool call and subscription names a child with `target`. Every tool call carries `_meta["com.aion-asa/consent"]`, `granted` or `ask`; with `ask` the node must ask the person on the device, and it treats a missing value as `ask`. `actuator.set` is reserved and never called. Refusals are JSON-RPC errors with `data.adlCode` (`permission_denied`, `user_declined`, `capability_busy`, `not_in_foreground`, `privacy_mode`, `low_battery`, …).

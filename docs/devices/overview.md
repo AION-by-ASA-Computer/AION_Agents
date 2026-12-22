@@ -79,6 +79,7 @@ A port is **ready** when nothing is missing and, for a company port, its device 
 |---|---|---|
 | `device_list` | Lists the ports: connected devices with online state and capabilities, and the empty ones | none |
 | `device_look` | Takes a photo and answers a question about it | `camera.snapshot` |
+| `device_watch` | Watches for a few seconds and says what happens | `camera.burst` |
 | `device_listen` | Records and transcribes | `mic.record` |
 | `device_read` | Reads a sensor, position or status | `sensor.read`, `location.get`, `device.status` |
 | `device_say` | Speaks or shows a message | `speaker.say`, `display.show` |
@@ -93,6 +94,15 @@ A port is **ready** when nothing is missing and, for a company port, its device 
 Each tool's `device` argument lists only the ports of a fitting kind (listen: microphone; look: camera; ask: display; say: speaker or display), each with its name, whether it is a company device or the person's own, and the port's description. Nothing a device says about itself is in that list. With one fitting port the argument is optional; with none the tool is not offered. So write port descriptions that tell the devices apart.
 
 One **user camera port** covers both cameras of a phone. `device_look` takes `view: front | back`; without it the connected camera is used. **Connect** approves both cameras the person left enabled, and each keeps its own approval, capabilities and consent. A view that is not connected is an error that says how to turn it on; another camera is never used in its place.
+
+### Watching
+
+`device_watch` takes about one picture a second (6 to 16, at most 768 px) for 2 to 15 seconds, 30 on a company camera, and sends them to the vision model in one request with their times. The pictures are saved together in one folder of the chat workspace and expire like any capture. The model is told to report what changes and not to guess what happened between two pictures.
+
+- It needs a model that can compare several pictures. **Try it now** in the requirements tests that too; if nobody did, it is tested once before the first watch, and nothing is recorded when it fails.
+- Watching is its own capability (`camera.burst`) with the same consent and unattended rules as a photo. A camera approved earlier does not get it by itself: allow it in the device's page. Newly connected phones get it with **Connect**.
+- A camera whose node cannot do bursts watches with single photos, only under `station` consent.
+- A burst counts as one upload in the node's media rate limit.
 
 In Plan Mode the tools that capture or act are blocked.
 

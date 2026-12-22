@@ -24,6 +24,7 @@ DEFAULT_PLAN_MODE_BLOCKED_TOOLS: FrozenSet[str] = frozenset(
         "skill_view",
         # Device tools that capture or act in the physical world.
         "device_look",
+        "device_watch",
         "device_listen",
         "device_say",
         "device_ask",

@@ -4223,7 +4223,8 @@
       "location": "Posizione",
       "capabilities": "Cosa possono fare gli agenti",
       "events": "Eventi da raccogliere",
-      "save": "Salva"
+      "save": "Salva",
+      "can_watch": "Può anche osservare per alcuni secondi: consenti camera.burst."
     },
     "consent": {
       "label": "Consenso prima di acquisire",
@@ -4363,7 +4364,8 @@
         "public_url_reachable": "L'indirizzo risponde",
         "vision_model": "Modello che legge le immagini",
         "stt_engine": "Motore di trascrizione",
-        "stt_model": "Modello di trascrizione"
+        "stt_model": "Modello di trascrizione",
+        "vision_compare": "Il modello confronta più immagini"
       },
       "detail": {
         "disabled_by_server": "Disattivata dal server.",
@@ -4372,7 +4374,8 @@
         "not_tested": "Non ancora provato con un'immagine.",
         "cannot_read_pictures": "Non ha saputo leggere l'immagine di prova.",
         "remote": "Servizio di trascrizione esterno.",
-        "local": "Gira su questo server."
+        "local": "Gira su questo server.",
+        "cannot_compare_pictures": "Non riesce a confrontare più immagini, quindi gli agenti non possono osservare."
       },
       "action": {
         "enable_feature": "Attiva",

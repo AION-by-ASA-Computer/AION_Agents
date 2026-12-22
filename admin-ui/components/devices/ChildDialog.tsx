@@ -66,6 +66,9 @@ export function ChildDialog({
           </label>
         </div>
         {boxes(t(`${k}.child.capabilities`), capabilities, granted, setGranted)}
+        {capabilities.includes("camera.burst") && !granted.includes("camera.burst") && (
+          <p className="text-xs text-muted-foreground">{t(`${k}.child.can_watch`)}</p>
+        )}
         {boxes(t(`${k}.child.events`), child.declared_events, events, setEvents)}
         <label className="block text-sm font-medium">
           {t(`${k}.consent.label`)}

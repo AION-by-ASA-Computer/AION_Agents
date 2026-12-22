@@ -128,8 +128,9 @@ async def upload_media(
     x_adl_target: str = Header("", alias="X-ADL-Target"),
 ) -> Dict[str, Any]:
     """Raw body upload, read with a hard cap so a node cannot exhaust memory."""
-    await _limit(f"devmedia:{node.id}", MEDIA_LIMIT)
     mime = content_type.split(";")[0].strip().lower()
+    if not (mime.startswith("image/") and gateway.free_upload(node.id, x_adl_target)):
+        await _limit(f"devmedia:{node.id}", MEDIA_LIMIT)
     if mime not in v.MEDIA_TYPES:
         raise DeviceError("media_type_not_allowed", 415)
     limit = media.size_limit(mime)

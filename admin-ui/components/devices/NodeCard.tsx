@@ -53,6 +53,12 @@ export function NodeCard({
                   ? [...child.granted_capabilities, ...child.granted_events].join(", ") || t(`${k}.nothing_granted`)
                   : [child.location, child.key].filter(Boolean).join(" · ")}
               </p>
+              {/* Cameras approved before watching existed never get it by themselves. */}
+              {child.approval_state === "approved" &&
+                child.declared_capabilities.includes("camera.burst") &&
+                !child.granted_capabilities.includes("camera.burst") && (
+                  <p className="text-xs text-muted-foreground">{t(`${k}.child.can_watch`)}</p>
+                )}
             </div>
             <StatusBadge tone={stateTone[child.approval_state]} label={t(`${k}.state.${child.approval_state}`)} />
             <button type="button" className={outlineBtn} disabled={busy || node.approval_state !== "approved"} onClick={() => onApproveChild(child)}>

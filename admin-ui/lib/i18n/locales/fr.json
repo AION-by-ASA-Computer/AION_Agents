@@ -4223,7 +4223,8 @@
       "location": "Emplacement",
       "capabilities": "Ce que les agents peuvent faire",
       "events": "Événements à collecter",
-      "save": "Enregistrer"
+      "save": "Enregistrer",
+      "can_watch": "Peut aussi observer quelques secondes : autorisez camera.burst."
     },
     "consent": {
       "label": "Consentement avant capture",
@@ -4363,7 +4364,8 @@
         "public_url_reachable": "L'adresse répond",
         "vision_model": "Modèle qui lit les images",
         "stt_engine": "Moteur de transcription",
-        "stt_model": "Modèle de transcription"
+        "stt_model": "Modèle de transcription",
+        "vision_compare": "Le modèle compare plusieurs images"
       },
       "detail": {
         "disabled_by_server": "Désactivé par le serveur.",
@@ -4372,7 +4374,8 @@
         "not_tested": "Pas encore essayé avec une image.",
         "cannot_read_pictures": "Il n'a pas su lire l'image de test.",
         "remote": "Service de transcription externe.",
-        "local": "Fonctionne sur ce serveur."
+        "local": "Fonctionne sur ce serveur.",
+        "cannot_compare_pictures": "Il ne peut pas comparer plusieurs images : les agents ne peuvent pas observer."
       },
       "action": {
         "enable_feature": "Activer",
