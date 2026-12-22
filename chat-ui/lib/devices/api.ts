@@ -78,7 +78,8 @@ export type DevicePortNeed = {
   consent_min: ConsentPolicy | null;
   /** Which camera the designer of the agent meant; only a hint for the proposal. */
   facing?: "front" | "back" | null;
-  connected: { device_id: string; device_name: string; node_id: string; online: boolean } | null;
+  /** `both`: the agent may use this camera and the other one of the device, as it sees fit. */
+  connected: { device_id: string; device_name: string; node_id: string; online: boolean; both?: boolean } | null;
 };
 
 /** An agent the person may use that has ports for their own devices. */
@@ -166,7 +167,8 @@ export function createDevicesApi({ base, headers, fetchImpl }: Config) {
     deletePort: (agent: string, name: string) => call<{ ok: boolean }>("DELETE", port(agent, name)),
     listAgents: () => call<DeviceAgents>("GET", "/agents"),
     /** Approves the parts an agent needs on an approved device and connects them, in one step. */
-    connect: (node: string, body: { agent: string; ports?: Record<string, string> }) =>
+    /** `both`: ports to give both cameras; `[]` turns that off, omitted keeps it. */
+    connect: (node: string, body: { agent: string; ports?: Record<string, string>; both?: string[] }) =>
       call<{ connected: string[]; missing: string[] }>("POST", `/${id(node)}/connect`, body),
     /** Ports of the person's own private agent. */
     setAgentPort: (agent: string, name: string, body: { kind: DeviceKind; description?: string }) =>

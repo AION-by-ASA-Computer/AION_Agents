@@ -2059,7 +2059,8 @@
         "off": "désactivé sur le téléphone",
         "offline": "injoignable pour le moment",
         "same": "Ceux-ci utilisent le même appareil : {{ports}}",
-        "failed": "Connexion impossible : {{ports}}"
+        "failed": "Connexion impossible : {{ports}}",
+        "both": "Les deux caméras : l'agent choisit"
       }
     },
     "title": "Appareils",

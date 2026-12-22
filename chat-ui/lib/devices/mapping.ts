@@ -85,6 +85,29 @@ export function propose(ports: DevicePortNeed[], all: Choice[]): Record<string, 
   return picked;
 }
 
+/** A pick meaning "both cameras: the agent decides". */
+export const BOTH = "both";
+
+/** The camera port that may be given both cameras: only an agent's single one can. */
+export function bothPort(agent: DeviceAgent): string | null {
+  const cameras = agent.ports.filter((p) => p.kind === "camera");
+  return cameras.length === 1 ? cameras[0].name : null;
+}
+
+/** The camera that "both" connects: the one in use, else the back one of a device with two. */
+function bothDevice(port: DevicePortNeed, all: Choice[]): Choice | undefined {
+  const two = all.filter((c) => c.kind === "camera" && all.filter((o) => o.kind === "camera" && o.node_id === c.node_id).length > 1);
+  return (
+    two.find((c) => c.device_id === port.connected?.device_id) ?? two.sort((a, b) => Number(a.facing !== "back") - Number(b.facing !== "back") || rank(a) - rank(b))[0]
+  );
+}
+
+/** True when some device has two cameras to give. */
+export const canGiveBoth = (all: Choice[]) => !!bothDevice({ connected: null } as DevicePortNeed, all);
+
+/** What a port shows as chosen now. */
+export const currentPick = (port: DevicePortNeed) => (port.connected?.both ? BOTH : (port.connected?.device_id ?? ""));
+
 /** True when some port has more than one device to choose from. */
 export function hasChoice(ports: DevicePortNeed[], all: Choice[]): boolean {
   return ports.some((p) => !p.connected && all.filter((c) => c.kind === p.kind).length > 1);
@@ -99,13 +122,22 @@ export function sharedDevices(agent: DeviceAgent): string[][] {
   return [...byDevice.values()].filter((names) => names.length > 1);
 }
 
-/** The `connect` calls, one per device node, for the picks that differ from what is connected. */
-export function connectCalls(ports: DevicePortNeed[], picked: Record<string, string>, all: Choice[]) {
-  const calls = new Map<string, Record<string, string>>();
+/**
+ * The `connect` calls, one per device node, for the picks that differ from what
+ * is connected. `single` is the port that may hold both cameras: its calls say
+ * whether it does.
+ */
+export function connectCalls(ports: DevicePortNeed[], picked: Record<string, string>, all: Choice[], single: string | null = null) {
+  const calls = new Map<string, { ports: Record<string, string>; both?: string[] }>();
   for (const port of ports) {
-    const id = picked[port.name];
-    const choice = id && id !== port.connected?.device_id ? all.find((c) => c.device_id === id) : undefined;
-    if (choice) calls.set(choice.node_id, { ...calls.get(choice.node_id), [port.name]: id });
+    const pick = picked[port.name];
+    if (!pick || pick === currentPick(port)) continue;
+    const choice = pick === BOTH ? bothDevice(port, all) : all.find((c) => c.device_id === pick);
+    if (!choice) continue;
+    const call = calls.get(choice.node_id) ?? { ports: {} };
+    call.ports[port.name] = choice.device_id;
+    if (port.name === single) call.both = pick === BOTH ? [port.name] : [];
+    calls.set(choice.node_id, call);
   }
-  return [...calls].map(([node, map]) => ({ node, ports: map }));
+  return [...calls].map(([node, call]) => ({ node, ...call }));
 }

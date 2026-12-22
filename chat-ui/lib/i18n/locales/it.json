@@ -2059,7 +2059,8 @@
         "off": "spenta sul telefono",
         "offline": "ora non raggiungibile",
         "same": "Usano lo stesso dispositivo: {{ports}}",
-        "failed": "Collegamento non riuscito: {{ports}}"
+        "failed": "Collegamento non riuscito: {{ports}}",
+        "both": "Entrambe le fotocamere: decide l'agente"
       }
     },
     "title": "Dispositivi",
