@@ -85,6 +85,8 @@ class FakeNode:
             "camera.snapshot": self._snapshot
         }
         self._send_lock = threading.Lock()
+        # Request ids the gateway cancelled.
+        self.cancelled: List[str] = []
         self._ctx = None
 
     # -- HTTP ------------------------------------------------------------------
@@ -259,12 +261,15 @@ class FakeNode:
             self.stream_requests.append(params)
             self.notify("active", req_id, cursor=self.active_cursor, truncated=False)
             return
+        elif method == "notifications/cancelled":
+            self.cancelled.append(params.get("requestId"))
+            return
         elif method == "tools/call":
             self.calls.append(params)
-            result = {
-                "content": [],
-                "structuredContent": self.handlers[params["name"]](params),
-            }
+            answer = self.handlers[params["name"]](params)
+            if answer is None:  # still busy: the gateway keeps waiting
+                return
+            result = {"content": [], "structuredContent": answer}
         else:
             return
         self.send(

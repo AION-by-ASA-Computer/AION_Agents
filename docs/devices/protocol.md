@@ -37,12 +37,15 @@ The pairing link is `https://host/devices/pair#code=…`. A node stays pending u
 | `invalid_nonce`, `invalid_signature`, `invalid_ticket` | 401 | Authentication |
 | `unknown_target` / `target_not_approved` | 404 / 403 | `X-ADL-Target` |
 | `media_too_large` / `media_type_not_allowed` / `hash_mismatch` | 413 / 415 / 400 | Upload checks |
+| `request_cancelled` | 409 | The call this capture belongs to was cancelled; discard it |
 | `rate_limited` | 429 | Slow down |
 | `devices_disabled` | 503 | Feature off; retry with backoff |
 
 ## WebSocket
 
 `GET /v1/devices/connect` with `Sec-WebSocket-Protocol: adl.v1, adl.ticket.<ticket>`; the server selects `adl.v1`. Text frames carry one JSON-RPC message of at most 256 KiB, binary frames at most 64 KiB.
+
+When a call is given up (the person pressed Stop, the client went away, a job was cancelled or the call timed out) the server sends `notifications/cancelled` with its `requestId`. The node stops the capture, closes an open consent prompt and sends no result or upload.
 
 | Close code | Meaning |
 |---|---|

@@ -142,6 +142,8 @@ async def upload_media(
         chunks.extend(chunk)
         if len(chunks) > limit:
             raise DeviceError("media_too_large", 413)
+    if gateway.rejects_upload(node.id, child.child_key):
+        raise DeviceError("request_cancelled", 409)
     row = await media.store_upload(node, child, mime, x_adl_sha256, bytes(chunks))
     expires = row.expires_at
     if not expires.tzinfo:
