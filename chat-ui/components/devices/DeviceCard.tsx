@@ -72,7 +72,6 @@ export function DeviceCard({
   onRevoke,
   onEditChild,
   onDisableChild,
-  speech,
 }: {
   node: DeviceNode;
   busy: boolean;
@@ -84,8 +83,6 @@ export function DeviceCard({
   onRevoke: () => void;
   onEditChild: (child: ChildDevice) => void;
   onDisableChild: (child: ChildDevice) => void;
-  /** Engine choices of its approved microphone and speaker, shown outside "Advanced". */
-  speech?: React.ReactNode;
 }) {
   const t = useT();
   const names = useDeviceNames();
@@ -121,7 +118,6 @@ export function DeviceCard({
           </button>
         </div>
       </div>
-      {pending ? null : speech}
       {pending ? (
         <div className="border-t border-border">
           <ApproveNode busy={busy} error={approveError} onApprove={onApproveNode} />

@@ -268,16 +268,6 @@ export class PhoneNode implements DeviceHost {
     this.changed();
   }
 
-  /** The preferred installed voice; `undefined` goes back to the best one. */
-  setVoice(voice: string | undefined): void {
-    this.saveSettings({ voice });
-  }
-
-  /** Reads a sentence with the voice now chosen, for the person to hear it. */
-  trySpeech(text: string, signal: AbortSignal): Promise<void> {
-    return this.speak(text, undefined, signal);
-  }
-
   /** Recomputes the children and tells the Gateway if the manifest changed. */
   private changed() {
     this.update({
@@ -1193,7 +1183,7 @@ export class PhoneNode implements DeviceHost {
   }
 
   private speak(text: string, language: string | undefined, signal: AbortSignal): Promise<void> {
-    return this.queued(signal, () => this.deps.media.say(text, language, signal, this.state.settings.voice));
+    return this.queued(signal, () => this.deps.media.say(text, language, signal));
   }
 
   private playSound(mediaPath: string, signal: AbortSignal): Promise<void> {

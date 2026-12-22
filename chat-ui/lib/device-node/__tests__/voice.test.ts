@@ -23,9 +23,3 @@ test("the best voice of the language wins over the default one", () => {
   assert.equal(pickVoice(installed, "en")!.lang, "en-US");
   assert.equal(pickVoice(installed, "de"), undefined);
 });
-
-test("the person's choice is kept for its language only", () => {
-  const alice = installed[1].voiceURI;
-  assert.equal(pickVoice(installed, "it-IT", alice)!.voiceURI, alice);
-  assert.equal(pickVoice(installed, "en", alice)!.lang, "en-US");
-});

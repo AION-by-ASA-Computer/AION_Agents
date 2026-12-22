@@ -39,7 +39,7 @@ export interface MediaBackend {
    * Aborting `stop` ends it early and keeps the audio; aborting `signal` drops it.
    */
   record(seconds: number, signal: AbortSignal, stop?: AbortSignal): Promise<Blob>;
-  say(text: string, language: string | undefined, signal: AbortSignal, voice?: string): Promise<void>;
+  say(text: string, language: string | undefined, signal: AbortSignal): Promise<void>;
   /** Plays a WAV or MP3 held in memory; resolves when it has been heard. */
   play(sound: Blob, signal: AbortSignal): Promise<void>;
   /** The browser's speech recognition; missing when the browser has none. */

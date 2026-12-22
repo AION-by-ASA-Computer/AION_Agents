@@ -2016,11 +2016,7 @@
       "sending": "Sending what was seen…"
     },
     "voice": {
-      "label": "Voice",
-      "sample": "Hello, this is how I sound.",
-      "hint": "Used when the sound does not come from the server.",
-      "silent": "No sound? Check silent mode and the volume.",
-      "try": "Listen to it"
+      "silent": "No sound? Check silent mode and the volume."
     }
   },
   "devicesPage": {
@@ -2198,26 +2194,6 @@
       "invalid_port_name": "Invalid name: no “/”, at most 64 characters.",
       "network_error": "The server cannot be reached.",
       "generic": "That did not work. Try again."
-    },
-    "speech": {
-      "stt": "Speech to text",
-      "tts": "Voice",
-      "default": "Default: {{name}}",
-      "own": "The device's own",
-      "own_stt": "The device's browser turns your voice into text, and may send it to its maker.",
-      "failed": "The choice could not be saved.",
-      "gone": "The engine chosen before is not available any more: the default is in use.",
-      "try_stt": "Try: say a sentence",
-      "try_tts": "Try: hear a sentence",
-      "try_stop": "Stop and show the text",
-      "try_heard": "Understood: {{text}}",
-      "try_silence": "Nothing was understood.",
-      "try_failed": "The try did not work. Choose another engine or ask your administrator.",
-      "try_rate": "Too many tries. Wait a minute.",
-      "try_mic": "The browser did not give access to the microphone.",
-      "try_on_phone": "To try it, use the phone.",
-      "not_allowed": "The device's own is not allowed: the default is in use.",
-      "unable": "This device can no longer recognise speech by itself. Choose another engine."
     }
   }
 }

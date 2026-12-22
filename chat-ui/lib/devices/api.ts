@@ -7,8 +7,6 @@
  * path aliases and can run under `node --test`.
  */
 
-import type { SpeechEngines, SpeechKind } from "./speech.ts";
-
 export type ConsentPolicy = "station" | "session" | "ask" | "never";
 
 export type ChildDevice = {
@@ -26,10 +24,6 @@ export type ChildDevice = {
   declared_events: string[];
   granted_capabilities: string[];
   granted_events: string[];
-  /** Chosen speech engine: `null` = the default, `device` = its own, else an engine id. */
-  speech_engine?: string | null;
-  /** What is used now; `null` when nothing would work. Absent on older servers. */
-  effective?: { source: "server" | "service" | "device"; name: string } | null;
 };
 
 /** One paired device (the "node") with the parts it offers. */
@@ -146,26 +140,7 @@ export function createDevicesApi({ base, headers, fetchImpl }: Config) {
   const id = encodeURIComponent;
   const port = (agent: string, name: string) => `/ports/${id(agent)}/${id(name)}`;
 
-  /** "Try" of an engine: the body is the raw recording, the answer text or sound. */
-  async function tryEngine(kind: SpeechKind, engine: string, recording?: Blob): Promise<{ text: string } | { sound: Blob }> {
-    let response: Response;
-    try {
-      response = await (fetchImpl ?? fetch)(`${base}/v1/me/devices/speech-engines/test?kind=${kind}&engine=${id(engine)}`, {
-        method: "POST",
-        headers: recording ? { ...headers, "Content-Type": recording.type || "application/octet-stream" } : headers,
-        body: recording,
-      });
-    } catch {
-      throw new DeviceApiError(0, "network_error");
-    }
-    if (response.ok && kind === "tts") return { sound: await response.blob() };
-    const payload = (await response.json().catch(() => null)) as { ok?: boolean; text?: string; detail?: { code?: string } } | null;
-    if (!response.ok || !payload?.ok) throw new DeviceApiError(response.status, payload?.detail?.code ?? "try_failed");
-    return { text: payload.text ?? "" };
-  }
-
   return {
-    tryEngine,
     list: () => call<DeviceList>("GET", ""),
     createPairingCode: () => call<PairingCode>("POST", "/pairing-codes"),
     approveNode: (node: string, body: { confirmation_code: string; name?: string; location?: string }) =>
@@ -186,9 +161,6 @@ export function createDevicesApi({ base, headers, fetchImpl }: Config) {
     ) => call<ChildDevice>("POST", `/${id(node)}/children/${id(child)}/approve`, body),
     disableChild: (node: string, child: string) =>
       call<ChildDevice>("POST", `/${id(node)}/children/${id(child)}/disable`),
-    speechEngines: (kind: SpeechKind) => call<SpeechEngines>("GET", `/speech-engines?kind=${kind}`),
-    setSpeechEngine: (node: string, child: string, engine: string | null) =>
-      call<ChildDevice>("PATCH", `/${id(node)}/children/${id(child)}`, { speech_engine: engine }),
     listPorts: () => call<{ items: DevicePort[] }>("GET", "/ports"),
     setPort: (agent: string, name: string, body: { device_id: string; consent_policy?: ConsentPolicy }) =>
       call<DevicePort>("PUT", port(agent, name), body),

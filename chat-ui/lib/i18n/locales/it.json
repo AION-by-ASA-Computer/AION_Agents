@@ -2016,11 +2016,7 @@
       "sending": "Invio di quanto visto…"
     },
     "voice": {
-      "label": "Voce",
-      "sample": "Ciao, questa è la mia voce.",
-      "hint": "Si usa quando l'audio non arriva dal server.",
-      "silent": "Non senti niente? Controlla il silenzioso e il volume.",
-      "try": "Ascoltala"
+      "silent": "Non senti niente? Controlla il silenzioso e il volume."
     }
   },
   "devicesPage": {
@@ -2198,26 +2194,6 @@
       "invalid_port_name": "Nome non valido: niente «/», al massimo 64 caratteri.",
       "network_error": "Server non raggiungibile.",
       "generic": "Operazione non riuscita. Riprova."
-    },
-    "speech": {
-      "stt": "Dalla voce al testo",
-      "tts": "Voce",
-      "default": "Predefinito: {{name}}",
-      "own": "Quello del dispositivo",
-      "own_stt": "Il browser del dispositivo trasforma la voce in testo, e può inviarla a chi lo produce.",
-      "failed": "Non è stato possibile salvare la scelta.",
-      "gone": "Il motore scelto prima non è più disponibile: è in uso il predefinito.",
-      "try_stt": "Prova: di' una frase",
-      "try_tts": "Prova: ascolta una frase",
-      "try_stop": "Ferma e mostra il testo",
-      "try_heard": "Capito: {{text}}",
-      "try_silence": "Non è stato capito niente.",
-      "try_failed": "La prova non è riuscita. Scegli un altro motore o chiedi all'amministratore.",
-      "try_rate": "Troppe prove. Aspetta un minuto.",
-      "try_mic": "Il browser non ha dato accesso al microfono.",
-      "try_on_phone": "Per provarlo usa il telefono.",
-      "not_allowed": "Il motore del dispositivo non è consentito: è in uso il predefinito.",
-      "unable": "Questo dispositivo non riesce più a riconoscere la voce. Scegli un altro motore."
     }
   }
 }

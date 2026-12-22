@@ -1,7 +1,7 @@
 /**
  * Which installed voice the phone speaks with when the sound does not come from
  * the server. Browsers only give a name and an identifier, so quality is read
- * from the words the platforms put there; a voice chosen by the person wins.
+ * from the words the platforms put there.
  */
 
 /** The parts of `SpeechSynthesisVoice` used here. */
@@ -30,8 +30,7 @@ export function voicesFor<T extends Voice>(voices: readonly T[], language: strin
     .sort((a, b) => quality(b) - quality(a) || exact(b) - exact(a) || Number(!!b.default) - Number(!!a.default));
 }
 
-/** The voice to use: the person's choice when it speaks this language, else the best one. */
-export function pickVoice<T extends Voice>(voices: readonly T[], language: string, chosen?: string): T | undefined {
-  const usable = voicesFor(voices, language);
-  return usable.find((v) => v.voiceURI === chosen) ?? usable[0];
+/** The voice to use: the best one installed for the language, if there is any. */
+export function pickVoice<T extends Voice>(voices: readonly T[], language: string): T | undefined {
+  return voicesFor(voices, language)[0];
 }

@@ -272,11 +272,11 @@ async function play(sound: Blob, signal: AbortSignal): Promise<void> {
   }
 }
 
-function say(text: string, language: string | undefined, signal: AbortSignal, voice?: string): Promise<void> {
+function say(text: string, language: string | undefined, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = language || document.documentElement.lang || "en";
-    const installed = pickVoice(speechSynthesis.getVoices(), utterance.lang, voice);
+    const installed = pickVoice(speechSynthesis.getVoices(), utterance.lang);
     if (installed) {
       utterance.voice = installed;
       utterance.lang = installed.lang;
