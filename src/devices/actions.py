@@ -268,3 +268,20 @@ def vendor_tool(name: str) -> str:
             "unsupported", 409, f"Use the dedicated device tool instead of {name}"
         )
     return name
+
+
+def require_transcription() -> None:
+    """Refuse to listen when the recording could not be transcribed.
+
+    Called before recording, so nobody is recorded for nothing and no model is
+    ever downloaded as a side effect of using a microphone.
+    """
+    from src.tools.audio_transcribe import transcription_ready
+
+    if not transcription_ready():
+        raise DeviceError(
+            "transcription_unavailable",
+            503,
+            "Listening is not set up: an administrator has to set up "
+            "transcription first. Nothing was recorded.",
+        )

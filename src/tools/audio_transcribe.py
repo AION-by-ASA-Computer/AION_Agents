@@ -22,6 +22,7 @@ are skipped, and a run that hits ``budget_sec`` returns ``partial`` plus
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 import io
 import json
 import logging
@@ -49,6 +50,8 @@ __all__ = [
     "build_engine_from_env",
     "download_local_model",
     "find_local_model",
+    "transcription_ready",
+    "transcription_state",
     "is_remote_stt_enabled",
     "local_model_name",
     "probe_audio_duration",
@@ -359,6 +362,33 @@ def find_local_model(model_name: str) -> Optional[Path]:
         if (root / model_name / "model.bin").is_file():
             return root / model_name
     return None
+
+
+def _has_module(name: str) -> bool:
+    return importlib.util.find_spec(name) is not None
+
+
+def transcription_state() -> str:
+    """Whether a recording can be transcribed now, without downloading anything.
+
+    ``ready``, ``no_library`` (a Python package is missing) or ``no_model`` (the
+    local model is not on disk yet). Device features ask this before recording:
+    the local engine would otherwise download the model on first use, which there
+    is an administrator's decision.
+    """
+    # Decoding needs PyAV whichever engine transcribes.
+    if not _has_module("av"):
+        return "no_library"
+    if is_remote_stt_enabled():
+        return "ready"
+    if not _has_module("faster_whisper"):
+        return "no_library"
+    return "ready" if find_local_model(local_model_name()) else "no_model"
+
+
+def transcription_ready() -> bool:
+    """True if :func:`transcription_state` says ``ready``."""
+    return transcription_state() == "ready"
 
 
 def download_local_model(model_name: str) -> Path:

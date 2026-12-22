@@ -51,6 +51,7 @@ async def _run(turn, port: bindings.Port, kind: str) -> Dict[str, Any]:
             transcribe_audio_to_text,
         )
 
+        actions.require_transcription()
         media_id, row = await _capture(
             turn, port, "mic.record", {"seconds": LISTEN_SECONDS}, LISTEN_SECONDS + 20
         )
@@ -60,8 +61,17 @@ async def _run(turn, port: bindings.Port, kind: str) -> Dict[str, Any]:
             max_duration_sec=v.RECORD_MAX_SECONDS,
         )
         out: Dict[str, Any] = {"media_url": f"/admin/devices/test-media/{media_id}"}
-        if result.get("ok"):
-            out["transcript"] = result["text"]
+        # "empty" means nothing was said: a working test with an empty transcript.
+        if result.get("ok") or result.get("error") == "empty":
+            out["transcript"] = result.get("text", "")
+        else:
+            out.update(
+                ok=False,
+                error={
+                    "code": "transcription_failed",
+                    "message": "Transcription failed",
+                },
+            )
         return out
     if kind == "speaker":
         await actions.invoke(turn, port, "speaker.say", {"text": SENTENCE}, timeout=60)

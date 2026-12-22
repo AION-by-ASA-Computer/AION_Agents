@@ -192,6 +192,7 @@ def build_device_listen_tool(session_id: str, user_id: str, profile) -> Tool:
             )
 
             port = await actions.resolve(turn, device, ("mic.record",))
+            actions.require_transcription()
             clip = await actions.invoke(
                 turn, port, "mic.record", {"seconds": length}, timeout=length + 20
             )

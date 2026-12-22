@@ -4294,7 +4294,7 @@
       "save_agent": "Guardar el agente",
       "test": "Probar",
       "test_picture": "Foto de la prueba",
-      "no_transcript": "Grabado, pero no se transcribió nada.",
+      "no_transcript": "No se oyó nada.",
       "test_ok": {
         "camera": "Foto tomada.",
         "microphone": "Grabación realizada.",
@@ -4333,7 +4333,9 @@
       "user_declined": "Rechazado en el dispositivo",
       "unsupported": "Este dispositivo no tiene permiso para eso",
       "media_upload_failed": "La captura no llegó",
-      "devices_not_configured": "Activa primero los dispositivos"
+      "devices_not_configured": "Activa primero los dispositivos",
+      "transcription_unavailable": "La transcripción no está preparada, así que no se grabó nada. Usa la acción de Requisitos.",
+      "transcription_failed": "Se grabó, pero la transcripción falló. Revisa el registro del servidor."
     },
     "code_label": "Número en el dispositivo",
     "kind": {

@@ -4294,7 +4294,7 @@
       "save_agent": "Salva l'agente",
       "test": "Prova",
       "test_picture": "Foto scattata dalla prova",
-      "no_transcript": "Registrato, ma non è stato trascritto nulla.",
+      "no_transcript": "Non è stato sentito nulla.",
       "test_ok": {
         "camera": "Foto scattata.",
         "microphone": "Registrazione eseguita.",
@@ -4333,7 +4333,9 @@
       "user_declined": "La persona al dispositivo ha rifiutato",
       "unsupported": "Questo dispositivo non ha il permesso per farlo",
       "media_upload_failed": "La cattura non è arrivata",
-      "devices_not_configured": "Attiva prima i dispositivi"
+      "devices_not_configured": "Attiva prima i dispositivi",
+      "transcription_unavailable": "La trascrizione non è pronta, quindi non è stato registrato nulla. Usa l'azione nei Requisiti.",
+      "transcription_failed": "Registrazione eseguita, ma la trascrizione è fallita. Controlla il log del server."
     },
     "code_label": "Numero sul dispositivo",
     "kind": {

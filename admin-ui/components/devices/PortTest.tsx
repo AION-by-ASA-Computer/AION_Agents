@@ -62,7 +62,7 @@ export function PortTest({ base, kind }: { base: string; kind: PortKind }) {
         {mediaUrl && kind === "camera" && <img src={mediaUrl} alt={t(`${k}.ports.test_picture`)} className="max-h-64 rounded-xl border border-border" />}
         {mediaUrl && kind === "microphone" && <audio controls src={mediaUrl} />}
         {result?.ok && kind === "microphone" && (
-          <p className="text-muted-foreground">{result.transcript ?? t(`${k}.ports.no_transcript`)}</p>
+          <p className="text-muted-foreground">{result.transcript || t(`${k}.ports.no_transcript`)}</p>
         )}
         {result?.reading !== undefined && (
           <pre className="max-h-40 overflow-auto rounded-xl bg-secondary p-2 font-mono text-xs">{JSON.stringify(result.reading, null, 2)}</pre>

@@ -4294,7 +4294,7 @@
       "save_agent": "Enregistrer l'agent",
       "test": "Tester",
       "test_picture": "Photo prise par le test",
-      "no_transcript": "Enregistré, mais rien n'a été transcrit.",
+      "no_transcript": "Rien n'a été entendu.",
       "test_ok": {
         "camera": "Photo prise.",
         "microphone": "Enregistrement effectué.",
@@ -4333,7 +4333,9 @@
       "user_declined": "Refusé sur l'appareil",
       "unsupported": "Cet appareil n'y est pas autorisé",
       "media_upload_failed": "La capture n'est pas arrivée",
-      "devices_not_configured": "Activez d'abord les appareils"
+      "devices_not_configured": "Activez d'abord les appareils",
+      "transcription_unavailable": "La transcription n'est pas prête : rien n'a été enregistré. Utilisez l'action sous Prérequis.",
+      "transcription_failed": "Enregistrement effectué, mais la transcription a échoué. Consultez le journal du serveur."
     },
     "code_label": "Numéro sur l'appareil",
     "kind": {
