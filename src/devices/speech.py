@@ -18,7 +18,7 @@ import secrets
 import time
 from typing import Any, Dict, Optional, Sequence, Tuple
 
-from src.devices import actions, bindings, registry
+from src.devices import actions, bindings, registry, speech_engines
 from src.devices.errors import DeviceError
 from src.devices.protocol import vocabulary as v
 from src.tools import speech_synthesis as tts
@@ -113,7 +113,8 @@ async def speak(
     if not spoken:
         return out
     granted = registry.effective_capabilities(port.child)
-    if not (tts.load_settings().remote and "speaker.play" in granted):
+    settings, is_default = await speech_engines.voice(port.child)
+    if not (settings.remote and "speaker.play" in granted):
         await _say(turn, port, spoken, language)
         return out
 
@@ -124,7 +125,13 @@ async def speak(
         if index >= len(pieces):
             return None
         return asyncio.create_task(
-            tts.synthesize(turn.user_id, pieces[index], formats, language or "")
+            tts.synthesize(
+                turn.user_id,
+                pieces[index],
+                formats,
+                language or "",
+                None if is_default else settings,
+            )
         )
 
     ahead = make(0)

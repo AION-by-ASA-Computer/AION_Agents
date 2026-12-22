@@ -24,6 +24,8 @@ from src.test.test_devices import (  # noqa: F401
     _define,
     env,
 )
+from src.test.test_device_voice import _port, _speak, _speaker
+from src.test.test_speech_synthesis import voice  # noqa: F401
 from src.tools import audio_transcribe as stt
 
 ENGINE = {
@@ -87,8 +89,8 @@ def test_catalogue_is_admin_only_and_never_returns_keys(env):  # noqa: F811
 def test_people_choose_only_what_is_offered_on_their_own_device(env, fakes):  # noqa: F811
     node = _phone(env)
     hidden = _add(env)
-    voice = _add(env, kind="tts", available_to_users=True)
-    for value in (hidden, voice, "se_unknown"):
+    spoken = _add(env, kind="tts", available_to_users=True)
+    for value in (hidden, spoken, "se_unknown"):
         res = _choose(env, node, value)
         assert res.status_code == 422, value
         assert res.json()["detail"]["code"] == "speech_engine_not_available"
@@ -252,3 +254,34 @@ def _wav() -> bytes:
         sound.setframerate(16000)
         sound.writeframes(b"\x00\x10" * 16000)
     return out.getvalue()
+
+
+def test_each_speaker_uses_its_own_voice_engine(env, voice, monkeypatch):  # noqa: F811
+    """The default is the device's voice here: a speaker with a catalogue engine
+    is voiced by that engine; "the device's own" goes back to ``speaker.say``."""
+    monkeypatch.setenv("AION_TTS_MODE", "device")
+    node = _speaker(env)
+    _port(env, node)
+    engine = _add(
+        env,
+        kind="tts",
+        base_url=voice.url,
+        model="other-voice",
+        available_to_users=True,
+    )
+    child = node.rows["speaker"]
+
+    def choose(value):
+        return env.client.patch(
+            f"/v1/me/devices/{node.node_id}/children/{child}",
+            headers=env.h["alice"],
+            json={"speech_engine": value},
+        )
+
+    assert choose(engine).status_code == 200
+    assert _speak(env, "Hello.")["voice"] == "server"
+    assert voice.requests[-1]["model"] == "other-voice"
+    asked = len(voice.requests)
+    assert choose("device").status_code == 200
+    assert _speak(env, "Hello.")["voice"] == "device"
+    assert len(voice.requests) == asked and node.said == ["Hello."]

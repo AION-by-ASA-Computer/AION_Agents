@@ -172,6 +172,19 @@ def tts_settings(row: SpeechEngine):
     )
 
 
+async def voice(child: Device):
+    """``(settings, is_default)`` of the voice a speaker uses. Settings that are
+    not remote mean the device's own voice."""
+    from src.tools import speech_synthesis as tts
+
+    choice = await resolve(child)
+    if choice.source == CATALOGUE:
+        return tts_settings(choice.engine), False
+    if choice.source == DEVICE:
+        return tts.Settings(), False
+    return tts.load_settings(), True
+
+
 def key_of(row: SpeechEngine) -> str:
     return decrypt_value(row.api_key_encrypted) if row.api_key_encrypted else ""
 

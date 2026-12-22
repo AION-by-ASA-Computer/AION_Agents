@@ -87,9 +87,11 @@ async def admin_ports(tenant: str, profile: Any) -> List[Dict[str, Any]]:
                 "location": port.child.location,
                 "online": _online(port),
                 "speech_engine": port.child.speech_engine,
-                # Whether the device can recognise speech by itself.
-                "own_engine": "mic.transcribe"
-                in registry.effective_capabilities(port.child),
+                # Whether the device can recognise speech / speak by itself.
+                "own_engine": bool(
+                    {"mic.transcribe", "speaker.say"}
+                    & set(registry.effective_capabilities(port.child))
+                ),
             }
         if definition.kind in missing:
             status = "requirements_missing"

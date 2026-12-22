@@ -156,8 +156,8 @@ export function AgentDevicesSection({
                       {port.provided_by === "company" && (port.status === "ready" || port.status === "requirements_missing") && (
                         <PortTest base={`${base}/${encodeURIComponent(port.name)}`} kind={port.kind} />
                       )}
-                      {port.provided_by === "company" && port.kind === "microphone" && port.device && (
-                        <PortEngine nodeId={port.device.node_id} childId={port.device.id} value={port.device.speech_engine} own={port.device.own_engine} onSaved={reload} />
+                      {port.provided_by === "company" && (port.kind === "microphone" || port.kind === "speaker") && port.device && (
+                        <PortEngine kind={port.kind === "speaker" ? "tts" : "stt"} nodeId={port.device.node_id} childId={port.device.id} value={port.device.speech_engine} own={port.device.own_engine} onSaved={reload} />
                       )}
                     </>
                   )}

@@ -342,14 +342,21 @@ def _remember(key: str, sound: Sound) -> None:
 
 
 async def synthesize(
-    user: str, text: str, formats: Sequence[str] = (WAV,), language: str = ""
+    user: str,
+    text: str,
+    formats: Sequence[str] = (WAV,),
+    language: str = "",
+    settings: Optional[Settings] = None,
 ) -> Sound:
-    """``text`` with the configured server, for ``user``.
+    """``text`` with a voice server, for ``user``: the default one, or the one
+    in ``settings`` (the engine a speaker chose).
 
     Raises ``SpeechError``. Cancelling the caller drops the request.
     """
     global _last_error
-    settings = load_settings()
+    # Readiness reports the health of the default only.
+    default = settings is None
+    settings = settings or load_settings()
     if not settings.remote:
         raise SpeechError("not_configured")
     key = _cache_key(settings, text, formats, language)
@@ -363,10 +370,12 @@ async def synthesize(
                 text, formats, language
             )
         except SpeechError as exc:
-            _last_error = exc.code
+            if default:
+                _last_error = exc.code
             logger.warning("speech synthesis failed: %s", exc.code)
             raise
-        _last_error = ""
+        if default:
+            _last_error = ""
         _remember(key, sound)
         return sound
 

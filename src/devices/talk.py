@@ -638,25 +638,35 @@ async def _start_speech(turn: TalkTurn, answer: str) -> None:
     Sets ``speech_state`` before returning, so that the first poll that sees the
     answer also knows that sounds are coming.
     """
-    if not tts.load_settings().remote:
-        return
     child = await _player(turn.node_id)
     if child is None:
+        return
+    settings, is_default = await speech_engines.voice(child)
+    if not settings.remote:
         return
     text = tts.limit_text(tts.clean_for_speech(answer), v.SAY_MAX_CHARS)
     pieces = tts.split_sentences(text)
     turn.speech_state = "pending" if pieces else "done"
     if pieces:
-        turn.speech_task = _spawn(_speak(turn, pieces, speech.formats_of(child)))
+        turn.speech_task = _spawn(
+            _speak(
+                turn,
+                pieces,
+                speech.formats_of(child),
+                None if is_default else settings,
+            )
+        )
 
 
-async def _speak(turn: TalkTurn, pieces: List[str], formats) -> None:
+async def _speak(turn: TalkTurn, pieces: List[str], formats, settings=None) -> None:
     """Add one sound per piece; on a failure hand the rest to the phone."""
     held = 0.0
     try:
         async with asyncio.timeout(SPEECH_TIMEOUT_SEC):
             for seq, piece in enumerate(pieces):
-                sound = await tts.synthesize(turn.user_id, piece, formats)
+                sound = await tts.synthesize(
+                    turn.user_id, piece, formats, settings=settings
+                )
                 path = speech.put(turn.node_id, sound, held)
                 held += sound.seconds
                 turn.speech.append({"seq": seq, "mediaPath": path, "text": piece})

@@ -6,14 +6,15 @@ description: How each microphone or speaker chooses who turns its speech into te
 
 # Speech engines of microphones and speakers
 
-Every microphone uses one engine to turn speech into text. You choose it when
-you approve the device, and you can change it later.
+Every microphone uses one engine to turn speech into text, and every speaker one
+to turn text into a voice. You choose it when you approve the device, and you
+can change it later.
 
 | Choice | What happens |
 |---|---|
 | **AION default** (preselected) | The engine set in **Settings → Audio**. Changes there apply to the device too. |
 | **Another engine** | One row of the catalogue. |
-| **The device's own** | The device recognises the speech itself and sends only text. Offered only if the device can do it. |
+| **The device's own** | The device recognises the speech, or speaks, by itself. Only text travels. Offered only if the device can do it. |
 
 ## The catalogue
 
@@ -26,6 +27,13 @@ devices. They see its name only and can never enter an address or a key.
 
 **Try** records a sentence in your browser, sends it to that engine only, and
 shows what it understood. The recording is not kept.
+
+## Speakers
+
+A speaker that can play sound gets the answer from its engine, sentence by
+sentence. If the engine fails, the device says the rest with its own voice,
+which sends the text nowhere new. See
+[The server voice](talk.md#the-server-voice).
 
 ## Where a recording goes
 

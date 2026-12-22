@@ -37,7 +37,9 @@ export function ChildDialog({
 
   const [engine, setEngine] = useState(child.speech_engine);
   const [adding, setAdding] = useState(false);
-  const { engines, defaultName, reload } = useEngines("stt");
+  // Only microphones and speakers have an engine; the kind of the latter is "tts".
+  const engineKind = child.class === "speaker" ? "tts" : "stt";
+  const { engines, defaultName, reload } = useEngines(engineKind);
   const boxes = (title: string, all: string[], value: string[], onChange: (next: string[]) => void) =>
     all.length > 0 && (
       <fieldset>
@@ -85,13 +87,13 @@ export function ChildDialog({
             ))}
           </select>
         </label>
-        {child.class === "microphone" && (
+        {(child.class === "microphone" || child.class === "speaker") && (
           <EngineChoice
-            kind="stt"
+            kind={engineKind}
             value={engine}
             engines={engines}
             defaultName={defaultName}
-            own={child.declared_capabilities.includes("mic.transcribe")}
+            own={child.declared_capabilities.includes(engineKind === "stt" ? "mic.transcribe" : "speaker.say")}
             onChange={setEngine}
             onAdd={() => setAdding(true)}
           />
@@ -108,7 +110,7 @@ export function ChildDialog({
     </Dialog>
     {adding && (
       <EngineForm
-        kind="stt"
+        kind={engineKind}
         onClose={() => setAdding(false)}
         onSaved={(saved) => {
           setAdding(false);
