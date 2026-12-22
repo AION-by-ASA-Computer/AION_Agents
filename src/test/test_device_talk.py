@@ -7,6 +7,7 @@ conversations and the headless turn are real.
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import threading
@@ -18,8 +19,9 @@ from typing import Any, Dict, List
 import pytest
 
 from src.devices import talk
+from src.devices.gateway import gateway
 from src.devices import turn as device_turn
-from src.test.device_fake_node import FakeNode
+from src.test.device_fake_node import FakeNode, jpeg
 from src.test.test_devices import (  # noqa: F401 - ``env`` is a fixture
     AGENT,
     _allow,
@@ -184,8 +186,27 @@ def _h(node: FakeNode) -> Dict[str, str]:
     return {"Authorization": f"Bearer {node.ticket}"}
 
 
-def _record(node: FakeNode, seconds: float = 1.0) -> str:
-    res = node.upload(wav(seconds), mime="audio/wav", target="mic-1")
+def _upload(node: FakeNode, data: bytes, *, mime="audio/wav", target="mic-1", **extra):
+    """An upload as the phone page makes it; ``extra`` adds or removes headers."""
+    headers = {
+        "Authorization": f"Bearer {node.ticket}",
+        "Content-Type": mime,
+        "X-ADL-SHA256": hashlib.sha256(data).hexdigest(),
+        "X-ADL-Target": target,
+        "X-ADL-Purpose": "talk",
+        **extra,
+    }
+    headers = {k: v for k, v in headers.items() if v is not None}
+    return node.client.post("/v1/devices/media", headers=headers, content=data)
+
+
+def _cancelled_call(node: FakeNode, child: str = "mic-1") -> None:
+    """As after a stopped tool call on this child."""
+    gateway._abandoned[(node.node_id, child)] = time.monotonic() + 60
+
+
+def _record(node: FakeNode, seconds: float = 1.0, **extra) -> str:
+    res = _upload(node, wav(seconds), **extra)
     assert res.status_code == 200, res.text
     return res.json()["mediaId"]
 
@@ -321,6 +342,69 @@ def test_transcribes_in_the_configured_language(
     assert _final(env, node, ids["turnId"])["state"] == "done"
 
     assert fakes.languages == [expected]
+
+
+def test_marked_recording_is_accepted_after_a_stopped_call(env, fakes):  # noqa: F811
+    node = _phone(env)
+    _cancelled_call(node)
+
+    for purpose in (None, "other"):
+        res = _upload(node, wav(), **{"X-ADL-Purpose": purpose})
+        assert _code_of(res) == (409, "request_cancelled")
+    res = _start(env, node)
+    assert res.status_code == 202, res.text
+    assert _final(env, node, res.json()["turnId"])["state"] == "done"
+
+
+def test_marked_recording_is_only_for_talking(env, fakes):  # noqa: F811
+    """Tools, port tests and downloads do not see it."""
+    from src.devices import media
+
+    node = _phone(env)
+    media_id = _record(node)
+
+    assert env.call(media.get_media, media_id, "default") is None
+    res = env.client.get(f"/v1/me/devices/media/{media_id}", headers=env.h["alice"])
+    assert res.status_code == 404
+    assert _start(env, node, media_id=media_id).status_code == 202
+
+
+def test_unmarked_recording_is_refused_after_a_stopped_call(env, fakes):  # noqa: F811
+    """Uploaded before the call was stopped, it may still be that call's."""
+    node = _phone(env)
+    media_id = _record(node, **{"X-ADL-Purpose": None})
+    _cancelled_call(node)
+
+    res = _start(env, node, media_id=media_id)
+    assert _code_of(res) == (409, "request_cancelled")
+
+
+def test_who_may_mark_a_recording(env, fakes):  # noqa: F811
+    """Only audio from a personal microphone; otherwise the header is ignored."""
+    node = _phone(env)
+    company = _approved_node(env, "boss", children=[dict(MIC)])
+    _approve_child(env, company, "boss", capabilities=["mic.record"], events=[])
+    assert company.session().status_code == 200
+    _cancelled_call(company)
+    res = _upload(company, wav())
+    assert _code_of(res) == (409, "request_cancelled")
+
+    _cancelled_call(node)
+    picture = _upload(node, jpeg(), mime="image/jpeg")
+    assert _code_of(picture) == (409, "request_cancelled")
+
+
+def test_browser_may_send_the_purpose_header(env):  # noqa: F811
+    res = env.client.options(
+        "/v1/devices/media",
+        headers={
+            "Origin": "http://localhost:8003",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "authorization,x-adl-purpose",
+        },
+    )
+    assert res.status_code == 200, res.text
+    assert "x-adl-purpose" in res.headers["access-control-allow-headers"].lower()
 
 
 def test_attended_only_for_devices_of_the_speaking_node(env, fakes):  # noqa: F811

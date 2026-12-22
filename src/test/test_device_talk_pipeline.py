@@ -29,8 +29,10 @@ from src.test.test_device_talk import (  # noqa: F401 - fixtures
     _phone,
     _start,
     _until,
+    _upload,
     env,
     fakes,
+    wav,
 )
 
 ANSWER = "Your phone microphone is connected."
@@ -202,6 +204,23 @@ def test_stop_while_a_device_tool_runs(env, model):  # noqa: F811
     assert worst < 1.0, f"the loop was blocked for {worst:.1f}s"
     node.wait(lambda: node.cancelled)
     assert node.node_id not in talk._busy
+
+    # The stopped call's recording is refused if it arrives now.
+    late = _upload(node, wav(), **{"X-ADL-Purpose": None})
+    assert late.status_code == 409, late.text
+
+    # The next spoken request goes through, and the agent may listen again.
+    node.handlers["mic.record"] = lambda _params: {
+        "mediaId": _upload(node, wav(), **{"X-ADL-Purpose": None}).json()["mediaId"],
+        "mime": "audio/wav",
+    }
+    model.tool_results = []
+    again = _start(env, node).json()
+    assert _final(env, node, again["turnId"])["state"] == "done"
+    assert '"ok": true' in model.tool_results[0], model.tool_results
+    # Still refused once that call is over.
+    late = _upload(node, wav(), **{"X-ADL-Purpose": None})
+    assert late.status_code == 409, late.text
 
 
 async def _assistant_text(conversation_id: str) -> str:

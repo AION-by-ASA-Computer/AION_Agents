@@ -39,7 +39,10 @@ removing a permission, changing or removing the port, or forbidding personal mic
 | `POST /v1/devices/talk/{turnId}/stop` | | same as `GET` |
 
 `mediaId` is an audio recording (`audio/wav`, `audio/ogg` or `audio/webm`, at most 60 seconds) this node
-uploaded for that microphone. It is used once and deleted after transcription. The language is `AION_STT_LANGUAGE` (default `it`; `auto` detects it, which is unreliable on short recordings).
+uploaded for that microphone. The upload carries the header `X-ADL-Purpose: talk`, which the node sets on
+spoken requests only. Such a recording can be used by this endpoint alone, and is accepted even right
+after a stopped turn; without the header, an upload that may be the late capture of a stopped call is
+refused with `409 request_cancelled`. It is used once and deleted after transcription. The language is `AION_STT_LANGUAGE` (default `it`; `auto` detects it, which is unreliable on short recordings).
 
 `state` is `transcribing`, `running`, `done` or `error`. Poll about once a second. A finished turn can be
 read for ten minutes; turns are kept in memory and do not survive a restart.

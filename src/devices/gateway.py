@@ -36,7 +36,7 @@ from src.devices.session import DeviceMcpSession
 logger = logging.getLogger("aion.devices.gateway")
 
 DEVICE_CHANGED = "notifications/com.aion-asa/device_changed"
-# How long a capture of a cancelled call is refused (a new call clears it).
+# How long unrequested captures are refused after a call was cancelled.
 LATE_UPLOAD_SEC = 120
 # Per connection, per minute. Far above normal use: a broken or hostile node.
 MAX_MESSAGES_PER_MINUTE = 1200
@@ -381,7 +381,6 @@ class DeviceGateway:
             await asyncio.wait_for(slots.acquire(), BUSY_WAIT_SEC)
         except asyncio.TimeoutError:
             raise DeviceError("capability_busy", 409, "The device is busy")
-        self._abandoned.pop(key, None)
         self._busy[key] += 1
         try:
             return await conn.session.call_tool(
@@ -409,9 +408,20 @@ class DeviceGateway:
         if self._busy.get(key) == 1:
             self._abandoned[key] = time.monotonic() + LATE_UPLOAD_SEC
 
-    def rejects_upload(self, node_id: str, child_key: str) -> bool:
-        """True for an upload that can only belong to a cancelled call."""
+    def has_cancelled_call(self, node_id: str, child_key: str) -> bool:
+        """True while a late capture of a cancelled call may still arrive."""
         return self._abandoned.get((node_id, child_key), 0) > time.monotonic()
+
+    def rejects_upload(self, node_id: str, child_key: str) -> bool:
+        """True for an upload that can only belong to a cancelled call.
+
+        While a newer call is waiting for its capture, uploads are accepted:
+        an upload names no call, so the two cannot be told apart.
+        """
+        return (
+            self.has_cancelled_call(node_id, child_key)
+            and not self._busy[(node_id, child_key)]
+        )
 
     async def disconnect(self, node_id: str, code: int) -> None:
         conn = self._connections.pop(node_id, None)

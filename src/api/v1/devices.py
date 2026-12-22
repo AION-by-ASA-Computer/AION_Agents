@@ -126,6 +126,7 @@ async def upload_media(
     content_type: str = Header("", alias="Content-Type"),
     x_adl_sha256: str = Header("", alias="X-ADL-SHA256"),
     x_adl_target: str = Header("", alias="X-ADL-Target"),
+    x_adl_purpose: str = Header("", alias="X-ADL-Purpose"),
 ) -> Dict[str, Any]:
     """Raw body upload, read with a hard cap so a node cannot exhaust memory."""
     await _limit(f"devmedia:{node.id}", MEDIA_LIMIT)
@@ -142,9 +143,20 @@ async def upload_media(
         chunks.extend(chunk)
         if len(chunks) > limit:
             raise DeviceError("media_too_large", 413)
-    if gateway.rejects_upload(node.id, child.child_key):
+    # A person's spoken request is not the answer to a tool call, so a cancelled
+    # call does not refuse it. Only from a personal microphone; the recording is
+    # then usable by ``/devices/talk`` alone. Any other value is ignored.
+    talk = (
+        x_adl_purpose == "talk"
+        and bool(node.owner_user_id)
+        and mime.startswith("audio/")
+        and child.device_class == "microphone"
+    )
+    if not talk and gateway.rejects_upload(node.id, child.child_key):
         raise DeviceError("request_cancelled", 409)
-    row = await media.store_upload(node, child, mime, x_adl_sha256, bytes(chunks))
+    row = await media.store_upload(
+        node, child, mime, x_adl_sha256, bytes(chunks), talk=talk
+    )
     expires = row.expires_at
     if not expires.tzinfo:
         expires = expires.replace(tzinfo=timezone.utc)

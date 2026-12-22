@@ -36,6 +36,7 @@ from src.devices import ports as definitions
 from src.devices import settings as device_settings
 from src.devices import turn as device_turn
 from src.devices.errors import DeviceError
+from src.devices.gateway import gateway
 from src.devices.protocol import vocabulary as v
 from src.identity import sanitize_user_id
 from src.runtime.redis_client import (
@@ -276,7 +277,7 @@ async def _reusable_conversation(
 
 async def _recording(access: Access, media_id: str, microphones: Set[str]):
     """The uploaded audio of one of this node's connected microphones."""
-    row = await media.get_media(media_id, access.node.tenant_id)
+    row = await media.get_media(media_id, access.node.tenant_id, for_talk=True)
     child = None
     if row is not None:
         async with get_async_session_maker()() as session:
@@ -291,6 +292,11 @@ async def _recording(access: Access, media_id: str, microphones: Set[str]):
         raise DeviceError("media_not_found", 404, "Recording not found")
     if not row.mime.startswith("audio/"):
         raise DeviceError("media_type_not_allowed", 415, "Not an audio recording")
+    # Unmarked, it may be the late capture of a call that was stopped.
+    if not media.is_talk(row) and gateway.has_cancelled_call(
+        access.node.id, child.child_key
+    ):
+        raise DeviceError("request_cancelled", 409, "Send the recording again")
     return row
 
 
