@@ -4,10 +4,16 @@ Included in the ``/admin`` router (area ``settings``). The values are the
 ``AION_TTS_*`` variables, stored like the transcription ones; the key is
 write-only here. Saving applies at once, without a restart. ``/test`` returns
 the sound itself so the administrator hears it in the browser.
+
+The integrated voice (``mode: "local"``) needs its model files: ``/local-models``
+lists them with size and licence, and downloads one when the administrator asks,
+the same way ``/admin/stt/local-models`` does for transcription.
 """
 
 from __future__ import annotations
 
+import asyncio
+import logging
 from dataclasses import replace
 from typing import Any, Dict, List, Optional
 
@@ -21,7 +27,10 @@ from src.runtime.env_sync import (
     reload_env_into_process,
     write_admin_overrides,
 )
+from src.tools import local_tts
 from src.tools import speech_synthesis as tts
+
+logger = logging.getLogger("aion.admin_tts")
 
 router = APIRouter(prefix="/tts", tags=["admin_tts"])
 
@@ -31,7 +40,9 @@ _TEST_SENTENCE = "This is how AION will sound. Questa è la voce di AION."
 class TtsValues(BaseModel):
     """The form. ``api_key``: omitted or null keeps the saved key, "" removes it."""
 
-    mode: str = Field(default=tts.MODE_DEVICE, pattern="^(device|remote)$")
+    # "device" is the former name of "off".
+    mode: str = Field(default=tts.MODE_OFF, pattern="^(off|device|local|remote)$")
+    local_model: str = Field(default=local_tts.DEFAULT_MODEL, max_length=40)
     base_url: str = Field(default="", max_length=500, pattern=r"^(https?://\S+)?$")
     api_key: Optional[str] = Field(default=None, max_length=2000, pattern=r"^[^\r\n]*$")
     model: str = Field(default="", max_length=200, pattern=r"^[^\r\n]*$")
@@ -51,6 +62,7 @@ def _view() -> Dict[str, Any]:
     s = tts.load_settings()
     return {
         "mode": s.mode,
+        "local_model": s.local_model,
         "base_url": s.base_url,
         "has_key": bool(s.api_key),
         "model": s.model,
@@ -81,8 +93,11 @@ async def get_tts_settings() -> Dict[str, Any]:
 async def put_tts_settings(body: TtsValues) -> Dict[str, Any]:
     if body.mode == tts.MODE_REMOTE and not body.base_url.strip():
         raise HTTPException(422, {"code": "address_required"})
+    if body.local_model not in local_tts.MODELS:
+        raise HTTPException(422, {"code": "unknown_model"})
     values = {
-        "AION_TTS_MODE": body.mode,
+        "AION_TTS_MODE": tts.MODE_OFF if body.mode == "device" else body.mode,
+        "AION_TTS_LOCAL_MODEL": body.local_model,
         "AION_TTS_BASE_URL": tts.normalize_base_url(body.base_url),
         "AION_TTS_API_KEY": _key_for(body),
         "AION_TTS_MODEL": body.model.strip(),
@@ -104,11 +119,15 @@ async def put_tts_settings(body: TtsValues) -> Dict[str, Any]:
 @router.post("/test")
 async def test_voice(body: TtsTest) -> Response:
     """Synthesise one sentence with the values in the form, saved or not."""
-    if not body.base_url.strip():
+    local = body.mode == tts.MODE_LOCAL
+    if local and body.local_model not in local_tts.MODELS:
+        raise HTTPException(422, {"code": "unknown_model"})
+    if not local and not body.base_url.strip():
         raise HTTPException(422, {"code": "address_required"})
     settings = replace(
         tts.Settings(),
-        mode=tts.MODE_REMOTE,
+        mode=tts.MODE_LOCAL if local else tts.MODE_REMOTE,
+        local_model=body.local_model,
         base_url=tts.normalize_base_url(body.base_url),
         api_key=_key_for(body),
         model=body.model.strip(),
@@ -119,7 +138,7 @@ async def test_voice(body: TtsTest) -> Response:
         timeout=float(body.timeout),
     )
     try:
-        sound = await tts.OpenAiSpeechEngine(settings).synthesize(
+        sound = await tts.engine_for(settings).synthesize(
             body.text.strip() or _TEST_SENTENCE, (tts.WAV, tts.MP3)
         )
     except tts.SpeechError as exc:
@@ -159,3 +178,82 @@ async def list_voices(body: TtsValues) -> Dict[str, List[str]]:
         return {"voices": _voice_names(response.json())}
     except (httpx.HTTPError, httpx.InvalidURL, ValueError):
         return {"voices": []}
+
+
+# -- integrated voice: model files -------------------------------------------
+
+# State of the single background download. In-process is enough: the backend
+# runs with --workers 1 (see CLAUDE.md), and a restart simply forgets it while
+# the files already fetched stay on disk for the next attempt.
+_download: Dict[str, Any] = {"model": None, "state": "idle", "error": None}
+_download_task: Optional[asyncio.Task] = None
+
+
+def _progress() -> Optional[float]:
+    """Share of the running download already on disk (0..1), by size."""
+    model = local_tts.MODELS.get(_download["model"] or "")
+    if _download["state"] != "running" or model is None:
+        return None
+    try:
+        # Partial files live in a cache folder under the target.
+        root = local_tts.models_dir() / model.name
+        done = sum(f.stat().st_size for f in root.rglob("*") if f.is_file())
+    except OSError:
+        return None
+    # Never claims 100%: the download task says when it is done.
+    return round(min(done / model.size_bytes, 0.99), 3)
+
+
+def _models_status() -> Dict[str, Any]:
+    """What can be downloaded, under which licence, and what is on disk."""
+    return {
+        "library_available": local_tts.library_available(),
+        "engine": local_tts.ENGINE_NAME,
+        "license": local_tts.LICENSE,
+        "attribution": local_tts.ATTRIBUTION,
+        "source_url": f"https://huggingface.co/{local_tts.REPO}",
+        "current": tts.load_settings().local_model,
+        "models": [
+            {
+                "name": m.name,
+                "language": m.code,
+                "voice": m.voice,
+                "installed": local_tts.installed(m.name),
+                "size_bytes": m.size_bytes,
+            }
+            for m in local_tts.MODELS.values()
+        ],
+        "download": {**_download, "progress": _progress()},
+    }
+
+
+async def _run_download(name: str) -> None:
+    """Background task: fetch the model files and record the outcome."""
+    try:
+        await asyncio.to_thread(local_tts.download, name)
+        _download.update(state="done", error=None)
+        tts.reset_state()
+        logger.info("TTS model %s downloaded", name)
+    except Exception as exc:  # network, disk full, Hugging Face errors
+        logger.exception("TTS model %s download failed", name)
+        _download.update(state="error", error=str(exc)[:500])
+
+
+@router.get("/local-models")
+async def get_local_models() -> Dict[str, Any]:
+    return _models_status()
+
+
+@router.post("/local-models/{name}/download")
+async def download_model(name: str) -> Dict[str, Any]:
+    """Start downloading one language; poll ``GET /local-models``. Only the
+    listed names are accepted, so no other repository or path can be reached."""
+    global _download_task
+    if name not in local_tts.MODELS:
+        raise HTTPException(400, {"code": "unknown_model"})
+    if _download["state"] == "running":
+        raise HTTPException(409, {"code": "download_in_progress"})
+    if not local_tts.installed(name):
+        _download.update(model=name, state="running", error=None)
+        _download_task = asyncio.create_task(_run_download(name))
+    return _models_status()

@@ -1,0 +1,6 @@
+# Optional: the integrated voice (AION_TTS_MODE=local), Kyutai Pocket TTS on CPU.
+# Library MIT; the model files are downloaded from the admin UI, not installed here.
+# On Linux install torch from the CPU index first, or pip pulls several GB of CUDA:
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu
+#   pip install -r requirements-tts.txt
+pocket-tts==4.0.1
