@@ -2203,9 +2203,6 @@ class Device(Base):
     # Child only: {event name: opaque replay cursor}, sent back on the next
     # subscription (src/devices/events_store.py).
     cursors_json: Mapped[str] = mapped_column("event_cursors", Text, default="{}")
-    # Microphone / speaker only: NULL = the AION default engine, "device" = the
-    # device's own, else a ``speech_engines`` id (src/devices/speech_engines.py).
-    speech_engine: Mapped[Optional[str]] = mapped_column(String(64))
     # Child only: {"capabilities": [...], "events": [...]} granted at approval.
     granted_json: Mapped[str] = mapped_column("granted", Text, default="{}")
     consent_policy: Mapped[str] = mapped_column(String(16), default="ask")
@@ -2336,6 +2333,9 @@ class DevicePort(Base):
     # Cameras only: which one the designer means (front | back), used when
     # proposing a connection (h2d3c4f061).
     facing: Mapped[Optional[str]] = mapped_column(String(8))
+    # Microphones and speakers: the speech engine as JSON, the key encrypted;
+    # NULL = the kind's default (src/devices/port_speech.py, j4f5e6a063).
+    speech: Mapped[Optional[str]] = mapped_column(Text)
     created_by: Mapped[Optional[str]] = mapped_column(String(256))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
@@ -2408,38 +2408,6 @@ class DeviceEvent(Base):
     )
 
 
-class SpeechEngine(Base):
-    """A speech service a microphone or speaker may use instead of the default
-    one (migration i3e4d5f062). The key is encrypted and never returned."""
-
-    __tablename__ = "speech_engines"
-
-    id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    tenant_id: Mapped[str] = mapped_column(
-        String(64), ForeignKey("tenants.id"), nullable=False, index=True
-    )
-    # "stt" (speech to text) or "tts" (text to speech).
-    kind: Mapped[str] = mapped_column(String(8), nullable=False)
-    name: Mapped[str] = mapped_column(String(120), nullable=False)
-    base_url: Mapped[str] = mapped_column(String(500), nullable=False)
-    api_key_encrypted: Mapped[Optional[str]] = mapped_column(Text)
-    model: Mapped[Optional[str]] = mapped_column(String(200))
-    voice: Mapped[Optional[str]] = mapped_column(String(200))
-    speed: Mapped[Optional[float]] = mapped_column(Float)
-    language: Mapped[Optional[str]] = mapped_column(String(16))
-    timeout: Mapped[int] = mapped_column(Integer, default=30, server_default="30")
-    # Whether people may choose it for their own devices.
-    available_to_users: Mapped[bool] = mapped_column(
-        Boolean, default=False, server_default="0", nullable=False
-    )
-    enabled: Mapped[bool] = mapped_column(
-        Boolean, default=True, server_default="1", nullable=False
-    )
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
-
-
 class DeviceSettings(Base):
     """Per-tenant switches and limits of the device feature (off by default)."""
 
@@ -2462,10 +2430,6 @@ class DeviceSettings(Base):
         default=DEFAULT_PERSONAL_KINDS_JSON,
         server_default=DEFAULT_PERSONAL_KINDS_JSON,
         nullable=False,
-    )
-    # Whether people may let their phone recognise speech by itself.
-    allow_device_stt: Mapped[bool] = mapped_column(
-        Boolean, default=True, server_default="1", nullable=False
     )
     # Outcome of the last vision model test (JSON), see devices/readiness.py.
     vision_check: Mapped[Optional[str]] = mapped_column(Text)

@@ -16,7 +16,12 @@ from src.access import private_profiles
 from src.access.policy import can_use_profile
 from src.access.principal import load_principal
 from src.api.auth_login import ChatAuthIdentity, require_chat_auth
-from src.api.device_common import PortBody, device_errors, profile_slug_or_404
+from src.api.device_common import (
+    PortBody,
+    SpeechBody,
+    device_errors,
+    profile_slug_or_404,
+)
 from src.api.v1.me_devices import _actor, _feature, _own, _user_id
 from src.devices import bindings, connect, port_views, ports, service
 from src.devices import settings as device_settings
@@ -29,8 +34,6 @@ class ConnectBody(BaseModel):
     ports: Optional[Dict[str, str]] = Field(None, max_length=32)
     # Camera ports that may use both cameras; omitted keeps what was chosen.
     both: Optional[List[str]] = Field(None, max_length=8)
-    # Engine of the microphone or speaker of a port: "default", "device" or an id.
-    speech_engines: Optional[Dict[str, str]] = Field(None, max_length=32)
     # Only say what would be connected, to show it before the person confirms.
     dry_run: bool = False
 
@@ -42,6 +45,8 @@ class OwnPortBody(BaseModel):
     consent_min: Optional[str] = Field(None, max_length=16)
     description: Optional[str] = Field(None, max_length=ports.DESCRIPTION_MAX)
     facing: Optional[str] = Field(None, max_length=8)
+    # Microphone or speaker: "integrated" or "device" only; omitted keeps it.
+    speech: Optional[SpeechBody] = None
 
 
 async def _usable_agent(agent: str, user_id: str, tenant: str) -> str:
@@ -80,7 +85,6 @@ async def connect_my_device(
         slug,
         chosen=body.ports,
         both=body.both,
-        engines=body.speech_engines,
         dry_run=body.dry_run,
         user_id=user_id,
         actor=_actor(auth),
@@ -101,7 +105,13 @@ async def put_own_agent_port(
     if body.provided_by != ports.BY_USER:
         raise HTTPException(422, detail={"code": "invalid_provided_by"})
     row = await service.save_port(
-        tenant, slug, name, actor=_actor(auth), **body.model_dump()
+        tenant,
+        slug,
+        name,
+        actor=_actor(auth),
+        # People never enter an address or a key.
+        remote_speech=False,
+        **body.model_dump(),
     )
     return port_views.definition_view(row)
 

@@ -15,7 +15,7 @@ from src.access.policy import can_use_profile
 from src.access.principal import Principal
 from src.data.engine import get_async_session_maker
 from src.data.models import DeviceBinding, DevicePort
-from src.devices import bindings, connect, ports, readiness, registry
+from src.devices import bindings, connect, port_speech, ports, readiness, registry
 from src.devices import settings as device_settings
 from src.devices.gateway import gateway
 from src.devices.registry import APPROVED
@@ -30,6 +30,10 @@ def definition_view(definition: DevicePort) -> Dict[str, Any]:
         "consent_min": definition.consent_min,
         "description": definition.description,
         "facing": definition.facing,
+        # People learn only which kind of engine is used, never where it is.
+        "speech": {"mode": port_speech.of(definition).mode}
+        if port_speech.of(definition)
+        else None,
     }
 
 
@@ -86,12 +90,9 @@ async def admin_ports(tenant: str, profile: Any) -> List[Dict[str, Any]]:
                 "node_name": port.node.name,
                 "location": port.child.location,
                 "online": _online(port),
-                "speech_engine": port.child.speech_engine,
                 # Whether the device can recognise speech / speak by itself.
-                "own_engine": bool(
-                    {"mic.transcribe", "speaker.say"}
-                    & set(registry.effective_capabilities(port.child))
-                ),
+                "own_engine": definition.kind in port_speech.OWN_CAPABILITY
+                and port_speech.can_use_own(definition.kind, port.child),
             }
         if definition.kind in missing:
             status = "requirements_missing"
@@ -104,6 +105,8 @@ async def admin_ports(tenant: str, profile: Any) -> List[Dict[str, Any]]:
         out.append(
             {
                 **definition_view(definition),
+                # Administrators see the whole engine, never the key.
+                "speech": port_speech.view(definition),
                 "device": device,
                 "users_connected": int(counts.get(definition.name, 0)),
                 "status": status,

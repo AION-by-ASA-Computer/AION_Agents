@@ -81,7 +81,8 @@ def _speaker(env, who="alice", children=None, granted=("speaker.say",)) -> FakeN
 
 
 def _port(env, node) -> None:  # noqa: F811
-    _define(env, "voice", "user", "speaker")
+    # A speaker speaks by itself unless the port asks for the company's voice.
+    _define(env, "voice", "user", "speaker", speech={"mode": "integrated"})
     res = env.client.put(
         f"/v1/me/devices/ports/{AGENT}/voice",
         headers=env.h["alice"],
@@ -164,7 +165,7 @@ def test_a_sound_is_only_for_its_node_and_expires(env, voice, monkeypatch):  # n
 
 def test_company_port_test_reports_the_voice(env, voice):  # noqa: F811
     node = _speaker(env, "boss")
-    _define(env, "hall", "company", "speaker")
+    _define(env, "hall", "company", "speaker", speech={"mode": "integrated"})
     res = env.client.put(
         f"/admin/devices/ports/{AGENT}/hall",
         headers=env.h["boss"],
@@ -198,6 +199,13 @@ def _talking_phone(env) -> FakeNode:  # noqa: F811
         f"/v1/me/devices/ports/{AGENT}/voice",
         headers=env.h["alice"],
         json={"device_id": node.rows["microphone"]},
+    )
+    assert res.status_code == 200, res.text
+    _define(env, "answer", "user", "speaker", speech={"mode": "integrated"})
+    res = env.client.put(
+        f"/v1/me/devices/ports/{AGENT}/answer",
+        headers=env.h["alice"],
+        json={"device_id": node.rows["speaker"]},
     )
     assert res.status_code == 200, res.text
     return node
