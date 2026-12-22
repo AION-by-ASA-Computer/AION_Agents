@@ -80,6 +80,7 @@ The package [src/runtime/](src/runtime/) contains the internal logic of the agen
   - [plan_wait_registry.py](src/runtime/plan_wait_registry.py): Manages the blocking state waiting for user interaction for task approval.
 - **Background Cron Daemon**:
   - [cron_runner.py](src/runtime/cron_runner.py), [cron_scheduler.py](src/runtime/cron_scheduler.py) and [cron_db.py](src/runtime/cron_db.py): The dynamic in-process scheduler for the periodic startup of user prompts or scripts.
+  - [headless_turn.py](src/runtime/headless_turn.py): Runs one agent turn with no client attached (conversation ownership checks, live run followed by chat-ui, cleanup); used by the cron runner.
 - **Workspace & Sandbox Controls**:
   - [agent_fs_policy.py](src/runtime/agent_fs_policy.py): Applies and validates the declared filesystem rules depending on the agent.
   - [mcp_health.py](src/runtime/mcp_health.py) and [mcp_tool_catalog.py](src/runtime/mcp_tool_catalog.py): Track the health of external MCP connectors and the catalog of the tools they expose.
