@@ -108,7 +108,12 @@ function Running({ node, state }: { node: PhoneNode; state: NodeState }) {
 
         {!started && !gone && (
           <div className="flex flex-col gap-2">
-            <button type="button" className={cn(authPrimaryBtnCls, "h-14 text-base")} onClick={() => void node.start()}>
+            {/* Secondary next to the talk button, which also brings the phone online. */}
+            <button
+              type="button"
+              className={cn(view.info?.available ? authOutlineBtnCls : authPrimaryBtnCls, "h-14 text-base")}
+              onClick={() => void node.start()}
+            >
               <Play className="h-5 w-5" aria-hidden />
               {t("device.start")}
             </button>

@@ -86,11 +86,25 @@ export async function pairNode(
   return { nodeId: String(body.nodeId), confirmationCode: String(body.confirmationCode), apiBase: paired };
 }
 
+type Session = { ticket: string; expiresInSec: number };
+
+/**
+ * Sessions being opened. A Node has one challenge at a time, so two callers (the
+ * connection and "talk", say) must share the request or one gets a bad signature.
+ */
+const opening = new WeakMap<Identity, Promise<Session>>();
+
 /** Challenge → signature → ticket. Throws `pending_approval`, `revoked`, `unknown_node`. */
-export async function openSession(
-  fetchImpl: FetchLike,
-  identity: Identity,
-): Promise<{ ticket: string; expiresInSec: number }> {
+export function openSession(fetchImpl: FetchLike, identity: Identity): Promise<Session> {
+  let pending = opening.get(identity);
+  if (!pending) {
+    pending = signIn(fetchImpl, identity).finally(() => opening.delete(identity));
+    opening.set(identity, pending);
+  }
+  return pending;
+}
+
+async function signIn(fetchImpl: FetchLike, identity: Identity): Promise<Session> {
   const challenge = await postJson(fetchImpl, `${identity.apiBase}/v1/devices/session/challenge`, {
     nodeId: identity.nodeId,
   });
