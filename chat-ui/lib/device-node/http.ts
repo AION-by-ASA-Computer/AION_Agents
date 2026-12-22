@@ -9,7 +9,7 @@
 import { base64url, sha256Hex, signingHost, signingInput } from "./codec.ts";
 import type { Manifest } from "./protocol.ts";
 import type { Identity } from "./store.ts";
-import type { TalkInfo, TalkTurn } from "./talk.ts";
+import type { TalkInfo, TalkQuestion, TalkTurn } from "./talk.ts";
 
 export class GatewayError extends Error {
   readonly status: number;
@@ -201,9 +201,10 @@ export function talkRequests(fetchImpl: FetchLike, apiBase: string, ticket: stri
         available: body.available === true,
         reason: typeof body.reason === "string" ? body.reason : undefined,
         agents: Array.isArray(body.agents) ? (body.agents as TalkInfo["agents"]) : [],
+        transcription: body.transcription === "device" ? "device" : "server",
       };
     },
-    start: async (turn: { agent: string; mediaId: string; conversationId?: string }) => {
+    start: async (turn: TalkQuestion) => {
       const body = await call(fetchImpl, url(), {
         method: "POST",
         headers: { ...auth, "Content-Type": "application/json" },

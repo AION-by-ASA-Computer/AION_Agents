@@ -14,7 +14,13 @@
 
 export type TalkAgent = { slug: string; name: string };
 
-export type TalkInfo = { available: boolean; reason?: string; agents: TalkAgent[] };
+export type TalkInfo = {
+  available: boolean;
+  reason?: string;
+  agents: TalkAgent[];
+  /** `device`: this phone turns the question into words itself and sends only those. */
+  transcription?: "device" | "server";
+};
 
 export type TalkTurn = {
   state: "transcribing" | "running" | "done" | "error";
@@ -33,7 +39,7 @@ export type SpeechItem = { seq: number; mediaPath: string; text: string };
 export type TalkPhase = "idle" | "listening" | "sending" | "transcribing" | "thinking" | "speaking";
 
 /** i18n suffixes under `device.talk.error`. */
-export type TalkError = "too_short" | "no_mic" | "interrupted" | "busy" | "rate" | "transcription" | "unavailable" | "failed";
+export type TalkError = "too_short" | "no_mic" | "interrupted" | "busy" | "rate" | "transcription" | "unavailable" | "recognition" | "engine_changed" | "failed";
 
 export type TalkState = {
   info: TalkInfo | null;
@@ -46,12 +52,16 @@ export type TalkState = {
   error: TalkError | null;
 };
 
+export type TalkQuestion = { agent: string; conversationId?: string } & ({ mediaId: string } | { text: string });
+
 export interface TalkHost {
   info(): Promise<TalkInfo>;
   /** Records until `stop` aborts (keeping the audio) or `cancel` does (dropping it). */
   record(stop: AbortSignal, cancel: AbortSignal): Promise<Blob>;
+  /** The words of a question, recognised on the phone; same signals as `record`. */
+  listen(stop: AbortSignal, cancel: AbortSignal, onText: (text: string) => void): Promise<string>;
   upload(audio: Blob, signal: AbortSignal): Promise<string>;
-  start(body: { agent: string; mediaId: string; conversationId?: string }): Promise<{ turnId: string; conversationId: string }>;
+  start(body: TalkQuestion): Promise<{ turnId: string; conversationId: string }>;
   turn(turnId: string): Promise<TalkTurn>;
   stop(turnId: string): Promise<void>;
   say(text: string, signal: AbortSignal): Promise<void>;
@@ -77,6 +87,8 @@ export function talkError(error: unknown): TalkError {
   if (name === "NotAllowedError" || name === "NotFoundError" || code === "permission_denied") return "no_mic";
   if (code === "not_in_foreground" || code === "privacy_mode") return "interrupted";
   if (code === "capability_busy") return "busy";
+  if (name === "RecognitionError") return "recognition";
+  if (code === "speech_engine_changed") return "engine_changed";
   // The Gateway understood no words: the same advice as for an empty recording.
   if (code === "no_speech") return "too_short";
   if (status === 429 || code === "rate_limited") return "rate";
@@ -269,21 +281,15 @@ export class TalkSession {
   private async run(generation: number, agent: string, recording: { stop: AbortController; cancel: AbortController }) {
     const stale = () => generation !== this.generation;
     try {
-      const audio = await this.host.record(recording.stop.signal, recording.cancel.signal);
-      if (stale()) return;
-      this.recording = null;
-      if (audio.size < MIN_AUDIO_BYTES) return this.update({ phase: "idle", error: "too_short" });
-
-      this.update({ phase: "sending" });
-      const mediaId = await this.host.upload(audio, recording.cancel.signal);
-      if (stale()) return;
+      const question = await this.hear(generation, recording);
+      if (!question) return;
       const conversationId = this.conversations.get(agent);
-      const started = await this.host.start({ agent, mediaId, ...(conversationId ? { conversationId } : {}) });
+      const started = await this.host.start({ agent, ...question, ...(conversationId ? { conversationId } : {}) });
       // Stopped while the request was on its way: the Gateway still started the turn.
       if (stale()) return void this.host.stop(started.turnId).catch(() => {});
       this.turnId = started.turnId;
       this.conversations.set(agent, started.conversationId);
-      this.update({ phase: "transcribing" });
+      this.update({ phase: "mediaId" in question ? "transcribing" : "thinking" });
 
       const playback = new Playback();
       let playing: Promise<void> | null = null;
@@ -320,6 +326,43 @@ export class TalkSession {
       // Access may have been taken away: the list of agents says so.
       void this.refresh();
     }
+  }
+
+  /**
+   * Takes the question in the form the Gateway asks for: words recognised here,
+   * or a recording it transcribes. `null` when there is nothing to send.
+   */
+  private async hear(
+    generation: number,
+    recording: { stop: AbortController; cancel: AbortController },
+  ): Promise<{ mediaId: string } | { text: string } | null> {
+    const stale = () => generation !== this.generation;
+    const { stop, cancel } = recording;
+    if (this.state.info?.transcription === "device") {
+      const words = await this.host.listen(stop.signal, cancel.signal, (transcript) => {
+        if (!stale()) this.update({ transcript });
+      });
+      if (stale()) return null;
+      this.recording = null;
+      const text = words.trim();
+      if (!text) {
+        this.update({ phase: "idle", error: "too_short" });
+        return null;
+      }
+      this.update({ phase: "thinking", transcript: text });
+      return { text };
+    }
+    const audio = await this.host.record(stop.signal, cancel.signal);
+    if (stale()) return null;
+    this.recording = null;
+    if (audio.size < MIN_AUDIO_BYTES) {
+      this.update({ phase: "idle", error: "too_short" });
+      return null;
+    }
+    this.update({ phase: "sending" });
+    const mediaId = await this.host.upload(audio, cancel.signal);
+    if (stale()) return null;
+    return { mediaId };
   }
 
   /** Polls until the turn and its sounds are complete; `null` if it was stopped meanwhile. */

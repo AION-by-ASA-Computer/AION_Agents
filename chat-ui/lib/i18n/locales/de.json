@@ -1893,8 +1893,11 @@
         "rate": "Zu viele Anfragen. Warten Sie einen Moment.",
         "transcription": "Zuhören ist noch nicht verfügbar. Wenden Sie sich an Ihren Administrator.",
         "unavailable": "Mit diesem Agenten können Sie nicht mehr sprechen. Prüfen Sie die Seite Geräte.",
-        "failed": "Etwas ist schiefgelaufen. Versuchen Sie es erneut."
-      }
+        "failed": "Etwas ist schiefgelaufen. Versuchen Sie es erneut.",
+        "recognition": "Dieser Browser konnte die Spracherkennung nicht starten. Wählen Sie am Computer eine andere Erkennung für das Mikrofon.",
+        "engine_changed": "Die Umwandlung Ihrer Stimme in Text wurde geändert. Fragen Sie noch einmal."
+      },
+      "own_engine": "Der Browser wandelt Ihre Stimme in Text um und kann sie an seinen Hersteller senden."
     },
     "title": "Telefon als Gerät",
     "insecure": "Kamera und Mikrofon benötigen eine sichere Verbindung (HTTPS oder localhost). Öffnen Sie diese Seite über HTTPS.",
@@ -1994,7 +1997,8 @@
       "close": "Schließen",
       "watch_title": "Durch die Kamera zuschauen lassen?",
       "watch_text_front": "Ein Agent möchte {{seconds}} Sekunden lang durch die Frontkamera schauen.",
-      "watch_text_back": "Ein Agent möchte {{seconds}} Sekunden lang durch die Rückkamera schauen."
+      "watch_text_back": "Ein Agent möchte {{seconds}} Sekunden lang durch die Rückkamera schauen.",
+      "transcribe_text": "Was Sie sagen {{seconds}} Sekunden lang in Text umwandeln? Das macht der Browser; er kann Ihre Stimme an seinen Hersteller senden."
     },
     "forget": "Dieses Telefon vergessen",
     "forget_confirm": "Dieses Telefon vergessen? Zum erneuten Koppeln benötigen Sie einen neuen QR-Code.",

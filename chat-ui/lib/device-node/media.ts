@@ -3,6 +3,8 @@
  * implementation is `browser-media.ts`, tests plug in fakes.
  */
 
+import type { ListenOptions } from "./recognition.ts";
+
 export type Facing = "environment" | "user";
 
 /** `black`: nothing could be made out even after waiting (covered lens, dark room). */
@@ -40,6 +42,8 @@ export interface MediaBackend {
   say(text: string, language: string | undefined, signal: AbortSignal, voice?: string): Promise<void>;
   /** Plays a WAV or MP3 held in memory; resolves when it has been heard. */
   play(sound: Blob, signal: AbortSignal): Promise<void>;
+  /** The browser's speech recognition; missing when the browser has none. */
+  listen?(options: ListenOptions): Promise<string>;
   /** Must run inside a tap: iOS only lets speech start from a gesture. */
   unlockSpeech(): void;
 }

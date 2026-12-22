@@ -96,6 +96,17 @@ one. Stop, a new question and the privacy pause silence it at once.
 A web page cannot tell whether the phone is silenced: if you hear nothing, check
 silent mode and the volume.
 
+## Who turns your voice into text
+
+A microphone can use the server's transcription or the browser's own speech
+recognition. With the browser's, the phone sends only the words and no recording
+is stored; **the browser may send your voice to its maker**. The same consent,
+indicator and privacy pause apply.
+
+The phone offers it only after seeing it start: switching the microphone on tries
+it for an instant and drops it at once. Some browsers and embedded views have the
+function but never start it; then it is not offered.
+
 ## Pair a phone without an agent
 
 1. Open the pairing link (a QR code pointing to

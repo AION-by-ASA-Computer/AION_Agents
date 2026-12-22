@@ -1893,8 +1893,11 @@
         "rate": "Trop de demandes. Patientez un instant.",
         "transcription": "L'écoute n'est pas encore disponible, contactez votre administrateur.",
         "unavailable": "Vous ne pouvez plus parler à cet agent. Vérifiez la page Appareils.",
-        "failed": "Un problème est survenu. Réessayez."
-      }
+        "failed": "Un problème est survenu. Réessayez.",
+        "recognition": "Ce navigateur n'a pas pu démarrer la reconnaissance vocale. Choisissez un autre moteur pour le micro, depuis l'ordinateur.",
+        "engine_changed": "La façon de transformer votre voix en texte a changé. Posez à nouveau la question."
+      },
+      "own_engine": "Le navigateur transforme votre voix en texte et peut l'envoyer à son éditeur."
     },
     "title": "Téléphone comme appareil",
     "insecure": "La caméra et le microphone exigent une connexion sécurisée (HTTPS ou localhost). Ouvrez cette page en HTTPS.",
@@ -1994,7 +1997,8 @@
       "close": "Fermer",
       "watch_title": "Laisser regarder par la caméra ?",
       "watch_text_front": "Un agent veut regarder par la caméra frontale pendant {{seconds}} secondes.",
-      "watch_text_back": "Un agent veut regarder par la caméra arrière pendant {{seconds}} secondes."
+      "watch_text_back": "Un agent veut regarder par la caméra arrière pendant {{seconds}} secondes.",
+      "transcribe_text": "Transformer en texte ce que vous dites pendant {{seconds}} secondes ? Le navigateur s'en charge et peut envoyer votre voix à son éditeur."
     },
     "forget": "Oublier ce téléphone",
     "forget_confirm": "Oublier ce téléphone ? Il faudra un nouveau code QR pour l'associer de nouveau.",

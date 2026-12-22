@@ -1,5 +1,6 @@
 // End to end: the real Node client against the mock gateway over localhost, with fake media.
 
+import { RecognitionError } from "../recognition.ts";
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, test } from "node:test";
 
@@ -26,12 +27,13 @@ type Fake = {
   /** The camera stops giving pictures. */
   unplugged: boolean;
   holdSound: boolean;
+  deaf: boolean;
   played: number[];
 };
 
 /** Fake camera, microphone, speaker and person detector. */
 function fakeDevices(): Fake {
-  const fake = { open: 0, holdRecording: false, holdSound: false, played: [], hang: null, black: false, opened: [], most: 0, unplugged: false, lose: () => {}, emit: () => {} } as unknown as Fake;
+  const fake = { open: 0, holdRecording: false, holdSound: false, deaf: false, played: [], hang: null, black: false, opened: [], most: 0, unplugged: false, lose: () => {}, emit: () => {} } as unknown as Fake;
   const jpeg = () => new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], { type: "image/jpeg" });
   const openCamera = async (facing: string): Promise<CameraHandle> => {
     // Deaf to cancellation, as `getUserMedia` is.
@@ -72,6 +74,12 @@ function fakeDevices(): Fake {
     play: async (sound, signal) => {
       fake.played.push(sound.size);
       if (fake.holdSound) await new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
+    },
+    listen: async ({ signal, onStart }) => {
+      onStart?.();
+      signal.throwIfAborted();
+      if (fake.deaf) throw new RecognitionError("unavailable", "never started");
+      return "buongiorno";
     },
     unlockSpeech: () => {},
   };
@@ -155,6 +163,7 @@ describe("phone node", () => {
       "device.status",
       "camera.snapshot",
       "camera.burst",
+      "mic.transcribe",
       "mic.record",
       "speaker.say",
       "speaker.play",
@@ -200,6 +209,30 @@ describe("phone node", () => {
     assert.deepEqual(output(await call), { choice: "No", dismissed: false });
     assert.equal(output(await gateway.call("device.status", { target: "mic" })).state, "online");
     assert.equal(errorCode(await gateway.call("mic.record", { target: "speaker" })), "unknown_target");
+  });
+
+  // The browser's recognition: asked like a recording, answers words, uploads nothing.
+  test("transcribes with consent, and stops offering a recognition that does not start", async () => {
+    const uploads = gateway.media.length;
+    const listen = () => gateway.call("mic.transcribe", { target: "mic", seconds: 3, language: "it" }, "ask");
+    const declared = async () => (await manifest()).children.find((c) => c.id === "mic")!.capabilities["mic.transcribe"];
+    assert.deepEqual(await declared(), { processing: "unknown" });
+    let reply = listen();
+    await until(() => !!node.getState().prompt);
+    node.answer(true);
+    const result = output(await reply);
+    assert.equal(result.text, "buongiorno");
+    assert.equal(gateway.media.length, uploads);
+    fake.deaf = true;
+    reply = listen();
+    await until(() => !!node.getState().prompt);
+    node.answer(true);
+    assert.ok((await reply).error);
+    assert.equal(await declared(), undefined);
+    assert.equal(node.getState().capture, null);
+    fake.deaf = false;
+    await node.setEnabled("mic", true);
+    assert.deepEqual(await declared(), { processing: "unknown" });
   });
 
   // A sound of the server is fetched with the ticket, played, and only from the media path.

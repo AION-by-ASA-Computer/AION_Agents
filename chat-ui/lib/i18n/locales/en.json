@@ -1893,8 +1893,11 @@
         "rate": "Too many requests. Wait a moment and try again.",
         "transcription": "Listening is not available yet, ask your administrator.",
         "unavailable": "You can no longer talk to this agent. Check the Devices page.",
-        "failed": "Something went wrong. Try again."
-      }
+        "failed": "Something went wrong. Try again.",
+        "recognition": "This browser could not start speech recognition. Choose another engine for the microphone, on your computer.",
+        "engine_changed": "The way your voice is turned into text has changed. Ask again."
+      },
+      "own_engine": "The browser turns your voice into text, and may send it to its maker."
     },
     "title": "Phone device",
     "insecure": "Camera and microphone need a secure connection (HTTPS or localhost). Open this page over HTTPS.",
@@ -1994,7 +1997,8 @@
       "close": "Close",
       "watch_title": "Let it watch through the camera?",
       "watch_text_front": "An agent wants to watch through the front camera for {{seconds}} seconds.",
-      "watch_text_back": "An agent wants to watch through the back camera for {{seconds}} seconds."
+      "watch_text_back": "An agent wants to watch through the back camera for {{seconds}} seconds.",
+      "transcribe_text": "Turn what you say into words for {{seconds}} seconds? The browser does it and may send your voice to its maker."
     },
     "forget": "Forget this phone",
     "forget_confirm": "Forget this phone? You will need a new QR code to pair it again.",

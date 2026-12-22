@@ -9,6 +9,7 @@ import { awaitExposure, frameStats, isBlack } from "./exposure.ts";
 import type { CameraHandle, Facing, MediaBackend, PermissionKind } from "./media.ts";
 import { pickVoice } from "./voice.ts";
 import { encodeWav } from "./wav.ts";
+import { listen, type ListenOptions, type Recognition } from "./recognition.ts";
 
 const AUDIO_RATE = 16_000;
 /** A preview that has not advanced for this long is considered blind. */
@@ -306,7 +307,30 @@ function say(text: string, language: string | undefined, signal: AbortSignal, vo
   });
 }
 
+function recognitionConstructor(): (new () => Recognition) | undefined {
+  if (typeof window === "undefined") return undefined;
+  const scope = window as unknown as Record<string, (new () => Recognition) | undefined>;
+  return scope.SpeechRecognition ?? scope.webkitSpeechRecognition;
+}
+
+/** `listen` over the browser's own recognition, with the same session naming as `record`. */
+async function recognise(options: ListenOptions): Promise<string> {
+  const Constructor = recognitionConstructor()!;
+  audioSession("play-and-record");
+  try {
+    return await listen(() => new Constructor(), {
+      ...options,
+      language: options.language || document.documentElement.lang || undefined,
+    });
+  } finally {
+    audioSession("auto");
+  }
+}
+
 export const browserMedia: MediaBackend = {
+  get listen() {
+    return recognitionConstructor() ? recognise : undefined;
+  },
   support() {
     const capture = typeof navigator !== "undefined" && !!navigator.mediaDevices?.getUserMedia;
     return {

@@ -51,6 +51,11 @@ const TOOLS: Record<string, { description: string; properties: Record<string, un
     },
     required: ["seconds", "count"],
   },
+  "mic.transcribe": {
+    description: "Listen for a number of seconds and return the words understood.",
+    properties: { seconds: { type: "integer", minimum: 1, maximum: 60 }, language: { type: "string" } },
+    required: ["seconds"],
+  },
   "mic.record": {
     description: "Record audio for a number of seconds and return its media id.",
     properties: { seconds: { type: "integer", minimum: 1, maximum: 60 } },

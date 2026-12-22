@@ -30,6 +30,7 @@ function scripted(turns: (TalkTurn | Error)[] = [{ state: "done", transcript: "h
         stop.addEventListener("abort", () => resolve(audio));
         cancel.addEventListener("abort", () => reject(new DOMException("x", "AbortError")));
       }),
+    listen: async () => "what time is it",
     upload: async () => "med_1",
     start: async (body) => {
       log.push(`start ${body.agent} ${body.conversationId ?? "-"}`);
@@ -153,6 +154,28 @@ test("a new question stops the sounds and the earlier turn", async () => {
   assert.equal(talk.getState().phase, "listening");
   await until(() => fake.log.includes("silence") && fake.log.includes("stop t1"));
   talk.stop();
+});
+
+// The phone's own engine: only words are sent, and none when nothing was understood.
+test("with the phone's engine only the recognised words are sent", async () => {
+  const fake = scripted([{ state: "done", text: "noon" }]);
+  const sent: unknown[] = [];
+  let words = "what time is it";
+  fake.host.info = async () => ({ available: true, agents: [{ slug: "a", name: "A" }], transcription: "device" });
+  fake.host.listen = async () => words;
+  fake.host.upload = async () => assert.fail("no sound is uploaded");
+  const start = fake.host.start;
+  fake.host.start = async (body) => (sent.push(body), start(body));
+  const talk = await ready(fake);
+  talk.begin();
+  await until(() => fake.log.includes("say noon"));
+  assert.deepEqual(sent, [{ agent: "a", text: "what time is it" }]);
+  talk.stop();
+  words = "  ";
+  talk.begin();
+  await until(() => talk.getState().phase === "idle");
+  assert.equal(talk.getState().error, "too_short");
+  assert.equal(sent.length, 1);
 });
 
 // Stop silences the answer and cancels the turn on the Gateway.

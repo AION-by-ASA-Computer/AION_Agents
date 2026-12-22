@@ -37,8 +37,10 @@ export class MockGateway {
 
   /** "Talk to the agent": what `GET /v1/devices/talk` answers. */
   talk = { available: true, reason: undefined as string | undefined, agents: [{ slug: "assistant", name: "Assistant" }] };
+  /** Which form of question this phone's microphone engine asks for. */
+  transcription: "device" | "server" = "server";
   /** Questions started, oldest first. */
-  readonly turns: { turnId: string; agent: string; mediaId: string; conversationId: string; polls: number; stopped: boolean }[] = [];
+  readonly turns: { turnId: string; agent: string; mediaId?: string; text?: string; conversationId: string; polls: number; stopped: boolean }[] = [];
   /** How many polls a turn stays in each state before it is done. */
   talkDelay = 1;
   transcript = "What do you see?";
@@ -194,15 +196,19 @@ export class MockGateway {
       const ticket = req.headers.authorization?.replace("Bearer ", "") ?? "";
       if (!this.tickets.has(ticket)) return fail(401, "invalid_ticket");
       const [, turnId, action] = /^\/v1\/devices\/talk(?:\/([^/]+))?(?:\/(stop))?$/.exec(req.url) ?? [];
-      if (!turnId && req.method === "GET") return reply(200, this.talk);
+      if (!turnId && req.method === "GET") return reply(200, { ...this.talk, transcription: this.transcription });
       if (!turnId) {
-        const request = JSON.parse(raw.toString()) as { agent: string; mediaId: string; conversationId?: string };
+        const request = JSON.parse(raw.toString()) as { agent: string; mediaId?: string; text?: string; conversationId?: string };
+        if ((request.text !== undefined) !== (this.transcription === "device")) {
+          return reply(409, { detail: { code: "speech_engine_changed", transcription: this.transcription } });
+        }
         if (!this.talk.agents.some((a) => a.slug === request.agent)) return fail(403, "talk_unavailable");
         if (this.turns.some((t) => !t.stopped && t.polls <= this.talkDelay * 2)) return fail(409, "capability_busy");
         const turn = {
           turnId: `turn_${this.turns.length + 1}`,
           agent: request.agent,
           mediaId: request.mediaId,
+          text: request.text,
           conversationId: request.conversationId ?? `conv_${this.turns.length + 1}`,
           polls: 0,
           stopped: false,

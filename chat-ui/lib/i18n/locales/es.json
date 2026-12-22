@@ -1893,8 +1893,11 @@
         "rate": "Demasiadas solicitudes. Espera un momento.",
         "transcription": "La escucha aún no está disponible, pregunta a tu administrador.",
         "unavailable": "Ya no puedes hablar con este agente. Revisa la página Dispositivos.",
-        "failed": "Algo ha fallado. Vuelve a intentarlo."
-      }
+        "failed": "Algo ha fallado. Vuelve a intentarlo.",
+        "recognition": "Este navegador no pudo iniciar el reconocimiento de voz. Elige otro motor para el micrófono, desde el ordenador.",
+        "engine_changed": "Ha cambiado la forma de convertir tu voz en texto. Vuelve a preguntar."
+      },
+      "own_engine": "El navegador convierte tu voz en texto y puede enviarla a su fabricante."
     },
     "title": "Teléfono como dispositivo",
     "insecure": "La cámara y el micrófono necesitan una conexión segura (HTTPS o localhost). Abre esta página con HTTPS.",
@@ -1994,7 +1997,8 @@
       "close": "Cerrar",
       "watch_title": "¿Dejar mirar por la cámara?",
       "watch_text_front": "Un agente quiere mirar por la cámara frontal durante {{seconds}} segundos.",
-      "watch_text_back": "Un agente quiere mirar por la cámara trasera durante {{seconds}} segundos."
+      "watch_text_back": "Un agente quiere mirar por la cámara trasera durante {{seconds}} segundos.",
+      "transcribe_text": "¿Convertir en texto lo que digas durante {{seconds}} segundos? Lo hace el navegador, que puede enviar tu voz a su fabricante."
     },
     "forget": "Olvidar este teléfono",
     "forget_confirm": "¿Olvidar este teléfono? Necesitarás un nuevo código QR para vincularlo otra vez.",

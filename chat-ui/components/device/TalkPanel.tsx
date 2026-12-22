@@ -174,6 +174,10 @@ export function TalkPanel({ node, state, talk, view }: { node: PhoneNode; state:
         {state.settings.paused ? t("device.talk.paused") : phase === "idle" ? "" : t(`device.talk.phase.${phase}`)}
       </p>
 
+      {info.transcription === "device" && (
+        <p className="text-center text-xs text-muted-foreground">{t("device.talk.own_engine")}</p>
+      )}
+
       {/* The page cannot tell whether the phone is silenced, so it says where to look. */}
       {phase === "speaking" && <p className="text-center text-xs text-muted-foreground">{t("device.voice.silent")}</p>}
 

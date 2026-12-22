@@ -1893,8 +1893,11 @@
         "rate": "Troppe richieste. Attendi un momento e riprova.",
         "transcription": "L'ascolto non è ancora disponibile, chiedi all'amministratore.",
         "unavailable": "Non puoi più parlare con questo agente. Controlla la pagina Dispositivi.",
-        "failed": "Qualcosa è andato storto. Riprova."
-      }
+        "failed": "Qualcosa è andato storto. Riprova.",
+        "recognition": "Questo browser non è riuscito ad avviare il riconoscimento vocale. Scegli un altro motore per il microfono, dal computer.",
+        "engine_changed": "È cambiato il modo in cui la voce diventa testo. Ripeti la domanda."
+      },
+      "own_engine": "Il browser trasforma la tua voce in testo, e può inviarla a chi lo produce."
     },
     "title": "Telefono come dispositivo",
     "insecure": "Fotocamera e microfono richiedono una connessione sicura (HTTPS o localhost). Apri questa pagina in HTTPS.",
@@ -1994,7 +1997,8 @@
       "close": "Chiudi",
       "watch_title": "Lasciare guardare dalla fotocamera?",
       "watch_text_front": "Un agente vuole guardare dalla fotocamera frontale per {{seconds}} secondi.",
-      "watch_text_back": "Un agente vuole guardare dalla fotocamera posteriore per {{seconds}} secondi."
+      "watch_text_back": "Un agente vuole guardare dalla fotocamera posteriore per {{seconds}} secondi.",
+      "transcribe_text": "Trasformare in testo quello che dici per {{seconds}} secondi? Lo fa il browser, che può inviare la voce a chi lo produce."
     },
     "forget": "Dimentica questo telefono",
     "forget_confirm": "Dimenticare questo telefono? Per associarlo di nuovo servirà un nuovo codice QR.",

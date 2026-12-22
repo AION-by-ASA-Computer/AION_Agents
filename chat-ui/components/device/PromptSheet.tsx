@@ -26,7 +26,8 @@ export function PromptSheet({
   const sheet = useRef<HTMLDivElement>(null);
   useEffect(() => sheet.current?.focus(), [prompt.id]);
 
-  const audio = prompt.kind === "consent" && prompt.action === "mic.record";
+  const audio = prompt.kind === "consent" && (prompt.action === "mic.record" || prompt.action === "mic.transcribe");
+  const words = prompt.kind === "consent" && prompt.action === "mic.transcribe";
   const watch = prompt.kind === "consent" && prompt.action === "camera.burst";
   const title =
     prompt.kind === "display"
@@ -51,7 +52,7 @@ export function PromptSheet({
           {prompt.kind === "display"
             ? prompt.text
             : audio
-              ? t("device.prompt.audio_text", { seconds: prompt.seconds ?? 0 })
+              ? t(words ? "device.prompt.transcribe_text" : "device.prompt.audio_text", { seconds: prompt.seconds ?? 0 })
               : watch
                 ? t(`device.prompt.watch_text_${prompt.target === "camera-front" ? "front" : "back"}`, {
                     seconds: prompt.seconds ?? 0,

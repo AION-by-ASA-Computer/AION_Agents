@@ -8,6 +8,7 @@
  */
 
 import { bounded } from "./bounded.ts";
+import { RecognitionError } from "./recognition.ts";
 import { runBurst } from "./burst.ts";
 import { backoffMs, NodeConnection, type LinkStatus } from "./connection.ts";
 import { EventHub } from "./events.ts";
@@ -52,6 +53,8 @@ const CAMERA_TIMEOUT_MS = 15_000;
 const RECORD_GRACE_MS = 30_000;
 /** Backstop for one sound or sentence, waiting for the one before it included. */
 const SOUND_TIMEOUT_MS = 10 * 60_000;
+/** Longest recognised text of a call or a question (ADL 5). */
+const MAX_TRANSCRIPT = 4_000;
 /** Longest question the Gateway accepts. */
 const TALK_MAX_SEC = 60;
 /** Capability each part needs when somebody asks the phone to offer it. */
@@ -62,7 +65,7 @@ const MAX_UPLOAD_WAIT_MS = 10_000;
 const UNUSABLE: ReadonlySet<LinkStatus> = new Set(["pending_approval", "replaced", "revoked", "unknown_node"]);
 
 export type Prompt =
-  | { id: number; kind: "consent"; action: "camera.snapshot" | "camera.burst" | "mic.record"; target: ChildId; seconds?: number }
+  | { id: number; kind: "consent"; action: "camera.snapshot" | "camera.burst" | "mic.record" | "mic.transcribe"; target: ChildId; seconds?: number }
   | { id: number; kind: "display"; text: string; options: string[] };
 
 export type Capture = {
@@ -235,9 +238,34 @@ export class PhoneNode implements DeviceHost {
     };
   }
 
-  private capabilities(id: ChildId) {
+  private capabilities(id: ChildId): Record<string, Record<string, unknown>> {
+    // Declared only once it has been seen to work. Where the sound goes is not knowable here.
+    if (id === "mic" && this.state.settings.recognition && this.deps.media.listen) {
+      return { ...CAPABILITIES.mic, "mic.transcribe": { processing: "unknown" } };
+    }
     if (id !== "speaker" || this.deps.media.support().playback) return CAPABILITIES[id];
     return { "speaker.say": CAPABILITIES.speaker["speaker.say"] };
+  }
+
+  /**
+   * Starts the browser's recognition and drops it as soon as it listens, to know
+   * whether it works here. Must run from a tap; asked once, then remembered.
+   */
+  private async probeRecognition(): Promise<void> {
+    const { recognition, paused, enabled } = this.state.settings;
+    if (!this.deps.media.listen || recognition !== undefined || paused || !enabled.mic || this.state.capture) return;
+    const probe = new AbortController();
+    try {
+      await this.deps.media.listen({ seconds: 8, signal: probe.signal, onStart: () => probe.abort() });
+      return;
+    } catch (error) {
+      // Aborted by `onStart`: it works. A refusal is remembered as "not tried".
+      if (!probe.signal.aborted) {
+        if (!(error instanceof RecognitionError) || error.reason !== "unavailable") return;
+      }
+    }
+    this.saveSettings({ recognition: probe.signal.aborted });
+    this.changed();
   }
 
   /** The preferred installed voice; `undefined` goes back to the best one. */
@@ -305,6 +333,8 @@ export class PhoneNode implements DeviceHost {
 
   /** Switches a child on or off; switching a camera or microphone on asks the browser first. */
   async setEnabled(id: ChildId, enabled: boolean): Promise<void> {
+    // Switching the microphone on again is how the person asks to try recognition again.
+    if (id === "mic" && enabled && this.state.settings.recognition === false) this.saveSettings({ recognition: undefined });
     if (enabled && (isCamera(id) || id === "mic")) {
       try {
         const ask = () =>
@@ -323,6 +353,7 @@ export class PhoneNode implements DeviceHost {
     }
     this.saveSettings({ enabled: { ...this.state.settings.enabled, [id]: enabled } });
     this.changed();
+    if (id === "mic" && enabled) await this.probeRecognition();
     await this.syncStation();
   }
 
@@ -420,6 +451,8 @@ export class PhoneNode implements DeviceHost {
   async start(): Promise<void> {
     if (!this.identity || this.state.started) return;
     this.deps.media.unlockSpeech();
+    // Still inside the tap: phones paired before may not have been asked yet.
+    void this.probeRecognition();
     this.update({ started: true });
     this.connection = new NodeConnection({
       identity: this.identity,
@@ -684,6 +717,7 @@ export class PhoneNode implements DeviceHost {
       turn: (turnId) => this.withTicket((api) => api.turn(turnId)),
       stop: (turnId) => this.withTicket((api) => api.stop(turnId)),
       record: (stop, cancel) => this.recordQuestion(stop, cancel),
+      listen: (stop, cancel, onText) => this.listenToQuestion(stop, cancel, onText),
       upload: (audio, signal) => this.upload("mic", audio, signal, "talk"),
       say: (text, signal) => this.speak(text, undefined, signal),
       play: (mediaPath, signal) => this.playSound(mediaPath, signal),
@@ -728,7 +762,17 @@ export class PhoneNode implements DeviceHost {
     }
   }
 
-  private async recordQuestion(stop: AbortSignal, cancel: AbortSignal): Promise<Blob> {
+  private recordQuestion(stop: AbortSignal, cancel: AbortSignal): Promise<Blob> {
+    return this.ownQuestion(cancel, (signal) => this.record(TALK_MAX_SEC, signal, stop));
+  }
+
+  /** The same question, turned into words by the browser: no sound leaves the page's hands. */
+  private listenToQuestion(stop: AbortSignal, cancel: AbortSignal, onText: (text: string) => void): Promise<string> {
+    return this.ownQuestion(cancel, (signal) => this.recognise({ seconds: TALK_MAX_SEC, signal, stop, onText }));
+  }
+
+  /** Runs the capture of a question the person is asking, with its indicator and interruptions. */
+  private async ownQuestion<T>(cancel: AbortSignal, capture: (signal: AbortSignal) => Promise<T>): Promise<T> {
     if (this.state.settings.paused) throw new AdlError("privacy_mode");
     if (!this.visible) throw new AdlError("not_in_foreground");
     if (this.state.capture) throw new AdlError("capability_busy");
@@ -739,10 +783,11 @@ export class PhoneNode implements DeviceHost {
     cancel.addEventListener("abort", drop);
     this.update({ capture: { target: "mic", kind: "audio" } });
     try {
-      const audio = await this.record(TALK_MAX_SEC, controller.signal, stop);
+      // Called before any await, so that it is still inside the tap on the button.
+      const result = await capture(controller.signal);
       controller.signal.throwIfAborted();
       this.denied.delete("mic");
-      return audio;
+      return result;
     } catch (error) {
       if (controller.signal.aborted) throw controller.signal.reason;
       if ((error as Error)?.name === "NotAllowedError") {
@@ -754,6 +799,21 @@ export class PhoneNode implements DeviceHost {
       cancel.removeEventListener("abort", drop);
       this.operations.delete(controller);
       this.update({ capture: null });
+    }
+  }
+
+  /** The browser's recognition; one that cannot start stops being offered. */
+  private async recognise(options: Parameters<NonNullable<MediaBackend["listen"]>>[0]): Promise<string> {
+    const listen = this.deps.media.listen;
+    try {
+      if (!listen) throw new RecognitionError("unavailable", "no speech recognition");
+      return await listen(options);
+    } catch (error) {
+      if (error instanceof RecognitionError && error.reason === "unavailable") {
+        this.saveSettings({ recognition: false });
+        this.changed();
+      }
+      throw error;
     }
   }
 
@@ -800,6 +860,8 @@ export class PhoneNode implements DeviceHost {
           return await this.watch(id as CameraId, args, context.consent, controller.signal);
         case "mic.record":
           return await this.recordAudio(args, context.consent, controller.signal);
+        case "mic.transcribe":
+          return await this.transcribe(args, context.consent, controller.signal);
         case "speaker.say":
           return await this.say(args, controller.signal);
         case "speaker.play":
@@ -875,7 +937,7 @@ export class PhoneNode implements DeviceHost {
 
   /** Personal mode asks before every capture; station mode only when the Gateway says so. */
   private async consent(
-    action: "camera.snapshot" | "camera.burst" | "mic.record",
+    action: "camera.snapshot" | "camera.burst" | "mic.record" | "mic.transcribe",
     target: ChildId,
     consent: ToolContext["consent"],
     signal: AbortSignal,
@@ -1047,6 +1109,32 @@ export class PhoneNode implements DeviceHost {
       return {
         structuredContent: { mediaId, mime: blob.type, seconds, capturedAt },
         text: `Recorded ${seconds} s of audio`,
+      };
+    } finally {
+      this.update({ capture: null });
+    }
+  }
+
+  private async transcribe(
+    args: Record<string, unknown>,
+    consent: ToolContext["consent"],
+    signal: AbortSignal,
+  ): Promise<ToolOutput> {
+    const seconds = Math.round(Number(args.seconds));
+    if (!(seconds >= 1 && seconds <= 60)) throw new InvalidArguments("seconds must be between 1 and 60");
+    const language = typeof args.language === "string" ? args.language : undefined;
+    await this.consent("mic.transcribe", "mic", consent, signal, seconds);
+    if (this.state.capture) throw new AdlError("capability_busy");
+    this.update({ capture: { target: "mic", kind: "audio", endsAt: Date.now() + seconds * 1000 } });
+    try {
+      const capturedAt = new Date().toISOString();
+      const words = await this.recognise({ seconds, language, signal });
+      signal.throwIfAborted();
+      const text = words.slice(0, MAX_TRANSCRIPT);
+      return {
+        structuredContent: { text, seconds, capturedAt, ...(language ? { language } : {}) },
+        // The words are the person's: they go in the result, never in a log or a summary.
+        text: text ? "Transcribed what was heard" : "Nothing was understood",
       };
     } finally {
       this.update({ capture: null });
