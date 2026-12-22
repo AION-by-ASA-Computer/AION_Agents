@@ -1,8 +1,9 @@
 "use client";
 
 /**
- * "Try" of a catalogue engine: hear a sentence (voice), or say one and read
- * what was understood (transcription). The recording is sent once and not kept.
+ * "Try" of the engine in the port form: hear a sentence (speaker), or say one
+ * and read what was understood (microphone). The recording is sent once and
+ * not kept.
  */
 
 import { useEffect, useRef, useState } from "react";
@@ -12,22 +13,36 @@ import { apiFetch } from "@/lib/api/headers";
 import { useT } from "@/lib/i18n/use-t";
 import { outlineBtn } from "@/components/ui/classes";
 import { errorText, k } from "@/components/devices/shared";
-import type { EngineKind } from "@/components/devices/engines";
 
-const m = `${k}.engine`;
+const m = `${k}.speech`;
 /** A forgotten recording stops by itself. */
 const MAX_RECORDING_MS = 15_000;
 
-export function EngineTry({ id, kind }: { id: string; kind: EngineKind }) {
+/** The recording as base64, the form the test request carries it in. */
+function base64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(",", 2)[1] ?? "");
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+export function SpeechTry({ kind, path, body }: { kind: "microphone" | "speaker"; path: string; body: Record<string, unknown> }) {
   const t = useT();
   const [state, setState] = useState<"idle" | "recording" | "busy">("idle");
   const [soundUrl, setSoundUrl] = useState("");
   const [heard, setHeard] = useState<string | null>(null);
   const [error, setError] = useState("");
   const recorder = useRef<MediaRecorder | null>(null);
+  // The form may change while recording: send what is in it when it stops.
+  const latest = useRef(body);
+  useEffect(() => {
+    latest.current = body;
+  });
 
   useEffect(() => () => URL.revokeObjectURL(soundUrl), [soundUrl]);
-  // Closing the dialog must release the microphone without sending anything.
+  // Closing the form must release the microphone without sending anything.
   useEffect(
     () => () => {
       const active = recorder.current;
@@ -38,14 +53,18 @@ export function EngineTry({ id, kind }: { id: string; kind: EngineKind }) {
     [],
   );
 
-  const send = async (body: BodyInit) => {
+  const send = async (audio?: Blob) => {
     setState("busy");
     try {
-      const res = await apiFetch(`${apiBase()}/admin/speech/engines/${encodeURIComponent(id)}/test`, { method: "POST", body });
+      const res = await apiFetch(`${apiBase()}${path}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...latest.current, ...(audio ? { audio: await base64(audio) } : {}) }),
+      });
       if (!res.ok) {
         const detail = (await res.json().catch(() => null))?.detail;
         setError(errorText(t, { code: detail?.code ?? "", message: detail?.message ?? t(`${m}.failed`) }));
-      } else if (kind === "tts") {
+      } else if (kind === "speaker") {
         setSoundUrl(URL.createObjectURL(await res.blob()));
       } else {
         const out = (await res.json()) as { ok: boolean; text?: string; message?: string };
@@ -87,20 +106,21 @@ export function EngineTry({ id, kind }: { id: string; kind: EngineKind }) {
     setTimeout(() => next.state === "recording" && next.stop(), MAX_RECORDING_MS);
   };
 
+  const busyIcon = <Loader2 className="h-4 w-4 animate-spin" aria-hidden />;
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-3">
-        {kind === "tts" ? (
+        {kind === "speaker" ? (
           <button
             type="button"
             className={outlineBtn}
             disabled={state !== "idle"}
             onClick={() => {
               clear();
-              void send("{}");
+              void send();
             }}
           >
-            {state === "busy" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Volume2 className="h-4 w-4" aria-hidden />}
+            {state === "busy" ? busyIcon : <Volume2 className="h-4 w-4" aria-hidden />}
             {t(`${m}.try_voice`)}
           </button>
         ) : state === "recording" ? (
@@ -110,7 +130,7 @@ export function EngineTry({ id, kind }: { id: string; kind: EngineKind }) {
           </button>
         ) : (
           <button type="button" className={outlineBtn} disabled={state !== "idle"} onClick={() => void record()}>
-            {state === "busy" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Mic className="h-4 w-4" aria-hidden />}
+            {state === "busy" ? busyIcon : <Mic className="h-4 w-4" aria-hidden />}
             {t(`${m}.record`)}
           </button>
         )}

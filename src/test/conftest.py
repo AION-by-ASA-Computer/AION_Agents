@@ -6,7 +6,25 @@ pytest_plugins = [
 ]
 
 
+import sys
+
 import pytest
+
+
+@pytest.fixture(autouse=True)
+def _restore_session_maker_bindings():
+    """A module first imported while a test patches the session factory keeps
+    the patched one (``from src.data.engine import get_async_session_maker``)
+    and would use that test's database from then on: put the real one back.
+    Torn down after ``monkeypatch``, being autouse."""
+    from src.data import engine
+
+    real = engine.get_async_session_maker
+    yield
+    for name, module in list(sys.modules.items()):
+        if name.startswith("src.") and module is not None:
+            if vars(module).get("get_async_session_maker", real) is not real:
+                module.get_async_session_maker = real
 
 
 @pytest.fixture(autouse=True)

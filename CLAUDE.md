@@ -664,9 +664,10 @@ resource type `device`; off until enabled, kill switch
 Never put device labels or payloads in the system prompt or the audit chain.
 The optional server voice (`AION_TTS_*`, `src/tools/speech_synthesis.py`,
 `src/devices/speech.py`) keeps sounds in memory for their node only and never
-logs the text. Each microphone / speaker picks its engine (default, catalogue
-`speech_engines`, or the device's own) through `src/devices/speech_engines.py`
-only; a failed transcription never goes to another engine.
+logs the text. The engine of a microphone / speaker is part of the agent's port
+(`device_ports.speech`, admins only: integrated, the device's own, remote) and
+is resolved by `src/devices/port_speech.py` only; a failed transcription never
+goes to another engine.
 See `docs/devices/`.
 
 ### Documentation
