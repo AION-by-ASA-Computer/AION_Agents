@@ -1885,8 +1885,8 @@
       "failed": "Associazione non riuscita. Controlla la connessione e riprova."
     },
     "confirm": {
-      "title": "Confronta questo codice",
-      "text": "Approva il telefono solo se la schermata di approvazione mostra lo stesso codice.",
+      "title": "Scrivi questo numero in AION",
+      "text": "Scrivilo nella schermata in cui hai aggiunto il dispositivo.",
       "waiting": "In attesa di approvazione…",
       "rejected": "L'associazione è stata rifiutata o rimossa."
     },

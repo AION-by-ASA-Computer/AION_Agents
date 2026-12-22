@@ -1,6 +1,9 @@
 "use client";
 
-/** The six digits the approver compares with what the Gateway shows them. */
+/**
+ * The six digits the person types in AION to confirm this phone. The approval
+ * screen never shows them, so reading them here proves the phone is in hand.
+ */
 
 import { useT } from "@/lib/i18n/use-t";
 

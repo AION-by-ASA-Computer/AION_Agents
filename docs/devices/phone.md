@@ -25,8 +25,9 @@ use the mock gateway described below.
    `https://<host>/devices/pair#code=…`) with the phone camera.
 2. Choose a name and what agents may use. The browser asks for camera and
    microphone access when you switch them on.
-3. Compare the six-digit code on the phone with the one on the approval screen,
-   then approve. The phone opens `/device`.
+3. The phone shows a six-digit number. Type it in AION, on the screen where you
+   added the device, then approve. The approval screen never shows the number.
+   The phone opens `/device`.
 4. Tap **Start**.
 
 Neither page needs a chat login, and neither uses your session: the phone has its

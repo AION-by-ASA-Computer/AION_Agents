@@ -1885,8 +1885,8 @@
       "failed": "Kopplung fehlgeschlagen. Prüfen Sie die Verbindung und versuchen Sie es erneut."
     },
     "confirm": {
-      "title": "Diesen Code vergleichen",
-      "text": "Geben Sie das Telefon nur frei, wenn die Freigabeansicht denselben Code anzeigt.",
+      "title": "Geben Sie diese Zahl in AION ein",
+      "text": "Geben Sie sie auf der Seite ein, auf der Sie das Gerät hinzugefügt haben.",
       "waiting": "Warten auf Freigabe…",
       "rejected": "Die Kopplung wurde abgelehnt oder entfernt."
     },

@@ -3,8 +3,8 @@
 /**
  * /devices/pair: opened by scanning the QR code. Takes the single-use code from
  * the URL fragment (and removes it from the address bar at once), lets the
- * person choose what the phone may offer, then shows the confirmation code until
- * somebody approves the device.
+ * person choose what the phone may offer, then shows the confirmation number until
+ * somebody types it in AION and approves the device.
  */
 
 import { useEffect, useRef, useState } from "react";
