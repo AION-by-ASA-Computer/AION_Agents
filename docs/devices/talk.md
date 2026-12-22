@@ -61,7 +61,7 @@ declares `speaker.play` (and is granted `speaker.say` or `speaker.play`), the fi
 | Field | Meaning |
 |---|---|
 | `speech` | `[{seq, mediaPath, text}]`, appended to as sentences are made. `seq` starts at 0 without gaps; `text` is the cleaned sentence, for the phone's voice if that sound cannot be played |
-| `speechState` | `pending`, `done` or `failed`. Keep polling while `pending`; it always ends |
+| `speechState` | `pending`, `done` or `failed`. Keep polling while `pending`; it ends within three minutes (`failed` beyond that). After a backend restart the turn is gone (`404 turn_not_found`): stop polling |
 | `speechRest` | Only with `failed`: what follows the last item, for the phone's own voice |
 
 `state` and `text` are unchanged. Without these fields the phone speaks `text` itself. Stopping the turn or

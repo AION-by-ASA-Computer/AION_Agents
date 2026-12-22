@@ -61,6 +61,9 @@ TURN_TIMEOUT_SEC = 600
 WATCH_INTERVAL_SEC = 1.0
 # Time a stopped turn gets to end by itself before its task is cancelled.
 STOP_GRACE_SEC = 5.0
+# All the sounds of one answer; beyond it the phone's own voice says the rest,
+# so that ``speechState`` always ends and the phone stops polling.
+SPEECH_TIMEOUT_SEC = 180
 
 _TERMINAL = ("done", "error")
 _TRANSCRIPTION_CODES = {"too_long": "recording_too_long", "empty": "no_speech"}
@@ -600,11 +603,12 @@ async def _speak(turn: TalkTurn, pieces: List[str], formats) -> None:
     """Add one sound per piece; on a failure hand the rest to the phone."""
     held = 0.0
     try:
-        for seq, piece in enumerate(pieces):
-            sound = await tts.synthesize(turn.user_id, piece, formats)
-            path = speech.put(turn.node_id, sound, held)
-            held += sound.seconds
-            turn.speech.append({"seq": seq, "mediaPath": path, "text": piece})
+        async with asyncio.timeout(SPEECH_TIMEOUT_SEC):
+            for seq, piece in enumerate(pieces):
+                sound = await tts.synthesize(turn.user_id, piece, formats)
+                path = speech.put(turn.node_id, sound, held)
+                held += sound.seconds
+                turn.speech.append({"seq": seq, "mediaPath": path, "text": piece})
         turn.speech_state = "done"
     except asyncio.CancelledError:
         raise
@@ -616,11 +620,17 @@ async def _speak(turn: TalkTurn, pieces: List[str], formats) -> None:
 
 
 def _hush(turn: TalkTurn) -> None:
-    """Make no more sounds: the person stopped or asked something else."""
-    if turn.speech_state == "pending":
-        turn.speech_state = "done"
-        if turn.speech_task is not None:
-            turn.speech_task.cancel()
+    """Make no more sounds: the person stopped or asked something else.
+
+    Also after a failure, so that the phone does not start saying the rest of an
+    answer that was just stopped.
+    """
+    if turn.speech_state is None:
+        return
+    turn.speech_state = "done"
+    turn.speech_rest = None
+    if turn.speech_task is not None:
+        turn.speech_task.cancel()
 
 
 # -- restart -----------------------------------------------------------------

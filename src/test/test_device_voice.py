@@ -4,7 +4,7 @@ talk poll, and the admin settings. The voice server is a local fake.
 
 from __future__ import annotations
 
-from src.devices import speech
+from src.devices import speech, talk
 from src.test.device_fake_node import FakeNode
 from src.test.test_device_talk import (  # noqa: F401
     MIC,
@@ -236,6 +236,21 @@ def test_talk_hands_the_rest_to_the_phone_on_failure(env, fakes, voice):  # noqa
     body = _spoken(env, node, turn_id)
     assert body["speechState"] == "failed" and len(body["speech"]) == 1
     assert body["speechRest"] == tts.split_sentences(LONG)[1]
+
+
+def test_talk_voice_has_an_overall_time_limit(env, fakes, voice, monkeypatch):  # noqa: F811
+    """A slow server cannot keep the phone polling; stop then drops the rest."""
+    fakes.chunks = [{"type": "final", "text": LONG}]
+    voice.delay = 0.5
+    monkeypatch.setattr(talk, "SPEECH_TIMEOUT_SEC", 0.2)
+    node = _talking_phone(env)
+    turn_id = _start(env, node).json()["turnId"]
+    _final(env, node, turn_id)
+    body = _spoken(env, node, turn_id)
+    assert body["speechState"] == "failed" and body["speech"] == []
+    assert body["speechRest"] == " ".join(tts.split_sentences(LONG))
+    body = env.client.post(f"/v1/devices/talk/{turn_id}/stop", headers=_h(node)).json()
+    assert body["speechState"] == "done" and "speechRest" not in body
 
 
 def test_talk_stop_and_new_question_end_the_sounds(env, fakes, voice):  # noqa: F811
