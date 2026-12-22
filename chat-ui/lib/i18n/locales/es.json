@@ -2050,14 +2050,16 @@
       "camera": {
         "front": "Cámara frontal",
         "back": "Cámara trasera",
-        "ready": "{{camera}}: lista",
-        "offline": "{{camera}}: no accesible ahora",
-        "off": "{{camera}}: apagada en el teléfono",
-        "add_front": "Usar también la cámara frontal",
-        "add_back": "Usar también la cámara trasera",
-        "absent": "{{camera}}: actívala en la página del teléfono para usarla",
         "watch_front": "Permitir mirar unos segundos (frontal)",
         "watch_back": "Permitir mirar unos segundos (trasera)"
+      },
+      "map": {
+        "none": "Sin conectar",
+        "nothing": "Ningún dispositivo que conectar ({{kind}}): actívalo en la página del teléfono",
+        "off": "apagado en el teléfono",
+        "offline": "no accesible ahora",
+        "same": "Estos usan el mismo dispositivo: {{ports}}",
+        "failed": "No se pudo conectar: {{ports}}"
       }
     },
     "title": "Dispositivos",

@@ -2050,14 +2050,16 @@
       "camera": {
         "front": "Front camera",
         "back": "Back camera",
-        "ready": "{{camera}}: ready",
-        "offline": "{{camera}}: not reachable now",
-        "off": "{{camera}}: switched off on the phone",
-        "add_front": "Also use the front camera",
-        "add_back": "Also use the back camera",
-        "absent": "{{camera}}: turn it on in the phone page to use it",
         "watch_front": "Let it watch for a few seconds (front)",
         "watch_back": "Let it watch for a few seconds (back)"
+      },
+      "map": {
+        "none": "Not connected",
+        "nothing": "No {{kind}} to connect: switch it on in the phone page",
+        "off": "switched off on the phone",
+        "offline": "not reachable now",
+        "same": "These use the same device: {{ports}}",
+        "failed": "Could not connect: {{ports}}"
       }
     },
     "title": "Devices",

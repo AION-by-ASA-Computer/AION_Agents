@@ -2050,14 +2050,16 @@
       "camera": {
         "front": "Frontkamera",
         "back": "Rückkamera",
-        "ready": "{{camera}}: bereit",
-        "offline": "{{camera}}: derzeit nicht erreichbar",
-        "off": "{{camera}}: am Telefon ausgeschaltet",
-        "add_front": "Auch die Frontkamera verwenden",
-        "add_back": "Auch die Rückkamera verwenden",
-        "absent": "{{camera}}: zum Verwenden auf der Telefonseite einschalten",
         "watch_front": "Für einige Sekunden zuschauen lassen (vorne)",
         "watch_back": "Für einige Sekunden zuschauen lassen (hinten)"
+      },
+      "map": {
+        "none": "Nicht verbunden",
+        "nothing": "Kein Gerät zum Verbinden ({{kind}}): auf der Telefonseite einschalten",
+        "off": "am Telefon ausgeschaltet",
+        "offline": "derzeit nicht erreichbar",
+        "same": "Diese verwenden dasselbe Gerät: {{ports}}",
+        "failed": "Verbindung fehlgeschlagen: {{ports}}"
       }
     },
     "title": "Geräte",

@@ -1,164 +1,176 @@
 "use client";
 
 /**
- * "Agents that can use your phone": for each, what is connected and one button
- * to connect the rest. The names of the connections are chosen by whoever set up
- * the agent, never typed here.
+ * "Agents that can use your phone": for each, every port with the device it
+ * uses, a proposal already filled in for the empty ones, and one button to
+ * confirm. The names of the ports are chosen by whoever set up the agent.
  */
 
-import { Eye, Plus, Unplug } from "lucide-react";
+import { useState } from "react";
+import { Eye, Unplug } from "lucide-react";
 
+import { PortRows } from "@/components/devices/PortRows";
 import { Badge, Group, Note, outlineBtn, Row, RowList, solidBtn } from "@/components/settings/ui";
 import type { ChildDevice, DeviceNode } from "@/lib/devices/api";
-import { canAllowWatching, phoneCameras, unavailableKey, type AgentPhone, type PhoneCameras } from "@/lib/devices/setup";
+import { choices as choicesOf, propose, sharedDevices, type Choice } from "@/lib/devices/mapping";
+import { canAllowWatching, PHONE_KINDS, unavailableKey, type AgentPhone } from "@/lib/devices/setup";
 import { useT } from "@/lib/i18n/use-t";
+
+type Handlers = {
+  /** No device to pick from yet: pair a phone. */
+  onConnect: (target: AgentPhone) => void;
+  onDisconnect: (agent: string, port: string) => void;
+  /** Connects the ports whose pick differs from what they use now. */
+  onApply: (target: AgentPhone, picked: Record<string, string>) => Promise<unknown>;
+  /** Lets an already approved camera also watch for a few seconds. */
+  onAllowCamera: (node: string, child: ChildDevice) => void;
+};
 
 export function AgentsSection({
   agents,
   nodes,
   busy,
   canChange,
-  onConnect,
-  onDisconnect,
-  onAllowCamera,
-}: {
-  agents: AgentPhone[];
-  nodes: DeviceNode[];
-  busy: boolean;
-  canChange: boolean;
-  onConnect: (target: AgentPhone) => void;
-  onDisconnect: (agent: string, port: string) => void;
-  onAllowCamera: (node: string, child: ChildDevice) => void;
-}) {
+  ...handlers
+}: { agents: AgentPhone[]; nodes: DeviceNode[]; busy: boolean; canChange: boolean } & Handlers) {
   const t = useT();
+  const choices = choicesOf(nodes);
   return (
     <Group title={t("devicesPage.setup.section_title")} description={t("devicesPage.setup.section_description")}>
       {agents.length === 0 ? (
         <p className="px-5 py-4 text-sm text-muted-foreground">{t("devicesPage.setup.section_empty")}</p>
       ) : (
         <RowList>
-          {agents.map((target) => {
-            const { agent, wanted, unavailable } = target;
-            const connected = agent.ports.filter((p) => p.connected);
-            const phone = phoneCameras(agent, nodes);
-            return (
-              <Row
-                key={agent.slug}
-                label={
-                  <span className="flex flex-wrap items-center gap-2">
-                    <span className="break-words">{agent.name}</span>
-                    {!wanted.length && !unavailable.length ? (
-                      <Badge tone="success">{t("devicesPage.setup.ready")}</Badge>
-                    ) : null}
-                  </span>
-                }
-                description={
-                  wanted.length
-                    ? t("devicesPage.setup.needs", { parts: wanted.map((k) => t(`devicesPage.setup.kind.${k}`)).join(", ") })
-                    : undefined
-                }
-                stack
-              >
-                <div className="w-full space-y-2">
-                  {connected.map((port) => (
-                    <div key={port.name} className="flex flex-wrap items-center gap-2 text-sm">
-                      <span className="min-w-0 break-words">
-                        {t(`devicesPage.setup.kind.${port.kind}`)}
-                        {port.connected ? ` · ${port.connected.device_name}` : ""}
-                      </span>
-                      <Badge tone={port.connected?.online ? "success" : "neutral"}>
-                        {t(port.connected?.online ? "devicesPage.status.online" : "devicesPage.status.offline")}
-                      </Badge>
-                      <button
-                        type="button"
-                        className={`${outlineBtn} ml-auto`}
-                        disabled={busy}
-                        onClick={() => onDisconnect(agent.slug, port.name)}
-                        aria-label={`${t("devicesPage.ports.disconnect")}: ${agent.name}, ${t(`devicesPage.setup.kind.${port.kind}`)}`}
-                      >
-                        <Unplug className="h-3.5 w-3.5" aria-hidden />
-                        {t("devicesPage.ports.disconnect")}
-                      </button>
-                    </div>
-                  ))}
-                  {phone ? <Cameras phone={phone} disabled={!canChange || busy} onAllow={onAllowCamera} /> : null}
-                  {unavailable.map((kind) => (
-                    <Note key={kind} tone="warn">
-                      {t(unavailableKey(kind))}
-                    </Note>
-                  ))}
-                  {wanted.length ? (
-                    <button
-                      type="button"
-                      className={solidBtn}
-                      disabled={!canChange || busy}
-                      onClick={() => onConnect(target)}
-                      aria-label={`${t("devicesPage.setup.connect")}: ${agent.name}`}
-                    >
-                      {t("devicesPage.setup.connect")}
-                    </button>
+          {agents.map((target) => (
+            <Row
+              key={target.agent.slug}
+              label={
+                <span className="flex flex-wrap items-center gap-2">
+                  <span className="break-words">{target.agent.name}</span>
+                  {!target.wanted.length && !target.unavailable.length ? (
+                    <Badge tone="success">{t("devicesPage.setup.ready")}</Badge>
                   ) : null}
-                </div>
-              </Row>
-            );
-          })}
+                </span>
+              }
+              stack
+            >
+              <AgentPorts
+                target={target}
+                nodes={nodes}
+                choices={choices}
+                disabled={!canChange || busy}
+                {...handlers}
+              />
+            </Row>
+          ))}
         </RowList>
       )}
     </Group>
   );
 }
 
-/** Which of the phone's two cameras the agent can look through, and what to do about the other. */
-function Cameras({
-  phone,
+function AgentPorts({
+  target,
+  nodes,
+  choices,
   disabled,
-  onAllow,
-}: {
-  phone: PhoneCameras;
-  disabled: boolean;
-  onAllow: (node: string, child: ChildDevice) => void;
-}) {
+  onConnect,
+  onDisconnect,
+  onApply,
+  onAllowCamera,
+}: { target: AgentPhone; nodes: DeviceNode[]; choices: Choice[]; disabled: boolean } & Handlers) {
   const t = useT();
-  const name = (facing: "front" | "back") => t(`devicesPage.setup.camera.${facing}`);
+  const { agent, unavailable } = target;
+  /** What the person picked and has not confirmed yet, by port. */
+  const [edited, setEdited] = useState<Record<string, string>>({});
+
+  const ports = agent.ports.filter(
+    (p) => p.connected || (PHONE_KINDS.includes(p.kind) && target.wanted.includes(p.kind)),
+  );
+  const picked: Record<string, string> = { ...propose(ports, choices), ...edited };
+  const changed = ports.filter((p) => picked[p.name] && picked[p.name] !== p.connected?.device_id);
+  // Nothing paired that could serve any empty port: the phone has to be added first.
+  const needsPhone = ports.some((p) => !p.connected) && !ports.some((p) => !p.connected && choices.some((c) => c.kind === p.kind));
+  const childOf = (id?: string) => {
+    for (const node of nodes) {
+      const child = node.children.find((c) => c.id === id);
+      if (child) return { node: node.id, child };
+    }
+    return null;
+  };
+
   return (
-    <div className="space-y-2 text-sm">
-      {phone.cameras
-        .filter(({ child, status }) => status === "ready" && canAllowWatching(child))
-        .map(({ child, facing }) => (
-          <button
-            key={`watch-${child.id}`}
-            type="button"
-            className={outlineBtn}
-            disabled={disabled}
-            onClick={() => onAllow(phone.node, child)}
-          >
-            <Eye className="h-3.5 w-3.5" aria-hidden />
-            {t(`devicesPage.setup.camera.watch_${facing}`)}
-          </button>
-        ))}
-      {phone.cameras.map(({ child, facing, status }) =>
-        status === "add" ? (
-          <button
-            key={child.id}
-            type="button"
-            className={outlineBtn}
-            disabled={disabled}
-            onClick={() => onAllow(phone.node, child)}
-          >
-            <Plus className="h-3.5 w-3.5" aria-hidden />
-            {t(`devicesPage.setup.camera.add_${facing}`)}
-          </button>
-        ) : (
-          <p key={child.id} className="break-words text-muted-foreground">
-            {t(`devicesPage.setup.camera.${status}`, { camera: name(facing) })}
-          </p>
-        ),
-      )}
-      {phone.absent.map((facing) => (
-        <p key={facing} className="break-words text-muted-foreground">
-          {t("devicesPage.setup.camera.absent", { camera: name(facing) })}
-        </p>
+    <div className="w-full space-y-3">
+      <PortRows
+        ports={ports}
+        choices={choices}
+        picked={picked}
+        disabled={disabled}
+        onPick={(port, device) => setEdited((now) => ({ ...now, [port]: device }))}
+        actions={(port) => {
+          const camera = childOf(port.connected?.device_id);
+          return port.connected ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge tone={port.connected.online ? "success" : "neutral"}>
+                {t(port.connected.online ? "devicesPage.status.online" : "devicesPage.status.offline")}
+              </Badge>
+              {camera && camera.child.approval_state === "approved" && canAllowWatching(camera.child) ? (
+                <button type="button" className={outlineBtn} disabled={disabled} onClick={() => onAllowCamera(camera.node, camera.child)}>
+                  <Eye className="h-3.5 w-3.5" aria-hidden />
+                  {t(`devicesPage.setup.camera.watch_${camera.child.key === "camera-front" ? "front" : "back"}`)}
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className={`${outlineBtn} ml-auto`}
+                disabled={disabled}
+                onClick={() => {
+                  // An empty pick keeps the proposal from filling the port again by itself.
+                  setEdited((now) => ({ ...now, [port.name]: "" }));
+                  onDisconnect(agent.slug, port.name);
+                }}
+                aria-label={`${t("devicesPage.ports.disconnect")}: ${agent.name}, ${port.name}`}
+              >
+                <Unplug className="h-3.5 w-3.5" aria-hidden />
+                {t("devicesPage.ports.disconnect")}
+              </button>
+            </div>
+          ) : null;
+        }}
+      />
+
+      {sharedDevices(agent).map((names) => (
+        <Note key={names.join()} tone="warn">
+          {t("devicesPage.setup.map.same", { ports: names.join(", ") })}
+        </Note>
       ))}
+      {unavailable.map((kind) => (
+        <Note key={kind} tone="warn">
+          {t(unavailableKey(kind))}
+        </Note>
+      ))}
+
+      {needsPhone ? (
+        <button
+          type="button"
+          className={solidBtn}
+          disabled={disabled}
+          onClick={() => onConnect(target)}
+          aria-label={`${t("devicesPage.setup.connect")}: ${agent.name}`}
+        >
+          {t("devicesPage.setup.connect")}
+        </button>
+      ) : changed.length ? (
+        <button
+          type="button"
+          className={solidBtn}
+          disabled={disabled}
+          onClick={() => void onApply(target, picked).then(() => setEdited({}))}
+          aria-label={`${t(changed.some((p) => !p.connected) ? "devicesPage.setup.connect" : "btn.save")}: ${agent.name}`}
+        >
+          {t(changed.some((p) => !p.connected) ? "devicesPage.setup.connect" : "btn.save")}
+        </button>
+      ) : null}
     </div>
   );
 }

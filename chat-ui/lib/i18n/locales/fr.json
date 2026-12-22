@@ -2050,14 +2050,16 @@
       "camera": {
         "front": "Caméra frontale",
         "back": "Caméra arrière",
-        "ready": "{{camera}} : prête",
-        "offline": "{{camera}} : injoignable pour le moment",
-        "off": "{{camera}} : désactivée sur le téléphone",
-        "add_front": "Utiliser aussi la caméra frontale",
-        "add_back": "Utiliser aussi la caméra arrière",
-        "absent": "{{camera}} : activez-la sur la page du téléphone pour l'utiliser",
         "watch_front": "Autoriser à regarder quelques secondes (frontale)",
         "watch_back": "Autoriser à regarder quelques secondes (arrière)"
+      },
+      "map": {
+        "none": "Non connecté",
+        "nothing": "Aucun appareil à connecter ({{kind}}) : activez-le sur la page du téléphone",
+        "off": "désactivé sur le téléphone",
+        "offline": "injoignable pour le moment",
+        "same": "Ceux-ci utilisent le même appareil : {{ports}}",
+        "failed": "Connexion impossible : {{ports}}"
       }
     },
     "title": "Appareils",

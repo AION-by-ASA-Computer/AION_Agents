@@ -74,42 +74,6 @@ export function missingKinds(agent: DeviceAgent, missing: readonly string[]): De
   return PHONE_KINDS.filter((k) => kinds.includes(k) && !agent.unavailable.includes(k));
 }
 
-export type Facing = "front" | "back";
-
-/** `off`: switched off on the phone while the phone is there. `add`: there, but not yet allowed. */
-export type CameraStatus = "ready" | "offline" | "off" | "add";
-
-export type PhoneCameras = {
-  node: string;
-  cameras: { child: ChildDevice; facing: Facing; status: CameraStatus }[];
-  /** Cameras the phone does not offer at all: they are switched on on the phone. */
-  absent: Facing[];
-};
-
-/** The two cameras of the phone behind an agent's connected camera port; null for any other device. */
-export function phoneCameras(agent: DeviceAgent, nodes: DeviceNode[]): PhoneCameras | null {
-  const connected = agent.ports.find((p) => p.kind === "camera" && p.connected)?.connected;
-  const node = connected && nodes.find((n) => n.id === connected.node_id);
-  if (!node || node.class !== "phone") return null;
-  // A child that left the manifest is kept as offline: with other parts online it was switched off.
-  const present = node.online && node.children.some((c) => c.state === "online");
-  const cameras: PhoneCameras["cameras"] = [];
-  const absent: Facing[] = [];
-  for (const facing of ["back", "front"] as const) {
-    const child = node.children.find((c) => c.class === "camera" && c.key === `camera-${facing}`);
-    if (!child) {
-      absent.push(facing);
-      continue;
-    }
-    if (child.approval_state === "revoked") continue;
-    const allowed = child.approval_state === "approved" && child.granted_capabilities.includes("camera.snapshot");
-    const gone = child.state === "offline" || !node.online;
-    const status = gone ? (present ? "off" : "offline") : allowed ? "ready" : "add";
-    cameras.push({ child, facing, status });
-  }
-  return { node: node.id, cameras, absent };
-}
-
 const WATCH = "camera.burst";
 
 /** A camera that can also watch for a few seconds and was not allowed to yet. */

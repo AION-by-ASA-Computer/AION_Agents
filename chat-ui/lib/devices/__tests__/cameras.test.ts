@@ -1,34 +1,13 @@
-// What the agent card says about the two cameras of a phone.
+// What allowing a camera to watch changes.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { ChildDevice, DeviceAgent, DeviceNode } from "../api.ts";
-import { cameraGrant, canAllowWatching, phoneCameras } from "../setup.ts";
+import type { ChildDevice } from "../api.ts";
+import { cameraGrant, canAllowWatching } from "../setup.ts";
 
 const child = (facing: string, over: Partial<ChildDevice> = {}) =>
-  ({
-    id: facing,
-    key: `camera-${facing}`,
-    class: "camera",
-    state: "online",
-    approval_state: "approved",
-    granted_capabilities: ["camera.snapshot"],
-    ...over,
-  }) as ChildDevice;
-const node = (children: ChildDevice[], online = true) => ({ id: "n", class: "phone", online, children }) as DeviceNode;
-const agent = { ports: [{ kind: "camera", connected: { node_id: "n" } }] } as unknown as DeviceAgent;
-const statuses = (n: DeviceNode) => phoneCameras(agent, [n])!.cameras.map((c) => [c.facing, c.status]);
-
-test("a second camera is offered, and a switched-off one is named", () => {
-  const front = child("front", { approval_state: "pending", granted_capabilities: [] });
-  assert.deepEqual(statuses(node([child("back"), front])), [["back", "ready"], ["front", "add"]]);
-  assert.deepEqual(statuses(node([child("back"), child("front", { state: "offline" })])), [["back", "ready"], ["front", "off"]]);
-  // A phone that is away says so, not that its cameras are switched off.
-  assert.deepEqual(statuses(node([child("back", { state: "offline" })], false)), [["back", "offline"]]);
-  assert.deepEqual(phoneCameras(agent, [node([child("back")])])!.absent, ["front"]);
-  assert.equal(phoneCameras({ ports: [] } as unknown as DeviceAgent, []), null);
-});
+  ({ id: facing, key: `camera-${facing}`, approval_state: "approved", granted_capabilities: ["camera.snapshot"], ...over }) as ChildDevice;
 
 // Watching is added only where the phone offers it, without touching the rest of the approval.
 test("allowing to watch keeps the grant and the consent policy", () => {
