@@ -4326,7 +4326,7 @@
       "required": "Der Agent braucht es",
       "required_short": "erforderlich",
       "consent_min": "Mindest-Zustimmung",
-      "description": "Hinweis für Benutzer (optional)",
+      "description": "Hinweis, für Benutzer und den Agenten (optional)",
       "save": "Speichern",
       "edit": "{{port}} bearbeiten",
       "nothing": "nichts verbunden",
@@ -4350,7 +4350,15 @@
       },
       "picture_black": "Das Bild ist schwarz: Das Objektiv ist vielleicht verdeckt oder es ist dunkel.",
       "server_voice": "Mit dem Sprachserver gesprochen.",
-      "voice_fallback": "Mit der Stimme des Geräts gesprochen. {{reason}}"
+      "voice_fallback": "Mit der Stimme des Geräts gesprochen. {{reason}}",
+      "which_camera": "Welche Kamera",
+      "which_camera_hint": "Damit beim Verbinden eines Telefons die richtige Kamera vorgeschlagen wird.",
+      "facing": {
+        "any": "Keine Vorgabe",
+        "front": "Vorne",
+        "back": "Hinten"
+      },
+      "same_device": "Ein anderer Anschluss nutzt dasselbe Gerät."
     },
     "toast": {
       "saved": "Einstellungen gespeichert",

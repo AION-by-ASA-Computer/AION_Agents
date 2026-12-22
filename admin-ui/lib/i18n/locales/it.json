@@ -4326,7 +4326,7 @@
       "required": "Serve all'agente per funzionare",
       "required_short": "obbligatoria",
       "consent_min": "Consenso minimo",
-      "description": "Nota per gli utenti (facoltativa)",
+      "description": "Nota, letta dagli utenti e dall'agente (facoltativa)",
       "save": "Salva",
       "edit": "Modifica {{port}}",
       "nothing": "nessun dispositivo collegato",
@@ -4350,7 +4350,15 @@
       },
       "picture_black": "L'immagine è nera: l'obiettivo potrebbe essere coperto o il luogo è buio.",
       "server_voice": "Pronunciato con il server vocale.",
-      "voice_fallback": "Pronunciato con la voce del dispositivo. {{reason}}"
+      "voice_fallback": "Pronunciato con la voce del dispositivo. {{reason}}",
+      "which_camera": "Quale fotocamera",
+      "which_camera_hint": "Serve a proporre la fotocamera giusta quando si collega un telefono.",
+      "facing": {
+        "any": "Nessuna preferenza",
+        "front": "Anteriore",
+        "back": "Posteriore"
+      },
+      "same_device": "Un'altra porta usa lo stesso dispositivo."
     },
     "toast": {
       "saved": "Impostazioni salvate",

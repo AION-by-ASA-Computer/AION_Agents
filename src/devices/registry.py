@@ -422,6 +422,7 @@ def child_view(child: Device) -> Dict[str, Any]:
         "indicator": manifest.get("indicator"),
         "approval_state": child.approval_state,
         "consent_policy": child.consent_policy,
+        "facing": facing(child),
         "declared_capabilities": declared_capabilities(child),
         "declared_events": list(manifest.get("events") or []),
         "granted_capabilities": granted_of(child)["capabilities"],

@@ -4326,7 +4326,7 @@
       "required": "L'agent en a besoin",
       "required_short": "obligatoire",
       "consent_min": "Consentement minimal",
-      "description": "Note pour les utilisateurs (facultative)",
+      "description": "Note, lue par les utilisateurs et par l'agent (facultatif)",
       "save": "Enregistrer",
       "edit": "Modifier {{port}}",
       "nothing": "rien de connecté",
@@ -4350,7 +4350,15 @@
       },
       "picture_black": "L'image est noire : l'objectif est peut-être masqué ou le lieu est sombre.",
       "server_voice": "Prononcé avec le serveur vocal.",
-      "voice_fallback": "Prononcé avec la voix de l'appareil. {{reason}}"
+      "voice_fallback": "Prononcé avec la voix de l'appareil. {{reason}}",
+      "which_camera": "Quelle caméra",
+      "which_camera_hint": "Sert à proposer la bonne caméra quand on connecte un téléphone.",
+      "facing": {
+        "any": "Sans préférence",
+        "front": "Avant",
+        "back": "Arrière"
+      },
+      "same_device": "Un autre port utilise le même appareil."
     },
     "toast": {
       "saved": "Paramètres enregistrés",

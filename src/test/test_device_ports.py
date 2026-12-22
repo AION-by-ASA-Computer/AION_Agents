@@ -325,7 +325,11 @@ def test_connect_approves_the_minimum_and_binds(agents):
 
     res = _connect(agents, node)
     assert res.status_code == 200, res.text
-    assert res.json() == {"connected": ["ears", "eyes"], "missing": ["voice"]}
+    assert res.json() == {
+        "connected": ["ears", "eyes"],
+        "missing": ["voice"],
+        "reasons": {"voice": "no_device"},
+    }
     children = _children(agents, node)
     assert children["cam-1"]["granted_capabilities"] == ["camera.snapshot"]
     assert children["cam-1"]["granted_events"] == []

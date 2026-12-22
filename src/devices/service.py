@@ -115,6 +115,7 @@ async def bind(
     scope: str,
     consent_policy: Optional[str],
     actor: str,
+    both_views: bool = False,
 ) -> Dict[str, Any]:
     child = await registry.get_device(device_id, tenant)
     if child is None or not child.parent_id:
@@ -129,6 +130,7 @@ async def bind(
         scope=scope,
         consent_policy=consent_policy,
         created_by=actor,
+        both_views=both_views,
     )
     await _audit(
         node,

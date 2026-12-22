@@ -47,6 +47,7 @@ class PortDefinitionBody(BaseModel):
     required: bool = False
     consent_min: Optional[str] = Field(None, max_length=16)
     description: Optional[str] = Field(None, max_length=ports.DESCRIPTION_MAX)
+    facing: Optional[str] = Field(None, max_length=8)
     device_id: Optional[str] = Field(None, max_length=64)
 
 
