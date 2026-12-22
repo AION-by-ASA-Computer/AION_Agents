@@ -403,6 +403,7 @@ def build_delegate_to_agent_tool(
     Raises ``ValueError`` when no allowlisted profile exists, so the caller can
     skip the tool. See docs/agents/subagents.md.
     """
+    from src.runtime.tool_cancel import run_on_loop
     from src.runtime.subagent_orchestrator import (
         DELEGATE_TOOL_NAME,
         SubagentResult,
@@ -453,28 +454,27 @@ def build_delegate_to_agent_tool(
             emit_tool_error(sid, DELEGATE_TOOL_NAME, call_id, err)
             return SubagentResult("error", agent, error=err).to_tool_output()
 
-        fut = asyncio.run_coroutine_threadsafe(
-            run_subagent(
-                parent_session_id=sid,
-                parent_profile=profile,
-                user_id=owner_id,
-                agent=agent,
-                task=task,
-                parent_tool_call_id=call_id,
-                stop_event=stop_event,
-                llm_provider_name=llm_provider_name,
-            ),
-            loop,
+        coro = run_subagent(
+            parent_session_id=sid,
+            parent_profile=profile,
+            user_id=owner_id,
+            agent=agent,
+            task=task,
+            parent_tool_call_id=call_id,
+            stop_event=stop_event,
+            llm_provider_name=llm_provider_name,
         )
         # The runner enforces its own timeout and cancel grace; this outer
         # bound only protects the worker thread if the loop is wedged. The
-        # extra margin covers the wait for a parallelism slot.
+        # extra margin covers the wait for a parallelism slot. A cancelled
+        # parent turn cancels the child run too.
         outer_timeout = subagent_timeout_sec() * 2 + 60
         try:
-            result = fut.result(timeout=outer_timeout)
+            result = run_on_loop(coro, loop, outer_timeout)
         except concurrent.futures.TimeoutError:
-            fut.cancel()
             result = SubagentResult("timeout", agent, error="sub-agent did not finish")
+        except concurrent.futures.CancelledError:
+            result = SubagentResult("cancelled", agent, error="parent turn stopped")
         except Exception as e:
             result = SubagentResult("error", agent, error=str(e))
 
