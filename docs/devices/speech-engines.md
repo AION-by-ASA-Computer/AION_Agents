@@ -41,7 +41,10 @@ A recording is sent only to the chosen engine. If that engine fails, the person
 gets an error: AION does not try another one.
 
 An engine that is deleted, switched off or no longer offered to people is
-replaced by the default, and the device page says so.
+replaced by the default, and the device page says so. The same happens when the
+administrator forbids phone recognition: the saved choice is kept, and device
+views give `effective` (`{source, name}`, `source` being `server`, `service` or
+`device`; `null` when nothing would work) next to `speech_engine`.
 
 ## The device's own recognition
 

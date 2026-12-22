@@ -37,9 +37,20 @@ async def _audit(
 
 async def view(node: Device, *, reveal: bool = True) -> Dict[str, Any]:
     children = await registry.list_children(node.id)
-    return registry.node_view(
+    out = registry.node_view(
         node, children, online=gateway.is_online(node.id), reveal=reveal
     )
+    for row, item in zip(children, out.get("children", [])):
+        item["effective"] = await speech_engines.effective(row)
+    return out
+
+
+async def _child(row: Device) -> Dict[str, Any]:
+    """A child as the APIs return it, with the engine it uses now."""
+    return {
+        **registry.child_view(row),
+        "effective": await speech_engines.effective(row),
+    }
 
 
 async def approve_node(node: Device, *, actor: str, **fields: Any) -> Dict[str, Any]:
@@ -69,14 +80,14 @@ async def approve_child(
         },
     )
     await gateway.resync(node.id)
-    return registry.child_view(child)
+    return await _child(child)
 
 
 async def disable_child(node: Device, child_id: str, *, actor: str) -> Dict[str, Any]:
     child = await registry.disable_child(node, child_id)
     await _audit(node, actor, "device.child.disable", child.id, {"node_id": node.id})
     await gateway.resync(node.id)
-    return registry.child_view(child)
+    return await _child(child)
 
 
 async def update(
@@ -106,7 +117,7 @@ async def update(
             {"consent_policy": row.consent_policy},
         )
     if child_id:
-        return registry.child_view(row)
+        return await _child(row)
     return await view(row)
 
 

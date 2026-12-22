@@ -72,6 +72,7 @@ async def _run(turn, port: bindings.Port, kind: str) -> Dict[str, Any]:
             Path(media.file_of(row)),
             engine=engine,
             language=language,
+            quiet=True,
             max_duration_sec=v.RECORD_MAX_SECONDS,
         )
         out: Dict[str, Any] = {"media_url": f"/admin/devices/test-media/{media_id}"}

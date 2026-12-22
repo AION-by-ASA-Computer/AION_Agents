@@ -54,6 +54,10 @@ def kind_of(child: Device) -> Optional[str]:
     return _KIND_OF_CLASS.get(child.device_class)
 
 
+def _named(source: str, name: str = "") -> Dict[str, str]:
+    return {"source": source, "name": name}
+
+
 def can_use_own(child: Device, current: device_settings.Settings) -> bool:
     """Whether the device's own engine may be chosen for ``child``."""
     kind = kind_of(child)
@@ -95,6 +99,21 @@ async def resolve(child: Device) -> Choice:
         if _usable(row, child):
             return Choice(CATALOGUE, row)
     return Choice(DEFAULT)
+
+
+async def effective(child: Device) -> Optional[Dict[str, str]]:
+    """What the device uses now, for its card: the saved choice may no longer
+    apply (engine withdrawn, phone recognition forbidden). None when nothing
+    would work, or the device has no engine."""
+    kind = kind_of(child)
+    if kind is None:
+        return None
+    choice = await resolve(child)
+    if choice.source == DEFAULT:
+        return default_info(kind)
+    if choice.source == CATALOGUE:
+        return _named("service", choice.engine.name)
+    return _named("device") if choice.source == DEVICE else None
 
 
 async def check_choice(child: Device, value: Optional[str]) -> Optional[str]:

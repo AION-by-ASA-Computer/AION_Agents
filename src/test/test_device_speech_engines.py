@@ -196,6 +196,12 @@ def test_phone_recognition_answers_and_can_be_forbidden(env, fakes, monkeypatch)
         json={"allow_device_stt": False},
     )
     assert _mine(env)["deviceAllowed"] is False
+    child = env.client.get(
+        f"/v1/me/devices/{node.node_id}", headers=env.h["alice"]
+    ).json()["children"][0]
+    # The choice is kept; the card can say what is used instead.
+    assert child["speech_engine"] == "device"
+    assert child["effective"] == _mine(env)["default"]
     overview = env.client.get("/v1/devices/talk", headers=_h(node)).json()
     assert overview["transcription"] == "server"
     res = env.client.post(

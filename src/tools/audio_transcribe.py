@@ -854,8 +854,12 @@ async def transcribe_audio_to_text(
     engine: SttEngine,
     language: Optional[str] = None,
     max_duration_sec: float = 0.0,
+    quiet: bool = False,
 ) -> dict:
     """Transcribe a short clip straight to text, writing nothing to disk.
+
+    ``quiet``: log only the kind of a failure, since an engine's answer may
+    repeat what was said (device recordings and "Try").
 
     Meant for chat dictation (``POST /v1/voice/transcribe``): segments are joined
     with spaces and carry no ``[mm:ss]`` prefix, and nothing lands in the session
@@ -897,7 +901,9 @@ async def transcribe_audio_to_text(
             try:
                 result = await engine.transcribe_chunk(pcm, language)
             except Exception as exc:  # noqa: BLE001 - no partial text for dictation
-                logger.warning("Dictation STT failed: %s", exc)
+                logger.warning(
+                    "Dictation STT failed: %s", type(exc).__name__ if quiet else exc
+                )
                 return _error(
                     "engine_failed",
                     f"{engine.name} STT failed: {exc}",

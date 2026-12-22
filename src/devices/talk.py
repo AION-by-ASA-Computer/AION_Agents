@@ -530,6 +530,7 @@ async def _transcribe(
                 media.file_of(row),
                 engine=engine,
                 language=language,
+                quiet=True,
                 max_duration_sec=MAX_RECORDING_SEC,
             )
         finally:
