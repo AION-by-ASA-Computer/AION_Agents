@@ -242,6 +242,12 @@ async def run_headless_turn(
             for q in list(run.queues):
                 await q.put(event_data)
             ctype = str(chunk.get("type") or "")
+            # After an error the outcome is settled, but the stream is still
+            # read to the end: the pipeline saves the partial answer there, and
+            # its generator cannot be closed half way (it yields while cleaning
+            # up, "async generator ignored GeneratorExit").
+            if result.error:
+                continue
             if ctype == "token":
                 parts.append(str(chunk.get("content") or ""))
             elif ctype == "final":
@@ -249,7 +255,6 @@ async def run_headless_turn(
             elif ctype == "error":
                 result.error = str(chunk.get("content") or "error")
                 result.status = "error"
-                break
 
         # Prefer the saved final text; streamed tokens are only a fallback.
         result.text = (final_text if final_text is not None else "".join(parts)).strip()
