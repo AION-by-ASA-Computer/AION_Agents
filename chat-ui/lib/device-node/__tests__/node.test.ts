@@ -20,23 +20,32 @@ type Fake = {
   /** A browser that never answers the next camera request of this kind. */
   hang: "open" | "snapshot" | "record" | null;
   black: boolean;
+  /** Cameras opened, in order, and the highest number open at once. */
+  opened: string[];
+  most: number;
 };
 
 /** Fake camera, microphone, speaker and person detector. */
 function fakeDevices(): Fake {
-  const fake = { open: 0, holdRecording: false, hang: null, black: false, lose: () => {}, emit: () => {} } as unknown as Fake;
+  const fake = { open: 0, holdRecording: false, hang: null, black: false, opened: [], most: 0, lose: () => {}, emit: () => {} } as unknown as Fake;
   const jpeg = () => new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], { type: "image/jpeg" });
-  const openCamera = async (): Promise<CameraHandle> => {
+  const openCamera = async (facing: string): Promise<CameraHandle> => {
     // Deaf to cancellation, as `getUserMedia` is.
     if (fake.hang === "open") return new Promise<never>(() => {});
     fake.open++;
+    fake.opened.push(facing);
+    fake.most = Math.max(fake.most, fake.open);
+    let stopped = false;
     return {
       stream: {},
       snapshot: async () =>
         fake.hang === "snapshot" ? new Promise<never>(() => {}) : { blob: jpeg(), width: 640, height: 480, black: fake.black },
       frame: async () => ({}) as ImageBitmap,
       onLost: (callback) => (fake.lose = callback),
-      stop: () => void fake.open--,
+      stop: () => {
+        if (!stopped) fake.open--;
+        stopped = true;
+      },
     };
   };
   fake.media = {
@@ -215,7 +224,7 @@ describe("phone node", () => {
     fake.lose();
     await gateway.waitFor(changed);
     assert.equal(await childState("camera-back"), "error");
-    assert.equal(await childState("camera-front"), "offline");
+    assert.equal(await childState("camera-front"), "online");
   });
 
   // Station events reach the subscription with a snapshot uploaded before emission.
@@ -370,5 +379,69 @@ describe("phone node", () => {
     await assert.rejects(recording);
     await free();
   });
-});
 
+  // The manifest says which camera looks where, and both stay usable in station mode.
+  test("both cameras are offered in station mode", async () => {
+    await node.setMode("station");
+    const cameras = (await manifest()).children.filter((c) => c.class === "camera");
+    assert.deepEqual(cameras.map((c) => [c.facing, c.state]), [["back", "online"], ["front", "online"]]);
+  });
+
+  // A phone runs one camera at a time: the station lets go, the photo is taken, the station resumes.
+  test("the other camera borrows the phone from the station", async () => {
+    await node.setMode("station");
+    fake.opened.length = 0;
+    fake.most = 1;
+    const reply = await gateway.call("camera.snapshot", { target: "camera-front" }, "granted");
+    assert.equal(output(reply).mime, "image/jpeg");
+    await until(() => !!node.getState().preview);
+    assert.deepEqual(fake.opened, ["user", "environment"]);
+    assert.equal(fake.most, 1, "never two cameras at once");
+  });
+
+  // Whatever ends the borrowed capture, the station comes back.
+  for (const end of ["failure", "cancel", "hidden"] as const) {
+    test(`the station resumes after a ${end} on the other camera`, async () => {
+      await node.setMode("station");
+      fake.hang = end === "failure" ? null : "snapshot";
+      if (end === "failure") gateway.media.length = mediaBefore;
+      const open = fake.media.openCamera;
+      if (end === "failure") {
+        fake.media.openCamera = async (facing) => {
+          if (facing === "user") throw new DOMException("busy", "NotReadableError");
+          return open(facing);
+        };
+      }
+      const reply = call(`b-${end}`, "camera.snapshot", { target: "camera-front" });
+      if (end !== "failure") {
+        // Station mode, consent not granted: the person is asked.
+        await until(() => !!node.getState().prompt);
+        node.answer(true);
+        await until(() => fake.opened.at(-1) === "user");
+        if (end === "cancel") cancel(`b-${end}`);
+        else await node.setVisible(false);
+      } else {
+        await until(() => !!node.getState().prompt);
+        node.answer(true);
+      }
+      assert.ok((await reply).error);
+      if (end === "hidden") {
+        assert.equal(fake.open, 0, "nothing stays open on a hidden page");
+        await node.setVisible(true);
+      }
+      await until(() => fake.open === 1 && !!node.getState().preview && !node.getState().capture);
+      assert.equal(fake.opened.at(-1), "environment");
+    });
+  }
+
+  // Switching a camera on opens it, which must not happen on top of the station camera.
+  test("switching a camera on pauses the station", async () => {
+    await node.setEnabled("camera-front", false);
+    await node.setMode("station");
+    let openWhileAsking = -1;
+    fake.media.requestPermission = async () => void (openWhileAsking = fake.open);
+    await node.setEnabled("camera-front", true);
+    assert.equal(openWhileAsking, 0);
+    await until(() => fake.open === 1);
+  });
+});

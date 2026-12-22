@@ -1953,7 +1953,8 @@
       "failed": "La détection de personnes n'a pas pu démarrer. Les photos fonctionnent toujours.",
       "no_wakelock": "Ce navigateur ne peut pas garder l'écran allumé. Désactivez le verrouillage automatique.",
       "enable": "Activez cette caméra ci-dessous pour commencer l'observation.",
-      "privacy": "La vidéo reste sur ce téléphone. Seules les photos demandées et les images d'événements sont envoyées."
+      "privacy": "La vidéo reste sur ce téléphone. Seules les photos demandées et les images d'événements sont envoyées.",
+      "other": "Si l'agent demande l'autre caméra, la surveillance s'interrompt un instant."
     },
     "capture": {
       "question": "Enregistrement de votre question",
@@ -2032,6 +2033,16 @@
         "speaker": "La voix n'est pas encore disponible, contactez votre administrateur.",
         "display": "Les messages à l'écran ne sont pas encore disponibles, contactez votre administrateur.",
         "other": "Cette fonction n'est pas encore disponible, contactez votre administrateur."
+      },
+      "camera": {
+        "front": "Caméra frontale",
+        "back": "Caméra arrière",
+        "ready": "{{camera}} : prête",
+        "offline": "{{camera}} : injoignable pour le moment",
+        "off": "{{camera}} : désactivée sur le téléphone",
+        "add_front": "Utiliser aussi la caméra frontale",
+        "add_back": "Utiliser aussi la caméra arrière",
+        "absent": "{{camera}} : activez-la sur la page du téléphone pour l'utiliser"
       }
     },
     "title": "Appareils",

@@ -1953,7 +1953,8 @@
       "failed": "No se ha podido iniciar la detección de personas. Las fotos siguen funcionando.",
       "no_wakelock": "Este navegador no puede mantener la pantalla encendida. Desactiva el bloqueo automático.",
       "enable": "Activa esta cámara más abajo para empezar a observar.",
-      "privacy": "El vídeo se queda en este teléfono. Solo se envían las fotos solicitadas y las de los eventos."
+      "privacy": "El vídeo se queda en este teléfono. Solo se envían las fotos solicitadas y las de los eventos.",
+      "other": "Si el agente pide la otra cámara, la vigilancia se detiene un momento."
     },
     "capture": {
       "question": "Grabando tu pregunta",
@@ -2032,6 +2033,16 @@
         "speaker": "La voz aún no está disponible, pregunta a tu administrador.",
         "display": "Los mensajes en pantalla aún no están disponibles, pregunta a tu administrador.",
         "other": "Esta función aún no está disponible, pregunta a tu administrador."
+      },
+      "camera": {
+        "front": "Cámara frontal",
+        "back": "Cámara trasera",
+        "ready": "{{camera}}: lista",
+        "offline": "{{camera}}: no accesible ahora",
+        "off": "{{camera}}: apagada en el teléfono",
+        "add_front": "Usar también la cámara frontal",
+        "add_back": "Usar también la cámara trasera",
+        "absent": "{{camera}}: actívala en la página del teléfono para usarla"
       }
     },
     "title": "Dispositivos",

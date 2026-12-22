@@ -90,11 +90,11 @@ export type NodeDependencies = {
   readStatus?: () => Promise<{ battery?: number; network?: string }>;
 };
 
-type ChildInfo = Pick<ManifestChild, "class" | "label" | "indicator">;
+type ChildInfo = Pick<ManifestChild, "class" | "label" | "indicator" | "facing">;
 
 const CHILD_INFO: Record<ChildId, ChildInfo> = {
-  "camera-back": { class: "camera", label: "Back camera", indicator: "screen" },
-  "camera-front": { class: "camera", label: "Front camera", indicator: "screen" },
+  "camera-back": { class: "camera", label: "Back camera", indicator: "screen", facing: "back" },
+  "camera-front": { class: "camera", label: "Front camera", indicator: "screen", facing: "front" },
   mic: { class: "microphone", label: "Microphone", indicator: "screen" },
   speaker: { class: "speaker", label: "Speaker", indicator: "none" },
   display: { class: "display", label: "Screen", indicator: "none" },
@@ -124,7 +124,10 @@ export class PhoneNode implements DeviceHost {
   private denied = new Set<ChildId>();
   private lost = new Set<ChildId>();
   private camera: CameraHandle | null = null;
-  private cameraOpening = false;
+  /** The station camera being opened, so that nothing else opens one meanwhile. */
+  private opening: Promise<void> | null = null;
+  /** While above zero somebody else is using a camera: the station waits. */
+  private holds = 0;
   private cameraRetry: ReturnType<typeof setTimeout> | null = null;
   private detector: Detector | null = null;
   /** Aborted by pause and by leaving the foreground; reason is the `AdlError` to report. */
@@ -182,11 +185,9 @@ export class PhoneNode implements DeviceHost {
   }
 
   private childState(id: ChildId): ChildState {
-    const { paused, mode, stationCamera } = this.state.settings;
-    if (paused || !this.visible) return "offline";
+    // In station mode the other camera stays available: the station pauses for it.
+    if (this.state.settings.paused || !this.visible) return "offline";
     if (this.denied.has(id) || this.lost.has(id)) return "error";
-    // A phone runs one camera at a time: in station mode the other one is not available.
-    if (mode === "station" && isCamera(id) && id !== stationCamera) return "offline";
     return "online";
   }
 
@@ -270,10 +271,13 @@ export class PhoneNode implements DeviceHost {
   async setEnabled(id: ChildId, enabled: boolean): Promise<void> {
     if (enabled && (isCamera(id) || id === "mic")) {
       try {
-        await this.deps.media.requestPermission(
-          id === "mic" ? "microphone" : "camera",
-          isCamera(id) ? facingOf(id) : undefined,
-        );
+        const ask = () =>
+          this.deps.media.requestPermission(
+            id === "mic" ? "microphone" : "camera",
+            isCamera(id) ? facingOf(id) : undefined,
+          );
+        // Asking for a camera opens it, which would cut the station's picture (iOS).
+        await (isCamera(id) ? this.withStationPaused(ask) : ask());
         this.denied.delete(id);
       } catch (error) {
         this.denied.add(id);
@@ -476,13 +480,23 @@ export class PhoneNode implements DeviceHost {
   /** Opens or closes the station camera and detector to match the current settings. */
   private async syncStation(): Promise<void> {
     if (!this.watching()) return this.stopStation();
-    if (this.camera || this.cameraOpening) return;
+    if (this.camera || this.opening || this.holds) return;
     const target = this.state.settings.stationCamera;
-    this.cameraOpening = true;
+    this.opening = this.openStation(target);
+    try {
+      await this.opening;
+    } finally {
+      this.opening = null;
+    }
+    // The wanted camera changed while this one was opening.
+    if (!this.camera && this.watching() && this.state.settings.stationCamera !== target) await this.syncStation();
+  }
+
+  private async openStation(target: CameraId): Promise<void> {
     try {
       const camera = await this.openCamera(target);
-      // Pause, backgrounding or a mode change may have happened while it opened.
-      if (!this.watching() || this.state.settings.stationCamera !== target) {
+      // Pause, backgrounding, a mode change or a photo from the other camera may have come meanwhile.
+      if (!this.watching() || this.holds || this.state.settings.stationCamera !== target) {
         camera.stop();
         return;
       }
@@ -491,8 +505,10 @@ export class PhoneNode implements DeviceHost {
       this.denied.delete(target);
       camera.onLost(() => this.cameraLost(camera, target));
       this.update({ preview: camera.stream });
-      this.detector = this.deps.detectorFactory(camera, {
-        onEvent: (name, data) => this.queueEvent(camera, target, name, data),
+      // The detector outlives a pause of the camera, so that somebody who is still
+      // there is not reported as having entered again.
+      this.detector ??= this.deps.detectorFactory(this.stationFrames(camera), {
+        onEvent: (name, data) => this.queueEvent(target, name, data),
         onStatus: (detector) => this.update({ detector }),
         onPresence: (person, motion) => this.update({ person, motion }),
       });
@@ -500,11 +516,58 @@ export class PhoneNode implements DeviceHost {
       this.lost.add(target);
       this.retryCamera();
     } finally {
-      this.cameraOpening = false;
       this.changed();
     }
-    // The wanted camera changed while this one was opening.
-    if (!this.camera && this.watching() && this.state.settings.stationCamera !== target) await this.syncStation();
+  }
+
+  /** The camera the detector looks through: whichever one the station holds now. */
+  private stationFrames(first: CameraHandle): CameraHandle {
+    const current = () => {
+      if (!this.camera) throw new DOMException("station paused", "InvalidStateError");
+      return this.camera;
+    };
+    return {
+      stream: first.stream,
+      snapshot: async (maxWidth) => current().snapshot(maxWidth),
+      frame: async (width) => current().frame(width),
+      onLost: () => {},
+      stop: () => {},
+    };
+  }
+
+  /** Runs `work` with the station camera released, and takes it back however it ends. */
+  private async withStationPaused<T>(work: () => Promise<T>): Promise<T> {
+    this.holds++;
+    try {
+      this.camera?.stop();
+      this.camera = null;
+      this.update({ preview: null });
+      return await work();
+    } finally {
+      this.holds--;
+      // Not awaited: the answer must not wait for the preview to come back.
+      void this.syncStation();
+    }
+  }
+
+  /**
+   * The camera `target` for one capture. The station camera is used as it is; any
+   * other is opened for this capture only, with the station paused (a phone runs
+   * one camera at a time).
+   */
+  private async withCamera<T>(target: CameraId, signal: AbortSignal, work: (camera: CameraHandle) => Promise<T>): Promise<T> {
+    if (this.opening) await bounded(this.opening, CAMERA_TIMEOUT_MS, signal);
+    if (this.camera && this.state.settings.stationCamera === target) return work(this.camera);
+    return this.withStationPaused(async () => {
+      const camera = await this.openCamera(target, signal);
+      try {
+        const result = await work(camera);
+        this.lost.delete(target);
+        return result;
+      } finally {
+        camera.stop();
+      }
+    });
   }
 
   private stopStation() {
@@ -536,15 +599,17 @@ export class PhoneNode implements DeviceHost {
   // --- events ------------------------------------------------------------------
 
   /** Events go out one at a time so that "entered" can never overtake "left". */
-  private queueEvent(camera: CameraHandle, target: CameraId, name: string, data: Record<string, unknown>) {
-    this.emitting = this.emitting.then(() => this.emitEvent(camera, target, name, data)).catch(() => {});
+  private queueEvent(target: CameraId, name: string, data: Record<string, unknown>) {
+    this.emitting = this.emitting.then(() => this.emitEvent(target, name, data)).catch(() => {});
   }
 
-  private async emitEvent(camera: CameraHandle, target: CameraId, name: string, data: Record<string, unknown>) {
-    if (this.camera !== camera) return;
+  private async emitEvent(target: CameraId, name: string, data: Record<string, unknown>) {
+    const camera = this.camera;
+    if (!camera || this.state.settings.stationCamera !== target) return;
     const media: EventMedia[] = [];
     let mediaError: string | undefined;
-    if (this.hub.wantsSnapshot(target)) {
+    // A capture already running keeps the indicator and the camera to itself.
+    if (this.hub.wantsSnapshot(target) && !this.state.capture) {
       const controller = this.newOperation();
       try {
         this.update({ capture: { target, kind: "photo" } });
@@ -710,12 +775,11 @@ export class PhoneNode implements DeviceHost {
   }
 
   private guard(id: ChildId) {
-    const { paused, mode, stationCamera } = this.state.settings;
+    const { paused } = this.state.settings;
     if (paused) throw new AdlError("privacy_mode");
     if (!this.visible) throw new AdlError("not_in_foreground");
     if (!this.state.started) throw new AdlError("offline");
     if (this.denied.has(id)) throw new AdlError("permission_denied");
-    if (mode === "station" && isCamera(id) && id !== stationCamera) throw new AdlError("capability_busy");
     if (this.lost.has(id)) throw new AdlError("offline");
   }
 
@@ -818,25 +882,23 @@ export class PhoneNode implements DeviceHost {
     if (this.state.capture) throw new AdlError("capability_busy");
     const maxWidth = Math.min(Number(args.maxWidth) || SNAPSHOT_MAX_WIDTH, SNAPSHOT_MAX_WIDTH);
     this.update({ capture: { target, kind: "photo" } });
-    // In station mode the camera is already open; otherwise it is opened just for this photo.
-    let own: CameraHandle | null = null;
     try {
-      const camera = this.camera ?? (own = await this.openCamera(target, signal));
-      signal.throwIfAborted();
-      const shot = await bounded(camera.snapshot(maxWidth), CAMERA_TIMEOUT_MS, signal);
-      signal.throwIfAborted();
-      const capturedAt = new Date().toISOString();
-      const mediaId = await this.upload(target, shot.blob, signal);
-      // An extra member, which receivers may ignore (ADL), so the agent need not guess.
-      const warning = shot.black ? { warning: "picture_black" } : {};
-      return {
-        structuredContent: { mediaId, mime: shot.blob.type, width: shot.width, height: shot.height, capturedAt, ...warning },
-        text: shot.black
-          ? `Photo ${shot.width}x${shot.height} taken, but the picture is black: the lens may be covered or the place is dark`
-          : `Photo ${shot.width}x${shot.height} taken`,
-      };
+      return await this.withCamera(target, signal, async (camera) => {
+        signal.throwIfAborted();
+        const shot = await bounded(camera.snapshot(maxWidth), CAMERA_TIMEOUT_MS, signal);
+        signal.throwIfAborted();
+        const capturedAt = new Date().toISOString();
+        const mediaId = await this.upload(target, shot.blob, signal);
+        // An extra member, which receivers may ignore (ADL), so the agent need not guess.
+        const warning = shot.black ? { warning: "picture_black" } : {};
+        return {
+          structuredContent: { mediaId, mime: shot.blob.type, width: shot.width, height: shot.height, capturedAt, ...warning },
+          text: shot.black
+            ? `Photo ${shot.width}x${shot.height} taken, but the picture is black: the lens may be covered or the place is dark`
+            : `Photo ${shot.width}x${shot.height} taken`,
+        };
+      });
     } finally {
-      own?.stop();
       this.update({ capture: null });
     }
   }

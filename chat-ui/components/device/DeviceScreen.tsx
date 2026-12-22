@@ -279,7 +279,9 @@ function Station({ node, state }: { node: PhoneNode; state: NodeState }) {
           <option value="camera-front">{t("device.child.camera-front")}</option>
         </select>
       </label>
-      <p className="text-xs text-muted-foreground">{t("device.station.privacy")}</p>
+      <p className="text-xs text-muted-foreground">
+        {t("device.station.other")} {t("device.station.privacy")}
+      </p>
     </section>
   );
 }

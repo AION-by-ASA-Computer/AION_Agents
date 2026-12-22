@@ -1953,7 +1953,8 @@
       "failed": "Il rilevamento persone non è partito. Le foto funzionano comunque.",
       "no_wakelock": "Questo browser non può tenere acceso lo schermo. Disattiva il blocco automatico.",
       "enable": "Attiva qui sotto questa fotocamera per iniziare a osservare.",
-      "privacy": "Il video resta su questo telefono. Vengono inviate solo le foto richieste e quelle degli eventi."
+      "privacy": "Il video resta su questo telefono. Vengono inviate solo le foto richieste e quelle degli eventi.",
+      "other": "Se l'agente chiede l'altra fotocamera, la sorveglianza si ferma per un momento."
     },
     "capture": {
       "question": "Registrazione della tua domanda",
@@ -2032,6 +2033,16 @@
         "speaker": "La voce non è ancora disponibile, chiedi all'amministratore.",
         "display": "I messaggi sullo schermo non sono ancora disponibili, chiedi all'amministratore.",
         "other": "Questa funzione non è ancora disponibile, chiedi all'amministratore."
+      },
+      "camera": {
+        "front": "Fotocamera frontale",
+        "back": "Fotocamera posteriore",
+        "ready": "{{camera}}: pronta",
+        "offline": "{{camera}}: ora non raggiungibile",
+        "off": "{{camera}}: spenta sul telefono",
+        "add_front": "Usa anche la fotocamera frontale",
+        "add_back": "Usa anche la fotocamera posteriore",
+        "absent": "{{camera}}: accendila nella pagina del telefono per usarla"
       }
     },
     "title": "Dispositivi",

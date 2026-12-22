@@ -232,10 +232,17 @@ export function DevicesPanel() {
 
         <AgentsSection
           agents={phoneAgents(data.agents)}
+          nodes={nodes}
           busy={busy}
           canChange={canChange}
           onConnect={setConnecting}
           onDisconnect={(agent, port) => void act(() => api.deletePort(agent, port))}
+          // The same least grant that connecting gives: a photo, asked for each time.
+          onAllowCamera={(node, child) =>
+            void act(() =>
+              api.approveChild(node, child.id, { capabilities: ["camera.snapshot"], events: [], consent_policy: "ask" }),
+            )
+          }
         />
 
         {nodes.length === 0 ? (

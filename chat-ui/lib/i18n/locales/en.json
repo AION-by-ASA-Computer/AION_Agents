@@ -1953,7 +1953,8 @@
       "failed": "Person detection could not start. Photos still work.",
       "no_wakelock": "This browser cannot keep the screen on. Turn off auto-lock.",
       "enable": "Turn on this camera below to start watching.",
-      "privacy": "Video stays on this phone. Only requested photos and event snapshots are sent."
+      "privacy": "Video stays on this phone. Only requested photos and event snapshots are sent.",
+      "other": "If the agent asks for the other camera, watching pauses for a moment."
     },
     "capture": {
       "question": "Recording your question",
@@ -2032,6 +2033,16 @@
         "speaker": "Speaking is not available yet, ask your administrator.",
         "display": "Messages on the screen are not available yet, ask your administrator.",
         "other": "This is not available yet, ask your administrator."
+      },
+      "camera": {
+        "front": "Front camera",
+        "back": "Back camera",
+        "ready": "{{camera}}: ready",
+        "offline": "{{camera}}: not reachable now",
+        "off": "{{camera}}: switched off on the phone",
+        "add_front": "Also use the front camera",
+        "add_back": "Also use the back camera",
+        "absent": "{{camera}}: turn it on in the phone page to use it"
       }
     },
     "title": "Devices",

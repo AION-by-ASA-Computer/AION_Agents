@@ -38,6 +38,10 @@ its **Devices** tab.
 
 ## Photos
 
+With both cameras switched on, an agent can use either. A phone runs one camera
+at a time, so in Station mode a photo from the other camera pauses watching for
+a moment; watching resumes however the capture ends.
+
 The phone takes the picture once the camera has settled (about 0.7 s after it
 opens; at once when it is already open). While the picture is uniformly black it
 keeps waiting, for at most 2 s. A picture still black then is sent anyway, with

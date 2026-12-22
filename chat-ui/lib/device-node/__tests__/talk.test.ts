@@ -265,7 +265,7 @@ describe("talk through the phone node", () => {
 
 // The link hint is untrusted: only known kinds move a switch.
 test("the want hint of a pairing link", () => {
-  assert.deepEqual(wantedChildren("camera,microphone, speaker,camera"), ["camera-back", "mic", "speaker"]);
+  assert.deepEqual(wantedChildren("camera,microphone, speaker,camera"), ["camera-back", "camera-front", "mic", "speaker"]);
   assert.deepEqual(wantedChildren("toString,__proto__,admin"), []);
 });
 

@@ -30,6 +30,8 @@ export type ManifestChild = {
   capabilities: Record<string, Record<string, unknown>>;
   events: string[];
   indicator: "screen" | "none";
+  /** Cameras only: `front` looks at the person holding the phone. */
+  facing?: "front" | "back";
 };
 
 export type Manifest = {

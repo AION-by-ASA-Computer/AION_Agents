@@ -1953,7 +1953,8 @@
       "failed": "Die Personenerkennung konnte nicht gestartet werden. Fotos funktionieren weiterhin.",
       "no_wakelock": "Dieser Browser kann den Bildschirm nicht eingeschaltet lassen. Deaktivieren Sie die automatische Sperre.",
       "enable": "Schalten Sie diese Kamera unten ein, um die Beobachtung zu starten.",
-      "privacy": "Das Video bleibt auf diesem Telefon. Gesendet werden nur angeforderte Fotos und Ereignisbilder."
+      "privacy": "Das Video bleibt auf diesem Telefon. Gesendet werden nur angeforderte Fotos und Ereignisbilder.",
+      "other": "Fragt der Agent nach der anderen Kamera, pausiert die Überwachung kurz."
     },
     "capture": {
       "question": "Ihre Frage wird aufgenommen",
@@ -2032,6 +2033,16 @@
         "speaker": "Sprechen ist noch nicht verfügbar. Wenden Sie sich an Ihren Administrator.",
         "display": "Meldungen auf dem Bildschirm sind noch nicht verfügbar. Wenden Sie sich an Ihren Administrator.",
         "other": "Das ist noch nicht verfügbar. Wenden Sie sich an Ihren Administrator."
+      },
+      "camera": {
+        "front": "Frontkamera",
+        "back": "Rückkamera",
+        "ready": "{{camera}}: bereit",
+        "offline": "{{camera}}: derzeit nicht erreichbar",
+        "off": "{{camera}}: am Telefon ausgeschaltet",
+        "add_front": "Auch die Frontkamera verwenden",
+        "add_back": "Auch die Rückkamera verwenden",
+        "absent": "{{camera}}: zum Verwenden auf der Telefonseite einschalten"
       }
     },
     "title": "Geräte",

@@ -6,24 +6,29 @@
  * the agent, never typed here.
  */
 
-import { Unplug } from "lucide-react";
+import { Plus, Unplug } from "lucide-react";
 
 import { Badge, Group, Note, outlineBtn, Row, RowList, solidBtn } from "@/components/settings/ui";
-import { unavailableKey, type AgentPhone } from "@/lib/devices/setup";
+import type { ChildDevice, DeviceNode } from "@/lib/devices/api";
+import { phoneCameras, unavailableKey, type AgentPhone, type PhoneCameras } from "@/lib/devices/setup";
 import { useT } from "@/lib/i18n/use-t";
 
 export function AgentsSection({
   agents,
+  nodes,
   busy,
   canChange,
   onConnect,
   onDisconnect,
+  onAllowCamera,
 }: {
   agents: AgentPhone[];
+  nodes: DeviceNode[];
   busy: boolean;
   canChange: boolean;
   onConnect: (target: AgentPhone) => void;
   onDisconnect: (agent: string, port: string) => void;
+  onAllowCamera: (node: string, child: ChildDevice) => void;
 }) {
   const t = useT();
   return (
@@ -35,6 +40,7 @@ export function AgentsSection({
           {agents.map((target) => {
             const { agent, wanted, unavailable } = target;
             const connected = agent.ports.filter((p) => p.connected);
+            const phone = phoneCameras(agent, nodes);
             return (
               <Row
                 key={agent.slug}
@@ -75,6 +81,7 @@ export function AgentsSection({
                       </button>
                     </div>
                   ))}
+                  {phone ? <Cameras phone={phone} disabled={!canChange || busy} onAllow={onAllowCamera} /> : null}
                   {unavailable.map((kind) => (
                     <Note key={kind} tone="warn">
                       {t(unavailableKey(kind))}
@@ -98,5 +105,46 @@ export function AgentsSection({
         </RowList>
       )}
     </Group>
+  );
+}
+
+/** Which of the phone's two cameras the agent can look through, and what to do about the other. */
+function Cameras({
+  phone,
+  disabled,
+  onAllow,
+}: {
+  phone: PhoneCameras;
+  disabled: boolean;
+  onAllow: (node: string, child: ChildDevice) => void;
+}) {
+  const t = useT();
+  const name = (facing: "front" | "back") => t(`devicesPage.setup.camera.${facing}`);
+  return (
+    <div className="space-y-2 text-sm">
+      {phone.cameras.map(({ child, facing, status }) =>
+        status === "add" ? (
+          <button
+            key={child.id}
+            type="button"
+            className={outlineBtn}
+            disabled={disabled}
+            onClick={() => onAllow(phone.node, child)}
+          >
+            <Plus className="h-3.5 w-3.5" aria-hidden />
+            {t(`devicesPage.setup.camera.add_${facing}`)}
+          </button>
+        ) : (
+          <p key={child.id} className="break-words text-muted-foreground">
+            {t(`devicesPage.setup.camera.${status}`, { camera: name(facing) })}
+          </p>
+        ),
+      )}
+      {phone.absent.map((facing) => (
+        <p key={facing} className="break-words text-muted-foreground">
+          {t("devicesPage.setup.camera.absent", { camera: name(facing) })}
+        </p>
+      ))}
+    </div>
   );
 }
