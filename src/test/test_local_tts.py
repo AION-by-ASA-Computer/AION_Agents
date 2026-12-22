@@ -122,6 +122,16 @@ def test_status_says_what_is_missing(fake, monkeypatch):
     assert caught.value.code == "library_missing"
 
 
+def test_a_ready_local_model_counts_as_a_server_voice(fake, monkeypatch):
+    """Devices decide "AION makes the sound" from ``Settings.remote``."""
+    local(monkeypatch)
+    assert not tts.load_settings().remote
+    assert tts.integrated_info() == {"available": False, "name": "", "source": "server"}
+    install("italian")
+    assert tts.load_settings().remote
+    assert tts.integrated_info()["name"] == "Pocket TTS (italian)"
+
+
 def test_speaks_from_local_files_only(fake, monkeypatch):
     local(monkeypatch)
     install("italian")

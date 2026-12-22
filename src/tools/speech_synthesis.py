@@ -86,17 +86,19 @@ class Settings:
     timeout: float = DEFAULT_TIMEOUT_SEC
 
     @property
-    def remote(self) -> bool:
-        return self.mode == MODE_REMOTE and bool(self.base_url)
-
-    @property
     def ready(self) -> bool:
         """True when these settings can produce sound right now."""
         if self.mode == MODE_LOCAL:
             return local_tts.library_available() and local_tts.installed(
                 self.local_model
             )
-        return self.remote
+        return self.mode == MODE_REMOTE and bool(self.base_url)
+
+    @property
+    def remote(self) -> bool:
+        """True when AION makes the sound (integrated or voice server), not the
+        device. The name predates the integrated voice."""
+        return self.ready
 
 
 @dataclass(frozen=True)
@@ -384,6 +386,18 @@ def integrated_status() -> IntegratedTts:
             return IntegratedTts(False, name, "address_missing")
         return IntegratedTts(True, name, "")
     return IntegratedTts(False, "", "off")
+
+
+def integrated_info() -> Dict[str, Any]:
+    """``integrated_status`` as the device settings show it. ``source``: "server"
+    for the local model, "service" for a voice server."""
+    mode = load_settings().mode
+    status = integrated_status()
+    return {
+        "available": status.ready,
+        "name": status.name if status.ready else "",
+        "source": "service" if mode == MODE_REMOTE else "server",
+    }
 
 
 # -- synthesis with cache, one at a time per user ----------------------------
