@@ -951,7 +951,13 @@
       "feedback_title": "Feedback zur Antwort",
       "feedback_submit": "Senden",
       "feedback_cancel": "Abbrechen",
-      "memorize_instruction_user": "OBLIGATORISCHE AKTION: Analysieren Sie die folgende Konversationsrunde (Frage, Denken und Antwort) und extrahieren Sie die wichtigsten dauerhaften Fakten und Informationen, die man sich merken sollte. Sie MÜSSEN das Tool 'memory_note' aufrufen und IMMER scope='user' setzen (ausschließlich im persönlichen Speicher des Benutzers speichern, NIEMALS unter scope='project') für jede extrahierte Information (eine Zeile pro Notiz, max. 500 Zeichen, category='fact' oder passend, scope='user'). Wenn SQL-Abfragen oder Schemata vorhanden sind, verwenden Sie auch 'sql_memory_save'. Duplizieren Sie keine Notizen. ERST NACHDEM die Speicher-Tools erfolgreich ausgeführt wurden (oder festgestellt wurde, dass die Information bereits existiert), antworten Sie mit einem einzigen Satz, der genau mit 'Der Agent hat gespeichert: ' beginnt, gefolgt von einer kurzen Zusammenfassung (oder 'Der Agent hat festgestellt, dass die Info bereits im Speicher vorhanden ist')."
+      "memorize_instruction_user": "OBLIGATORISCHE AKTION: Analysieren Sie die folgende Konversationsrunde (Frage, Denken und Antwort) und extrahieren Sie die wichtigsten dauerhaften Fakten und Informationen, die man sich merken sollte. Sie MÜSSEN das Tool 'memory_note' aufrufen und IMMER scope='user' setzen (ausschließlich im persönlichen Speicher des Benutzers speichern, NIEMALS unter scope='project') für jede extrahierte Information (eine Zeile pro Notiz, max. 500 Zeichen, category='fact' oder passend, scope='user'). Wenn SQL-Abfragen oder Schemata vorhanden sind, verwenden Sie auch 'sql_memory_save'. Duplizieren Sie keine Notizen. ERST NACHDEM die Speicher-Tools erfolgreich ausgeführt wurden (oder festgestellt wurde, dass die Information bereits existiert), antworten Sie mit einem einzigen Satz, der genau mit 'Der Agent hat gespeichert: ' beginnt, gefolgt von einer kurzen Zusammenfassung (oder 'Der Agent hat festgestellt, dass die Info bereits im Speicher vorhanden ist').",
+      "listen": "Vorlesen",
+      "listen_stop": "Vorlesen stoppen",
+      "listen_loading": "Audio wird vorbereitet",
+      "listen_empty": "Nichts vorzulesen",
+      "listen_rate": "Zu viele Anfragen, bitte gleich erneut versuchen",
+      "listen_failed": "Audio konnte nicht abgespielt werden"
     },
     "plan": {
       "task": {

@@ -951,7 +951,13 @@
       "feedback_title": "Comentarios sobre la respuesta",
       "feedback_submit": "Enviar",
       "feedback_cancel": "Cancelar",
-      "memorize_instruction_user": "ACCIÓN OBLIGATORIA: Analiza el siguiente turno de conversación (pregunta, pensamiento y respuesta) y extrae la información y hechos duraderos que merece la pena recordar. DEBES LLAMAR A LA HERRAMIENTA 'memory_note' estableciendo SIEMPRE scope='user' (guarda exclusivamente en la memoria personal del usuario, NUNCA bajo scope='project') para cada información extraída (una línea por nota, máx 500 caracteres, category='fact' o apropiada, scope='user'). Si hay consultas SQL o esquemas, usa también 'sql_memory_save'. No dupliques notas. SOLO DESPUÉS de haber ejecutado con éxito las herramientas de memoria (o si detectas que ya existe), responde con una única frase que comience exactamente con 'El agente ha memorizado: ' seguido de un resumen muy breve (o 'El agente detectó que la información ya está en memoria')."
+      "memorize_instruction_user": "ACCIÓN OBLIGATORIA: Analiza el siguiente turno de conversación (pregunta, pensamiento y respuesta) y extrae la información y hechos duraderos que merece la pena recordar. DEBES LLAMAR A LA HERRAMIENTA 'memory_note' estableciendo SIEMPRE scope='user' (guarda exclusivamente en la memoria personal del usuario, NUNCA bajo scope='project') para cada información extraída (una línea por nota, máx 500 caracteres, category='fact' o apropiada, scope='user'). Si hay consultas SQL o esquemas, usa también 'sql_memory_save'. No dupliques notas. SOLO DESPUÉS de haber ejecutado con éxito las herramientas de memoria (o si detectas que ya existe), responde con una única frase que comience exactamente con 'El agente ha memorizado: ' seguido de un resumen muy breve (o 'El agente detectó que la información ya está en memoria').",
+      "listen": "Escuchar",
+      "listen_stop": "Detener la escucha",
+      "listen_loading": "Preparando el audio",
+      "listen_empty": "No hay nada que leer",
+      "listen_rate": "Demasiadas peticiones, inténtalo en un momento",
+      "listen_failed": "No se pudo reproducir el audio"
     },
     "plan": {
       "task": {

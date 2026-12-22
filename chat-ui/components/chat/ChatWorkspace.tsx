@@ -169,6 +169,7 @@ import {
 } from "@/lib/side-thread/use-text-selection-anchor";
 import { TurnTimeline, AgentWorkingShimmer } from "@/components/chat/TurnTimeline";
 import { MessageActions } from "@/components/chat/MessageActions";
+import { useListen } from "@/components/chat/useListen";
 import { useAutoResizeTextarea } from "@/lib/hooks/use-auto-resize-textarea";
 import { markdownCodeComponents } from "@/lib/markdown/markdownCodeComponents";
 import { StatusProgressCard } from "@/components/chat/StatusProgressCard";
@@ -1353,6 +1354,7 @@ export function ChatWorkspace({
 
   const [turnVisual, setTurnVisual] = useState<TurnState | null>(null);
   const [streaming, setStreaming] = useState(false);
+  const listen = useListen(userId, token, conversationId, streaming);
   const [streamRecovery, setStreamRecovery] = useState(false);
   const streamRecoveryRef = useRef(false);
   const [activeMessageId, setActiveMessageId] = useState<string | null>(null);
@@ -6240,6 +6242,7 @@ export function ChatWorkspace({
                                   rating={messageRatings[m.id] ?? null}
                                   onRate={handleMessageRate}
                                   onRegenerate={handleRegenerate}
+                                  listen={listen}
                                   showRegenerate={
                                     m.id === lastAssistantMessageId &&
                                     messages[messages.length - 1]?.id === m.id

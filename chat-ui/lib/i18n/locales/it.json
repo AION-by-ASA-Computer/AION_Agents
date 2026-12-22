@@ -1002,7 +1002,13 @@
       "feedback_title": "Feedback sulla risposta",
       "feedback_submit": "Invia",
       "feedback_cancel": "Annulla",
-      "memorize_instruction_user": "AZIONE MANDATORIA: Analizza il seguente turno di conversazione (domanda, thinking e risposta) ed estrai le informazioni e i fatti duraturi da ricordare. DEVI CHIAMARE IL TOOL 'memory_note' impostando SEMPRE scope='user' (salva esclusivamente nella memoria personale dell'utente, MAI sotto scope='project') per ciascuna informazione estratta (una riga per nota, max 500 caratteri, category='fact' o appropriata, scope='user'). Se sono presenti query SQL o schemi, usa anche 'sql_memory_save'. Non duplicare le note. SOLO DOPO aver invocato con successo i tool di memoria (o se l'informazione è già presente), rispondi con un'unica frase che inizi esattamente con 'L\\'agente ha memorizzato: ' seguito da un brevissimo riassunto (oppure 'L\\'agente ha rilevato che l'informazione è già presente in memoria')."
+      "memorize_instruction_user": "AZIONE MANDATORIA: Analizza il seguente turno di conversazione (domanda, thinking e risposta) ed estrai le informazioni e i fatti duraturi da ricordare. DEVI CHIAMARE IL TOOL 'memory_note' impostando SEMPRE scope='user' (salva esclusivamente nella memoria personale dell'utente, MAI sotto scope='project') per ciascuna informazione estratta (una riga per nota, max 500 caratteri, category='fact' o appropriata, scope='user'). Se sono presenti query SQL o schemi, usa anche 'sql_memory_save'. Non duplicare le note. SOLO DOPO aver invocato con successo i tool di memoria (o se l'informazione è già presente), rispondi con un'unica frase che inizi esattamente con 'L\\'agente ha memorizzato: ' seguito da un brevissimo riassunto (oppure 'L\\'agente ha rilevato che l'informazione è già presente in memoria').",
+      "listen": "Ascolta",
+      "listen_stop": "Ferma l'ascolto",
+      "listen_loading": "Preparo l'audio",
+      "listen_empty": "Nessun testo da leggere",
+      "listen_rate": "Troppe richieste, riprova tra poco",
+      "listen_failed": "Impossibile riprodurre l'audio"
     },
     "reasoning": {
       "label": "Ragionamento",

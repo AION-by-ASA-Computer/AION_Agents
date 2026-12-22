@@ -951,7 +951,13 @@
       "feedback_title": "Commentaires sur la réponse",
       "feedback_submit": "Envoyer",
       "feedback_cancel": "Annuler",
-      "memorize_instruction_user": "ACTION OBLIGATOIRE: Analysez le tour de conversation suivant (question, réflexion et réponse) et extrayez les informations clés et faits durables à retenir. Vous DEVEZ APPELER l'outil 'memory_note' en définissant TOUJOURS scope='user' (enregistrez exclusivement dans la mémoire personnelle de l'utilisateur, JAMAIS sous scope='project') pour chaque information extraite (une ligne par note, max 500 caractères, category='fact' ou appropriée, scope='user'). S'il y a des requêtes SQL ou des schémas, utilisez également 'sql_memory_save'. Ne dupliquez pas les notes. SEULEMENT APRÈS avoir exécuté avec succès les outils de mémoire (ou détecté que l'information existe déjà), répondez avec une seule phrase commençant exactement par 'L\\'agent a mémorisé: ' suivi d'un très court résumé (ou 'L\\'agent a détecté que les informations sont déjà en mémoire')."
+      "memorize_instruction_user": "ACTION OBLIGATOIRE: Analysez le tour de conversation suivant (question, réflexion et réponse) et extrayez les informations clés et faits durables à retenir. Vous DEVEZ APPELER l'outil 'memory_note' en définissant TOUJOURS scope='user' (enregistrez exclusivement dans la mémoire personnelle de l'utilisateur, JAMAIS sous scope='project') pour chaque information extraite (une ligne par note, max 500 caractères, category='fact' ou appropriée, scope='user'). S'il y a des requêtes SQL ou des schémas, utilisez également 'sql_memory_save'. Ne dupliquez pas les notes. SEULEMENT APRÈS avoir exécuté avec succès les outils de mémoire (ou détecté que l'information existe déjà), répondez avec une seule phrase commençant exactement par 'L\\'agent a mémorisé: ' suivi d'un très court résumé (ou 'L\\'agent a détecté que les informations sont déjà en mémoire').",
+      "listen": "Écouter",
+      "listen_stop": "Arrêter l'écoute",
+      "listen_loading": "Préparation de l'audio",
+      "listen_empty": "Rien à lire",
+      "listen_rate": "Trop de demandes, réessayez dans un instant",
+      "listen_failed": "Impossible de lire l'audio"
     },
     "plan": {
       "task": {

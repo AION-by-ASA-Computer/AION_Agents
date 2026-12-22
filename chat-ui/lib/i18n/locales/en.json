@@ -1002,7 +1002,13 @@
       "feedback_title": "Feedback on response",
       "feedback_submit": "Submit",
       "feedback_cancel": "Cancel",
-      "memorize_instruction_user": "MANDATORY ACTION: Analyze the following conversation turn (question, thinking, and answer) and extract durable key facts and information worth remembering. You MUST CALL the `memory_note` tool setting ALWAYS scope='user' (save exclusively in the user's personal memory, NEVER under scope='project') for each extracted piece of information (one line per note, max 500 chars, category='fact' or appropriate, scope='user'). For SQL queries or schemas, also call `sql_memory_save`. Do not duplicate notes. ONLY AFTER successfully invoking the memory tools (or detecting it already exists), respond with exactly one confirmation sentence starting with 'The agent has memorized: ' followed by a very short summary (or 'The agent detected that the info is already in memory')."
+      "memorize_instruction_user": "MANDATORY ACTION: Analyze the following conversation turn (question, thinking, and answer) and extract durable key facts and information worth remembering. You MUST CALL the `memory_note` tool setting ALWAYS scope='user' (save exclusively in the user's personal memory, NEVER under scope='project') for each extracted piece of information (one line per note, max 500 chars, category='fact' or appropriate, scope='user'). For SQL queries or schemas, also call `sql_memory_save`. Do not duplicate notes. ONLY AFTER successfully invoking the memory tools (or detecting it already exists), respond with exactly one confirmation sentence starting with 'The agent has memorized: ' followed by a very short summary (or 'The agent detected that the info is already in memory').",
+      "listen": "Listen",
+      "listen_stop": "Stop listening",
+      "listen_loading": "Preparing the audio",
+      "listen_empty": "Nothing to read",
+      "listen_rate": "Too many requests, try again shortly",
+      "listen_failed": "The audio could not be played"
     },
     "reasoning": {
       "label": "Reasoning",
