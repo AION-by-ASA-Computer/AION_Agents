@@ -60,25 +60,28 @@ export function AgentPhoneBanner({ agentSlug }: { agentSlug: string }) {
   return (
     <>
       {!hidden && (offer || blocked) ? (
-        <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border border-border bg-card px-3 py-2.5 text-sm">
+        <div className="mb-3 flex items-center gap-3 rounded-2xl border border-border bg-card px-3 py-2.5 text-sm">
           <Smartphone className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
-          <p className="min-w-0 flex-1 basis-48">
-            {offer ? <span className="font-medium">{t("devicesPage.setup.banner")}</span> : null}
-            {found.unavailable.map((kind) => (
-              <span key={kind} className="block text-muted-foreground">
-                {t(unavailableKey(kind))}
-              </span>
-            ))}
-          </p>
-          {offer ? (
-            <button
-              type="button"
-              className="focus-ring inline-flex h-9 cursor-pointer items-center rounded-xl bg-foreground px-3.5 text-sm font-semibold text-background"
-              onClick={() => setOpen(found)}
-            >
-              {t("devicesPage.setup.connect")}
-            </button>
-          ) : null}
+          {/* Text and button wrap among themselves, so the close button stays put on a narrow screen. */}
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
+            <p className="min-w-0 flex-1 basis-48">
+              {offer ? <span className="font-medium">{t("devicesPage.setup.banner")}</span> : null}
+              {found.unavailable.map((kind) => (
+                <span key={kind} className="block text-muted-foreground">
+                  {t(unavailableKey(kind))}
+                </span>
+              ))}
+            </p>
+            {offer ? (
+              <button
+                type="button"
+                className="focus-ring inline-flex h-9 cursor-pointer items-center rounded-xl bg-foreground px-3.5 text-sm font-semibold text-background"
+                onClick={() => setOpen(found)}
+              >
+                {t("devicesPage.setup.connect")}
+              </button>
+            ) : null}
+          </div>
           <button
             type="button"
             aria-label={t("devicesPage.setup.dismiss")}

@@ -50,10 +50,16 @@ test("devices that can be reused", () => {
     ({ id: approval + cls, approval_state: approval, children: [{ class: cls, approval_state: "pending" }] }) as unknown as DeviceNode;
   const nodes = [node("approved", "camera"), node("pending", "camera"), node("approved", "speaker")];
   assert.deepEqual(usableNodes(nodes, ["camera"]).map((n) => n.id), ["approvedcamera"]);
+  // A phone with that part switched off is still offered, after those that have it.
+  const phone = { ...node("approved", "speaker"), id: "phone", class: "phone" };
+  assert.deepEqual(usableNodes([phone, ...nodes], ["camera"]).map((n) => n.id), ["approvedcamera", "phone"]);
 });
 
 test("missing ports are explained by kind", () => {
   assert.deepEqual(missingKinds(agent([port("microphone", false, "ears"), port("camera")]), ["ears"]), ["microphone"]);
+  // Seen against the real backend: it lists unavailable ports as missing too.
+  const deaf = { ...agent([port("microphone", false, "ears"), port("camera")]), unavailable: ["microphone" as const] };
+  assert.deepEqual(missingKinds(deaf, ["ears"]), []);
   assert.equal(unavailableKey("microphone"), "devicesPage.setup.unavailable.microphone");
   assert.equal(unavailableKey("sensor"), "devicesPage.setup.unavailable.other");
 });

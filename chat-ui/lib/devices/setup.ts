@@ -51,17 +51,25 @@ export function pairLinkWithWant(link: string, kinds: readonly DeviceKind[]): st
   return `${base}#${params}want=${kinds.join(",")}`;
 }
 
-/** Devices of the person that can be connected without pairing again. */
+/**
+ * Devices of the person that can be connected without pairing again, those that
+ * already offer a wanted part first. A phone is listed even without one: the part
+ * is just switched off on it, and pairing it again would drop its connections.
+ */
 export function usableNodes(nodes: DeviceNode[], wanted: readonly DeviceKind[]): DeviceNode[] {
-  return nodes.filter(
-    (node) =>
-      node.approval_state === "approved" &&
-      node.children.some((c) => (wanted as readonly string[]).includes(c.class) && c.approval_state !== "revoked"),
-  );
+  const offers = (node: DeviceNode) =>
+    node.children.some((c) => (wanted as readonly string[]).includes(c.class) && c.approval_state !== "revoked");
+  return nodes
+    .filter((node) => node.approval_state === "approved" && (node.class === "phone" || offers(node)))
+    .sort((a, b) => Number(offers(b)) - Number(offers(a)));
 }
 
-/** Kinds behind the port names that `connect` could not fill. */
+/**
+ * Kinds behind the port names that `connect` could not fill and the person can
+ * still fix on the phone. An unavailable kind was never asked for, so it is left
+ * to its own notice.
+ */
 export function missingKinds(agent: DeviceAgent, missing: readonly string[]): DeviceKind[] {
   const kinds = agent.ports.filter((p) => missing.includes(p.name)).map((p) => p.kind);
-  return PHONE_KINDS.filter((k) => kinds.includes(k));
+  return PHONE_KINDS.filter((k) => kinds.includes(k) && !agent.unavailable.includes(k));
 }
