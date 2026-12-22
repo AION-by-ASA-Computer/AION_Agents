@@ -12,14 +12,21 @@
  * screen as text even when the phone cannot say it.
  */
 
-export type TalkAgent = { slug: string; name: string };
+/** An agent this phone can ask. The speech engine belongs to the agent, so these differ between agents. */
+export type TalkAgent = {
+  slug: string;
+  name: string;
+  /** `device`: this phone turns the question into words itself and sends only those. */
+  transcription?: "device" | "server";
+  /** `false` when this agent cannot be spoken to now, `reason` saying why. */
+  available?: boolean;
+  reason?: string;
+};
 
 export type TalkInfo = {
   available: boolean;
   reason?: string;
   agents: TalkAgent[];
-  /** `device`: this phone turns the question into words itself and sends only those. */
-  transcription?: "device" | "server";
 };
 
 export type TalkTurn = {
@@ -96,6 +103,14 @@ export function talkError(error: unknown): TalkError {
   if (code.startsWith("transcription")) return "transcription";
   if (status === 403 || code === "talk_unavailable") return "unavailable";
   return "failed";
+}
+
+/** The agent with this slug, with why it cannot be asked (its own reason, else the one for all). */
+export function talkAgent(info: TalkInfo | null, slug: string): (TalkAgent & { available: boolean }) | null {
+  const agent = info?.agents.find((a) => a.slug === slug);
+  if (!info || !agent) return null;
+  const available = info.available && agent.available !== false;
+  return { ...agent, available, reason: available ? undefined : (agent.reason ?? info.reason) };
 }
 
 /** An answer may carry some markdown: a phone shows and reads it as plain words. */
@@ -209,7 +224,8 @@ export class TalkSession {
     try {
       const info = await this.host.info();
       const known = info.agents.some((a) => a.slug === this.state.agent);
-      this.update({ info, agent: known ? this.state.agent : (info.agents[0]?.slug ?? "") });
+      const first = info.agents.find((a) => a.available !== false) ?? info.agents[0];
+      this.update({ info, agent: known ? this.state.agent : (first?.slug ?? "") });
     } catch {
       /* keep the last answer */
     }
@@ -223,7 +239,8 @@ export class TalkSession {
   /** Starts listening. Also interrupts an answer that is being read aloud. */
   begin(): void {
     const { phase, agent } = this.state;
-    if (!agent || (phase !== "idle" && phase !== "speaking")) return;
+    if (!agent || talkAgent(this.state.info, agent)?.available === false) return;
+    if (phase !== "idle" && phase !== "speaking") return;
     this.speaking?.abort();
     this.speaking = null;
     // An answer still being made is dropped: the Gateway takes one question at a time.
@@ -282,7 +299,7 @@ export class TalkSession {
   private async run(generation: number, agent: string, recording: { stop: AbortController; cancel: AbortController }) {
     const stale = () => generation !== this.generation;
     try {
-      const question = await this.hear(generation, recording);
+      const question = await this.hear(generation, agent, recording);
       if (!question) return;
       const conversationId = this.conversations.get(agent);
       const started = await this.host.start({ agent, ...question, ...(conversationId ? { conversationId } : {}) });
@@ -335,11 +352,12 @@ export class TalkSession {
    */
   private async hear(
     generation: number,
+    agent: string,
     recording: { stop: AbortController; cancel: AbortController },
   ): Promise<{ mediaId: string } | { text: string } | null> {
     const stale = () => generation !== this.generation;
     const { stop, cancel } = recording;
-    if (this.state.info?.transcription === "device") {
+    if (talkAgent(this.state.info, agent)?.transcription === "device") {
       const words = await this.host.listen(stop.signal, cancel.signal, (transcript) => {
         if (!stale()) this.update({ transcript });
       });

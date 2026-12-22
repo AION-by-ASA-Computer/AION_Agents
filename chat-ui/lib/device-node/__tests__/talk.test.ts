@@ -161,7 +161,7 @@ test("with the phone's engine only the recognised words are sent", async () => {
   const fake = scripted([{ state: "done", text: "noon" }]);
   const sent: unknown[] = [];
   let words = "what time is it";
-  fake.host.info = async () => ({ available: true, agents: [{ slug: "a", name: "A" }], transcription: "device" });
+  fake.host.info = async () => ({ available: true, agents: [{ slug: "a", name: "A", transcription: "device" }] });
   fake.host.listen = async () => words;
   fake.host.upload = async () => assert.fail("no sound is uploaded");
   const start = fake.host.start;
@@ -355,4 +355,41 @@ test("the want hint of a pairing link", () => {
 test("answers are plain words", () => {
   assert.equal(plainText("## Stock\nI see **a desk** and *one* [laptop](http://x) in `bay_2`."), "Stock\nI see a desk and one laptop in bay_2.");
   assert.equal(plainText("2 * 3 * 4 and file_name_x"), "2 * 3 * 4 and file_name_x");
+});
+
+// The engine is set per agent, so changing agent changes what is sent.
+test("the question takes the form of the chosen agent's engine", async () => {
+  const fake = scripted([{ state: "done", text: "ok" }]);
+  const sent: unknown[] = [];
+  fake.host.info = async () => ({
+    available: true,
+    agents: [
+      { slug: "off", name: "Off", available: false, reason: "transcription_unavailable" },
+      { slug: "own", name: "Own", transcription: "device" },
+      { slug: "srv", name: "Server", transcription: "server" },
+    ],
+  });
+  fake.host.listen = async () => "hello";
+  const start = fake.host.start;
+  fake.host.start = async (body) => (sent.push(body), start(body));
+  const talk = await ready(fake);
+  // The first agent that can be asked is preselected.
+  assert.equal(talk.getState().agent, "own");
+  talk.begin();
+  await until(() => sent.length === 1 && talk.getState().phase === "speaking");
+  fake.finishSpeech();
+  await until(() => talk.getState().phase === "idle");
+  talk.selectAgent("srv");
+  talk.begin();
+  talk.finish();
+  await until(() => sent.length === 2 && talk.getState().phase === "speaking");
+  fake.finishSpeech();
+  await until(() => talk.getState().phase === "idle");
+  assert.deepEqual(
+    sent.map((body) => ("text" in (body as object) ? "text" : "mediaId")),
+    ["text", "mediaId"],
+  );
+  talk.selectAgent("off");
+  talk.begin();
+  assert.equal(talk.getState().phase, "idle");
 });

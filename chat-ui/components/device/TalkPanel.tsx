@@ -15,7 +15,7 @@ import { Loader2, Mic, Square, Volume2 } from "lucide-react";
 import { authOutlineBtnCls } from "@/components/auth/AuthShell";
 import { cn } from "@/lib/cn";
 import type { NodeState, PhoneNode } from "@/lib/device-node/runtime";
-import { TalkSession, type TalkState } from "@/lib/device-node/talk";
+import { TalkSession, talkAgent, type TalkState } from "@/lib/device-node/talk";
 import { useT } from "@/lib/i18n/use-t";
 
 /** A press shorter than this is a tap: the recording goes on until the next tap. */
@@ -68,15 +68,22 @@ export function TalkPanel({ node, state, talk, view }: { node: PhoneNode; state:
   const pressed = useRef<number | null>(null);
   const [holding, setHolding] = useState(false);
 
-  const reason = info && !info.available ? info.reason : undefined;
-  if (reason === "transcription_unavailable" || reason === "speech_engine_unsupported") {
-    return (
-      <p role="status" className="rounded-2xl border border-border/70 bg-card p-4 text-sm text-muted-foreground">
-        {t(reason === "speech_engine_unsupported" ? "device.talk.error.recognition" : "device.talk.error.transcription")}
-      </p>
-    );
-  }
-  if (!info?.available || info.agents.length === 0) {
+  const agent = talkAgent(info, view.agent);
+  // Only a missing way to understand speech is worth explaining; other refusals hide the panel.
+  const blocked =
+    agent?.reason === "speech_engine_unsupported" || info?.reason === "speech_engine_unsupported"
+      ? "device.talk.error.recognition"
+      : agent?.reason === "transcription_unavailable" || info?.reason === "transcription_unavailable"
+        ? "device.talk.error.transcription"
+        : null;
+  if (!agent || (!agent.available && !blocked)) {
+    if (blocked) {
+      return (
+        <p role="status" className="rounded-2xl border border-border/70 bg-card p-4 text-sm text-muted-foreground">
+          {t(blocked)}
+        </p>
+      );
+    }
     // Disconnected while the page was open: the panel goes, the reason stays.
     return error === "unavailable" ? (
       <p role="alert" className="rounded-2xl border border-warning/60 bg-warning/10 p-4 text-center text-sm">
@@ -87,7 +94,7 @@ export function TalkPanel({ node, state, talk, view }: { node: PhoneNode; state:
 
   const listening = phase === "listening";
   const working = phase === "sending" || phase === "transcribing" || phase === "thinking";
-  const disabled = state.settings.paused || working;
+  const disabled = state.settings.paused || working || !agent.available;
 
   /** Safari only lets a page speak after a tap, so every tap on the button says so. */
   const gesture = () => node.unlockSpeech();
@@ -121,7 +128,7 @@ export function TalkPanel({ node, state, talk, view }: { node: PhoneNode; state:
 
   return (
     <section className="flex flex-col items-center gap-3 rounded-2xl border border-border/70 bg-card p-4" aria-label={t("device.talk.title")}>
-      {info.agents.length > 1 ? (
+      {info!.agents.length > 1 ? (
         <label className="flex w-full flex-col gap-1 text-sm font-medium">
           {t("device.talk.agent")}
           <select
@@ -130,15 +137,21 @@ export function TalkPanel({ node, state, talk, view }: { node: PhoneNode; state:
             disabled={phase !== "idle"}
             onChange={(e) => talk.selectAgent(e.target.value)}
           >
-            {info.agents.map((agent) => (
-              <option key={agent.slug} value={agent.slug}>
-                {agent.name}
+            {info!.agents.map((option) => (
+              <option key={option.slug} value={option.slug}>
+                {option.name}
               </option>
             ))}
           </select>
         </label>
       ) : (
-        <h2 className="break-words text-center text-base font-semibold">{info.agents[0].name}</h2>
+        <h2 className="break-words text-center text-base font-semibold">{agent.name}</h2>
+      )}
+
+      {blocked && (
+        <p role="status" className="text-center text-sm text-muted-foreground">
+          {t(blocked)}
+        </p>
       )}
 
       <button
@@ -175,7 +188,7 @@ export function TalkPanel({ node, state, talk, view }: { node: PhoneNode; state:
         {state.settings.paused ? t("device.talk.paused") : phase === "idle" ? "" : t(`device.talk.phase.${phase}`)}
       </p>
 
-      {info.transcription === "device" && (
+      {agent.transcription === "device" && (
         <p className="text-center text-xs text-muted-foreground">{t("device.talk.own_engine")}</p>
       )}
 

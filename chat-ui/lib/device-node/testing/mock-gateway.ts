@@ -36,8 +36,12 @@ export class MockGateway {
   apiBase = "";
 
   /** "Talk to the agent": what `GET /v1/devices/talk` answers. */
-  talk = { available: true, reason: undefined as string | undefined, agents: [{ slug: "assistant", name: "Assistant" }] };
-  /** Which form of question this phone's microphone engine asks for. */
+  talk = {
+    available: true,
+    reason: undefined as string | undefined,
+    agents: [{ slug: "assistant", name: "Assistant" }] as { slug: string; name: string; transcription?: "device" | "server"; available?: boolean; reason?: string }[],
+  };
+  /** Which form of question the microphone engine asks for, for agents that do not say their own. */
   transcription: "device" | "server" = "server";
   /** Questions started, oldest first. */
   readonly turns: { turnId: string; agent: string; mediaId?: string; text?: string; conversationId: string; polls: number; stopped: boolean }[] = [];
@@ -196,11 +200,15 @@ export class MockGateway {
       const ticket = req.headers.authorization?.replace("Bearer ", "") ?? "";
       if (!this.tickets.has(ticket)) return fail(401, "invalid_ticket");
       const [, turnId, action] = /^\/v1\/devices\/talk(?:\/([^/]+))?(?:\/(stop))?$/.exec(req.url) ?? [];
-      if (!turnId && req.method === "GET") return reply(200, { ...this.talk, transcription: this.transcription });
+      const engine = (slug: string) => this.talk.agents.find((a) => a.slug === slug)?.transcription ?? this.transcription;
+      if (!turnId && req.method === "GET") {
+        const agents = this.talk.agents.map((a) => ({ available: true, ...a, transcription: engine(a.slug) }));
+        return reply(200, { ...this.talk, agents });
+      }
       if (!turnId) {
         const request = JSON.parse(raw.toString()) as { agent: string; mediaId?: string; text?: string; conversationId?: string };
-        if ((request.text !== undefined) !== (this.transcription === "device")) {
-          return reply(409, { detail: { code: "speech_engine_changed", transcription: this.transcription } });
+        if ((request.text !== undefined) !== (engine(request.agent) === "device")) {
+          return reply(409, { detail: { code: "speech_engine_changed", transcription: engine(request.agent) } });
         }
         if (!this.talk.agents.some((a) => a.slug === request.agent)) return fail(403, "talk_unavailable");
         if (this.turns.some((t) => !t.stopped && t.polls <= this.talkDelay * 2)) return fail(409, "capability_busy");

@@ -200,8 +200,13 @@ export function talkRequests(fetchImpl: FetchLike, apiBase: string, ticket: stri
       return {
         available: body.available === true,
         reason: typeof body.reason === "string" ? body.reason : undefined,
-        agents: Array.isArray(body.agents) ? (body.agents as TalkInfo["agents"]) : [],
-        transcription: body.transcription === "device" ? "device" : "server",
+        agents: (Array.isArray(body.agents) ? (body.agents as TalkInfo["agents"]) : []).map((a) => ({
+          slug: a.slug,
+          name: a.name,
+          transcription: a.transcription === "device" ? ("device" as const) : ("server" as const),
+          available: a.available !== false,
+          reason: typeof a.reason === "string" ? a.reason : undefined,
+        })),
       };
     },
     start: async (turn: TalkQuestion) => {
