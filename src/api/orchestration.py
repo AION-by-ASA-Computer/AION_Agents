@@ -128,24 +128,57 @@ async def _assert_session_owner(
     session_id: str,
     auth: ChatAuthIdentity,
     x_aion_user_id: Optional[str] = None,
-) -> None:
+) -> str:
+    """Require read access to the session (owner or shared project member).
+
+    Returns the caller's effective chat identity for plan-level initiator
+    checks (``_assert_plan_actor``); plan approval/rejection stays with the
+    chat owner or the user who generated the plan.
+    """
     if auth.via == "orch_secret":
-        return
+        return "orch_secret"
     sid = (session_id or "").strip()
     if not sid:
         raise HTTPException(status_code=400, detail="session_id required")
     expected = resolve_research_owner(auth, x_aion_user_id)
-    async with get_async_session_maker()() as db:
-        row = (
-            await db.execute(select(Conversation.user_id).where(Conversation.id == sid))
-        ).first()
-    if not row:
+    tenant = (os.getenv("AION_DEFAULT_TENANT_ID") or "default").strip() or "default"
+    from src.access.conversations import get_conversation_access
+
+    row, access = await get_conversation_access(sid, expected, tenant_id=tenant)
+    if row is None:
         if not password_auth_enabled():
-            return
+            return expected
         raise HTTPException(status_code=404, detail="Conversation not found")
-    owner = sanitize_user_id(str(row[0] or ""))
-    if owner != expected:
+    if not access.can_read:
         raise HTTPException(status_code=404, detail="Conversation not found")
+    if not access.is_owner and not access.can_send_turn:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    return expected
+
+
+async def _assert_plan_actor(
+    plan_id: str,
+    session_id: str,
+    auth: ChatAuthIdentity,
+    caller: str,
+    x_aion_user_id: Optional[str] = None,
+) -> None:
+    """Only the chat owner or the plan creator (turn initiator) may approve/reject."""
+    if auth.via == "orch_secret":
+        return
+    tenant = (os.getenv("AION_DEFAULT_TENANT_ID") or "default").strip() or "default"
+    from src.access.conversations import get_conversation_access
+
+    _row, access = await get_conversation_access(
+        session_id, caller, tenant_id=tenant
+    )
+    if access.is_owner:
+        return
+    record = await odb.fetch_plan_record(plan_id)
+    plan_user = sanitize_user_id(str((record or {}).get("user_id") or ""))
+    if plan_user and plan_user == sanitize_user_id(caller):
+        return
+    raise HTTPException(status_code=403, detail={"code": "plan_actor_required"})
 
 
 class PlanSessionBody(BaseModel):
@@ -292,7 +325,10 @@ async def approve_plan(
     auth: ChatAuthIdentity = Depends(orchestration_auth),
     x_aion_user_id: Optional[str] = Header(None, alias="X-AION-User-Id"),
 ):
-    await _assert_session_owner(body.session_id, auth, x_aion_user_id)
+    caller = await _assert_session_owner(body.session_id, auth, x_aion_user_id)
+    await _assert_plan_actor(
+        plan_id, body.session_id, auth, caller, x_aion_user_id
+    )
     logger.info(
         "approve_plan START plan_id=%s session=%s approve_only=%s",
         plan_id,
@@ -578,7 +614,8 @@ async def reject_plan(
     auth: ChatAuthIdentity = Depends(orchestration_auth),
     x_aion_user_id: Optional[str] = Header(None, alias="X-AION-User-Id"),
 ):
-    await _assert_session_owner(body.session_id, auth, x_aion_user_id)
+    caller = await _assert_session_owner(body.session_id, auth, x_aion_user_id)
+    await _assert_plan_actor(plan_id, body.session_id, auth, caller, x_aion_user_id)
     stored = await odb.fetch_plan_session(plan_id)
     if not stored or stored != body.session_id.strip():
         raise HTTPException(status_code=404, detail="Plan not found for session")

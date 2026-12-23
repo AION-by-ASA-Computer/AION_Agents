@@ -15,6 +15,18 @@ follow the project instructions and share the project memory, while the
 conversations themselves stay private to each member. This page explains how
 projects work for users and how they are built, for developers.
 
+## Shared chats and collaboration
+
+Each chat of a project starts **private** (or with the project's configured
+default visibility). Its owner can change it to **Condivisa nel progetto**
+from the **Condividi** button in the chat header: every participant of the
+project sees it in the **Chat condivise** section, receives live updates and
+can send new turns in the same chat (one active turn at a time). The owner can
+also create a **public read-only link** outside the platform. The project
+owner/admins set the default visibility of new chats in the project settings.
+See [Shared chats and collaboration](./chat-sharing.md) for permissions,
+realtime events and the public-link security model.
+
 ## Who can use projects
 
 Projects need the **Progetti** permission, in the **Chat** column of the
@@ -28,7 +40,8 @@ answers `403 feature_not_allowed`.
 |---|---|---|---|
 | See the project, its instructions and members | ✅ | ✅ | ✅ |
 | Open chats in the project | ✅ | ✅ | ✅ |
-| See other members' chats | ❌ | ❌ | ❌ |
+| See other members' chats | only if shared (`visibility=project`) | only if shared | only if shared |
+| Share own chat with the project / change visibility | ✅ | ✅ (own chats) | ✅ (own chats) |
 | Edit name, description, instructions and documents | ✅ | ✅ | ❌ |
 | Invite and remove members, make them admin or member | ✅ | ✅ | ❌ |
 | Leave the project | ❌ (transfer it first) | ✅ | ✅ |

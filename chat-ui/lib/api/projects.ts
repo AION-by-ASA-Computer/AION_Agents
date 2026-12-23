@@ -47,6 +47,8 @@ export type Project = {
   soul_excerpt?: string | null;
   /** Up to 4 members, owner first (list only): avatar stack of the cards. */
   members_preview?: { name: string; is_owner: boolean }[];
+  /** Default visibility of new chats of this project (`private` | `project`). */
+  default_chat_visibility?: "private" | "project";
 };
 
 export type ProjectMember = {
@@ -81,6 +83,11 @@ export type ProjectConversation = {
   /** Branch of a project chat: the chat it was forked from (nested on the page). */
   forked_from_id?: string | null;
   created_at?: string | null;
+  visibility?: "private" | "project";
+  shared_at?: string | null;
+  revision?: number;
+  is_owner?: boolean;
+  owner?: { display_name?: string | null } | null;
 };
 
 /** Error of the projects API: HTTP status + backend `detail.code`. */
@@ -184,7 +191,11 @@ export async function getProject(userId: string, slug: string, token?: string | 
 export async function updateProject(
   userId: string,
   slug: string,
-  body: { name?: string; description?: string | null },
+  body: {
+    name?: string;
+    description?: string | null;
+    default_chat_visibility?: "private" | "project";
+  },
   token?: string | null,
 ): Promise<Project> {
   return announced(
@@ -297,6 +308,17 @@ export async function listProjectConversations(
   token?: string | null,
 ): Promise<ProjectConversation[]> {
   return check(await fetch(`${one(slug)}/conversations`, { headers: baseUserHeaders(userId, token) }));
+}
+
+/** Chats shared with every participant of the project (all members see the same list). */
+export async function listSharedProjectConversations(
+  userId: string,
+  slug: string,
+  token?: string | null,
+): Promise<ProjectConversation[]> {
+  return check(
+    await fetch(`${one(slug)}/shared-conversations`, { headers: baseUserHeaders(userId, token) }),
+  );
 }
 
 /**

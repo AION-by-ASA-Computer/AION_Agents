@@ -1185,6 +1185,7 @@ export function ProjectTreeBody({
   error,
   onError,
   className,
+  showShared = true,
 }: {
   slug: string;
   /** Loaded content (undefined while loading: shows "…"). */
@@ -1202,8 +1203,12 @@ export function ProjectTreeBody({
   error: string | null;
   onError: (msg: string | null) => void;
   className?: string;
+  /** Show the project's shared chats inside the tree (sidebar); the project
+   *  page renders them in its dedicated `SharedChatsSection` instead. */
+  showShared?: boolean;
 }) {
   const t = useT();
+  const router = useRouter();
   const mime = projectDragMime(slug);
   const rootKey = projectRootKey(slug);
   /** This project's chat being dragged (drives the "drop here" strip). */
@@ -1310,6 +1315,36 @@ export function ProjectTreeBody({
           {chats.length === 0 && visibleFolders.length === 0 && !creating ? (
             <p className="px-2 py-1 text-[11px] text-muted-foreground">{t("sidebar.project_no_chats")}</p>
           ) : null}
+          {showShared ? (() => {
+            const shared = (data?.sharedChats ?? []).filter(matches);
+            if (!shared.length) return null;
+            return (
+              <div className="mt-1 border-t border-sidebar-border/70 pt-1">
+                <p className="flex items-center gap-1.5 px-2 pb-0.5 text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground/70">
+                  {t("collab.shared_chats_title") || "Chat condivise"}
+                  <span className="tabular-nums">{shared.length}</span>
+                </p>
+                {shared.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => router.push(`/c/${c.id}`)}
+                    className="flex w-full items-center gap-2 rounded-xl px-2 py-1 text-left text-xs text-foreground/85 transition hover:bg-muted/60"
+                    title={c.title || undefined}
+                  >
+                    <MessageSquare className="h-3.5 w-3.5 shrink-0 text-primary/80" aria-hidden />
+                    <span className="min-w-0 flex-1 truncate font-medium">
+                      {c.title || t("projects_ws.untitled_chat") || "—"}
+                    </span>
+                    <span className="flex max-w-[7rem] shrink-0 items-center gap-1 truncate text-[10px] text-muted-foreground">
+                      <UserRound className="h-2.5 w-2.5 shrink-0" aria-hidden />
+                      {c.is_owner ? t("collab.you") || "Tu" : c.owner?.display_name || "—"}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            );
+          })() : null}
         </>
       )}
     </div>

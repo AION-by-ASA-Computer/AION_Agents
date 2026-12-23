@@ -2,7 +2,7 @@
 
 import { FileDown, FolderKanban, PanelLeft, PanelRight } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useState, useRef, useEffect } from "react";
+import { useCallback, useState, useRef, useEffect, type ReactNode } from "react";
 import { ExportChatDialog } from "@/components/chat/ExportChatDialog";
 import { CapabilitiesChip, type UsedTool } from "@/components/layout/CapabilitiesChip";
 import type { SkillStatus } from "@/components/chat/ChatWorkspace";
@@ -27,6 +27,8 @@ export function ChatHeader({
   skillStatuses,
   project,
   canExport = false,
+  canEditTitle = true,
+  sharingSlot,
 }: {
   conversationId?: string;
   profiles?: unknown[];
@@ -53,6 +55,10 @@ export function ChatHeader({
   project?: ChatProjectRef | null;
   /** The chat has messages: shows the "Export as PDF" button. */
   canExport?: boolean;
+  /** False for collaborators on a shared chat (owner-only metadata). */
+  canEditTitle?: boolean;
+  /** Sharing / presence controls injected by ChatWorkspace (owner share button, badges). */
+  sharingSlot?: ReactNode;
 }) {
   const [isEditing, setIsEditing] = useState(false);
   /** "Export as PDF" dialog (button next to the right panel toggle). */
@@ -97,8 +103,8 @@ export function ChatHeader({
   }, [handleSave, title]);
 
   const handleDoubleClick = useCallback(() => {
-    setIsEditing(true);
-  }, []);
+    if (canEditTitle) setIsEditing(true);
+  }, [canEditTitle]);
 
   return (
     <header
@@ -134,6 +140,7 @@ export function ChatHeader({
               <span className="truncate">{project.name}</span>
             </Link>
           ) : null}
+          {sharingSlot}
           {isEditing ? (
             <input
               ref={inputRef}
@@ -148,7 +155,10 @@ export function ChatHeader({
           ) : (
             <div
               onDoubleClick={handleDoubleClick}
-              className="group flex items-center gap-1.5 min-w-0 cursor-pointer px-1.5 py-0.5 rounded-full hover:bg-muted/40 transition-colors"
+              className={cn(
+                "group flex items-center gap-1.5 min-w-0 px-1.5 py-0.5 rounded-full transition-colors",
+                canEditTitle && "cursor-pointer hover:bg-muted/40",
+              )}
               title={t("header.edit_title")}
             >
               <span className="truncate text-xs sm:text-sm font-semibold text-foreground select-none max-w-[12rem] sm:max-w-[18rem]">

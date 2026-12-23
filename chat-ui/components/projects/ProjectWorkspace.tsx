@@ -47,6 +47,7 @@ import { ChatWorkspace } from "@/components/chat/ChatWorkspace";
 import { useT } from "@/lib/i18n/use-t";
 import { useShellActions } from "@/lib/shell/shell-context";
 import { ProjectChatTree } from "./ProjectChatTree";
+import { SharedChatsSection } from "./SharedChatsSection";
 import { ProjectSettingsDialog } from "./ProjectSettingsDialog";
 import { ProjectSidePanel, type ProjectPanelTab } from "./ProjectSidePanel";
 import {
@@ -256,6 +257,7 @@ export function ProjectWorkspace({ slug }: { slug: string }) {
               composerWrapRef.current?.querySelector("textarea")?.focus()
             }
           />
+          <SharedChatsSection slug={project.slug} />
         </div>
       </div>
 

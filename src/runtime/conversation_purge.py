@@ -42,6 +42,7 @@ from src.data.engine import get_async_session_maker
 from src.data.models import (
     Attachment,
     Conversation,
+    ConversationShareLink,
     ExecutionPlanRecord,
     Feedback,
     Message,
@@ -271,6 +272,11 @@ async def purge_conversations(conv_ids: List[str], *, tenant_id: str) -> Dict[st
         await session.execute(
             delete(ExecutionPlanRecord).where(ExecutionPlanRecord.session_id.in_(ids))
         )
+        await session.execute(
+            delete(ConversationShareLink).where(
+                ConversationShareLink.conversation_id.in_(ids)
+            )
+        )
         await session.execute(delete(Conversation).where(Conversation.id.in_(ids)))
         await session.commit()
 
@@ -280,6 +286,12 @@ async def purge_conversations(conv_ids: List[str], *, tenant_id: str) -> Dict[st
 
     for cid in ids:
         forget_session_binding(cid)
+        try:
+            from src.runtime.conversation_events import conversation_events
+
+            conversation_events.clear_conversation(cid)
+        except Exception:
+            pass
 
     logger.info(
         "conversation purge: conversations=%d storage_objects=%d session_folders=%d",

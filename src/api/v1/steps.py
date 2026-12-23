@@ -9,7 +9,8 @@ from sqlalchemy import select
 
 from src.api.auth import AuthContext, Scope, require_scope
 from src.api.contract_models import StepsResponse
-from src.api.ownership import api_key_context_principal, owned_by
+from src.api.ownership import api_key_context_principal
+from src.access.conversations import resolve_conversation_access
 from src.api.v1.conversations import _require_unified
 from src.data.engine import get_async_session_maker
 from src.data.models import Conversation, Step
@@ -37,8 +38,13 @@ async def create_step(
     sid = new_uuid7_str()
     async with get_async_session_maker()() as session:
         c = await session.get(Conversation, conversation_id)
-        if not owned_by(c, ctx.tenant_id, api_key_context_principal(ctx)):
+        access = await resolve_conversation_access(
+            c, api_key_context_principal(ctx), tenant_id=ctx.tenant_id
+        )
+        if not access.can_read:
             raise HTTPException(404, "conversation not found")
+        if not access.can_send_turn:
+            raise HTTPException(403, detail={"code": "conversation_read_only"})
         st = Step(
             id=sid,
             conversation_id=conversation_id,
@@ -63,7 +69,10 @@ async def list_steps(
     _require_unified()
     async with get_async_session_maker()() as session:
         c = await session.get(Conversation, conversation_id)
-        if not owned_by(c, ctx.tenant_id, api_key_context_principal(ctx)):
+        access = await resolve_conversation_access(
+            c, api_key_context_principal(ctx), tenant_id=ctx.tenant_id
+        )
+        if not access.can_read:
             raise HTTPException(404, "conversation not found")
         q = (
             select(Step)

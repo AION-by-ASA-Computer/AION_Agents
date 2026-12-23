@@ -16,6 +16,8 @@ from src.api.ownership import (
     api_key_context_principal,
     owned_by,
 )
+from src.access.conversations import resolve_conversation_access
+from src.runtime.conversation_events import conversation_events
 from src.data.engine import get_async_session_maker
 from src.identity import sanitize_user_id
 from src.data.ids import new_uuid7_str
@@ -52,6 +54,14 @@ def _require_unified():
             503,
             "Unified DB disabled (set AION_UNIFIED_DB=0 to use legacy chat DB only)",
         )
+
+
+async def _access_for(row, ctx):
+    """Access of the API-key/chat principal on ``row`` (central rule)."""
+    caller = api_key_context_principal(ctx)
+    return await resolve_conversation_access(
+        row, caller, tenant_id=ctx.tenant_id
+    )
 
 
 @router.post("/conversations", response_model=ConversationCreated)
@@ -119,6 +129,8 @@ async def list_conversations(
                 "message_count": r.message_count,
                 "metadata": json.loads(r.metadata_json or "{}"),
                 "tags": json.loads(r.tags_json or "[]"),
+                "visibility": getattr(r, "visibility", "private") or "private",
+                "revision": int(getattr(r, "revision", 0) or 0),
             }
             for r in rows
         ]
@@ -133,7 +145,8 @@ async def get_conversation(
     _require_unified()
     async with get_async_session_maker()() as session:
         r = await session.get(Conversation, conversation_id)
-    if not owned_by(r, ctx.tenant_id, api_key_context_principal(ctx)):
+    access = await _access_for(r, ctx)
+    if not access.can_read:
         raise HTTPException(404, "Not found")
     return {
         "id": r.id,
@@ -143,6 +156,10 @@ async def get_conversation(
         "message_count": r.message_count,
         "metadata": json.loads(r.metadata_json or "{}"),
         "tags": json.loads(r.tags_json or "[]"),
+        "visibility": getattr(r, "visibility", "private") or "private",
+        "is_owner": access.is_owner,
+        "capabilities": access.as_dict(),
+        "revision": int(getattr(r, "revision", 0) or 0),
     }
 
 
@@ -155,12 +172,18 @@ async def patch_conversation(
     _require_unified()
     async with get_async_session_maker()() as session:
         r = await session.get(Conversation, conversation_id)
-        if not owned_by(r, ctx.tenant_id, api_key_context_principal(ctx)):
+        access = await _access_for(r, ctx)
+        if not access.can_read:
             raise HTTPException(404, "Not found")
+        if not access.is_owner:
+            raise HTTPException(403, detail={"code": "conversation_owner_only"})
         if r.spawned_by_conversation_id:
             # Sub-agent transcripts are read-only (see src/api/ownership.py).
             raise HTTPException(409, SUBAGENT_READ_ONLY_DETAIL)
-        vals: Dict[str, Any] = {"updated_at": datetime.now(timezone.utc)}
+        vals: Dict[str, Any] = {
+            "updated_at": datetime.now(timezone.utc),
+            "revision": int(getattr(r, "revision", 0) or 0) + 1,
+        }
         if "title" in body:
             vals["title"] = body["title"]
         if "tags" in body:
@@ -173,6 +196,17 @@ async def patch_conversation(
             .values(**vals)
         )
         await session.commit()
+        await conversation_events.publish(
+            conversation_id,
+            "conversation_updated",
+            {
+                "title": body.get("title"),
+                "metadata": body.get("metadata"),
+                "revision": vals["revision"],
+            },
+            actor=api_key_context_principal(ctx),
+            revision=vals["revision"],
+        )
     return await get_conversation(conversation_id, ctx)
 
 
@@ -195,10 +229,15 @@ async def delete_conversation(
 
     async with get_async_session_maker()() as session:
         r = await session.get(Conversation, conversation_id)
-        if not owned_by(r, ctx.tenant_id, api_key_context_principal(ctx)):
+        access = await _access_for(r, ctx)
+        if not access.can_read:
             raise HTTPException(404, "Not found")
+        if not access.is_owner:
+            raise HTTPException(403, detail={"code": "conversation_owner_only"})
         ids = await collect_conversation_family(session, r)
     await purge_conversations(ids, tenant_id=r.tenant_id)
+    for cid in ids:
+        conversation_events.clear_conversation(cid)
     return {"ok": True}
 
 
@@ -216,7 +255,8 @@ async def get_conversation_messages(
     async with get_async_session_maker()() as session:
         # Verify conversation belongs to tenant
         c = await session.get(Conversation, conversation_id)
-        if not owned_by(c, ctx.tenant_id, api_key_context_principal(ctx)):
+        access = await _access_for(c, ctx)
+        if not access.can_read:
             raise HTTPException(404, "Conversation not found")
 
         q = (
@@ -252,6 +292,7 @@ async def get_conversation_messages(
                 "tool_name": r.tool_name,
                 "tool_call_id": r.tool_call_id,
                 "created_at": r.created_at.isoformat() if r.created_at else None,
+                "author_user_id": getattr(r, "author_user_id", None),
             }
         )
     return {"data": out}

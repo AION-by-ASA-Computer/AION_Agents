@@ -174,11 +174,21 @@ async def assert_conversation_access(
     marker = read_session_owner_marker(conversation_id)
     if owner is not None:
         tenant_id, owner_uid = owner
-        if tenant_id != _tenant() or sanitize_user_id(owner_uid) != uid:
+        if tenant_id != _tenant():
             raise _not_found()
         # Riga e marker discordi (file caricati da A, riga creata da B): la
-        # sessione e' contesa e non viene servita a nessuno.
-        if marker is not None and sanitize_user_id(marker) != uid:
+        # sessione e' contesa e non viene servita a nessuno. Il marker e' del
+        # proprietario della conversazione, non di chi collabora.
+        if marker is not None and sanitize_user_id(marker) != sanitize_user_id(owner_uid):
+            raise _not_found()
+        # Unicità del punto di accesso: proprietario oppure membro del
+        # progetto quando la chat e' condivisa (src/access/conversations.py).
+        from src.access.conversations import get_conversation_access
+
+        _, access = await get_conversation_access(
+            conversation_id, uid, tenant_id=_tenant()
+        )
+        if not access.can_read:
             raise _not_found()
         return True
     if marker is not None:

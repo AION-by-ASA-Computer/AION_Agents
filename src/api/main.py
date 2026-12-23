@@ -662,6 +662,7 @@ from .admin_branding import router as admin_branding_router
 from .branding import router as branding_router
 from .auth_password_setup import router as auth_password_setup_router
 from .chat_ui import router as chat_ui_router
+from . import chat_sharing as chat_sharing_api
 from .auth_app_identity import token_router as app_token_router
 from .auth_app_identity import verify_router as app_verify_router
 from .chat_folders import router as chat_folders_router
@@ -683,6 +684,9 @@ app.include_router(auth_password_setup_router)
 app.include_router(app_verify_router)
 app.include_router(app_token_router, prefix="/v1")
 app.include_router(chat_ui_router)
+# Chat sharing: owner visibility/share-link API and public read-only routes.
+app.include_router(chat_sharing_api.router)
+app.include_router(chat_sharing_api.public_router)
 # Sidebar folders (/chat-ui/folders*, PUT /chat-ui/conversations/{id}/folder).
 app.include_router(chat_folders_router)
 
@@ -708,9 +712,44 @@ async def chat_stop_compat(
     user_id: str = Depends(chat_user_id_scope(Scope.CHAT)),
 ):
     """Interrompe lo stream agent per sessione (stesso meccanismo di /v1/chat/stop)."""
-    await assert_conversation_access(session_id.strip(), user_id)
-    await redis_set_stream_cancel(session_id.strip())
-    return {"ok": True, "session_id": session_id.strip()}
+    sid = session_id.strip()
+    from src.access.conversations import get_conversation_access
+
+    row, access = await get_conversation_access(sid, user_id)
+    if row is None or not access.can_read:
+        from fastapi import HTTPException as _HTTPException
+
+        raise _HTTPException(status_code=404, detail="Conversation not found")
+    try:
+        from src.api.v1.chat import _background_runs
+
+        run = _background_runs.get(sid)
+        if (
+            run is not None
+            and not run.is_done
+            and run.started_by_user_id
+            and run.started_by_user_id != user_id
+            and not access.is_owner
+        ):
+            from fastapi import HTTPException as _HTTPException
+
+            raise _HTTPException(status_code=403, detail={"code": "turn_stop_forbidden"})
+        if run is not None and not run.is_done:
+            run.stopped = True
+    except ImportError:
+        pass
+    await redis_set_stream_cancel(sid)
+    await _stop_background_run_for_legacy(sid)
+    return {"ok": True, "session_id": sid}
+
+
+async def _stop_background_run_for_legacy(session_id: str) -> None:
+    try:
+        from src.api.v1.chat import _stop_background_run
+
+        await _stop_background_run(session_id, timeout=15.0)
+    except Exception:
+        pass
 
 
 async def get_allowed_profiles_for_user(user_id: Optional[str]) -> List[dict]:
@@ -877,6 +916,13 @@ async def chat(
         logger.warning("Failed to set trace attributes in chat endpoint: %s", e)
 
     await claim_conversation_for_write(request.session_id, user_id)
+    from src.access.conversations import get_conversation_access
+
+    existing_row, access = await get_conversation_access(request.session_id, user_id)
+    if existing_row is not None and not access.can_send_turn:
+        raise HTTPException(status_code=403, detail={"code": "conversation_read_only"})
+    if existing_row is not None and not access.is_owner:
+        request.profile = await enforce_auth_profile_access(auth, existing_row.profile_slug)
     conversation_owner_mismatch = False
     if os.getenv("AION_UNIFIED_DB", "1").lower() in ("1", "true", "yes"):
         try:
@@ -912,8 +958,9 @@ async def chat(
                     )
                     session.add(r)
                     await session.commit()
-                elif (r.user_id or "") != (user_id or ""):
-                    conversation_owner_mismatch = True
+                elif existing_row is not None and not access.is_owner:
+                    # Collaborative turn: do not change the chat profile/meta.
+                    pass
                 else:
                     meta = json.loads(r.metadata_json or "{}")
                     updated = False
@@ -950,6 +997,27 @@ async def chat(
             logger.error("Error ensuring/updating conversation metadata in chat: %s", e)
     if conversation_owner_mismatch:
         raise HTTPException(status_code=404, detail="Conversation not found")
+
+    try:
+        from src.api.v1.chat import _background_runs
+
+        active = _background_runs.get(request.session_id.strip())
+        if (
+            active is not None
+            and not active.is_done
+            and active.started_by_user_id
+            and active.started_by_user_id != user_id
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "turn_in_progress",
+                    "started_by": active.started_by_display_name,
+                    "started_at": active.started_at,
+                },
+            )
+    except ImportError:
+        pass
 
     # Project chats (``conversations.project_id``): the caller must still be
     # allowed in the project on every turn (same rule as /v1/chat/stream).

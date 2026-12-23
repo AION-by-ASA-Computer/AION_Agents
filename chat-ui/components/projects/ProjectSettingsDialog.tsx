@@ -116,18 +116,33 @@ export function ProjectSettingsDialog({
   const token = useStoredToken();
   const [name, setName] = useState(project.name);
   const [description, setDescription] = useState(project.description ?? "");
+  const [defaultVisibility, setDefaultVisibility] = useState<"private" | "project">(
+    project.default_chat_visibility === "project" ? "project" : "private",
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  const dirty = name.trim() !== project.name || description.trim() !== (project.description ?? "").trim();
+  const dirty =
+    name.trim() !== project.name ||
+    description.trim() !== (project.description ?? "").trim() ||
+    defaultVisibility !== (project.default_chat_visibility === "project" ? "project" : "private");
 
   const save = async () => {
     setBusy(true);
     setError(null);
     try {
       onChanged(
-        await updateProject(userId, project.slug, { name: name.trim(), description: description.trim() || null }, token),
+        await updateProject(
+          userId,
+          project.slug,
+          {
+            name: name.trim(),
+            description: description.trim() || null,
+            default_chat_visibility: defaultVisibility,
+          },
+          token,
+        ),
       );
       onClose();
     } catch (err) {
@@ -178,6 +193,43 @@ export function ProjectSettingsDialog({
               className={`${fieldCls} resize-none`}
             />
           </label>
+          <div className="rounded-2xl border border-border/70 p-3 space-y-2">
+            <p className="text-sm font-medium">{t("collab.default_visibility") || "Visibilità nuove chat"}</p>
+            <p className="text-xs text-muted-foreground">
+              {t("collab.default_visibility_hint") ||
+                "Si applica alle chat create da ora in poi. Il proprietario può cambiare la visibilità di ogni chat."}
+            </p>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <button
+                type="button"
+                onClick={() => setDefaultVisibility("private")}
+                className={`rounded-xl border px-3 py-2 text-left text-xs ${
+                  defaultVisibility === "private"
+                    ? "border-primary bg-primary/10 text-foreground"
+                    : "border-border text-muted-foreground hover:bg-muted/50"
+                }`}
+              >
+                <span className="block font-semibold">🔒 {t("collab.visibility_private") || "Privata"}</span>
+                <span className="mt-0.5 block text-[11px] text-muted-foreground">
+                  {t("collab.visibility_private_hint") || "Solo il proprietario."}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setDefaultVisibility("project")}
+                className={`rounded-xl border px-3 py-2 text-left text-xs ${
+                  defaultVisibility === "project"
+                    ? "border-primary bg-primary/10 text-foreground"
+                    : "border-border text-muted-foreground hover:bg-muted/50"
+                }`}
+              >
+                <span className="block font-semibold">👥 {t("collab.visibility_project") || "Condivisa nel progetto"}</span>
+                <span className="mt-0.5 block text-[11px] text-muted-foreground">
+                  {t("collab.visibility_project_hint") || "Visibile a tutti i membri, in tempo reale."}
+                </span>
+              </button>
+            </div>
+          </div>
           {error ? <p className="text-xs text-destructive">{error}</p> : null}
         </div>
 

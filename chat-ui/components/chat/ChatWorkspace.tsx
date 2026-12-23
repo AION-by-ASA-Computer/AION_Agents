@@ -108,6 +108,8 @@ import { isToolOffloadSessionPath, isUserFacingGeneratedFile } from "@/lib/sessi
 import { GeneratedFileCard } from "@/components/chat/GeneratedFileCard";
 
 import { ChatHeader } from "@/components/layout/ChatHeader";
+import { ShareControls } from "@/components/collab/ShareControls";
+import { useConversationEvents } from "@/lib/collab/use-conversation-events";
 import { ContextBudgetBar, ContextBudgetGauge } from "@/components/chat/ContextBudgetBar";
 import { useShellActions, useSidebarOpen } from "@/lib/shell/shell-context";
 import {
@@ -258,6 +260,8 @@ type ChatMessage = {
   completedAt?: string;
   durationMs?: number;
   generatedFiles?: { rp: string; label: string }[];
+  /** Author of the message / turn in a collaborative project chat. */
+  author?: { user_id: string; display_name: string };
   branches?: MessageBranchInfo;
 };
 
@@ -348,6 +352,7 @@ function historyMessageFromApi(m: ChatHistoryMessage): ChatMessage {
     createdAt: m.created_at,
     completedAt: m.role === "assistant" ? m.created_at : undefined,
     branches: m.branches,
+    author: m.author,
   };
 }
 
@@ -479,6 +484,19 @@ export function ChatWorkspace({
   const [conversationId, setConversationId] = useState(initialConversationId);
   const router = useRouter();
   const [currentUserDisplayName, setCurrentUserDisplayName] = useState<string>("");
+
+  // Realtime collaboration: shared project chat events + presence.
+  const collab = useConversationEvents({
+    conversationId,
+    userId,
+    token,
+    enabled: !launcher && Boolean(conversationId),
+  });
+  const canSendTurn = collab.capabilities ? collab.capabilities.can_send_turn !== false : true;
+  const remoteBusy = Boolean(
+    collab.remoteTurn && collab.remoteTurn.userId && collab.remoteTurn.userId !== userId,
+  );
+  const composerBlocked = remoteBusy || !canSendTurn;
 
   const {
     items: pendingUploadItems,
@@ -1567,6 +1585,7 @@ export function ChatWorkspace({
     process.env.NEXT_PUBLIC_AION_PLAN_TEXT_PARSER === "1";
   /** Evita che fetchConversationHistory in ritardo sovrascriva la chat durante uno stream. */
   const streamingRef = useRef(false);
+  const lastCollabRefreshRef = useRef(0);
   /** Ignora stream-status Redis residuo subito dopo fine turno (stessa tab). */
   const streamFinishedAtRef = useRef(0);
   /** Abort in-flight SSE recovery when the client starts or stops a stream. */
@@ -1696,6 +1715,34 @@ export function ChatWorkspace({
   useEffect(() => {
     streamingRef.current = streaming;
   }, [streaming]);
+
+  // Sync title / visibility changes coming from other participants.
+  useEffect(() => {
+    const ttl = collab.details?.title;
+    if (typeof ttl === "string" && ttl && ttl !== conversationTitle) {
+      setConversationTitle(ttl);
+    }
+  }, [collab.details?.title, conversationTitle]);
+
+  // Reload the transcript when another participant changes the chat or ends a
+  // remote turn (never while the local tab is streaming its own turn).
+  useEffect(() => {
+    if (launcher || !conversationId) return;
+    if (collab.refreshTick === lastCollabRefreshRef.current) return;
+    lastCollabRefreshRef.current = collab.refreshTick;
+    if (streamingRef.current || streamRecoveryRef.current) return;
+    const cid = conversationId;
+    let cancelled = false;
+    fetchConversationHistory(cid, userId, token)
+      .then((result) => {
+        if (cancelled || activeConversationRef.current !== cid) return;
+        if (result.ok) setMessages(result.messages.map(historyMessageFromApi));
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [collab.refreshTick, conversationId, userId, token, launcher]);
 
   useEffect(() => {
     streamRecoveryRef.current = streamRecovery;
@@ -2058,8 +2105,22 @@ export function ChatWorkspace({
     list = list.filter(
       (m) => !planMsgIds.has(m.id) && !(m.metadata?.plan_task_id || "").trim(),
     );
+    // Another participant's live turn: append a temporary assistant bubble
+    // streamed from the conversation event stream; on turn end the transcript
+    // is reloaded from the persisted history and replaces it.
+    if (collab.remoteTurn && collab.remoteTurn.content) {
+      list = [
+        ...list,
+        {
+          id: collab.remoteTurn.assistantMessageId || "remote-turn",
+          role: "assistant",
+          content: collab.remoteTurn.content,
+          createdAt: new Date(collab.remoteTurn.startedAt).toISOString(),
+        },
+      ];
+    }
     return list;
-  }, [visibleMessages, taskViewProgress?.tasks]);
+  }, [visibleMessages, taskViewProgress?.tasks, collab.remoteTurn]);
 
   const taskViewLiveAssistantId = useMemo(() => {
     if (chatView.kind !== "task" || !openPlanTask || !recoveryAssistantId) return null;
@@ -3792,6 +3853,7 @@ export function ChatWorkspace({
   const send = async () => {
     const t = input.trim();
     if (!t) return;
+    if (composerBlocked) return;
     if (launcher) {
       if (!launching && !sendBlockedByUploads) await launchProjectChat(t);
       return;
@@ -4421,7 +4483,22 @@ export function ChatWorkspace({
         usedTools={usedTools}
         skillStatuses={skillStatuses}
         project={chatProject}
-        canExport={hasMessages}
+        canExport={hasMessages && (collab.capabilities?.can_export ?? true)}
+        canEditTitle={collab.capabilities ? collab.capabilities.can_manage_chat !== false : true}
+        sharingSlot={
+          !launcher && collab.details ? (
+            <ShareControls
+              conversationId={conversationId}
+              userId={userId}
+              token={token}
+              details={{ ...collab.details, project: chatProject }}
+              capabilities={collab.capabilities}
+              participants={collab.participants}
+              anonymousViewers={collab.anonymousViewers}
+              onChanged={collab.reloadDetails}
+            />
+          ) : undefined
+        }
       />,
     );
   }, [
@@ -4446,6 +4523,13 @@ export function ChatWorkspace({
     providersLoading,
     usedTools,
     skillStatuses,
+    collab.details,
+    collab.capabilities,
+    collab.participants,
+    collab.anonymousViewers,
+    collab.reloadDetails,
+    userId,
+    token,
   ]);
 
   useLayoutEffect(() => {
@@ -5437,7 +5521,8 @@ export function ChatWorkspace({
             disabled={
               !input.trim() ||
               sendBlockedByUploads ||
-              voiceBusy
+              voiceBusy ||
+              composerBlocked
             }
             onClick={(e) => {
               e.preventDefault();
@@ -5608,7 +5693,7 @@ export function ChatWorkspace({
               <textarea
                 ref={composerTextareaRef}
                 value={input}
-                disabled={streaming || launching}
+                disabled={streaming || launching || composerBlocked}
                 onChange={(e) => {
                   setInput(e.target.value);
                 }}
@@ -5708,6 +5793,19 @@ export function ChatWorkspace({
             "bg-[radial-gradient(ellipse_80%_60%_at_50%_38%,color-mix(in_srgb,var(--color-rose-600)_12%,transparent),color-mix(in_srgb,var(--color-rose-800)_4%,transparent)_45%,transparent_75%)] dark:bg-[radial-gradient(ellipse_80%_60%_at_50%_38%,color-mix(in_srgb,var(--color-rose-600)_18%,transparent),color-mix(in_srgb,var(--color-rose-800)_6%,transparent)_48%,transparent_80%)]",
           )}
         >
+          {collab.accessRevoked ? (
+            <div className="absolute inset-0 z-50 flex items-center justify-center bg-background/95 p-6 text-center backdrop-blur-sm" role="alert">
+              <div className="max-w-sm space-y-2">
+                <p className="text-sm font-semibold text-foreground">
+                  {t("collab.access_revoked_title") || "Non hai più accesso a questa chat"}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {t("collab.access_revoked_body") || "Il proprietario l'ha resa privata oppure non fai più parte del progetto."}
+                </p>
+              </div>
+            </div>
+          ) : null}
+
           {/* Floating non-intrusive status when session tools are warming up (in top position only for new/empty chat) */}
           {showEmptyState && sessionPrepareStatus === "warming" && !streaming ? (
             <div
@@ -5929,6 +6027,12 @@ export function ChatWorkspace({
                       onResume={handleResumePlanExecution}
                     />
                   ) : null}
+                  {remoteBusy && collab.remoteTurn ? (
+                    <div className="mb-3 flex items-center gap-2 rounded-xl border border-primary/20 bg-primary/5 px-3 py-2 text-xs text-primary">
+                      <span className="h-2 w-2 animate-pulse rounded-full bg-primary" aria-hidden />
+                      {collab.remoteTurn.displayName} {t("collab.is_replying") || "sta rispondendo…"}
+                    </div>
+                  ) : null}
                   {chatView.kind === "main" && !showEmptyState
                     ? mainFeedMessages.map((m, msgIdx) => {
                       const isLastUser = m.role === "user" && m.id === lastUserMessageId;
@@ -6071,6 +6175,11 @@ export function ChatWorkspace({
                               </div>
                             )}
 
+                            {m.role === "user" && m.author?.display_name ? (
+                              <div className="mb-1 px-1 text-[11px] font-semibold text-muted-foreground">
+                                {m.author.display_name}
+                              </div>
+                            ) : null}
                             {m.role === "user" && editingMessageId === m.id ? (
                               <div className="flex flex-col gap-3">
                                 <div className="relative flex flex-col rounded-[24px] border border-border/50 bg-card/60 p-2 shadow-sm backdrop-blur-xl focus-within:ring-1 focus-within:ring-border/80 hover:border-border/80 transition-colors">
@@ -6162,7 +6271,7 @@ export function ChatWorkspace({
                                       className="mr-0.5"
                                     />
                                   ) : null}
-                                  {!m.archived ? (
+                                  {!m.archived && (collab.capabilities?.can_manage_messages ?? true) ? (
                                     <button
                                       type="button"
                                       onClick={() => handleStartEdit(m)}
@@ -6235,7 +6344,11 @@ export function ChatWorkspace({
                                   messageId={m.id}
                                   copyText={extractAssistantCopyText(m)}
                                   rating={messageRatings[m.id] ?? null}
-                                  onRate={handleMessageRate}
+                                  onRate={
+                                    collab.capabilities && collab.capabilities.can_rate === false
+                                      ? undefined
+                                      : handleMessageRate
+                                  }
                                   onRegenerate={handleRegenerate}
                                   showRegenerate={
                                     m.id === lastAssistantMessageId &&
