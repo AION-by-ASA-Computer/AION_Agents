@@ -1007,6 +1007,25 @@ def test_a_phone_through_the_chosen_node_gains_its_models(agents):
     ).json()
     assert view["via_node_id"] == hub.node_id
 
+    # Out of station mode the pictures stop, and the detections with them. What
+    # the camera can do is remembered, so a rule can still be made.
+    phone.ws.close()
+    motion_only = {**PHONE_EYES, "events": ["vision.motion"]}
+    motion_only.pop("detects", None)
+    phone.children = [motion_only]
+    phone.session()
+    phone.connect(relay_ticket=hub.ticket)
+    phone.wait(lambda: _seen(agents, phone)["declared_events"] == ["vision.motion"])
+    person = next(i for i in _catalogue(agents)["items"] if i["id"] == "person_entered")
+    assert person["resting"] is True
+    assert person["action"] == "grant_on_create"
+    made = agents.client.post(
+        BASE,
+        headers=agents.h["alice"],
+        json=_body("person_entered", grant_events=True),
+    )
+    assert made.status_code == 201, made.text
+
     # Back to direct when the choice is taken away.
     assert _choose(agents, "").status_code == 200
     phone.wait(lambda: phone.close_code == 4503)

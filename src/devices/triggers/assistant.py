@@ -55,12 +55,16 @@ say what is missing in "message". Ask only when you really cannot choose; otherw
 - Several kinds may start the same automation, for example person_entered and motion_started: use both when somebody \
 may already be in view. "described" only alone.
 - "check_text" is one yes/no question about the picture, asked before the agent starts. Use it when a condition must be \
-visible (something in the hand, a courier, a parcel on the floor). null otherwise, and always null with "described".
+visible (something in the hand, a courier, a parcel on the floor), in the language of the person. null otherwise, and always null with "described".
 - "keep_looking" true when what matters may appear later than the first event; it looks again while the person or the \
 movement is there.
 - "cooldown_sec" is the shortest time between two starts (5 to 86400, usual 60).
 - What depends on judgement ("not again within a minute if it is the same person", what to say, whom to warn) goes in \
 "instructions": the agent is told how long ago it last started and whether anybody left the view since.
+- An agent started by an event can only look, listen to what the device reports, read, speak near the device \
+(may_speak) and write to the person. It cannot switch things on, open, send to others or change anything: if the \
+person asks for that, "type" is null and "message" says so and offers what is possible.
+- Leave out optional params, such as min_confidence, unless the person asks for them.
 - "may_speak" true when the person wants something said aloud near the device.
 - "reasoning" "off" when it must react quickly.
 - "instructions" are written for the agent, in the language of the person, complete and without inventing requirements.
@@ -245,7 +249,7 @@ async def draft(
             raise DeviceError("assistant_unavailable", 502, "The model did not answer")
         try:
             data = _parse(answer)
-            message = clean_text(data.get("message"))[:600]
+            message = " ".join(str(data.get("message") or "").split())[:600]
             kind = data.get("type")
             if kind == "event":
                 made = _event_draft(data.get("event"), available)

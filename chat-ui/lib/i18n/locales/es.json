@@ -2392,7 +2392,8 @@
       "save_try": "Guardar y probar",
       "observe_only": "El agente solo puede mirar, leer y avisarte: no acciona nada.",
       "not_an_alarm": "No es un sistema de alarma o de emergencia certificado.",
-      "will_grant": "Al guardar autorizas a este dispositivo a notificar el evento. En un dispositivo de empresa solo puede hacerlo un administrador."
+      "will_grant": "Al guardar autorizas a este dispositivo a notificar el evento. En un dispositivo de empresa solo puede hacerlo un administrador.",
+      "resting": "Funciona mientras el teléfono está abierto en modo estación."
     },
     "step": {
       "where": "Dónde mirar",

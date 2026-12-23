@@ -2392,7 +2392,8 @@
       "save_try": "Enregistrer et essayer",
       "observe_only": "L'agent peut seulement regarder, lire et vous prévenir : il ne commande rien.",
       "not_an_alarm": "Ceci n'est pas un système d'alarme ou de secours certifié.",
-      "will_grant": "En enregistrant, vous autorisez cet appareil à signaler l'événement. Sur un appareil d'entreprise, seul un administrateur le peut."
+      "will_grant": "En enregistrant, vous autorisez cet appareil à signaler l'événement. Sur un appareil d'entreprise, seul un administrateur le peut.",
+      "resting": "Fonctionne tant que le téléphone est ouvert en mode station."
     },
     "step": {
       "where": "Où regarder",

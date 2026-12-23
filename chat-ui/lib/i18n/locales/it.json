@@ -2392,7 +2392,8 @@
       "save_try": "Salva e prova",
       "observe_only": "L'agente può solo guardare, leggere e avvisarti: non comanda nulla.",
       "not_an_alarm": "Non è un sistema di allarme o di soccorso certificato.",
-      "will_grant": "Salvando autorizzi questo dispositivo a segnalare l'evento. Su un dispositivo aziendale può farlo solo l'amministratore."
+      "will_grant": "Salvando autorizzi questo dispositivo a segnalare l'evento. Su un dispositivo aziendale può farlo solo l'amministratore.",
+      "resting": "Funziona mentre il telefono è aperto in modalità stazione."
     },
     "step": {
       "where": "Dove guardare",

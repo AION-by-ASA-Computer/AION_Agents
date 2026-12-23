@@ -333,7 +333,8 @@ def availability(
     if manifest is None:
         return Availability(NOT_SUPPORTED, "device_not_connected", "connect_device")
     events = found.events
-    declared = set(manifest.get("events") or [])
+    resting = (manifest.get("resting") or {}).get("events") or []
+    declared = {*(manifest.get("events") or []), *resting}
     if kind == "described":
         if params.get("after"):
             events = (AFTER[params["after"]],)
@@ -365,13 +366,20 @@ def availability(
     return Availability()
 
 
+def is_resting(kind: str, manifest: Optional[Mapping[str, Any]]) -> bool:
+    """Whether the kind waits for the phone to be back in station mode."""
+    resting = ((manifest or {}).get("resting") or {}).get("events") or []
+    return bool(set(get(kind).events).intersection(resting))
+
+
 def labels_offered(kind: str, manifest: Optional[Mapping[str, Any]]) -> List[str]:
     """Labels the connected device's models can report for this kind."""
     detects = get(kind).detects
     if not detects or manifest is None:
         return []
     out: Dict[str, None] = {}
-    for model in manifest.get("detects") or []:
+    resting = manifest.get("resting") or {}
+    for model in manifest.get("detects") or resting.get("detects") or []:
         if model.get("kind") == detects:
             out.update(dict.fromkeys(model.get("labels") or []))
     return list(out)

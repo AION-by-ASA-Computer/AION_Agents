@@ -2392,7 +2392,8 @@
       "save_try": "Speichern und testen",
       "observe_only": "Der Agent kann nur sehen, lesen und Sie informieren: Er steuert nichts.",
       "not_an_alarm": "Dies ist kein zertifiziertes Alarm- oder Notrufsystem.",
-      "will_grant": "Mit dem Speichern erlauben Sie diesem Gerät, das Ereignis zu melden. Bei Firmengeräten kann das nur ein Administrator."
+      "will_grant": "Mit dem Speichern erlauben Sie diesem Gerät, das Ereignis zu melden. Bei Firmengeräten kann das nur ein Administrator.",
+      "resting": "Funktioniert, solange das Telefon im Stationsmodus geöffnet ist."
     },
     "step": {
       "where": "Wo geschaut wird",

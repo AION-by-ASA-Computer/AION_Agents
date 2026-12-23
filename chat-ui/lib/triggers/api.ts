@@ -46,6 +46,8 @@ export type CatalogueItem = State & {
   id: TriggerKind;
   port_kinds: string[];
   params_schema?: unknown;
+  /** Works again when the phone is back in station mode. */
+  resting?: boolean;
   /** Object, sound or gesture labels this device can report. */
   labels?: string[];
 };

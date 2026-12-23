@@ -273,6 +273,9 @@ async def catalogue_view(
         }
         if definition is not None:
             item.update(_availability(kind.id, {}, port, check, no_node).view())
+            item["resting"] = catalogue.is_resting(
+                kind.id, registry.manifest_of(port.child) if port else None
+            )
             if kind.detects:
                 item["labels"] = catalogue.labels_offered(
                     kind.id, registry.manifest_of(port.child) if port else None

@@ -2392,7 +2392,8 @@
       "save_try": "Save and try",
       "observe_only": "The agent can only look, read and tell you: it controls nothing.",
       "not_an_alarm": "This is not a certified alarm or emergency system.",
-      "will_grant": "By saving you allow this device to report the event. On a company device only an administrator can."
+      "will_grant": "By saving you allow this device to report the event. On a company device only an administrator can.",
+      "resting": "Works while the phone is open in station mode."
     },
     "step": {
       "where": "Where to look",

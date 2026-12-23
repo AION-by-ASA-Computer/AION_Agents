@@ -114,6 +114,32 @@ def effective_capabilities(child: Device) -> List[str]:
     )
 
 
+def _resting(node: Device, before: Dict[str, Any], now: Dict[str, Any]) -> Dict:
+    """What AION Node recognised on this camera last time, when it cannot now.
+
+    A phone offers its pictures to the node only while it is in station mode, so
+    the events made by the node's models come and go with the page. Remembered as
+    ``resting``, they can be chosen and allowed at any time; they are never taken
+    for something the camera reports right now.
+    """
+    from src.devices.relay import MODEL_EVENTS
+
+    if now["class"] != "camera" or not node.via_node_id:
+        return {}
+    if MODEL_EVENTS.intersection(now.get("events") or []):
+        return {}
+    events = [e for e in before.get("events") or [] if e in MODEL_EVENTS]
+    if events:
+        return {"resting": {"events": events, "detects": before.get("detects") or []}}
+    return {"resting": before["resting"]} if before.get("resting") else {}
+
+
+def known_events(manifest: Dict[str, Any]) -> List[str]:
+    """Events a child reports now or did when its models could last see."""
+    resting = manifest.get("resting") or {}
+    return [*(manifest.get("events") or []), *(resting.get("events") or [])]
+
+
 async def sync_children(
     session: AsyncSession, node: Device, manifest: Dict[str, Any]
 ) -> None:
@@ -153,7 +179,8 @@ async def sync_children(
         row.bus = entry["bus"]
         row.stable_id = entry["stableId"]
         row.state = entry["state"]
-        row.manifest_json = json.dumps(entry)
+        resting = _resting(node, manifest_of(row), entry)
+        row.manifest_json = json.dumps({**entry, **resting})
     for key, row in rows.items():
         if key not in seen:
             row.state = "offline"
@@ -350,7 +377,7 @@ async def approve_child(
     async with get_async_session_maker()() as session:
         child = await _child_of(session, node, child_id)
         declared = set((manifest_of(child).get("capabilities") or {}).keys())
-        declared_events = set(manifest_of(child).get("events") or [])
+        declared_events = set(known_events(manifest_of(child)))
         if set(capabilities) - (declared - v.RESERVED_TOOLS):
             raise DeviceError("unknown_capability", 422)
         if set(events) - declared_events:

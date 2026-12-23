@@ -436,6 +436,7 @@ export function TriggerDialog({
                               <span className="block font-semibold">{t(`triggers.kind.${item.id}.name`)}</span>
                               <span className="block text-xs text-muted-foreground">{t(`triggers.kind.${item.id}.hint`)}</span>
                               {item.availability !== "ready" && <span className="mt-1 block text-xs font-medium text-warning">{text.unavailable(item)}</span>}
+                              {open && item.resting && <span className="mt-1 block text-xs text-muted-foreground">{t("triggers.dialog.resting")}</span>}
                               {["connect_device", "approve_capability", "allow_station"].includes(item.action ?? "") && (
                                 <Link href="/devices" className="focus-ring mt-1 inline-block rounded text-xs font-semibold underline">
                                   {t("triggers.dialog.open_devices")}
