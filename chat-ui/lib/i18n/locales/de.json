@@ -2493,7 +2493,8 @@
       "no_answer": "Das Modell hat nicht geantwortet: Prüfen Sie, ob es läuft",
       "interrupted": "Die Ausführung wurde unterbrochen",
       "unsure": "Auf dem Bild war es nicht zu erkennen",
-      "still_there": "Die Szene dauert an, aber das Stundenlimit ist erreicht"
+      "still_there": "Die Szene dauert an, aber das Stundenlimit ist erreicht",
+      "phone_not_in_station": "Öffne das Telefon im Stationsmodus: Erst dann ist bekannt, ob diese Kamera das kann"
     },
     "action": {
       "grant_on_create": "Mit dem Speichern erlauben Sie dem Gerät, es zu melden",

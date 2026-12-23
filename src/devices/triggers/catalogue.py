@@ -327,7 +327,7 @@ def availability(
     ``manifest`` is the connected child's, None when nothing is connected;
     ``check`` is the state of the picture check (only ``described`` needs it).
     Without ``params`` (the catalogue) ``described`` counts every ``after``.
-    ``no_node`` is given for a phone that connects directly: it has no models.
+    ``no_node`` is given for a phone no node's models look through (yet).
     """
     found = get(kind)
     if manifest is None:

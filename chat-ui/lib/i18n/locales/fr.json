@@ -2493,7 +2493,8 @@
       "no_answer": "Le modèle n'a pas répondu : vérifiez qu'il est démarré",
       "interrupted": "L'exécution a été interrompue",
       "unsure": "L'image n'était pas assez claire",
-      "still_there": "La scène continue mais le maximum horaire est atteint"
+      "still_there": "La scène continue mais le maximum horaire est atteint",
+      "phone_not_in_station": "Ouvrez le téléphone en mode station : alors seulement on sait si cette caméra peut le faire"
     },
     "action": {
       "grant_on_create": "En enregistrant, vous autorisez l'appareil à le signaler",

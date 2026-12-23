@@ -167,9 +167,21 @@ async def port_state(
 async def _node_gap(
     tenant: str, port: Optional[bindings.Port]
 ) -> Optional[Availability]:
-    """For a phone that connects directly: what stands between it and a node."""
-    if port is None or port.node.device_class != "phone" or port.node.via_node_id:
+    """What stands between a phone and the models of a node, None when nothing."""
+    if port is None or port.node.device_class != "phone":
         return None
+    if port.node.via_node_id:
+        # Until it was once in station mode nobody knows what the node sees there.
+        seen = relay.MODEL_EVENTS.intersection(
+            registry.known_events(registry.manifest_of(port.child))
+        )
+        return (
+            None
+            if seen
+            else Availability(
+                catalogue.NEEDS_STATION, "phone_not_in_station", "open_station"
+            )
+        )
     if await relay.phone_node(tenant) is None:
         return Availability(
             catalogue.NEEDS_NODE, "no_node_configured", "set_phone_node"

@@ -2493,7 +2493,8 @@
       "no_answer": "Il modello non ha risposto: controlla che sia acceso",
       "interrupted": "L'esecuzione si è interrotta",
       "unsure": "Dall'immagine non si capiva",
-      "still_there": "La scena continua ma il massimo orario è raggiunto"
+      "still_there": "La scena continua ma il massimo orario è raggiunto",
+      "phone_not_in_station": "Apri il telefono in modalità stazione: solo allora si sa se questa camera può farlo"
     },
     "action": {
       "grant_on_create": "Salvando autorizzi il dispositivo a segnalarlo",

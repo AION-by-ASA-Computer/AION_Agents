@@ -2493,7 +2493,8 @@
       "no_answer": "El modelo no respondió: comprueba que esté encendido",
       "interrupted": "La ejecución se interrumpió",
       "unsure": "En la imagen no se distinguía",
-      "still_there": "La escena continúa, pero se ha alcanzado el máximo por hora"
+      "still_there": "La escena continúa, pero se ha alcanzado el máximo por hora",
+      "phone_not_in_station": "Abre el teléfono en modo estación: solo entonces se sabe si esta cámara puede hacerlo"
     },
     "action": {
       "grant_on_create": "Al guardar autorizas al dispositivo a notificarlo",

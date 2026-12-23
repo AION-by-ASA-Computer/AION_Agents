@@ -2493,7 +2493,8 @@
       "no_answer": "The model did not answer: check that it is running",
       "interrupted": "The run was interrupted",
       "unsure": "The picture was not clear enough",
-      "still_there": "The scene goes on but the hourly limit is reached"
+      "still_there": "The scene goes on but the hourly limit is reached",
+      "phone_not_in_station": "Open the phone in station mode: only then is it known whether this camera can do it"
     },
     "action": {
       "grant_on_create": "Saving allows the device to report it",
