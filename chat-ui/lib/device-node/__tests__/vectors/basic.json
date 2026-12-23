@@ -1,0 +1,17 @@
+{
+  "frame": {
+    "type": 2,
+    "flags": 1,
+    "streamId": 7,
+    "sequence": 42,
+    "timestampMs": 840,
+    "payloadHex": "0001ff7f",
+    "encodedHex": "01020001000000070000002a000003480001ff7f"
+  },
+  "signingInput": {
+    "nodeId": "node_test",
+    "host": "aion.example.com",
+    "nonce": "abc123",
+    "utf8Hex": "61646c2e76310a6e6f64655f746573740a61696f6e2e6578616d706c652e636f6d0a616263313233"
+  }
+}

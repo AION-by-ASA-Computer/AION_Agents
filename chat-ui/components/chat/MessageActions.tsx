@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { Brain, Check, Copy, MessageSquareQuote, RotateCw, ThumbsDown, ThumbsUp } from "lucide-react";
+import { Brain, Check, Copy, Loader2, MessageSquareQuote, RotateCw, Square, ThumbsDown, ThumbsUp, Volume2 } from "lucide-react";
+
+import type { Listen } from "@/components/chat/useListen";
 import { cn } from "@/lib/cn";
 import { useT } from "@/lib/i18n/use-t";
 import type { MessageRating } from "@/lib/message-feedback";
@@ -20,6 +22,8 @@ type Props = {
   /** Side threads opened from this message (always-available path besides the inline underline). */
   threadCount?: number;
   onOpenThreads?: () => void;
+  /** Present when the server can read this message aloud. */
+  listen?: Listen | null;
 };
 
 function ActionButton({
@@ -70,6 +74,7 @@ export function MessageActions({
   onMemorize,
   threadCount = 0,
   onOpenThreads,
+  listen,
 }: Props) {
   const t = useT();
   const [copied, setCopied] = useState(false);
@@ -87,6 +92,9 @@ export function MessageActions({
       /* fallback ignored */
     }
   }, [copyText]);
+
+  const mine = listen?.state.id === messageId ? listen.state : null;
+  const speaking = !!mine && mine.phase !== "idle";
 
   const visibility = pinned
     ? "opacity-100"
@@ -107,6 +115,32 @@ export function MessageActions({
       >
         {copied ? <Check className="size-4" aria-hidden /> : <Copy className="size-4" aria-hidden />}
       </ActionButton>
+
+      {listen ? (
+        <>
+          <ActionButton
+            label={t(speaking ? "chat.actions.listen_stop" : "chat.actions.listen")}
+            onClick={() => listen.toggle(messageId)}
+            active={speaking}
+          >
+            {mine?.phase === "loading" ? (
+              <Loader2 className="size-4 animate-spin" aria-hidden />
+            ) : speaking ? (
+              <Square className="size-4" aria-hidden />
+            ) : (
+              <Volume2 className="size-4" aria-hidden />
+            )}
+          </ActionButton>
+          {/* Always in the page, so that screen readers announce what is written into it. */}
+          <span role="status" className={mine?.failure ? "px-1 text-[11px] text-muted-foreground" : "sr-only"}>
+            {mine?.failure
+              ? t(`chat.actions.listen_${mine.failure}`)
+              : mine?.phase === "loading"
+                ? t("chat.actions.listen_loading")
+                : ""}
+          </span>
+        </>
+      ) : null}
 
       {onRate ? (
         <>

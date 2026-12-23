@@ -391,6 +391,7 @@
     }
   },
   "sidebar": {
+    "devices": "Devices",
     "branches_expand": "Show branches",
     "branches_collapse": "Hide branches",
     "branches_count": "Branches: {{count}}",
@@ -1001,7 +1002,13 @@
       "feedback_title": "Feedback on response",
       "feedback_submit": "Submit",
       "feedback_cancel": "Cancel",
-      "memorize_instruction_user": "MANDATORY ACTION: Analyze the following conversation turn (question, thinking, and answer) and extract durable key facts and information worth remembering. You MUST CALL the `memory_note` tool setting ALWAYS scope='user' (save exclusively in the user's personal memory, NEVER under scope='project') for each extracted piece of information (one line per note, max 500 chars, category='fact' or appropriate, scope='user'). For SQL queries or schemas, also call `sql_memory_save`. Do not duplicate notes. ONLY AFTER successfully invoking the memory tools (or detecting it already exists), respond with exactly one confirmation sentence starting with 'The agent has memorized: ' followed by a very short summary (or 'The agent detected that the info is already in memory')."
+      "memorize_instruction_user": "MANDATORY ACTION: Analyze the following conversation turn (question, thinking, and answer) and extract durable key facts and information worth remembering. You MUST CALL the `memory_note` tool setting ALWAYS scope='user' (save exclusively in the user's personal memory, NEVER under scope='project') for each extracted piece of information (one line per note, max 500 chars, category='fact' or appropriate, scope='user'). For SQL queries or schemas, also call `sql_memory_save`. Do not duplicate notes. ONLY AFTER successfully invoking the memory tools (or detecting it already exists), respond with exactly one confirmation sentence starting with 'The agent has memorized: ' followed by a very short summary (or 'The agent detected that the info is already in memory').",
+      "listen": "Listen",
+      "listen_stop": "Stop listening",
+      "listen_loading": "Preparing the audio",
+      "listen_empty": "Nothing to read",
+      "listen_rate": "The voice is busy, try again shortly",
+      "listen_failed": "The audio could not be played"
     },
     "reasoning": {
       "label": "Reasoning",
@@ -1569,12 +1576,6 @@
     "meta_profile": "Agent"
   },
   "projects_ws": {
-    "settings_requires_permission": "Only the project owner and admins can change these settings.",
-    "settings_panel_hint": "Project details and new chat defaults. Members are managed in the adjacent tab.",
-    "settings_details": "Details",
-    "settings_chats": "New chats",
-    "saved": "Saved",
-
     "docs": "Documents",
     "docs_empty": "No documents. The owner can upload some to give context to every chat of the project.",
     "docs_empty_owner": "Upload context documents: every chat of the project can read them.",
@@ -1717,7 +1718,12 @@
     "automations_new": "New",
     "automations_empty": "No automations in this project. Runs appear among your chats of the project and use its instructions, documents and memory.",
     "automations_private": "Automations are private: only you see yours.",
-    "automations_not_allowed": "Automations need the Scheduled jobs permission."
+    "automations_not_allowed": "Automations need the Scheduled jobs permission.",
+    "settings_requires_permission": "Only the project owner and admins can change these settings.",
+    "settings_panel_hint": "Project details and new chat defaults. Members are managed in the adjacent tab.",
+    "settings_details": "Details",
+    "settings_chats": "New chats",
+    "saved": "Saved"
   },
   "user_memory": {
     "empty": "No personal notes yet. Add one here or ask the agent to remember something about you."
@@ -1872,6 +1878,678 @@
       "count": "{{count}} threads"
     }
   },
+  "device": {
+    "talk": {
+      "title": "Talk to the agent",
+      "agent": "Agent",
+      "hold": "Hold to talk",
+      "release": "Release to send",
+      "tap_to_send": "Tap to send",
+      "stop": "Stop",
+      "paused": "Privacy pause is on: the microphone is off.",
+      "you": "You said",
+      "reply": "Answer",
+      "phase": {
+        "listening": "Listening…",
+        "sending": "Sending…",
+        "transcribing": "Writing down what you said…",
+        "thinking": "Thinking…",
+        "speaking": "Answering…"
+      },
+      "error": {
+        "too_short": "I heard nothing. Keep holding while you speak.",
+        "no_mic": "The microphone is not available. Allow access in the browser settings.",
+        "interrupted": "The recording was interrupted. Try again.",
+        "busy": "The phone is busy. Try again in a moment.",
+        "rate": "Too many requests. Wait a moment and try again.",
+        "transcription": "Listening is not available yet, ask your administrator.",
+        "unavailable": "You can no longer talk to this agent. Check the Devices page.",
+        "failed": "Something went wrong. Try again.",
+        "recognition": "This browser could not start speech recognition. Choose another engine for the microphone, on your computer.",
+        "engine_changed": "The way your voice is turned into text has changed. Ask again."
+      },
+      "own_engine": "The browser turns your voice into text, and may send it to its maker."
+    },
+    "title": "Phone device",
+    "insecure": "Camera and microphone need a secure connection (HTTPS or localhost). Open this page over HTTPS.",
+    "unsupported": "This browser cannot run a device.",
+    "pair": {
+      "heading": "Pair this phone",
+      "intro": "This phone will become eyes, ears and voice for your agents. Choose what it may use.",
+      "name": "Device name",
+      "name_default": "My phone",
+      "submit": "Pair this phone",
+      "no_code": "There is no pairing code. Scan the QR code again.",
+      "replaces": "This phone is already paired. Pairing again replaces the old pairing.",
+      "invalid": "This code is not valid or has expired. Create a new one.",
+      "disabled": "Devices are switched off on this server. Ask your administrator.",
+      "rate": "Too many attempts. Wait a moment and try again.",
+      "failed": "Pairing failed. Check the connection and try again."
+    },
+    "confirm": {
+      "title": "Type this number in AION",
+      "text": "Type it on the screen where you added the device.",
+      "waiting": "Waiting for approval…",
+      "rejected": "The pairing was refused or removed."
+    },
+    "unpaired": {
+      "title": "Not paired",
+      "text": "Scan the pairing QR code with this phone's camera."
+    },
+    "start": "Start",
+    "start_hint": "Tap to connect. The phone only works while this page stays open and visible.",
+    "stop": "Disconnect",
+    "reconnect": "Use here",
+    "link": {
+      "stopped": "Not connected",
+      "connecting": "Connecting…",
+      "online": "Connected",
+      "waiting": "Reconnecting…",
+      "pending_approval": "Waiting for approval",
+      "replaced": "Opened somewhere else",
+      "revoked": "Access revoked",
+      "unknown_node": "Unknown device"
+    },
+    "mode": {
+      "label": "Mode",
+      "personal": "Personal",
+      "personal_hint": "Every photo or recording asks you first.",
+      "station": "Station",
+      "station_hint": "The phone stays on and watches. Keep it plugged in."
+    },
+    "station": {
+      "camera": "Watching with",
+      "watching": "Camera on: watching",
+      "off": "Not watching",
+      "motion": "Movement",
+      "no_wakelock": "This browser cannot keep the screen on. Turn off auto-lock.",
+      "enable": "Turn on this camera below to start watching.",
+      "privacy": "The video stays on this phone, except while the page says AION Node is analysing it. Movement is compared here.",
+      "other": "If the agent asks for the other camera, watching pauses for a moment.",
+      "unattended": "Without asking",
+      "pictures": "Take pictures without asking",
+      "pictures_hint": "With either camera, whenever an agent needs a picture.",
+      "listen": "Listen without asking",
+      "listen_hint": "The agent can record without a question.",
+      "unattended_note": "The phone always shows when it takes a picture or records. Privacy stops everything. An agent or your settings can still require a question.",
+      "notice": "In Station mode this phone takes pictures without asking. You can turn this off below.",
+      "video_sending": "AION Node is analysing the video",
+      "video_stopped": "Video not sent to AION Node",
+      "video_stop": "Stop",
+      "video_resume": "Resume"
+    },
+    "capture": {
+      "question": "Recording your question",
+      "photo": "Taking a photo",
+      "audio": "Recording audio: {{seconds}} s left"
+    },
+    "pause": "Privacy pause",
+    "resume": "Resume",
+    "paused_title": "Privacy pause is on",
+    "paused_text": "Nothing is captured, played or shown until you resume.",
+    "devices_title": "What agents may use",
+    "child": {
+      "camera-back": "Back camera",
+      "camera-front": "Front camera",
+      "mic": "Microphone",
+      "speaker": "Speaker",
+      "display": "Screen messages"
+    },
+    "state": {
+      "online": "Available",
+      "offline": "Offline",
+      "error": "Problem",
+      "off": "Off",
+      "unsupported": "Not supported here",
+      "denied": "Access blocked in the browser"
+    },
+    "permission_error": "The browser did not give access to: {{device}}. Check the site settings.",
+    "prompt": {
+      "photo_title": "Take a photo?",
+      "photo_text": "An agent asks for one photo ({{device}}).",
+      "audio_title": "Record audio?",
+      "audio_text": "An agent asks to record {{seconds}} seconds from the microphone.",
+      "allow": "Allow",
+      "deny": "Don't allow",
+      "message_title": "Message from an agent",
+      "ok": "OK",
+      "close": "Close",
+      "watch_title": "Let it watch through the camera?",
+      "watch_text_front": "An agent wants to watch through the front camera for {{seconds}} seconds.",
+      "watch_text_back": "An agent wants to watch through the back camera for {{seconds}} seconds.",
+      "transcribe_text": "Turn what you say into words for {{seconds}} seconds? The browser does it and may send your voice to its maker.",
+      "transcribe_title": "Listen to you?"
+    },
+    "forget": "Forget this phone",
+    "forget_confirm": "Forget this phone? You will need a new QR code to pair it again.",
+    "forget_yes": "Forget",
+    "cancel": "Cancel",
+    "watch": {
+      "title_front": "Watching through the front camera",
+      "title_back": "Watching through the back camera",
+      "started_front": "An agent started watching through the front camera for {{seconds}} seconds.",
+      "started_back": "An agent started watching through the back camera for {{seconds}} seconds.",
+      "ended": "Watching ended.",
+      "left": "{{seconds}} seconds left",
+      "stop": "Stop",
+      "sending": "Sending what was seen…"
+    },
+    "voice": {
+      "silent": "No sound? Check silent mode and the volume."
+    }
+  },
+  "devicesPage": {
+    "setup": {
+      "title": "Connect your phone to {{agent}}",
+      "needs": "Needs: {{parts}}",
+      "banner": "This agent can use your phone",
+      "connect": "Connect your phone",
+      "dismiss": "Hide this notice",
+      "use": "Use “{{device}}”",
+      "another": "Add another phone",
+      "confirm": "Confirm and connect",
+      "ready": "Ready",
+      "ready_hint": "On the phone, tap Start: the agent can now use it.",
+      "missing": "Your phone does not offer: {{parts}}. Switch them on, on the phone, and try again.",
+      "retry": "Try again",
+      "advanced": "Advanced",
+      "section_title": "Agents that can use your phone",
+      "section_description": "Connect your phone in one step.",
+      "section_empty": "None of your agents uses your devices.",
+      "private_hint": "What of your phone this agent can use. Each change is saved at once.",
+      "add_kind": "What",
+      "add_port": "Add",
+      "remove": "Remove",
+      "kind": {
+        "camera": "camera",
+        "microphone": "microphone",
+        "speaker": "speaker",
+        "display": "screen",
+        "sensor": "sensor"
+      },
+      "unavailable": {
+        "microphone": "Listening is not available yet, ask your administrator.",
+        "camera": "Seeing is not available yet, ask your administrator.",
+        "speaker": "Speaking is not available yet, ask your administrator.",
+        "display": "Messages on the screen are not available yet, ask your administrator.",
+        "other": "This is not available yet, ask your administrator."
+      },
+      "camera": {
+        "front": "Front camera",
+        "back": "Back camera",
+        "watch_front": "Let it watch for a few seconds (front)",
+        "watch_back": "Let it watch for a few seconds (back)"
+      },
+      "map": {
+        "none": "Not connected",
+        "nothing": "No {{kind}} to connect: switch it on in the phone page",
+        "off": "switched off on the phone",
+        "offline": "not reachable now",
+        "same": "These use the same device: {{ports}}",
+        "failed": "Could not connect: {{ports}}",
+        "both": "Both cameras: the agent decides"
+      }
+    },
+    "title": "Devices",
+    "subtitle": "Phones and other devices your agents can use",
+    "loading": "Loading devices…",
+    "add": "Add device",
+    "approve": "Approve",
+    "name": "Name",
+    "location": "Location",
+    "rename_title": "Rename device",
+    "last_seen": "Last seen: {{time}}",
+    "empty_title": "No devices yet",
+    "empty_hint": "Add a phone: scan a QR code and choose what it may do.",
+    "pair": {
+      "title": "Add a device",
+      "description": "Scan the code with the phone’s camera.",
+      "qr_label": "Pairing QR code",
+      "expires": "The code expires in {{time}}",
+      "copy": "Copy link",
+      "copied": "Link copied",
+      "next": "The phone then shows a number: type it here to confirm. Do not share the code or the link.",
+      "expired": "The code has expired.",
+      "new_code": "New code",
+      "arrived": "“{{name}}” has paired: confirm it with its number."
+    },
+    "confirm": {
+      "label": "Number shown on the device",
+      "hint": "Six digits. If you do not recognise the device, revoke it.",
+      "submit": "Confirm device"
+    },
+    "status": {
+      "online": "Online",
+      "offline": "Offline",
+      "error": "Error",
+      "pending": "To approve",
+      "disabled": "Disabled",
+      "revoked": "Revoked"
+    },
+    "revoke": {
+      "action": "Revoke",
+      "title": "Revoke “{{name}}”?",
+      "description": "It disconnects at once and loses its connections to agents. To use it again, pair it again."
+    },
+    "part": {
+      "none": "The device has not reported anything yet: keep its page open.",
+      "approve_title": "Approve “{{name}}”",
+      "edit_title": "Permissions of “{{name}}”",
+      "description": "Grant only what is needed.",
+      "capabilities": "What an agent may do",
+      "events": "What the device may report",
+      "change": "Change",
+      "disable": "Disable",
+      "status_only": "Status only",
+      "events_hint": "A phone sends them only in Station mode, from the camera it is watching with."
+    },
+    "consent": {
+      "label": "Consent for photos and recordings",
+      "station": "Without asking",
+      "station_hint": "For an announced station. The device may still ask.",
+      "session": "Ask once per chat",
+      "session_hint": "After the first yes, it does not ask again in the same chat.",
+      "ask": "Ask every time",
+      "ask_hint": "Each capture must be confirmed on the device.",
+      "never": "Never",
+      "never_hint": "Photos and recordings are blocked."
+    },
+    "capability": {
+      "camera_snapshot": "Take photos",
+      "camera_clip": "Record short videos",
+      "mic_record": "Record audio",
+      "speaker_say": "Speak",
+      "speaker_play": "Play audio",
+      "display_show": "Show messages and questions",
+      "sensor_read": "Read the sensor",
+      "location_get": "Read the location",
+      "audio_open": "Open an audio channel",
+      "audio_flush": "Flush the audio channel",
+      "audio_close": "Close the audio channel",
+      "camera_burst": "Watch for a few seconds"
+    },
+    "event": {
+      "vision_motion": "Movement",
+      "vision_person_entered": "Person arrived",
+      "vision_person_left": "Person left",
+      "input_pressed": "Button pressed"
+    },
+    "ports": {
+      "inactive": "Inactive",
+      "title": "Connections to agents",
+      "description": "An agent uses only the parts you connect here.",
+      "empty": "No connections yet.",
+      "need_part": "Approve a part of a device first.",
+      "agent": "Agent",
+      "device": "Device part",
+      "name": "Connection name",
+      "name_hint": "What the agent calls it, for example “entrance”.",
+      "choose": "Choose…",
+      "inherit": "As on the device",
+      "connect": "Connect",
+      "disconnect": "Disconnect",
+      "replaces": "This name is in use: it replaces the connection to {{device}}."
+    },
+    "events": {
+      "title": "Recent events",
+      "empty": "No events received."
+    },
+    "error": {
+      "personal_devices_disabled": "Your administrator has turned personal devices off.",
+      "port_not_found": "The agent no longer has this connection.",
+      "port_kind_mismatch": "This part of the device does not fit this connection.",
+      "port_not_for_users": "This connection is reserved for company devices.",
+      "too_many_attempts": "Too many wrong numbers: the phone was removed. Start again with a new code.",
+      "node_not_approved": "Confirm the device first, with the number it shows.",
+      "devices_disabled": "Your administrator has turned devices off: you can only remove them.",
+      "feature_not_allowed": "Your group does not allow this function.",
+      "device_limit_reached": "You have reached the maximum number of devices: revoke one.",
+      "public_url_not_configured": "The public API address is not set: contact your administrator.",
+      "wrong_confirmation_code": "The number does not match. Check it on the device.",
+      "not_pending": "The device is already confirmed.",
+      "device_not_found": "The device no longer exists.",
+      "device_not_approved": "Approve this part of the device first.",
+      "agent_not_found": "Agent not available.",
+      "invalid_port_name": "Invalid name: no “/”, at most 64 characters.",
+      "network_error": "The server cannot be reached.",
+      "generic": "That did not work. Try again."
+    },
+    "effective": {
+      "station": "Without asking",
+      "session": "Asks once per chat",
+      "ask": "Asks",
+      "never": "Never",
+      "why_device": "set for this device",
+      "why_phone": "the phone is in station mode",
+      "why_port": "the agent requires it",
+      "why_binding": "your choice for this agent"
+    }
+  },
+  "triggers": {
+    "chooser": {
+      "time": "At a time",
+      "time_hint": "Every day, every week or at intervals.",
+      "event": "When something happens",
+      "event_hint": "A person comes in, a sound is heard, a sensor crosses a threshold.",
+      "need_schedules": "You lack the “Automations” permission: ask your administrator.",
+      "need_devices": "You lack the “Devices” permission: ask your administrator.",
+      "unavailable": "This server does not offer event automations yet.",
+      "by_hand": "Or set it up yourself"
+    },
+    "kind": {
+      "motion_started": {
+        "name": "Motion",
+        "hint": "Something starts moving."
+      },
+      "motion_ended": {
+        "name": "Motion stopped",
+        "hint": "Everything is still again."
+      },
+      "person_entered": {
+        "name": "Person detected",
+        "hint": "Someone comes into view."
+      },
+      "person_left": {
+        "name": "Person left",
+        "hint": "Someone leaves the view."
+      },
+      "person_stays": {
+        "name": "Person stays",
+        "hint": "Someone stays for a while."
+      },
+      "object_detected": {
+        "name": "Object detected",
+        "hint": "Car, parcel, animal and more."
+      },
+      "pose": {
+        "name": "Posture",
+        "hint": "Fallen, lying, hands raised."
+      },
+      "gesture": {
+        "name": "Gesture",
+        "hint": "A hand gesture in front of the camera."
+      },
+      "described": {
+        "name": "Something you describe",
+        "hint": "Write what to look for: the agent looks and answers yes or no."
+      },
+      "speech_started": {
+        "name": "Someone speaks",
+        "hint": "The microphone hears a voice begin."
+      },
+      "sound_detected": {
+        "name": "Sound",
+        "hint": "A sound of a chosen type."
+      },
+      "sensor_threshold": {
+        "name": "Sensor threshold",
+        "hint": "A value goes above or back below the threshold."
+      },
+      "button": {
+        "name": "Button",
+        "hint": "A button is pressed."
+      },
+      "device_offline": {
+        "name": "Device offline",
+        "hint": "The device has been silent for a while."
+      },
+      "device_online": {
+        "name": "Device back online",
+        "hint": "The device is reachable again."
+      }
+    },
+    "when": {
+      "motion_started": "motion starts",
+      "motion_ended": "motion stops",
+      "person_entered": "a person comes in",
+      "person_left": "a person leaves",
+      "person_stays": "a person stays {{minutes}} minutes",
+      "object_detected": "this is seen: {{labels}}",
+      "pose": "someone is in this posture: {{states}}",
+      "gesture": "this gesture is made: {{labels}}",
+      "described": "“{{text}}” is seen",
+      "speech_started": "someone starts speaking",
+      "sound_detected": "this is heard: {{labels}}",
+      "sensor_threshold": "a sensor crosses its threshold",
+      "button": "a button is pressed",
+      "device_offline": "the device stays offline for {{minutes}} minutes",
+      "device_online": "the device comes back online"
+    },
+    "availability": {
+      "needs_approval": "Needs approval on the device",
+      "needs_station": "The device asks before each photo: turn on station mode",
+      "needs_vision_model": "Needs a model that can see pictures: ask your administrator",
+      "needs_node_model": "Model not installed on the Node",
+      "not_supported": "This device cannot do this",
+      "needs_node": "Needs AION Node: recognition runs there, not in the phone. Ask your administrator"
+    },
+    "label": {
+      "fallen": "fallen",
+      "lying": "lying down",
+      "hands_raised": "hands raised",
+      "open_palm": "open palm",
+      "closed_fist": "closed fist",
+      "thumb_up": "thumb up",
+      "thumb_down": "thumb down",
+      "victory": "victory sign",
+      "pointing_up": "pointing up"
+    },
+    "summary": {
+      "when": "When {{event}} ({{port}} of {{agent}}), {{hours}},",
+      "check": "after checking “{{text}}”,",
+      "then": "the agent follows the instructions and tells you in: {{where}}. Starts are at least {{interval}} apart.",
+      "always": "at any time",
+      "hours": "between {{from}} and {{to}} ({{days}})",
+      "every_day": "every day",
+      "or": " or ",
+      "keep": "It keeps looking while the scene lasts."
+    },
+    "deliver": {
+      "chat": "Chat",
+      "telegram": "Telegram",
+      "email": "Email",
+      "telegram_hint": "Only if your Telegram is linked.",
+      "email_hint": "Only if the server sends email and you have an address. Pictures are not attached."
+    },
+    "outcome": {
+      "ran": "Ran",
+      "running": "Running",
+      "filtered": "Did not run: the event did not match",
+      "out_of_hours": "Did not run: outside the hours",
+      "cooldown": "Waiting: the minimum interval has not passed yet",
+      "quota": "Did not run: hourly limit reached",
+      "merged": "Merged into the next run",
+      "stale": "Did not run: the event arrived too late",
+      "check_no": "It looked: the answer was no",
+      "check_failed": "The check could not decide",
+      "denied": "Did not run: access not allowed",
+      "failed": "Failed"
+    },
+    "runs": {
+      "error": "The history could not be read.",
+      "empty": "Nothing has happened yet.",
+      "test": "Test",
+      "merged": "Includes {{count}} more events.",
+      "looks": "It looked {{count}} times."
+    },
+    "card": {
+      "kind": "When something happens",
+      "paused_quota": "Paused: it reached the hourly limit three hours in a row.",
+      "paused_other": "Paused by the system: check your access to the agent and the device.",
+      "last": "Last time: {{outcome}} · {{when}}",
+      "history": "History",
+      "paused_admin": "Paused by an administrator.",
+      "offline": "The device {{device}} is offline: no events arrive until it is back.",
+      "no_device": "No device is connected to this port."
+    },
+    "try": "Try",
+    "load_error": "The event automations could not be loaded.",
+    "dialog": {
+      "title": "When something happens",
+      "trying": "Trying it",
+      "trying_hint": "The automation is saved. It runs now with a sample event, marked as a test.",
+      "not_connected": "No device connected",
+      "no_ports": "No agent you can use has a camera, microphone or sensor port. Ask whoever manages the agent to add one.",
+      "open_devices": "Open Devices",
+      "no_catalogue": "What this port can detect could not be read. Try again.",
+      "step": "Step {{n}} of {{total}}",
+      "next": "Next",
+      "save_try": "Save and try",
+      "observe_only": "The agent can only look, read and tell you: it controls nothing.",
+      "not_an_alarm": "This is not a certified alarm or emergency system.",
+      "will_grant": "By saving you allow this device to report the event. On a company device only an administrator can.",
+      "resting": "Works while the phone is open in station mode."
+    },
+    "step": {
+      "where": "Where to look",
+      "what": "What must happen",
+      "details": "When it should start",
+      "action": "What the agent does",
+      "summary": "Summary"
+    },
+    "field": {
+      "description": "What it must see",
+      "description_hint": "For example: a parcel fallen on the floor.",
+      "after": "When to look",
+      "minutes": "Minutes",
+      "states": "Postures",
+      "labels": "What to detect",
+      "labels_hint": "Comma separated words, as the model names them (e.g. person, car).",
+      "hours_only": "Only at certain hours",
+      "from": "From",
+      "to": "To",
+      "days": "Days",
+      "hours_hint": "Time of {{tz}}. Hours ending before they start cross midnight.",
+      "check": "Question about the picture (optional)",
+      "check_hint": "The agent starts only if the answer is yes. Without a question it starts at every event.",
+      "instructions": "What the agent should do",
+      "instructions_hint": "For example: say what they are holding. If it is the same person with the same object, do not repeat it for a minute.",
+      "deliver": "Where to tell you",
+      "may_speak": "May speak on the device",
+      "may_speak_hint": "Otherwise it only writes.",
+      "cooldown": "Minimum interval between one start and the next",
+      "max": "Maximum runs per hour",
+      "check_example": "Is the person holding something?",
+      "keep_looking": "Keep looking",
+      "keep_looking_check": "While the person or the movement is there, it asks again until the answer is yes.",
+      "keep_looking_hint": "If the person or the movement is still there, it starts again each time the minimum interval ends.",
+      "cooldown_hint": "The agent knows how much time has passed and whether anyone left: write exceptions in the instructions.",
+      "other": "Other",
+      "seconds": "Seconds",
+      "hours_off": "It now works at any time.",
+      "speed": "Agent speed",
+      "speed_hint": "The less it thinks, the sooner it answers. For spoken messages “At once” works best.",
+      "max_hint": "A safety limit."
+    },
+    "session": {
+      "daily": "One conversation a day",
+      "new": "A new one every time",
+      "fixed": "Always the same one"
+    },
+    "missing": {
+      "port": "Choose where to look.",
+      "kind": "Choose at least one thing that must happen.",
+      "text": "Describe what it must see.",
+      "labels": "Choose at least one thing to detect.",
+      "states": "Choose at least one posture.",
+      "minutes": "Minutes go from 1 to 120.",
+      "hours": "Choose at least one day and two different times.",
+      "name": "Name the automation.",
+      "instructions": "Write what the agent should do.",
+      "limits": "1 to 120 runs an hour.",
+      "interval": "The interval goes from 5 seconds to 24 hours."
+    },
+    "error": {
+      "feature_not_allowed": "Your permissions do not allow this.",
+      "network_error": "The server cannot be reached.",
+      "event_grant_required": "The device must be allowed first: go back to “What must happen”.",
+      "trigger_unavailable": "This port cannot do that now.",
+      "paused_by_admin": "An administrator paused it: only an administrator can resume it.",
+      "too_many_triggers": "You reached the maximum number of event automations (50).",
+      "port_not_found": "The chosen port no longer exists.",
+      "agent_not_allowed": "You can no longer use this agent.",
+      "trigger_not_found": "This automation no longer exists.",
+      "invalid_params": "Check the details of the event.",
+      "invalid_schedule": "Check days and hours.",
+      "invalid_check_text": "The picture check cannot be used with this event.",
+      "http_404": "The server cannot do this yet.",
+      "devices_disabled": "Devices are turned off on this server.",
+      "label_not_available": "The device's models do not recognise one of the chosen items.",
+      "trigger_busy": "This automation is already running.",
+      "triggers_not_running": "Event automations are not running on this server.",
+      "invalid_events": "Check the chosen events.",
+      "invalid_reasoning": "Choose an agent speed.",
+      "invalid_name": "Name the automation.",
+      "draft_failed": "The AI could not prepare it. Try writing it another way, or set it up yourself.",
+      "assistant_unavailable": "The AI model does not answer. Try again shortly, or set it up yourself."
+    },
+    "reason": {
+      "device_not_connected": "No device connected",
+      "model_not_installed": "Model not installed on the Node",
+      "event_not_reported": "This device cannot do this",
+      "event_not_granted": "The device is not allowed to report this yet",
+      "no_snapshot": "This device cannot take pictures",
+      "snapshot_not_granted": "The device is not allowed to take pictures",
+      "device_asks_before_photos": "The device asks before each photo: turn on station mode",
+      "no_vision_model": "Needs a model that can see pictures: ask your administrator",
+      "not_a_camera": "The picture check needs a camera",
+      "no_node_configured": "Needs AION Node",
+      "phone_not_through_node": "The phone does not go through AION Node yet",
+      "no_answer": "The model did not answer: check that it is running",
+      "interrupted": "The run was interrupted",
+      "unsure": "The picture was not clear enough",
+      "still_there": "The scene goes on but the hourly limit is reached",
+      "phone_not_in_station": "Open the phone in station mode: only then is it known whether this camera can do it"
+    },
+    "action": {
+      "grant_on_create": "Saving allows the device to report it",
+      "ask_admin": "Company device: ask your administrator to allow it",
+      "set_phone_node": "Ask your administrator to send phones through AION Node",
+      "reopen_phone_page": "Reopen the page on the phone: it will go through AION Node"
+    },
+    "ai": {
+      "title": "Describe it with AI",
+      "hint": "Write what you want to happen: the AI prepares the automation and you check it before saving.",
+      "placeholder": "When… then…",
+      "send": "Send",
+      "working": "Preparing the automation…",
+      "example_hand": "When you see a person holding something, tell me aloud what it is. If it is still the same person, wait at least a minute.",
+      "example_parcel": "At night, tell me if a parcel is on the floor.",
+      "example_morning": "Every morning at 8, summarise the news for me.",
+      "made": "Here is the draft: check it and save it.",
+      "change": "Want to change something? Write it here",
+      "is_time": "This request starts at a time: close this and create it from “New automation”."
+    },
+    "steps": {
+      "where": "Where",
+      "what": "What",
+      "details": "When",
+      "action": "Agent",
+      "summary": "Summary"
+    },
+    "step_hint": {
+      "where": "Choose the agent and its device.",
+      "what": "You can choose more than one: any of them is enough.",
+      "details": "Decide what to verify and how often it may start again.",
+      "action": "Write the instructions as you would tell a person.",
+      "summary": "Check the path, from the event to the message."
+    },
+    "speed": {
+      "agent": "As the agent is set",
+      "off": "At once",
+      "low": "Thinks a little",
+      "medium": "Thinks",
+      "high": "Thinks deeply"
+    },
+    "flow": {
+      "when": "When",
+      "check": "Looks at the picture and verifies",
+      "until_yes": "Asks again until the answer is yes",
+      "again": "Then",
+      "again_keep": "After at least {{interval}} it starts again, even if the scene is still going on.",
+      "again_event": "After at least {{interval}} a new event can start it again."
+    }
+  },
   "collab": {
     "summary_title": "Project summary",
     "summary_chats": "Chats",
@@ -1880,7 +2558,6 @@
     "summary_add": "Add",
     "summary_new_chat": "New chat",
     "summary_open": "Open",
-
     "project_overview": "Project overview",
     "project_tab": "Settings",
     "link_active": "Active",
@@ -1926,5 +2603,4 @@
     "visibility_project_hint": "All members can read and collaborate live.",
     "you": "You"
   }
-
 }

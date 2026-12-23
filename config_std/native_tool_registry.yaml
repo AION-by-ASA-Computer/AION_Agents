@@ -18,6 +18,18 @@ bundles:
       - sql_memory_update
       - sql_memory_delete
       - sql_memory_list_saved
+  devices:
+    description: "Physical devices connected to the agent (cameras, microphones, sensors)."
+    tools:
+      - device_list
+      - device_look
+      - device_watch
+      - device_listen
+      - device_read
+      - device_say
+      - device_ask
+      - device_events
+      - device_call
   mnemos:
     description: "LTM Mnemos — recall, note, forget (in-process)."
     tools:

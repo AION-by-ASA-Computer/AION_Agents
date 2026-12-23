@@ -62,6 +62,13 @@ def _patched_convert_chunk(chunk, previous_chunks, component_info=None):
 
 openai_module._convert_chat_completion_chunk_to_streaming_chunk = _patched_convert_chunk
 
+# --- TOOL CANCELLATION PATCH ---
+# A cancelled turn must not join the tool threads on the event loop.
+from src.runtime.tool_cancel import install as _install_tool_cancel
+from src.runtime.tool_cancel import turn_cancelled
+
+_install_tool_cancel()
+
 # --- JSON RECOVERY PATCH ---
 # Replaces the `json` module reference inside haystack.components.generators.utils
 # with a private SimpleNamespace proxy whose `loads` includes automatic repair for
@@ -319,6 +326,11 @@ def _aion_mcp_tool_run(
             event_type="tool_error" if is_error else "tool_end",
         )
         "error" if is_error else "ok"
+
+        # A tool that finishes after its turn was cancelled: emitting or
+        # compacting now would leak into the session's next turn.
+        if turn_cancelled():
+            return processed
 
         # SSE/UI first — mid-turn compaction can block on the agent thread when sync enabled.
         if is_error:
@@ -728,6 +740,11 @@ async def build_mcp_tools(
         from .runtime.orchestration_tools import build_orchestration_haystack_tools
 
         return build_orchestration_haystack_tools(session_id, user_id)
+
+    if server_config.get("type") == "in_process" and name == "automations":
+        from .runtime.automation_tools import build_automation_tools
+
+        return build_automation_tools(session_id, user_id)
 
     if session_id:
         existing_ctx = mcp_manager.get_session_context(session_id)
@@ -1332,6 +1349,47 @@ async def get_agent(
     except Exception as exc:  # noqa: BLE001 - documents must never break a chat
         logger.warning("agent documents of %s not loaded: %s", profile.slug, exc)
     set_memory_forget_allowed(session_id, user_id, forget_allowed)
+    # device_look falls back to the agent's own model for vision.
+    from .devices.turn import set_session_provider
+
+    set_session_provider(session_id, llm_provider_name)
+
+    # Device tools follow the agent's ports (src/devices/ports.py): none
+    # without a port, all of them with one. The hash joins the cache key.
+    from .devices import ports as _device_ports
+    from .devices.settings import tenant_id as _device_tenant
+
+    try:
+        port_defs = await _device_ports.list_definitions(
+            _device_tenant(), profile_slug=profile.slug
+        )
+    except Exception as exc:  # noqa: BLE001 - devices must never break a chat
+        logger.warning("device ports of %s not loaded: %s", profile.slug, exc)
+        port_defs = []
+    # "Both cameras" is this person's choice and changes the tool schemas.
+    device_both = False
+    if port_defs:
+        from .devices import bindings as _device_bindings
+
+        try:
+            device_both = await _device_bindings.offers_views(
+                _device_tenant(), profile.slug, port_defs, user_id
+            )
+        except Exception as exc:  # noqa: BLE001 - tools work without ``view``
+            logger.warning("device camera choice unavailable: %s", exc)
+    profile = _device_ports.with_device_tools(
+        profile, port_defs, both_views=device_both
+    )
+
+    # A turn started by a device trigger may only observe (triggers/allowlist).
+    from .devices.turn import DEVICE_TRIGGER, trigger_may_speak
+
+    observe_only = (message_source or "").strip() == DEVICE_TRIGGER
+    may_speak = observe_only and trigger_may_speak()
+    if observe_only:
+        from .devices.triggers.allowlist import restrict_profile
+
+        profile = restrict_profile(profile)
 
     from src.runtime.user_language import load_user_ui_language
 
@@ -1392,6 +1450,8 @@ async def get_agent(
         f"\0{user_lang or ''}\0{resolved_agent_mode}\0{llm_provider_name or ''}"
         f"\0fg:{int(forget_allowed)}\0prj:{workspace_slug or ''}:{project_prompt_sig}"
         f"\0adocs:{agent_docs_sig}"
+        f"\0ports:{_device_ports.signature(port_defs)}:{int(device_both)}"
+        f"\0trigger:{int(observe_only)}{int(may_speak)}"
     )
     build_waiter: Optional[asyncio.Future] = None
     build_leader = False
@@ -1443,6 +1503,8 @@ async def get_agent(
             gen_kw=gen_kw,
             skill_prompt_mode=skill_prompt_mode,
             llm_provider_name=llm_provider_name,
+            observe_only=observe_only,
+            may_speak=may_speak,
             # Project section, then the agent knowledge documents list: both
             # go right after the profile's own instructions.
             project_prompt=project_prompt + agent_docs_prompt,
@@ -1478,6 +1540,8 @@ async def _finish_get_agent_build(
     llm_provider_name: Optional[str] = None,
     project_prompt: str = "",
     phases: Optional[Dict[str, Any]] = None,
+    observe_only: bool = False,
+    may_speak: bool = False,
 ) -> Tuple[Any, str]:
     """Build (or join the in-flight build of) the agent of ``get_agent``.
 
@@ -1860,7 +1924,7 @@ async def _finish_get_agent_build(
     )
 
     deferred_pool: list = []
-    if defer_tool_groups_enabled():
+    if defer_tool_groups_enabled() and not observe_only:
         tools, deferred_pool = partition_resident_tools(tools)
         # Pool scoped to this profile: the same chat session may also build
         # agents for other profiles (default warm-up), whose deferred tools
@@ -2129,6 +2193,12 @@ async def _finish_get_agent_build(
     tools = filter_tools_for_model(
         tools, provider=_policy_provider, model_id=_policy_model
     )
+
+    if observe_only:
+        from .devices.triggers.allowlist import restrict_tools
+
+        # Last step: whatever added a tool above, only these remain.
+        tools = restrict_tools(tools, may_speak=may_speak)
 
     from src.runtime.tool_error_recovery import get_default_agent_hooks
 

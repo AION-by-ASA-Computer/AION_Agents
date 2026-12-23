@@ -89,6 +89,7 @@ export function useConversationThreads() {
   const activeSection = useMemo(() => {
     if (pathname.startsWith("/integrations")) return "integrations" as const;
     if (pathname.startsWith("/schedules")) return "schedules" as const;
+    if (pathname.startsWith("/devices")) return "devices" as const;
     if (pathname.startsWith("/profiles")) return "profiles" as const;
     // Project workspaces: the list and every project page (PLAN_projects.md).
     if (pathname.startsWith("/projects")) return "projects" as const;

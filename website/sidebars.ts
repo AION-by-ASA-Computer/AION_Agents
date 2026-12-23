@@ -107,6 +107,7 @@ const sidebars: SidebarsConfig = {
         'configuration/skills-and-prompts',
         'configuration/soul-memory-user',
         'configuration/web-search-and-fetch',
+        'configuration/text-to-speech',
         'configuration/filesystem-policy-and-promo',
         'configuration/office-and-legacy-word',
         'configuration/document-evidence',
@@ -155,6 +156,17 @@ const sidebars: SidebarsConfig = {
         'mcp/orchestration',
         'integrations/deep-research',
       ],
+    },
+    {
+      type: 'category',
+      label: 'Devices',
+      items: [
+            'devices/overview',
+            'devices/protocol',
+            'devices/talk',
+            'devices/speech-engines',
+            'devices/triggers',
+          ],
     },
     {
       type: 'category',

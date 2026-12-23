@@ -14,10 +14,12 @@ from . import (
     project_workspace_memory,
     query_memory,
     runtime_settings,
+    speech,
     steps,
     user_memory,
     llm_providers,
     me_access,
+    me_automations,
     me_profiles,
     me_api_keys,
     whatsapp,
@@ -26,6 +28,11 @@ from . import (
     telegram_webhook,
     tools_web,
     extensions,
+    device_talk,
+    devices,
+    me_device_ports,
+    me_device_triggers,
+    me_devices,
 )
 from src.api.cron_user import router as cron_user_router
 from src.api.conversation_events import router as conversation_events_router
@@ -62,8 +69,17 @@ api_v1_router.include_router(me_profiles.router, prefix=me_profiles.AGENTS_PREFI
 api_v1_router.include_router(agent_documents.router)
 api_v1_router.include_router(whatsapp.router)
 api_v1_router.include_router(voice.router)
+api_v1_router.include_router(speech.router)
 api_v1_router.include_router(me_telegram.router)
 # Public Telegram webhook (webhook delivery mode): authenticated by the bot secret.
 api_v1_router.include_router(telegram_webhook.router)
 # Extension pairing (public, rate limited) and navigation feed.
 api_v1_router.include_router(extensions.router)
+# Device gateway: node endpoints (node tickets only) and the owner's devices.
+api_v1_router.include_router(devices.router)
+api_v1_router.include_router(device_talk.router)
+# Before me_devices: /me/devices/agents is not a node id.
+api_v1_router.include_router(me_device_ports.router)
+api_v1_router.include_router(me_devices.router)
+api_v1_router.include_router(me_device_triggers.router)
+api_v1_router.include_router(me_automations.router)

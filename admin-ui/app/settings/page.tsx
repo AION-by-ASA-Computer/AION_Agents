@@ -16,6 +16,7 @@ import { WebSection } from "@/components/settings/WebSection";
 import { OcrSection, clearedOcr, type OcrMode } from "@/components/settings/OcrSection";
 import { SandboxSection } from "@/components/settings/SandboxSection";
 import { SttSection, clearedStt, type SttMode } from "@/components/settings/SttSection";
+import { TtsSection } from "@/components/settings/TtsSection";
 import { RetentionSection } from "@/components/settings/RetentionSection";
 import { SmtpSection } from "@/components/settings/SmtpSection";
 import { SmbSection } from "@/components/settings/SmbSection";
@@ -78,7 +79,9 @@ export default function SettingsPage() {
       const res = await apiFetch(`${apiBase()}/admin/settings`);
       if (!res.ok) throw new Error(String(res.status));
       const data = await res.json();
-      const s: Settings = data.settings || {};
+      // The voice settings save themselves (TtsSection): left out here, so the
+      // page bar never writes back a stale copy.
+      const s: Settings = Object.fromEntries(Object.entries<string>(data.settings || {}).filter(([key]) => !key.startsWith("AION_TTS_")));
       const mode: OcrMode = (s.AION_OCR_BASE_URL || "").trim() ? "remote" : "local";
       // A configured transcription service URL means the remote STT engine is in use.
       const stt: SttMode = (s.AION_STT_BASE_URL || "").trim() ? "remote" : "local";
@@ -288,7 +291,10 @@ export default function SettingsPage() {
           <div hidden={active !== "memory"}><MemorySection key={`m${rev}`} {...ctx} /></div>
           <div hidden={active !== "web"}><WebSection {...ctx} /></div>
           <div hidden={active !== "ocr"}><OcrSection key={`o${rev}`} {...ctx} mode={ocrMode} setMode={setOcrMode} /></div>
-          <div hidden={active !== "stt"}><SttSection key={`s${rev}`} {...ctx} mode={sttMode} setMode={setSttMode} /></div>
+          <div hidden={active !== "stt"}>
+            <SttSection key={`s${rev}`} {...ctx} mode={sttMode} setMode={setSttMode} />
+            <TtsSection t={t} notify={notify} />
+          </div>
           <div hidden={active !== "sandbox"}><SandboxSection t={t} notify={notify} onRestart={onRestart} /></div>
           <div hidden={active !== "network"}><NetworkSection t={t} notify={notify} /></div>
           <div hidden={active !== "mcp"}><McpSection {...ctx} /></div>

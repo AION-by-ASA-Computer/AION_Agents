@@ -30,6 +30,7 @@ import { usePathname } from "next/navigation";
 
 import { apiBase } from "@/lib/config";
 import { getStoredToken } from "@/lib/auth/storage";
+import { isDevicePath } from "@/lib/device-node/routes";
 
 /** Subset of the `/auth/me` payload used by the UI. */
 export type CurrentUser = {
@@ -55,7 +56,7 @@ export type CurrentUser = {
  * plan). Mirrors `CHAT_FEATURES` in `src/access/policy.py`; the backend answers
  * `403 feature_not_allowed` when one is used without permission.
  */
-export const CHAT_FEATURES = ["private_profiles", "schedules", "whatsapp", "telegram", "projects"] as const;
+export const CHAT_FEATURES = ["private_profiles", "schedules", "whatsapp", "telegram", "projects", "devices"] as const;
 export type ChatFeature = (typeof CHAT_FEATURES)[number];
 
 /**
@@ -155,7 +156,8 @@ export function CurrentUserProvider({ children }: { children: React.ReactNode })
   }, []);
 
   useEffect(() => {
-    if (fetchedToken.current !== getStoredToken()) load();
+    // The phone-device pages must not use the user's token at all.
+    if (!isDevicePath(pathname) && fetchedToken.current !== getStoredToken()) load();
   }, [pathname, load]);
 
   useEffect(() => {

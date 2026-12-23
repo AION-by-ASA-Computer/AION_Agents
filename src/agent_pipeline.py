@@ -1372,6 +1372,7 @@ class AgentPipeline:
             "internal_trigger",
             "scheduled_trigger",
             "subagent",
+            "device_trigger",
         )
         plan_controller = None
         if effective_agent_mode == "plan" and not _skip_plan_turn_early:
@@ -1502,7 +1503,14 @@ class AgentPipeline:
             # read-only transcript like a normal user message.
             user_role = (
                 "user"
-                if _msg_src in ("user_input", "scheduled_trigger", "subagent")
+                if _msg_src
+                in (
+                    "user_input",
+                    "scheduled_trigger",
+                    "subagent",
+                    "device_voice",
+                    "device_trigger",
+                )
                 else "internal"
             )
             _merged_meta = {}
@@ -1890,6 +1898,7 @@ class AgentPipeline:
                     plan_controller=plan_controller,
                     profile_name=self.profile_name,
                     web_search_enabled=_wse,
+                    message_source=message_source,
                 )
                 set_turn_runtime(
                     session_id=self.session_id,
@@ -2006,6 +2015,7 @@ class AgentPipeline:
                     plan_controller=plan_controller,
                     profile_name=self.profile_name,
                     web_search_enabled=_wse,
+                    message_source=message_source,
                 )
                 set_turn_runtime(
                     session_id=self.session_id,
@@ -4110,7 +4120,9 @@ class AgentPipeline:
                 # distillation: the task text is written by the parent agent
                 # (not the user) and the result already flows back into the
                 # parent turn, which runs these steps itself.
-                if _msg_src != "subagent":
+                # Nor do device triggers: what a camera saw must not become a
+                # remembered fact or a skill.
+                if _msg_src not in ("subagent", "device_trigger"):
                     try:
                         loop.create_task(
                             ltm_orchestrator.extract_and_persist(

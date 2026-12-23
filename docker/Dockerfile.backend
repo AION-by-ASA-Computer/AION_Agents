@@ -48,6 +48,18 @@ COPY requirements.txt ./
 RUN --mount=type=cache,target=/tmp/uv-cache \
     uv pip install --python /opt/venv/bin/python -r requirements.txt
 
+# Integrated voice (AION_TTS_MODE=local): the library only, model files are
+# downloaded from the admin UI. CPU build of torch: the PyPI one for Linux brings
+# several GB of CUDA. --build-arg TTS_LOCAL=0 leaves it out (smaller image).
+ARG TTS_LOCAL=1
+COPY requirements-tts.txt ./
+RUN --mount=type=cache,target=/tmp/uv-cache \
+    if [ "$TTS_LOCAL" = "1" ]; then \
+      uv pip install --python /opt/venv/bin/python torch \
+        --index-url https://download.pytorch.org/whl/cpu \
+      && uv pip install --python /opt/venv/bin/python -r requirements-tts.txt; \
+    fi
+
 # ---------- runtime ----------
 FROM python:${PYTHON_VERSION} AS runtime
 
@@ -179,5 +191,8 @@ CMD ["uvicorn", "src.api.main:app", \
     "--host", "0.0.0.0", "--port", "8001", \
     "--workers", "1", \
     "--loop", "asyncio", \
+    "--ws-max-size", "262144", \
+    "--ws-ping-interval", "20", \
+    "--ws-ping-timeout", "40", \
     "--proxy-headers", \
     "--forwarded-allow-ips", "*"]

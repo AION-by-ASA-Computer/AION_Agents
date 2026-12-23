@@ -21,6 +21,7 @@ def set_context(
     plan_controller: Any = None,
     profile_name: Optional[str] = None,
     web_search_enabled: Optional[bool] = None,
+    message_source: Optional[str] = None,
 ) -> None:
     ctx: Dict[str, Any] = {
         "session_id": session_id,
@@ -31,6 +32,9 @@ def set_context(
         # Used by mark_task_completed to enforce one-call-per-turn semantics.
         "mark_once": {"used": False, "lock": threading.Lock()},
     }
+    if message_source:
+        # Device tools refuse consent prompts in unattended turns.
+        ctx["message_source"] = message_source.strip()
     if profile_name:
         ctx["profile_name"] = profile_name.strip()
     if turn_plan_id:
