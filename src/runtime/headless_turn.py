@@ -47,7 +47,9 @@ class HeadlessTurnResult:
     ``status`` is ``"success"`` or ``"error"``; ``error`` is set only for the
     latter. ``text`` is the stripped final answer (the streamed tokens when the
     pipeline sent no final chunk, a placeholder when a successful turn produced
-    nothing, empty when the turn raised or was cancelled).
+    nothing, empty when the turn raised or was cancelled). ``no_answer`` is the
+    diagnostic code of a turn whose final text is only the pipeline's own notice
+    that the model wrote nothing (it does not reach the model, say).
     """
 
     conversation_id: str
@@ -56,6 +58,7 @@ class HeadlessTurnResult:
     status: str = "success"
     text: str = ""
     error: Optional[str] = None
+    no_answer: Optional[str] = None
 
 
 async def ensure_conversation(
@@ -230,6 +233,8 @@ async def run_headless_turn(
         )
         parts: list[str] = []
         final_text: Optional[str] = None
+        # Last diagnostic notice of the pipeline: (code, message).
+        notice = ("", "")
         async for chunk in pipeline.run_stream(
             prompt,
             turn_attachments=turn_attachments,
@@ -252,12 +257,20 @@ async def run_headless_turn(
                 parts.append(str(chunk.get("content") or ""))
             elif ctype == "final":
                 final_text = str(chunk.get("text") or "")
+            elif ctype == "turn_outcome":
+                notice = (
+                    str(chunk.get("code") or ""),
+                    str(chunk.get("message") or "").strip(),
+                )
             elif ctype == "error":
                 result.error = str(chunk.get("content") or "error")
                 result.status = "error"
 
         # Prefer the saved final text; streamed tokens are only a fallback.
         result.text = (final_text if final_text is not None else "".join(parts)).strip()
+        # With no answer the pipeline repeats its notice as the final text.
+        if notice[0] and result.text in ("", notice[1]):
+            result.no_answer = notice[0]
         if not result.text and not result.error:
             result.text = NO_TEXT_OUTPUT
     except Exception as e:

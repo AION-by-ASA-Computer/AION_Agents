@@ -74,5 +74,8 @@ export function useTriggerText() {
 
   const outcome = (run: TriggerRun) => (run.outcome ? t(`triggers.outcome.${run.outcome}`) : t("triggers.outcome.running"));
 
-  return { happens, hours, summary, outcome, label, unavailable, problem };
+  /** Why a run did not go through, when there is a text for its code. */
+  const why = (run: TriggerRun) => (run.reason ? first(`triggers.reason.${run.reason}`, `triggers.error.${run.reason}`) : undefined);
+
+  return { happens, hours, summary, outcome, why, label, unavailable, problem };
 }

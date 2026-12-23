@@ -2467,7 +2467,9 @@
       "no_vision_model": "Needs a model that can see pictures: ask your administrator",
       "not_a_camera": "The picture check needs a camera",
       "no_node_configured": "Needs AION Node",
-      "phone_not_through_node": "The phone does not go through AION Node yet"
+      "phone_not_through_node": "The phone does not go through AION Node yet",
+      "no_answer": "The model did not answer: check that it is running",
+      "interrupted": "The run was interrupted"
     },
     "action": {
       "grant_on_create": "Saving allows the device to report it",

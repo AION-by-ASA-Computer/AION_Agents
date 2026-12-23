@@ -296,15 +296,22 @@ async def execute(engine: Any, trigger: DeviceTrigger, occ: Any) -> Result:
             message_source=SOURCE,
             log_label=f"trigger {trigger.id}",
         )
+    # A model that is off ends the turn with a notice and no error: the owner
+    # must not read that the automation worked, nor receive the notice.
+    reason = None
+    if turn.status != "success":
+        reason = "turn_error"
+    elif turn.no_answer:
+        reason = "no_answer"
     result = Result(
-        "ran" if turn.status == "success" else "failed",
-        None if turn.status == "success" else "turn_error",
+        "failed" if reason else "ran",
+        reason,
         json.dumps(answer) if answer else None,
         media_id,
         conversation_id,
         turn.error,
     )
-    if turn.status == "success":
+    if reason is None:
         result.error = await deliver(trigger, conversation_id, turn.text)
     return result
 

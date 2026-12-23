@@ -42,7 +42,7 @@ export function TriggerRuns({ api, id, limit = 20 }: { api: TriggersApi; id: str
   return (
     <ul className="max-h-72 space-y-1.5 overflow-y-auto" aria-live="polite">
       {runs.map((run) => {
-        const why = checkReason(run) || run.error || "";
+        const why = checkReason(run) || text.why(run) || run.error || "";
         return (
           <li key={run.id} className="flex flex-wrap items-start justify-between gap-2 rounded-xl border border-border bg-card p-2.5 text-xs">
             <div className="min-w-0 flex-1">

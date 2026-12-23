@@ -31,6 +31,7 @@ from src.devices import readiness, vision
 from src.devices import turn as device_turn
 from src.devices.gateway import gateway, object_arguments
 from src.devices.triggers import engine as engine_module
+from src.devices.triggers import runner
 from src.devices.triggers.engine import engine
 from src.main import get_agent
 from src.runtime import headless_turn
@@ -277,6 +278,12 @@ def turns(monkeypatch):
             )
             while state.hold is not None and not state.hold.is_set():
                 await asyncio.sleep(0.02)
+            if state.answer is None:
+                # What the pipeline does when the model cannot be reached.
+                notice = "No answer text."
+                yield {"type": "turn_outcome", "code": "empty_final", "message": notice}
+                yield {"type": "final", "text": notice}
+                return
             yield {"type": "final", "text": state.answer}
 
     monkeypatch.setattr(headless_turn, "get_agent", get_agent)
@@ -603,6 +610,22 @@ def test_delivery_problems_are_written_and_do_not_fail_the_run(
     (row,) = _wait_runs(agents, eyes, made, 1)
     assert row["outcome"] == "ran"
     assert "telegram: " in row["error"] and "email: " in row["error"]
+
+
+def test_a_model_that_does_not_answer_is_a_failure(eyes, agents, turns, monkeypatch):
+    """The history says so, and the notice is not sent to the owner."""
+    sent = []
+
+    async def deliver(*args):
+        sent.append(args)
+
+    monkeypatch.setattr(runner, "deliver", deliver)
+    turns.answer = None
+    made = _made(agents)
+    _emit(eyes)
+    (run,) = _wait_runs(agents, eyes, made, 1)
+    assert (run["outcome"], run["reason"]) == ("failed", "no_answer")
+    assert sent == []
 
 
 def test_the_test_button_runs_a_marked_sample(eyes, agents, turns):

@@ -2467,7 +2467,9 @@
       "no_vision_model": "Benötigt ein Modell, das Bilder versteht: Fragen Sie Ihren Administrator",
       "not_a_camera": "Die Bildprüfung braucht eine Kamera",
       "no_node_configured": "Benötigt AION Node",
-      "phone_not_through_node": "Das Telefon läuft noch nicht über AION Node"
+      "phone_not_through_node": "Das Telefon läuft noch nicht über AION Node",
+      "no_answer": "Das Modell hat nicht geantwortet: Prüfen Sie, ob es läuft",
+      "interrupted": "Die Ausführung wurde unterbrochen"
     },
     "action": {
       "grant_on_create": "Mit dem Speichern erlauben Sie dem Gerät, es zu melden",

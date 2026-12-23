@@ -2467,7 +2467,9 @@
       "no_vision_model": "Serve un modello che vede le immagini: chiedilo all'amministratore",
       "not_a_camera": "Il controllo sulla foto richiede una camera",
       "no_node_configured": "Serve AION Node",
-      "phone_not_through_node": "Il telefono non passa ancora da AION Node"
+      "phone_not_through_node": "Il telefono non passa ancora da AION Node",
+      "no_answer": "Il modello non ha risposto: controlla che sia acceso",
+      "interrupted": "L'esecuzione si è interrotta"
     },
     "action": {
       "grant_on_create": "Salvando autorizzi il dispositivo a segnalarlo",
