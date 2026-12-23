@@ -2401,10 +2401,89 @@ class DeviceEvent(Base):
     # Opaque replay position sent back on the next subscription.
     cursor: Mapped[Optional[str]] = mapped_column(String(256))
     data_json: Mapped[str] = mapped_column("data", Text, default="{}")
+    # Set once the trigger engine took the event, so that it is never decided
+    # twice, also across a restart (k5a6f7b064).
+    evaluated_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (
         UniqueConstraint("device_id", "name", "event_id", name="uq_device_events_key"),
         Index("ix_device_events_device_received", "device_id", "received_at"),
+    )
+
+
+class DeviceTrigger(Base):
+    """A person's rule "when a device notices X, this agent does Y" (k5a6f7b064).
+
+    It points to an agent port, not to a device, and runs as ``user_id``.
+    Written by ``src/devices/triggers/store.py``, run by ``engine.py``.
+    """
+
+    __tablename__ = "device_triggers"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("tenants.id"), nullable=False
+    )
+    user_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    agent_slug: Mapped[str] = mapped_column(String(128), nullable=False)
+    port: Mapped[str] = mapped_column(String(64), nullable=False)
+    # Catalogue id (src/devices/triggers/catalogue.py).
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    params_json: Mapped[str] = mapped_column("params", Text, default="{}")
+    # NULL = always.
+    schedule_json: Mapped[Optional[str]] = mapped_column("schedule", Text)
+    check_text: Mapped[Optional[str]] = mapped_column(String(300))
+    instructions: Mapped[str] = mapped_column(Text, nullable=False)
+    deliver_json: Mapped[str] = mapped_column("deliver", Text, default="{}")
+    may_speak: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # daily | new | fixed; ``session_id``/``session_day`` remember the chat.
+    session_mode: Mapped[str] = mapped_column(String(8), default="daily")
+    session_id: Mapped[Optional[str]] = mapped_column(String(64))
+    session_day: Mapped[Optional[str]] = mapped_column(String(10))
+    cooldown_sec: Mapped[int] = mapped_column(Integer, default=60, nullable=False)
+    max_runs_per_hour: Mapped[int] = mapped_column(Integer, default=6, nullable=False)
+    # quota | admin; a paused trigger is also disabled.
+    pause_reason: Mapped[Optional[str]] = mapped_column(String(32))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class DeviceTriggerRun(Base):
+    """What became of one event for one trigger (purged like the events)."""
+
+    __tablename__ = "device_trigger_runs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    trigger_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("device_triggers.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    event_row_id: Mapped[Optional[int]] = mapped_column(Integer)
+    outcome: Mapped[str] = mapped_column(String(16), nullable=False)
+    reason: Mapped[Optional[str]] = mapped_column(String(64))
+    is_test: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    merged_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    # {"answer", "reason"} of the picture check: model output, untrusted.
+    check_answer: Mapped[Optional[str]] = mapped_column(Text)
+    media_id: Mapped[Optional[str]] = mapped_column(String(64))
+    conversation_id: Mapped[Optional[str]] = mapped_column(String(64))
+    error: Mapped[Optional[str]] = mapped_column(String(500))
+    started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    finished_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        Index("ix_device_trigger_runs_trigger", "trigger_id", "started_at"),
     )
 
 

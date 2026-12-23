@@ -450,6 +450,15 @@ class DeviceGateway:
         if conn is not None:
             await conn.close(code)
 
+    async def resubscribe(self) -> None:
+        """Align the event streams of every connected node (triggers changed)."""
+        for conn in list(self._connections.values()):
+            if conn.ready.is_set():
+                try:
+                    await self._subscribe(conn)
+                except Exception as exc:  # noqa: BLE001 - redone at reconnect
+                    logger.warning("subscribe of %s failed: %s", conn.node_id, exc)
+
     async def resync(self, node_id: str) -> None:
         """After an approval or change: refresh subscriptions."""
         conn = self._connections.get(node_id)

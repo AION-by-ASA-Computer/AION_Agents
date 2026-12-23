@@ -24,6 +24,12 @@ MAX_ITEMS = 64
 LABEL_MAX = 120
 # Cameras of a phone: ``front`` looks at the person holding it.
 FACINGS = ("front", "back")
+# ``detects`` (ADL draft.10): what the node's models can report.
+DETECT_KINDS = ("object", "pose", "gesture", "sound")
+MAX_MODELS = 8
+MAX_LABELS = 200
+LABEL_RE = re.compile(r"^[a-z0-9_]{1,40}$")
+MODEL_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
 CHILD_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 # Tool / event names: dotted segments (``camera.snapshot``, ``com.acme.valve.open``).
@@ -52,6 +58,35 @@ def _names(value: Any, what: str) -> List[str]:
         if item not in out:
             out.append(item)
     return out
+
+
+def _detects(value: Any) -> List[Dict[str, Any]]:
+    """The models of a child. An invalid entry or label is dropped, not fatal:
+    it only hides a choice. Titles are untrusted text."""
+    out: List[Dict[str, Any]] = []
+    for item in value if isinstance(value, list) else []:
+        if not isinstance(item, dict) or item.get("kind") not in DETECT_KINDS:
+            continue
+        model = item.get("model")
+        if not isinstance(model, str) or not MODEL_RE.match(model):
+            continue
+        labels = item.get("labels")
+        out.append(
+            {
+                "model": model,
+                "title": clean_text(item.get("title"), 80),
+                "kind": item["kind"],
+                "labels": list(
+                    dict.fromkeys(
+                        x
+                        for x in (labels if isinstance(labels, list) else [])
+                        if isinstance(x, str) and LABEL_RE.match(x)
+                    )
+                )[:MAX_LABELS],
+                "custom": item.get("custom") is True,
+            }
+        )
+    return out[:MAX_MODELS]
 
 
 def _child(raw: Any) -> Dict[str, Any]:
@@ -95,6 +130,21 @@ def _child(raw: Any) -> Dict[str, Any]:
     # is honoured for personal nodes only (``registry.unattended``).
     if raw.get("unattended") is True:
         out["unattended"] = True
+    detects = _detects(raw.get("detects"))
+    if detects:
+        out["detects"] = detects
+    # Events the node could report if a model were installed on it.
+    available = [
+        a["kind"]
+        for a in (
+            raw.get("available") if isinstance(raw.get("available"), list) else []
+        )[:MAX_ITEMS]
+        if isinstance(a, dict)
+        and a.get("reason") == "model_not_installed"
+        and isinstance(a.get("kind"), str)
+    ]
+    if available:
+        out["available"] = [k for k in available if k in DETECT_KINDS]
     return out
 
 

@@ -232,7 +232,7 @@ _RULES: Tuple[
     # Device gateway (page Dispositivi and the Ports section of the agent).
     (
         None,
-        r"/admin/(devices|device-settings)(/.*)?",
+        r"/admin/(devices|device-settings|device-triggers)(/.*)?",
         KIND_AREA,
         (AREA_DEVICES,),
         None,

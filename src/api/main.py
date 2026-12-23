@@ -694,6 +694,7 @@ from .admin_smtp import router as admin_smtp_router
 from .admin_update import router as admin_update_router
 from .admin_smb import router as admin_smb_router
 from .admin_device_ports import router as admin_device_ports_router
+from .admin_device_triggers import router as admin_device_triggers_router
 from .admin_devices import router as admin_devices_router
 from .admin_groups import router as admin_groups_router
 from .admin_branding import router as admin_branding_router
@@ -716,6 +717,7 @@ app.include_router(admin_smb_router)
 # Before admin_devices: /admin/devices/ports|readiness are not node ids.
 app.include_router(admin_device_ports_router)
 app.include_router(admin_devices_router)
+app.include_router(admin_device_triggers_router)
 # User groups + access rules (/admin/groups*, /admin/users/{id}/rules|groups|effective-access).
 app.include_router(admin_groups_router)
 app.include_router(admin_branding_router)

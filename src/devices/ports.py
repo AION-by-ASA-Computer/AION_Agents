@@ -17,7 +17,13 @@ from sqlalchemy import delete, select
 
 from src.data.engine import get_async_session_maker
 from src.data.ids import new_uuid7_str
-from src.data.models import Device, DeviceBinding, DevicePort
+from src.data.models import (
+    Device,
+    DeviceBinding,
+    DevicePort,
+    DeviceTrigger,
+    DeviceTriggerRun,
+)
 from src.devices.errors import DeviceError
 from src.devices.protocol import vocabulary as v
 from src.devices.protocol.manifest import FACINGS, clean_text
@@ -197,6 +203,20 @@ async def delete_agent(tenant: str, profile_slug: str) -> None:
                     model.tenant_id == tenant, model.profile_slug == profile_slug
                 )
             )
+        # Their runs go with them: a reused slug must not inherit triggers.
+        ids = select(DeviceTrigger.id).where(
+            DeviceTrigger.tenant_id == tenant,
+            DeviceTrigger.agent_slug == profile_slug,
+        )
+        await session.execute(
+            delete(DeviceTriggerRun).where(DeviceTriggerRun.trigger_id.in_(ids))
+        )
+        await session.execute(
+            delete(DeviceTrigger).where(
+                DeviceTrigger.tenant_id == tenant,
+                DeviceTrigger.agent_slug == profile_slug,
+            )
+        )
         await session.commit()
 
 
