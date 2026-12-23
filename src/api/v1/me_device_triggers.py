@@ -82,6 +82,17 @@ async def get_catalogue(
     return await store.catalogue_view(tenant, _user_id(auth), agent, port)
 
 
+@router.get("/ports")
+@device_errors
+async def list_ports(
+    auth: ChatAuthIdentity = Depends(require_chat_auth),
+) -> Dict[str, Any]:
+    """Where a trigger can look: own and company ports of the usable agents."""
+    tenant = device_settings.tenant_id()
+    await device_settings.require_enabled(tenant)
+    return {"items": await store.agent_ports(tenant, _user_id(auth))}
+
+
 @router.get("")
 async def list_triggers(
     auth: ChatAuthIdentity = Depends(require_chat_auth),

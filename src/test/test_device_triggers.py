@@ -36,9 +36,11 @@ from src.main import get_agent
 from src.runtime import headless_turn
 from src.test.device_fake_node import CAMERA, FakeNode, jpeg
 from src.test.test_device_ports import (  # noqa: F401 - fixtures
+    _bind,
     _children,
     _code,
     _connect,
+    _device,
     _phone,
     agents,
     env,
@@ -138,6 +140,37 @@ def test_catalogue_says_what_the_port_can_do_and_why_not(eyes, agents):
     assert items["person_entered"]["availability"] in ("ready", "needs_approval")
     # The device asks before each photo, so nothing can look on its own.
     assert out["check"]["availability"] in ("needs_station", "needs_approval")
+
+
+def test_ports_list_has_company_cameras_the_person_may_use(eyes, agents):
+    """Company ports are offered too, but only with a device this person may use."""
+
+    def ports(who="alice"):
+        res = agents.client.get(f"{BASE}/ports", headers=agents.h[who])
+        assert res.status_code == 200, res.text
+        return {p["name"]: p for i in res.json()["items"] for p in i["ports"]}
+
+    _define(agents, "door", "company")
+    _define(agents, "spare", "user")
+    _node, camera = _device(agents, "boss", name="Entrance")
+    assert _bind(agents, camera, "boss").status_code == 200
+    mine = ports()
+    assert mine["eyes"]["connected"]["online"] is True
+    # Not connected: the person can fix it. Company device not granted: hidden.
+    assert mine["spare"]["connected"] is None
+    assert "door" not in mine
+    agents.call(
+        _allow,
+        agents.ids["alice"],
+        {
+            "chat_feature": {"allow": ["devices", "schedules"]},
+            "profile": {"allow": [AGENT]},
+            "device": {"allow": [camera]},
+        },
+    )
+    door = ports()["door"]
+    assert door["provided_by"] == "company"
+    assert door["connected"] == {"device_name": "Entrance", "online": False}
 
 
 def test_create_asks_before_granting_an_event(eyes, agents):

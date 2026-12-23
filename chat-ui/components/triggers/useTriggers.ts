@@ -9,8 +9,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { baseUserHeaders } from "@/lib/api/aion";
 import { apiBase } from "@/lib/config";
-import { createDevicesApi, type DeviceAgent } from "@/lib/devices/api";
-import { createTriggersApi, TriggerError, type Trigger } from "@/lib/triggers/api";
+import { createTriggersApi, TriggerError, type Trigger, type TriggerAgent } from "@/lib/triggers/api";
 import { useTriggerText } from "@/components/triggers/text";
 import { useT } from "@/lib/i18n/use-t";
 
@@ -19,12 +18,9 @@ const REFRESH_MS = 15_000;
 export function useTriggers(userId: string, token: string | null, enabled: boolean) {
   const t = useT();
   const { problem } = useTriggerText();
-  const { api, devices } = useMemo(() => {
-    const config = { base: apiBase(), headers: baseUserHeaders(userId, token) };
-    return { api: createTriggersApi(config), devices: createDevicesApi(config) };
-  }, [userId, token]);
+  const api = useMemo(() => createTriggersApi({ base: apiBase(), headers: baseUserHeaders(userId, token) }), [userId, token]);
   const [items, setItems] = useState<Trigger[]>([]);
-  const [agents, setAgents] = useState<DeviceAgent[]>([]);
+  const [agents, setAgents] = useState<TriggerAgent[]>([]);
   const [error, setError] = useState<string | null>(null);
   /** A backend without triggers. */
   const [unavailable, setUnavailable] = useState(false);
@@ -37,16 +33,16 @@ export function useTriggers(userId: string, token: string | null, enabled: boole
     if (!userId || !enabled) return;
     try {
       // Without the `devices` feature the ports are refused; the rules are still listed, to stop them.
-      const [list, ports] = await Promise.all([api.list(), devices.listAgents().catch(() => ({ items: [] }))]);
+      const [list, ports] = await Promise.all([api.list(), api.ports().catch((): TriggerAgent[] => [])]);
       setItems(list);
-      setAgents(ports.items);
+      setAgents(ports);
       setError(null);
       setUnavailable(false);
     } catch (e) {
       if (e instanceof TriggerError && e.status === 404) setUnavailable(true);
       else setError(t("triggers.load_error"));
     }
-  }, [api, devices, userId, enabled, t]);
+  }, [api, userId, enabled, t]);
 
   useEffect(() => {
     if (!enabled) return;

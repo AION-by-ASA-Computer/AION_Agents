@@ -13,8 +13,7 @@ import { Bell, Camera, DoorOpen, Ear, Eye, Gauge, Hand, MousePointerClick, Perso
 import { dayName, useTriggerText } from "@/components/triggers/text";
 import { TriggerRuns } from "@/components/triggers/TriggerRuns";
 import { Dialog, Field, inputCls, Note, outlineBtn, solidBtn } from "@/components/settings/ui";
-import type { DeviceAgent } from "@/lib/devices/api";
-import { type Catalogue, type Trigger, type TriggerKind, type TriggersApi } from "@/lib/triggers/api";
+import { type Catalogue, type Trigger, type TriggerAgent, type TriggerKind, type TriggersApi } from "@/lib/triggers/api";
 import {
   canCheck,
   choosable,
@@ -57,9 +56,6 @@ const ICONS: Record<TriggerKind, typeof Zap> = {
 const STEPS = ["where", "what", "details", "action", "summary"] as const;
 type Step = (typeof STEPS)[number];
 
-/** Ports an event can come from. */
-const WATCHABLE = new Set(["camera", "microphone", "sensor"]);
-
 export function TriggerDialog({
   api,
   agents,
@@ -67,7 +63,7 @@ export function TriggerDialog({
   onClose,
 }: {
   api: TriggersApi;
-  agents: DeviceAgent[];
+  agents: TriggerAgent[];
   /** The trigger being edited; `null` for a new one. */
   trigger: Trigger | null;
   onClose: () => void;
@@ -90,7 +86,7 @@ export function TriggerDialog({
   const setParams = (patch: Draft["params"]) => set({ params: { ...draft.params, ...patch } });
 
   const ports = agents.flatMap((agent) =>
-    agent.ports.filter((p) => WATCHABLE.has(p.kind)).map((port) => ({ agent, port, value: `${agent.slug}/${port.name}` })),
+    agent.ports.map((port) => ({ agent, port, value: `${agent.slug}/${port.name}` })),
   );
   const chosenPort = draft.port ? `${draft.agent_slug}/${draft.port}` : "";
   const agentName = agents.find((a) => a.slug === draft.agent_slug)?.name ?? draft.agent_slug;

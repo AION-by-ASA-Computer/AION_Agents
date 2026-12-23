@@ -111,6 +111,7 @@ pausing, never instructions, pictures or answers.
 
 | Method and path (`/v1/me/device-triggers`) | Does |
 |---|---|
+| `GET /ports` | agents you may use and their ports, your own and the company's, with the device behind each |
 | `GET /catalogue` | kinds, parameters (JSON Schema) and availability |
 | `GET`, `POST` | list, create |
 | `GET`, `PATCH`, `DELETE /{id}` | read, change, delete |

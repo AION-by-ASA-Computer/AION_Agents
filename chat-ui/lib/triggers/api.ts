@@ -133,6 +133,19 @@ export type Trigger = TriggerInput & {
   device?: { name: string; online: boolean } | null;
 };
 
+/** An agent with the ports an event can come from, the company's included. */
+export type TriggerAgent = {
+  slug: string;
+  name: string;
+  ports: {
+    name: string;
+    kind: string;
+    provided_by: "user" | "company";
+    /** The device behind the port; `null` when nothing is connected. */
+    connected: { device_name: string; online: boolean } | null;
+  }[];
+};
+
 /** Refusal of the backend; `code` mirrors `detail.code`. */
 export class TriggerError extends Error {
   status: number;
@@ -173,6 +186,7 @@ export function createTriggersApi({ base, headers, fetchImpl }: Config) {
   return {
     catalogue: (agent: string, port: string) =>
       call<Catalogue>("GET", `/catalogue?agent=${encodeURIComponent(agent)}&port=${encodeURIComponent(port)}`),
+    ports: async () => (await call<{ items: TriggerAgent[] }>("GET", "/ports")).items,
     list: async () => (await call<{ items: Trigger[] }>("GET", "")).items,
     create: (input: TriggerInput) => call<Trigger>("POST", "", input),
     update: (id: string, input: Partial<TriggerInput>) => call<Trigger>("PATCH", one(id), input),

@@ -183,6 +183,51 @@ def _availability(
     )
 
 
+async def agent_ports(tenant: str, user_id: str) -> List[Dict[str, Any]]:
+    """Agents the person may use, with the ports an event can come from.
+
+    Own ports are listed even with nothing connected (the person can fix that);
+    company ports only once they reach a device this person may use. The list of
+    ``/v1/me/devices/agents`` has own ports only, so it would hide IP cameras.
+    """
+    from src.agent_profile import profile_manager
+
+    principal = await principal_of(user_id, tenant)
+    watchable = {k for kind in catalogue.KINDS.values() for k in kind.port_kinds}
+    # Speakers and displays report nothing but going offline.
+    watchable -= {"speaker", "display"}
+    by_agent: Dict[str, List[Any]] = {}
+    for definition in await ports.list_definitions(tenant):
+        if definition.kind in watchable:
+            by_agent.setdefault(definition.profile_slug, []).append(definition)
+    items = []
+    for slug, defined in sorted(by_agent.items()):
+        profile = profile_manager.get_profile(slug)
+        if profile is None or not can_use_profile(principal, slug):
+            continue
+        usable = {
+            p.name: p for p in await bindings.usable_ports(tenant, slug, principal)
+        }
+        views = [
+            {
+                "name": d.name,
+                "kind": d.kind,
+                "provided_by": d.provided_by,
+                "connected": {
+                    "device_name": usable[d.name].child.name,
+                    "online": gateway.is_online(usable[d.name].node.id),
+                }
+                if d.name in usable
+                else None,
+            }
+            for d in defined
+            if d.name in usable or d.provided_by == ports.BY_USER
+        ]
+        if views:
+            items.append({"slug": slug, "name": profile.name, "ports": views})
+    return items
+
+
 async def catalogue_view(
     tenant: str, user_id: str, agent: Optional[str], port_name: Optional[str]
 ) -> Dict[str, Any]:
