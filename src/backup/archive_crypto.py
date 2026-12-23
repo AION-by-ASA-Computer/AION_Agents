@@ -13,6 +13,7 @@ The key is derived from a password with PBKDF2-HMAC-SHA256.
 from __future__ import annotations
 
 import os
+import secrets
 import struct
 from pathlib import Path
 from typing import Mapping, Optional
@@ -42,17 +43,54 @@ class ArchiveCryptoError(RuntimeError):
         self.detail = detail
 
 
-def resolve_archive_password(env: Optional[Mapping[str, str]] = None) -> str:
+def fallback_key_file() -> Path:
+    from .config import backups_dir
+
+    return backups_dir() / ".archive.key"
+
+
+def _read_or_create_fallback_key(*, create: bool) -> str:
+    path = fallback_key_file()
+    try:
+        existing = path.read_text(encoding="utf-8").strip()
+    except OSError:
+        existing = ""
+    if existing:
+        return existing
+    if not create:
+        raise ArchiveCryptoError(
+            "archive_encryption_key_missing",
+            "set AION_BACKUP_ARCHIVE_PASSWORD or provide the archive key file",
+        )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(path.parent, 0o700)
+    except OSError:
+        pass
+    key = secrets.token_hex(32)
+    tmp = path.with_suffix(".key.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(key + "\n")
+    try:
+        os.chmod(tmp, 0o600)
+    except OSError:
+        pass
+    os.replace(tmp, path)
+    return key
+
+
+def resolve_archive_password(
+    env: Optional[Mapping[str, str]] = None, *, create: bool = False
+) -> str:
     source = env if env is not None else os.environ
     for key in ARCHIVE_PASSWORD_KEYS:
         value = source.get(key)
         if value:
             return str(value)
-    raise ArchiveCryptoError(
-        "archive_encryption_key_missing",
-        "set AION_BACKUP_ARCHIVE_PASSWORD, AION_BACKUP_REPO_PASSWORD or "
-        "AION_CREDENTIAL_ENCRYPTION_KEY",
-    )
+    if create:
+        return _read_or_create_fallback_key(create=True)
+    return _read_or_create_fallback_key(create=False)
 
 
 def _derive_key(password: str, salt: bytes) -> bytes:

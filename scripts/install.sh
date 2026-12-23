@@ -96,8 +96,8 @@ export AION_REF
 #   3. Interroga GitHub API /releases (lista completa, ordinata per semver)
 #   4. Calcola catena di hop da current (escluso) a target (incluso)
 #   5. Acquisisce lock data/.upgrade.lock (bash puro, nessun download Python)
-#   6. Backup file host (via container immagine corrente)
-#      Backup volume Docker aion_data (via docker run --rm alpine tar)
+#   6. Backup file host (via container immagine corrente, con volume aion_data
+#      e bind mount sessioni: archivio cifrato + retention)
 #   7. Loop hop: fetch infra files → docker pull backend:<next> →
 #      docker run --rm <new image> upgrade_runner.py →
 #      docker compose pull → up -d → health-check
@@ -749,11 +749,11 @@ print(json.dumps({
         BACKUP_DATA_MOUNTS=()
         if docker volume inspect "$VOLUME_NAME" >/dev/null 2>&1; then
             # Volume for DB/projects + host bind mounts as in the GHCR stack.
-            BACKUP_DATA_MOUNTS+=(-v "${VOLUME_NAME}:/app/data:rw")
-            [ -d "$PWD/data/sessions" ] && BACKUP_DATA_MOUNTS+=(-v "$PWD/data/sessions:/app/data/sessions:rw")
+            BACKUP_DATA_MOUNTS+=(-v "${VOLUME_NAME}:/app/data:ro")
+            [ -d "$PWD/data/sessions" ] && BACKUP_DATA_MOUNTS+=(-v "$PWD/data/sessions:/app/data/sessions:ro")
             BACKUP_DATA_MOUNTS+=(-v "$PWD/data/_backups:/app/data/_backups:rw")
         else
-            BACKUP_DATA_MOUNTS+=(-v "$PWD/data:/app/data:rw")
+            BACKUP_DATA_MOUNTS+=(-v "$PWD/data:/app/data:ro" -v "$PWD/data/_backups:/app/data/_backups:rw")
         fi
         set +e
         BACKUP_CMD_OUTPUT=$(docker run --rm \
@@ -770,6 +770,7 @@ print(json.dumps({
         if [ "$BACKUP_RC" -eq 0 ] && [ -n "$BACKUP_OUT" ]; then
             echo "[ok] Backup file host: $BACKUP_OUT"
             BACKUP_OK=1
+            _progress "backup=$BACKUP_OUT"
         else
             echo "[error] Backup file host non riuscito (exit $BACKUP_RC) — upgrade interrotto."
             echo "$BACKUP_CMD_OUTPUT" | tail -n 20
@@ -777,34 +778,6 @@ print(json.dumps({
         fi
     else
         echo "[warning] Immagine ${BACKEND_IMAGE}:${CURRENT_VERSION} non in locale — backup file host saltato."
-    fi
-
-    # ------------------------------------------------------------------
-    # 6b. Backup volume Docker (aion_data → tar.gz)
-    #     Identifica il nome del volume con prefisso progetto docker compose
-    # ------------------------------------------------------------------
-    echo "--- Backup pre-upgrade: volume Docker ---"
-    VOLUME_BACKUP_FILE="data/_backups/aion_volume_$(date -u +%Y%m%d_%H%M%S).tar.gz"
-
-    if docker volume inspect "$VOLUME_NAME" >/dev/null 2>&1; then
-        if docker run --rm \
-            -v "${VOLUME_NAME}:/volume:ro" \
-            -v "$PWD/data/_backups:/backup" \
-            alpine \
-            tar -czpf "/backup/$(basename "$VOLUME_BACKUP_FILE")" \
-                --exclude=./_backups \
-                --numeric-owner -C /volume . 2>/dev/null; then
-            echo "[ok] Backup volume Docker: $VOLUME_BACKUP_FILE"
-            _progress "backup=$VOLUME_BACKUP_FILE"
-            ls -1t data/_backups/aion_volume_*.tar.gz 2>/dev/null | tail -n +6 | while IFS= read -r old; do
-                rm -f "$old"
-            done
-        else
-            echo "[error] Backup volume non riuscito — upgrade interrotto."
-            exit 1
-        fi
-    else
-        echo "[warning] Volume $VOLUME_NAME non trovato — backup volume saltato."
     fi
 
     # ------------------------------------------------------------------

@@ -352,19 +352,39 @@ def materialize_manifest(
     cfg: BackupConfig,
     *,
     triggered_by: str = "manual",
+    allow_raw_db_fallback: bool = False,
 ) -> Dict[str, Any]:
     """Create SQLite snapshots in staging and write the manifest file."""
     prepare_staging(plan)
     db_entries: List[Dict[str, Any]] = []
+    warnings = list(plan.warnings)
     revision: Optional[str] = None
     for db in plan.databases:
         dest = plan.staging_dir / "dbs" / db.staged_name
-        snapshot_sqlite(db.source, dest)
+        kind = "sqlite"
+        try:
+            snapshot_sqlite(db.source, dest)
+        except (sqlite3.Error, OSError) as exc:
+            if not allow_raw_db_fallback:
+                raise
+            try:
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(db.source, dest)
+                kind = "sqlite_raw"
+                warnings.append(f"sqlite_raw_copy:{db.logical}")
+            except OSError:
+                warnings.append(f"sqlite_unreadable:{db.logical}")
+                continue
+            logger.warning(
+                "Safety snapshot: %s could not be snapshotted (%s); raw copy used",
+                db.logical,
+                exc,
+            )
         db_entries.append(
             {
                 "logical": db.logical,
                 "snapshot": plan.staged_snapshot_path(db),
-                "kind": "sqlite",
+                "kind": kind,
                 "size_bytes": dest.stat().st_size,
                 "sha256": _sha256_file(dest),
             }
@@ -393,7 +413,7 @@ def materialize_manifest(
         "triggered_by": triggered_by,
         "include_sessions": cfg.include_sessions,
         "db_kind": "sqlite" if plan.databases else "external_or_missing",
-        "warnings": list(plan.warnings),
+        "warnings": warnings,
         "excludes": list(plan.excludes),
         "entries": entries,
     }

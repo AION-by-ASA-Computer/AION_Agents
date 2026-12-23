@@ -182,21 +182,39 @@ writes `.env`, `runtime.env` or sessions in clear text. The command fails
 upgrade aborts when the pre-upgrade backup fails.
 
 Retention keeps the latest `AION_BACKUP_ARCHIVE_KEEP` archives (default 5).
-The pre-upgrade volume tar excludes `data/_backups` so the local restic
-repository is not archived inside itself. Older unencrypted
+`install.sh` mounts the `aion_data` volume (plus host sessions) into the backup
+container, so the encrypted archive covers the database and volume data; there
+is no separate plaintext volume tar any more. Older unencrypted
 `aion_backup_*.tar.gz` archives remain restorable.
+
+:::warning Store the archive key outside the server
+The portable archive contains `.env` (including the credential encryption key)
+and `runtime.env`. The encryption password is resolved from
+`AION_BACKUP_ARCHIVE_PASSWORD`, then `AION_BACKUP_REPO_PASSWORD`, then
+`AION_CREDENTIAL_ENCRYPTION_KEY`. If none is configured, AION generates a
+local key file `data/_backups/.archive.key` (mode `0600`) so upgrades on manual
+installations keep working. **Copy `AION_BACKUP_ARCHIVE_PASSWORD` or
+`data/_backups/.archive.key` somewhere outside the server**: if the only key
+was inside the `.env` stored inside the archive and the server is lost, the
+archive can no longer be opened.
+:::
 
 ## Restore
 
 Restore always verifies the snapshot manifest, validates SQLite snapshots
 (`PRAGMA quick_check`), takes a **safety snapshot** of the current data into
-`data/_backups/` first (if that safety snapshot fails, the restore aborts
-without touching data), acquires the backup lock so no backup runs concurrently
-and removes stale `-wal`/`-shm` files next to restored databases. Restore
-**merges** files into existing folders instead of replacing them: files created
-after the snapshot are kept and a partial backup (without sessions) never
-deletes live session files. Symlinks — including broken ones — are restored as
-symlinks and never dereferenced into copies of their targets. **Stop the
+`data/_backups/` first, acquires the backup lock so no backup runs concurrently
+and removes stale `-wal`/`-shm` files next to restored databases. If the current
+database is missing or unreadable the safety snapshot copies the file as-is (or
+records a warning) and the restore proceeds, so a broken database never blocks
+recovery — pass `--no-safety-snapshot` to skip it entirely. Any other safety
+snapshot failure (for example disk full) still aborts before touching data.
+Restore **merges** files into existing folders instead of replacing them: files
+created after the snapshot are kept and a partial backup (without sessions)
+never deletes live session files. Symlinks — including broken ones — are
+restored as symlinks and never dereferenced into copies of their targets; on
+the destination path symlinks are never followed, they are removed/replaced so
+a malicious link cannot redirect a restore outside its target. **Stop the
 backend before restoring**; the script refuses when port 8001 is listening
 unless `--force` is explicitly passed (not needed when the backend is stopped).
 
@@ -254,7 +272,8 @@ Use the same encryption key that created the archive (from `.env` or
 `archive_decrypt_failed` before any file is changed.
 
 `--dry-run` lists members/entries without touching data. Paths that escape the
-installation root are rejected. With a custom `AION_DATA_DIR` outside the
+installation root are rejected and destination symlinks are never followed.
+With a custom `AION_DATA_DIR` outside the
 repository root, the manifest records absolute logical paths and restore writes
 back to those recorded paths.
 
@@ -296,7 +315,7 @@ the database:
 | `AION_BACKUP_S3_ACCESS_KEY_ID` / `_SECRET_ACCESS_KEY` | empty | Credentials for the bucket (secret masked in the UI). |
 | `AION_BACKUP_REPO_PASSWORD` | empty | restic repository password; required to run backups/restores. |
 | `AION_BACKUP_RESTIC_BIN` | `restic` | Path/name of the restic binary (env only, never editable from the web panel). |
-| `AION_BACKUP_ARCHIVE_PASSWORD` | empty | Password for encrypted portable pre-upgrade archives (falls back to repo password, then `AION_CREDENTIAL_ENCRYPTION_KEY`). |
+| `AION_BACKUP_ARCHIVE_PASSWORD` | empty | Password for encrypted portable pre-upgrade archives (falls back to repo password, then `AION_CREDENTIAL_ENCRYPTION_KEY`, then a generated `data/_backups/.archive.key`). |
 | `AION_BACKUP_ARCHIVE_KEEP` | `5` | Number of portable pre-upgrade archives kept. |
 | `AION_BACKUP_TIMEOUT_SEC` | `21600` | Timeout for backup/forget/restore/check operations. |
 | `AION_BACKUP_CHECK_AFTER` | `1` | Run `restic check` after each successful backup. |
@@ -315,13 +334,13 @@ through the generic `/admin/settings` endpoint.
 | *restic not available* | The image was built before the restic package was added, or you run natively without restic. Update the image / install restic. |
 | `weak_password` | Repository password shorter than 8 characters. |
 | `incomplete_config` | Enabling backups without a password or without an S3 bucket. |
-| `backup_already_running` | A backup or restore holds `data/_backups/.lock`. Wait; if the process died, the lock is considered stale automatically (dead PID or >24h) or remove it manually after checking no backup runs. |
+| `backup_already_running` | A backup or restore holds the `flock` on `data/_backups/.lock`. Wait for it to finish; the lock is released automatically if the process dies. |
 | S3 `AccessDenied` / `NoSuchBucket` | Credentials/bucket/endpoint or region are wrong; the key needs list/read/write/delete on the prefix; create the bucket or grant create permission. |
 | `invalid_schedule` | Cron expression must have 5 fields and the timezone must be a valid IANA name. |
 | Restore refused: *backend running* | Stop the backend container (or pass `--force` only if you know the risk). |
 | `invalid_local_path` | Local repository path must be inside `data/_backups` (use S3 for offsite). |
 | `primary_database_missing` | `AION_DB_URL` points to a missing SQLite file; backup/upgrade fails instead of silently omitting the DB. |
-| `archive_decrypt_failed` / `archive_encryption_key_missing` | Pre-upgrade archive encrypted with a different/missing key; use the key from the `.env` of that installation or set `AION_BACKUP_ARCHIVE_PASSWORD`. |
+| `archive_decrypt_failed` / `archive_encryption_key_missing` | Pre-upgrade archive encrypted with a different/missing key; use the key from the `.env` of that installation, set `AION_BACKUP_ARCHIVE_PASSWORD`, or copy `data/_backups/.archive.key` from the old server. |
 | `restic_password_change_failed` | Password rotation on the existing repository failed (check old password/connectivity); the old password remains active. |
 | `backup_running` | A backup or restore holds the lock; wait for it to finish. |
 | `check_error` / `prune_error` in the run status | Snapshot created, but post-backup check or retention prune failed; inspect the repository (`python scripts/aion_backup.py check`). `restic_partial_read` means restic exit code 3 (some files unreadable, snapshot still valid). |

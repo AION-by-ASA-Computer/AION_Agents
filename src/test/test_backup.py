@@ -868,3 +868,98 @@ def test_admin_backup_config_endpoint_masks_secrets(tmp_path, monkeypatch):
         )
         assert res.status_code == 400
         assert res.json()["detail"]["code"] == "invalid_local_path"
+
+
+def test_archive_fallback_key_file_when_no_env_key(tmp_path, monkeypatch):
+    data = _make_tree(tmp_path)
+    _set_env(monkeypatch, tmp_path, data)
+    for key in (
+        "AION_BACKUP_ARCHIVE_PASSWORD",
+        "AION_BACKUP_REPO_PASSWORD",
+        "AION_CREDENTIAL_ENCRYPTION_KEY",
+    ):
+        monkeypatch.delenv(key, raising=False)
+    arc = engine.create_legacy_archive(tmp_path / "out", root=tmp_path, data=data)
+    key_file = data / "_backups/.archive.key"
+    assert key_file.is_file()
+    assert key_file.stat().st_mode & 0o777 == 0o600
+    # default backup fails without a key, but the generated key file lets restore work
+    dry = restore_legacy_archive(arc, dry_run=True, root=tmp_path)
+    assert "data/aion.db" in dry["members"]
+
+
+def test_restore_proceeds_with_missing_or_corrupt_database(tmp_path, monkeypatch):
+    data = _make_tree(tmp_path)
+    _set_env(monkeypatch, tmp_path, data)
+    arc = engine.create_legacy_archive(tmp_path / "out", root=tmp_path, data=data)
+
+    # missing database
+    (data / "aion.db").unlink(missing_ok=True)
+    res = restore_legacy_archive(arc, force=True, root=tmp_path, safety_snapshot=True)
+    assert res["safety_snapshot"] and str(res["safety_snapshot"]).endswith(".enc")
+    con = sqlite3.connect(data / "aion.db")
+    assert con.execute("SELECT x FROM t").fetchall() == [("hello",)]
+    con.close()
+    sidecar = Path(res["safety_snapshot"].replace(".tar.gz.enc", ".manifest.json"))
+    safety_manifest = json.loads(sidecar.read_text(encoding="utf-8"))
+    assert "primary_database_missing" in safety_manifest["warnings"]
+
+    # corrupt database
+    (data / "aion.db").write_bytes(b"this is not a sqlite database")
+    res2 = restore_legacy_archive(arc, force=True, root=tmp_path, safety_snapshot=True)
+    assert res2["safety_snapshot"]
+    con = sqlite3.connect(data / "aion.db")
+    assert con.execute("SELECT x FROM t").fetchall() == [("hello",)]
+    con.close()
+    sidecar2 = Path(res2["safety_snapshot"].replace(".tar.gz.enc", ".manifest.json"))
+    safety_manifest2 = json.loads(sidecar2.read_text(encoding="utf-8"))
+    assert any(w.startswith("sqlite_raw_copy:") for w in safety_manifest2["warnings"])
+
+
+def test_restore_does_not_follow_file_symlink_to_database(tmp_path, monkeypatch):
+    data = _make_tree(tmp_path)
+    _set_env(monkeypatch, tmp_path, data)
+    arc = engine.create_legacy_archive(tmp_path / "out", root=tmp_path, data=data)
+    upload = data / "sessions/s1/uploads/a.txt"
+    upload.unlink()
+    os.symlink("../../../aion.db", upload)
+    assert upload.resolve() == (data / "aion.db").resolve()
+
+    restore_legacy_archive(arc, force=True, root=tmp_path, safety_snapshot=False)
+    assert not upload.is_symlink()
+    assert upload.read_text(encoding="utf-8") == "upload"
+    con = sqlite3.connect(data / "aion.db")
+    try:
+        assert con.execute("SELECT x FROM t").fetchall() == [("hello",)]
+    finally:
+        con.close()
+
+
+def test_restore_does_not_follow_intermediate_directory_symlink(tmp_path, monkeypatch):
+    data = _make_tree(tmp_path)
+    _set_env(monkeypatch, tmp_path, data)
+    arc = engine.create_legacy_archive(tmp_path / "out", root=tmp_path, data=data)
+    outside = tmp_path / "outside"
+    (outside / "uploads").mkdir(parents=True)
+    s1 = data / "sessions/s1"
+    shutil.rmtree(s1)
+    os.symlink(str(outside), s1)
+
+    restore_legacy_archive(arc, force=True, root=tmp_path, safety_snapshot=False)
+    assert not s1.is_symlink()
+    assert (s1 / "uploads/a.txt").read_text(encoding="utf-8") == "upload"
+    assert not (outside / "uploads/a.txt").exists()
+
+
+def test_cron_day_or_weekday_semantics():
+    from datetime import datetime, timezone
+
+    from src.backup.scheduler import build_backup_trigger
+    from src.runtime.cron_expression import parse_cron_fields
+
+    fields = parse_cron_fields("0 2 1 * 1")
+    trigger = build_backup_trigger(fields, "UTC")
+    now = datetime(2026, 1, 12, 2, 30, tzinfo=timezone.utc)
+    # 2026-01-12 is a Monday: next fire is Monday 19 Jan, not "1st AND Monday"
+    nxt = trigger.get_next_fire_time(None, now)
+    assert nxt == datetime(2026, 1, 19, 2, 0, tzinfo=timezone.utc)

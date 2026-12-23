@@ -465,6 +465,7 @@ def create_legacy_archive(
     data: Optional[Path] = None,
     _lock_held: bool = False,
     _apply_retention: bool = True,
+    _safety_mode: bool = False,
 ) -> Path:
     """Encrypted portable snapshot used by install/upgrade (``--output`` CLI).
 
@@ -485,15 +486,21 @@ def create_legacy_archive(
     tar_partial = out_dir / f".aion_backup_{ts}.tar.gz.partial"
     enc_partial = out_dir / f".aion_backup_{ts}.tar.gz.enc.partial"
 
-    password = archive_crypto.resolve_archive_password()
+    password = archive_crypto.resolve_archive_password(create=True)
     lock = BackupLock()
     if not _lock_held:
         lock.acquire()
     plan = inventory.build_plan(cfg, root=root, data=data)
     try:
-        _check_plan_fatal(plan)
+        if not _safety_mode:
+            _check_plan_fatal(plan)
         manifest = inventory.materialize_manifest(
-            plan, cfg, triggered_by="legacy_archive"
+            plan,
+            cfg,
+            triggered_by="restore_safety_snapshot"
+            if _safety_mode
+            else "legacy_archive",
+            allow_raw_db_fallback=_safety_mode,
         )
         manifest["ts"] = ts
         manifest["components"] = [e["logical"] for e in manifest.get("entries", [])]
@@ -505,7 +512,7 @@ def create_legacy_archive(
                 logical = str(entry["logical"])
                 arcname = logical.lstrip("/")
                 kind = entry["kind"]
-                if kind == "sqlite":
+                if kind in ("sqlite", "sqlite_raw"):
                     db = db_by_logical.get(logical)
                     if db is None:
                         continue

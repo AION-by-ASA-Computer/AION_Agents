@@ -3,11 +3,12 @@
 
 Examples:
   python scripts/aion_restore.py --snapshot latest --dry-run
-  python scripts/aion_restore.py --snapshot latest --force
-  python scripts/aion_restore.py data/_backups/aion_backup_20260101_020000.tar.gz --dry-run
+  python scripts/aion_restore.py --snapshot latest
+  python scripts/aion_restore.py data/_backups/aion_backup_20260101_020000.tar.gz.enc --dry-run
 
 Stop the backend before a real restore (the script refuses when port 8001 is
-listening unless ``--force`` is passed). A safety snapshot is created first.
+listening unless ``--force`` is passed). A safety snapshot is created first;
+use ``--no-safety-snapshot`` to skip it.
 """
 
 from __future__ import annotations
@@ -43,6 +44,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--snapshot", default=None, help="restic snapshot id or 'latest'")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--force", action="store_true")
+    ap.add_argument(
+        "--no-safety-snapshot",
+        action="store_true",
+        help="Skip the pre-restore safety snapshot",
+    )
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
     _load_env()
@@ -62,11 +68,17 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.archive is not None:
             result = restore_legacy_archive(
-                args.archive, dry_run=args.dry_run, force=args.force
+                args.archive,
+                dry_run=args.dry_run,
+                force=args.force,
+                safety_snapshot=not args.no_safety_snapshot,
             )
         else:
             result = restore_restic_snapshot(
-                args.snapshot, dry_run=args.dry_run, force=args.force
+                args.snapshot,
+                dry_run=args.dry_run,
+                force=args.force,
+                safety_snapshot=not args.no_safety_snapshot,
             )
     except RestoreError as exc:
         if args.json:

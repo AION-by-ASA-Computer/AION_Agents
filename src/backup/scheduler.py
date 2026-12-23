@@ -7,7 +7,14 @@ import logging
 from typing import Any, Dict, Optional
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
+from apscheduler.triggers.combining import OrTrigger
 from apscheduler.triggers.cron import CronTrigger
+
+from src.runtime.cron_expression import (
+    expand_cron_dow,
+    parse_cron_fields,
+    validate_cron_expression,
+)
 
 from . import engine
 from .config import BackupConfig
@@ -16,6 +23,34 @@ logger = logging.getLogger("aion.backup.scheduler")
 
 _JOB_ID = "aion_backup_schedule"
 _scheduler: Optional[AsyncIOScheduler] = None
+
+
+def _day_restricted(value: str) -> bool:
+    return (value or "").strip() not in ("*", "?")
+
+
+def build_backup_trigger(fields: Dict[str, str], timezone: str) -> Any:
+    """CronTrigger with standard cron semantics for day-of-month/day-of-week.
+
+    Standard 5-field cron combines a restricted day-of-month and a restricted
+    day-of-week with OR; APScheduler's CronTrigger combines them with AND. In
+    that case we compose the two triggers with OrTrigger. Day-of-week is
+    expanded to names so Sunday is 0 or 7 and Monday is 1.
+    """
+    minute = fields["minute"]
+    hour = fields["hour"]
+    day = fields["day"]
+    month = fields["month"]
+    day_of_week = expand_cron_dow(fields["day_of_week"])
+    common = {"timezone": timezone, "minute": minute, "hour": hour, "month": month}
+    if _day_restricted(day) and _day_restricted(fields["day_of_week"]):
+        return OrTrigger(
+            [
+                CronTrigger(**common, day=day, day_of_week="*"),
+                CronTrigger(**common, day="*", day_of_week=day_of_week),
+            ]
+        )
+    return CronTrigger(**common, day=day, day_of_week=day_of_week)
 
 
 async def _scheduled_run() -> None:
@@ -54,16 +89,10 @@ def reload_backup_schedule() -> Optional[str]:
             )
         return None
 
-    from src.runtime.cron_expression import (
-        expand_cron_dow,
-        parse_cron_fields,
-        validate_cron_expression,
-    )
-
     try:
         validate_cron_expression(cfg.schedule_cron, cfg.timezone)
         fields = parse_cron_fields(cfg.schedule_cron)
-        aps_day_of_week = expand_cron_dow(fields["day_of_week"])
+        trigger = build_backup_trigger(fields, cfg.timezone)
     except ValueError as exc:
         logger.warning("Invalid backup schedule: %s", exc)
         _remove_job()
@@ -74,14 +103,6 @@ def reload_backup_schedule() -> Optional[str]:
             _scheduler = AsyncIOScheduler()
             _scheduler.start()
             logger.info("Backup AsyncIOScheduler started")
-        trigger = CronTrigger(
-            timezone=cfg.timezone,
-            minute=fields["minute"],
-            hour=fields["hour"],
-            day=fields["day"],
-            month=fields["month"],
-            day_of_week=aps_day_of_week,
-        )
         _scheduler.add_job(
             _scheduled_run,
             trigger=trigger,

@@ -64,17 +64,37 @@ def _safe_rel_path(name: str) -> Path:
     return Path(*parts)
 
 
-def _safe_destination(root: Path, logical: str) -> Path:
+def _safe_destination(root: Path, logical: str, *, prepare: bool = False) -> Path:
+    """Lexically map a restore path under root without resolving disk symlinks.
+
+    Symlinks found on the destination path are never followed: during a real
+    restore (``prepare=True``) link components encountered in parent folders
+    are removed so the file is written inside root. The final component is
+    handled by the installers (which replace symlinks instead of writing
+    through them).
+    """
     p = Path(logical)
     if p.is_absolute():
         return p
-    dest = (root / p).resolve()
-    root_resolved = root.resolve()
-    try:
-        dest.relative_to(root_resolved)
-    except ValueError as exc:
-        raise RestoreError("unsafe_path", logical) from exc
-    return dest
+    rel = _safe_rel_path(logical)
+    base = root.resolve()
+    cur = base
+    for part in rel.parts[:-1]:
+        nxt = cur / part
+        if prepare:
+            if nxt.is_symlink():
+                try:
+                    nxt.unlink()
+                except OSError as exc:
+                    raise RestoreError("unsafe_path", logical) from exc
+            elif nxt.exists() and not nxt.is_dir():
+                _remove_path(nxt)
+            if not nxt.exists():
+                nxt.mkdir()
+            elif not nxt.is_dir():
+                raise RestoreError("unsafe_path", logical)
+        cur = nxt
+    return cur / rel.parts[-1]
 
 
 def _remove_path(path: Path) -> None:
@@ -172,7 +192,7 @@ def _decrypt_archive_to_temp(archive: Path) -> tuple[Path, bool]:
     """Return (tar_path, is_temp) decrypting .enc archives as needed."""
     try:
         if archive_crypto.is_encrypted_file(archive):
-            password = archive_crypto.resolve_archive_password()
+            password = archive_crypto.resolve_archive_password(create=False)
             backups_dir().mkdir(parents=True, exist_ok=True)
             fd, temp_name = tempfile.mkstemp(
                 prefix=".restore-decrypted-", suffix=".tar.gz", dir=str(backups_dir())
@@ -204,6 +224,7 @@ def _pre_restore_snapshot(
             data=data_dir(),
             _lock_held=lock_held,
             _apply_retention=False,
+            _safety_mode=True,
         )
         return str(arc)
     except Exception as exc:  # noqa: BLE001
@@ -288,8 +309,10 @@ def restore_legacy_archive(
                     src = tmp_root / rel
                     if not src.exists() and not src.is_symlink():
                         continue
-                    dest = _safe_destination(root, rel.as_posix())
+                    dest = _safe_destination(root, rel.as_posix(), prepare=True)
                     if m.isdir():
+                        if dest.is_symlink() or (dest.exists() and not dest.is_dir()):
+                            _remove_path(dest)
                         dest.mkdir(parents=True, exist_ok=True)
                         dirs += 1
                         continue
@@ -395,7 +418,7 @@ def _apply_entries(
         if not logical or not snapshot_path:
             raise RestoreError("invalid_manifest_entry", json.dumps(entry))
         src = source_root / _safe_rel_path(snapshot_path)
-        dest = _safe_destination(root, logical)
+        dest = _safe_destination(root, logical, prepare=not dry_run)
         summary["entries"].append(
             {"logical": logical, "kind": kind, "source": snapshot_path}
         )
@@ -403,7 +426,7 @@ def _apply_entries(
             continue
         if not src.exists() and not src.is_symlink():
             raise RestoreError("missing_component", snapshot_path)
-        if kind == "sqlite":
+        if kind in ("sqlite", "sqlite_raw"):
             if not src.is_file():
                 raise RestoreError("missing_component", snapshot_path)
             _verify_sqlite_file(src)
