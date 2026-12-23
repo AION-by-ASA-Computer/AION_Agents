@@ -1867,6 +1867,8 @@
     }
   },
   "collab": {
+    "present_now": "Present now",
+    "anonymous_viewers": "public link guests",
     "access_revoked_title": "You no longer have access to this chat",
     "access_revoked_body": "Its owner made it private or you are no longer part of the project.",
     "confirm_private": "Making the chat private revokes access for every project member. Continue?",
