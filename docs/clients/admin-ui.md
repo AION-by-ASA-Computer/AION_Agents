@@ -323,6 +323,21 @@ Probe requires a successful connection test before advancing LLM/embedding/OCR (
 
 ---
 
+### 15. Backups
+
+**Path:** `/backups` (permission: **Settings**)
+
+Encrypted incremental backups with restic: destination (local folder or
+S3-compatible bucket), repository password, schedule (5-field cron + timezone),
+retention (daily/weekly/monthly) and inclusion of session/project files. The
+page shows status, last run, next scheduled run, snapshot list, a **Back up
+now** button and saved settings (secrets masked). Backups are **disabled by
+default**; restore is run from a shell with `scripts/aion_restore.py` after
+stopping the backend. API: `GET /admin/backups`,
+`PUT /admin/backups/config`, `POST /admin/backups/run`,
+`GET /admin/backups/snapshots`; actions recorded in the audit chain as
+`backup.settings.update` and `backup.run`. See [Backups](../deployment/backup.md).
+
 ## Admin auth (always on)
 
 The `FastAPI` backend applies a global guard to the `/admin/*` router

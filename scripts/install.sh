@@ -739,9 +739,13 @@ print(json.dumps({
     BACKUP_OK=0
 
     if docker image inspect "${BACKEND_IMAGE}:${CURRENT_VERSION}" >/dev/null 2>&1; then
+        BACKUP_EXTRA_MOUNTS=()
+        [ -d "$PWD/mcp_servers" ] && BACKUP_EXTRA_MOUNTS+=(-v "$PWD/mcp_servers:/app/mcp_servers:ro")
+        [ -d "$PWD/config_proprietary" ] && BACKUP_EXTRA_MOUNTS+=(-v "$PWD/config_proprietary:/app/config_proprietary:ro")
         BACKUP_OUT=$(docker run --rm \
             -v "$PWD/.env:/app/.env:ro" \
             -v "$PWD/config:/app/config:ro" \
+            ${BACKUP_EXTRA_MOUNTS[@]+"${BACKUP_EXTRA_MOUNTS[@]}"} \
             -v "$PWD/data:/app/data:rw" \
             --entrypoint python3 \
             "${BACKEND_IMAGE}:${CURRENT_VERSION}" \

@@ -443,6 +443,13 @@ async def _lifespan(app: FastAPI):
         logger.warning("cron scheduler: %s", e)
 
     try:
+        from src.backup.scheduler import start_backup_scheduler
+
+        start_backup_scheduler()
+    except Exception as e:
+        logger.warning("backup scheduler: %s", e)
+
+    try:
         from src.channels.whatsapp.dispatcher import resume_pending
 
         # Messaggi WhatsApp ricevuti ma non completati prima del riavvio.
@@ -574,6 +581,12 @@ async def _lifespan(app: FastAPI):
         await stop_scheduler()
     except Exception as e:
         logger.warning("cron scheduler shutdown: %s", e)
+    try:
+        from src.backup.scheduler import stop_backup_scheduler
+
+        stop_backup_scheduler()
+    except Exception as e:
+        logger.warning("backup scheduler shutdown: %s", e)
 
 
 # ── Root path per reverse proxy (es. /api quando Caddy strippa il prefisso) ──
@@ -657,6 +670,7 @@ from .admin_auth_mode import router as admin_auth_mode_router
 from .admin_smtp import router as admin_smtp_router
 from .admin_update import router as admin_update_router
 from .admin_smb import router as admin_smb_router
+from .admin_backups import router as admin_backups_router
 from .admin_groups import router as admin_groups_router
 from .admin_branding import router as admin_branding_router
 from .branding import router as branding_router
@@ -674,6 +688,7 @@ app.include_router(admin_auth_mode_router)
 app.include_router(admin_smtp_router)
 app.include_router(admin_update_router)
 app.include_router(admin_smb_router)
+app.include_router(admin_backups_router)
 # User groups + access rules (/admin/groups*, /admin/users/{id}/rules|groups|effective-access).
 app.include_router(admin_groups_router)
 app.include_router(admin_branding_router)

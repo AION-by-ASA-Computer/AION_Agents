@@ -90,6 +90,7 @@ const sidebars: SidebarsConfig = {
       collapsed: false,
       items: [
         'deployment/docker',
+        'deployment/backup',
         'deployment/migrate-compose-to-ghcr',
         'deployment/self-update',
         'deployment/podman-sandbox',

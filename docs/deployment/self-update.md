@@ -170,4 +170,4 @@ AION_LOCAL_REPO_DIR=/percorso/assoluto/del/clone
 | "An update is already running" but nothing is running | A lock left over by an interrupted run: check `data/.upgrade.lock`; a lock from another host expires after `AION_UPGRADE_STALE_LOCK_SEC`. If you are sure nothing is running, delete it by hand. |
 | State `failed` | Read the error in the overlay and the log in `data/updater/logs/`. Versions already applied stay installed: **Retry** resumes from the failed hop (`AION_VERSION` in `.env` is the resume state). |
 | State stays "running" after a host reboot | On restart, the sidecar marks a run left in `running` as `failed`; use **Retry**. |
-| Rollback needed | Backups are in `data/_backups/` (path shown in the overlay); see `scripts/aion_backup.py`. |
+| Rollback needed | Pre-upgrade backups are in `data/_backups/` (path shown in the overlay); see [Backups](./backup.md) and `scripts/aion_restore.py`. |

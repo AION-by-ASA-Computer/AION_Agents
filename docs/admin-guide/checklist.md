@@ -58,7 +58,7 @@ This page is the to-do list for whoever runs AION for a company: from the first 
 ## 9. Run it day to day
 
 - [ ] **Updates**: when a new version is out, the admin panel shows a banner; with the updater enabled, **Update now** applies it with an automatic backup and rollback. → [Self-update](../deployment/self-update.md)
-- [ ] **Backups** of the data volume (database, conversations, files, memory). → [Deploy with Docker](../deployment/docker.md)
+- [ ] **Backups**: enable encrypted automatic backups from **Admin → Backup** (S3-compatible offsite destination recommended) and keep the repository password and `.env` in a safe place. → [Backups](../deployment/backup.md)
 - [ ] **Monitoring**: **System** and **Diagnostics** pages for service health; **Metrics** and **Feedback** to see usage and answer quality; **Security** for the audit log. → [Observability](../architecture/observability.md)
 - [ ] Tell users where to start: share [Using the chat](../user-guide/using-the-chat.md).
 
