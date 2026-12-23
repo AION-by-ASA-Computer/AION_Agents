@@ -1,4 +1,4 @@
-"""A chat turn with the real AgentPipeline, Agent and ToolInvoker, fake model.
+"""A chat turn with the real AgentPipeline and Haystack Agent, fake model.
 
 Used by ``test_turn_cancel.py`` and ``test_device_turn_cancel.py`` to press
 Stop while a tool is running and watch whether the event loop keeps serving.

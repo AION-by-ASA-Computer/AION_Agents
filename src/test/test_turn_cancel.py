@@ -1,6 +1,6 @@
 """Stopping a turn while a tool runs never blocks the event loop.
 
-Haystack's ``ToolInvoker`` joins its tool threads on the loop when the turn is
+Haystack 2's ``ToolInvoker`` joins its tool threads on the loop when the turn is
 cancelled; a tool that takes long, or that waits for a coroutine on that same
 loop (MCP, devices, sub-agents), then froze the whole backend.
 """
