@@ -49,7 +49,7 @@ def stream_params(
     """``params`` of one subscription (``_meta`` is added by the session)."""
     return {
         "name": name,
-        # No ``attach``: asking for a picture with an event would be a capture.
+        # ``attach`` only comes from a trigger rule and a device that allows it.
         "arguments": {**(arguments or {}), "target": target},
         "cursor": cursor,
         "maxAgeMs": MAX_AGE_MS,

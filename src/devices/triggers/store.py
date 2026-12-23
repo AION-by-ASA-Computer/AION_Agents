@@ -29,7 +29,7 @@ from src.data.models import (
     DeviceTriggerRun,
     User,
 )
-from src.devices import bindings, ports, readiness, registry, service
+from src.devices import bindings, ports, readiness, registry, relay, service
 from src.devices.errors import DeviceError
 from src.devices.gateway import gateway
 from src.devices.protocol import vocabulary as v
@@ -150,11 +150,27 @@ async def port_state(
     return definition, port, check
 
 
+async def _node_gap(
+    tenant: str, port: Optional[bindings.Port]
+) -> Optional[Availability]:
+    """For a phone that connects directly: what stands between it and a node."""
+    if port is None or port.node.device_class != "phone" or port.node.via_node_id:
+        return None
+    if await relay.phone_node(tenant) is None:
+        return Availability(
+            catalogue.NEEDS_NODE, "no_node_configured", "set_phone_node"
+        )
+    return Availability(
+        catalogue.NEEDS_NODE, "phone_not_through_node", "reopen_phone_page"
+    )
+
+
 def _availability(
     kind: str,
     params: Dict[str, Any],
     port: Optional[bindings.Port],
     check: Availability,
+    no_node: Optional[Availability] = None,
 ) -> Availability:
     return catalogue.availability(
         kind,
@@ -163,6 +179,7 @@ def _availability(
         granted=registry.granted_of(port.child)["events"] if port else [],
         personal=bool(port) and port.binding.scope != ports.COMPANY_SCOPE,
         check=check,
+        no_node=no_node,
     )
 
 
@@ -178,6 +195,7 @@ async def catalogue_view(
         definition, port, check = await port_state(
             tenant, principal, profile, port_name
         )
+    no_node = await _node_gap(tenant, port)
     items = []
     for kind in catalogue.KINDS.values():
         if definition is not None and definition.kind not in kind.port_kinds:
@@ -193,7 +211,7 @@ async def catalogue_view(
             "events_to_grant": [],
         }
         if definition is not None:
-            item.update(_availability(kind.id, {}, port, check).view())
+            item.update(_availability(kind.id, {}, port, check, no_node).view())
             if kind.detects:
                 item["labels"] = catalogue.labels_offered(
                     kind.id, registry.manifest_of(port.child) if port else None
@@ -220,6 +238,24 @@ def _device_view(port: Optional[bindings.Port]) -> Optional[Dict[str, Any]]:
     }
 
 
+def _known_labels(
+    kind: str, params: Dict[str, Any], port: Optional[bindings.Port]
+) -> None:
+    """Refuse objects or postures the connected device's models do not have."""
+    if port is None or not catalogue.get(kind).detects:
+        return
+    offered = catalogue.labels_offered(kind, registry.manifest_of(port.child))
+    wanted = params.get("labels") or params.get("states") or []
+    unknown = [x for x in wanted if offered and x not in offered]
+    if unknown:
+        raise DeviceError(
+            "label_not_available",
+            409,
+            "The device cannot recognise that",
+            detail={"labels": unknown},
+        )
+
+
 async def _require_usable(
     tenant: str,
     principal: Principal,
@@ -237,7 +273,8 @@ async def _require_usable(
     if definition.kind not in kind.port_kinds:
         raise DeviceError("wrong_port_kind", 422)
     params = params_of(row)
-    state = _availability(row.kind, params, port, check)
+    state = _availability(row.kind, params, port, check, await _node_gap(tenant, port))
+    _known_labels(row.kind, params, port)
     grant = state.action == "grant_on_create"
     # A picture check must work too, whatever the kind; checked before any grant.
     needs_picture = row.kind == "described" or bool(row.check_text)

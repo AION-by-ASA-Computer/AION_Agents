@@ -311,6 +311,12 @@ async def open_session(node_id: str, nonce: str, signature: str) -> str:
     return ticket
 
 
+async def paired_node(node_id: str) -> Optional[Device]:
+    """The row of a node whose signature was just verified."""
+    async with get_async_session_maker()() as session:
+        return await session.get(Device, node_id)
+
+
 async def node_for_ticket(ticket: str) -> Device:
     """Node owning a live ticket; ``invalid_ticket`` otherwise."""
     bad = DeviceError("invalid_ticket", 401)

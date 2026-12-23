@@ -62,7 +62,9 @@ def granted_of(device: Device) -> Dict[str, List[str]]:
 
 
 def declared_capabilities(device: Device) -> List[str]:
-    return sorted((manifest_of(device).get("capabilities") or {}).keys())
+    names = (manifest_of(device).get("capabilities") or {}).keys()
+    # Vendor extensions ("com.example/name") are not tools: nothing to approve.
+    return sorted(n for n in names if "/" not in n)
 
 
 def facing(child: Device) -> Optional[str]:
@@ -190,6 +192,15 @@ async def touch(node_id: str) -> None:
         node = await session.get(Device, node_id)
         if node is not None:
             node.last_seen_at = _now()
+            await session.commit()
+
+
+async def set_via(node_id: str, via_node_id: Optional[str]) -> None:
+    """Record which node relays this one (NULL: it connects directly)."""
+    async with get_async_session_maker()() as session:
+        node = await session.get(Device, node_id)
+        if node is not None and node.via_node_id != via_node_id:
+            node.via_node_id = via_node_id
             await session.commit()
 
 
@@ -463,6 +474,8 @@ def node_view(
         "id": node.id,
         "owner_user_id": node.owner_user_id,
         "class": node.device_class,
+        # The node a phone goes through; null when it connects directly.
+        "via_node_id": node.via_node_id,
         "platform": node.platform,
         "approval_state": node.approval_state,
         "online": online,

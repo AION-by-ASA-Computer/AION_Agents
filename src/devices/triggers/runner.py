@@ -20,9 +20,10 @@ from sqlalchemy import func, select
 
 from src.data.engine import get_async_session_maker
 from src.data.models import DeviceTrigger, DeviceTriggerRun, User
-from src.devices import actions, bindings, media, vision
+from src.devices import actions, bindings, media, registry, vision
 from src.devices import settings as device_settings
 from src.devices.errors import DeviceError
+from src.devices.protocol import vocabulary as v
 from src.devices.triggers import store
 from src.devices.turn import trigger_turn
 from src.identity import sanitize_user_id
@@ -31,6 +32,8 @@ logger = logging.getLogger("aion.devices.triggers")
 
 SOURCE = "device_trigger"
 CHECKS_PER_HOUR = 60
+# An event's own picture older than this no longer says what is there.
+CHECK_PICTURE_SEC = 120
 CHECK_GAP_SEC = 10
 # Longest answer sent to Telegram or by email.
 MAX_DELIVERY_CHARS = 3500
@@ -107,8 +110,28 @@ async def _checks_left(trigger_id: str) -> bool:
     return True
 
 
+async def _attached(occ: Any, port: Any, tenant: str) -> Optional[str]:
+    """The picture that came with the event, when it is this camera's, recent
+    and photos are still allowed without asking. A person who has left by now
+    would make a new photo answer "no"."""
+    if (
+        port.effective_consent()["policy"] != v.CONSENT_STATION
+        or "camera.snapshot" not in registry.effective_capabilities(port.child)
+        or (datetime.now(timezone.utc) - occ.at).total_seconds() > CHECK_PICTURE_SEC
+    ):
+        return None
+    items = occ.data.get("media")
+    for item in items if isinstance(items, list) else []:
+        if not isinstance(item, dict):
+            continue
+        row = await media.get_media(str(item.get("mediaId") or ""), tenant)
+        if row and row.device_id == port.child.id and row.mime.startswith("image/"):
+            return row.id
+    return None
+
+
 async def look(
-    trigger: DeviceTrigger, profile: Any, port: Any, question: str
+    trigger: DeviceTrigger, profile: Any, port: Any, question: str, occ: Any
 ) -> tuple[Optional[Dict[str, str]], Optional[str], Optional[str]]:
     """``(answer, media id, why there is no answer)`` of one picture check."""
     if not await _checks_left(trigger.id):
@@ -121,9 +144,13 @@ async def look(
     )
     media_id = None
     try:
-        # The action layer applies the grant, the consent rule and the audit.
-        shot = await actions.invoke(turn, port, "camera.snapshot", {"maxWidth": 1280})
-        media_id = str(shot.get("mediaId") or "")
+        media_id = await _attached(occ, port, trigger.tenant_id)
+        if media_id is None:
+            # The action layer applies the grant, the consent rule and the audit.
+            shot = await actions.invoke(
+                turn, port, "camera.snapshot", {"maxWidth": 1280}
+            )
+            media_id = str(shot.get("mediaId") or "")
         row = await media.get_media(media_id, trigger.tenant_id)
         if row is None or row.device_id != port.child.id:
             return None, None, "media_upload_failed"
@@ -235,7 +262,7 @@ async def execute(engine: Any, trigger: DeviceTrigger, occ: Any) -> Result:
     answer = media_id = None
     note = ""
     if question:
-        answer, media_id, problem = await look(trigger, profile, port, question)
+        answer, media_id, problem = await look(trigger, profile, port, question, occ)
         found = json.dumps(answer) if answer else None
         verdict = answer["answer"] if answer else None
         if verdict == "no":

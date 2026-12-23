@@ -30,6 +30,7 @@ class Settings:
     enabled: bool = False
     public_api_url: Optional[str] = None
     vision_provider_slug: Optional[str] = None
+    phone_node_id: Optional[str] = None
     media_retention_hours: int = 24
     events_retention_days: int = 30
     max_devices_per_user: int = 5
@@ -66,6 +67,7 @@ async def get_settings(tenant: Optional[str] = None) -> Settings:
             enabled=bool(row.enabled),
             public_api_url=row.public_api_url,
             vision_provider_slug=row.vision_provider_slug,
+            phone_node_id=row.phone_node_id,
             media_retention_hours=row.media_retention_hours,
             events_retention_days=row.events_retention_days,
             max_devices_per_user=row.max_devices_per_user,
@@ -111,7 +113,7 @@ async def save_settings(
             row = DeviceSettings(tenant_id=tid)
             session.add(row)
         for key, value in changes.items():
-            if key in ("public_api_url", "vision_provider_slug"):
+            if key in ("public_api_url", "vision_provider_slug", "phone_node_id"):
                 value = (value or "").strip() or None
             elif value is None:
                 continue

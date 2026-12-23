@@ -28,7 +28,7 @@ from src.api.device_common import (
 from src.data.audit import record_admin_action
 from src.data.engine import get_async_session_maker
 from src.data.models import User
-from src.devices import pairing, registry, service
+from src.devices import pairing, registry, relay, service
 from src.devices import settings as device_settings
 from src.devices.errors import DeviceError
 from src.devices.gateway import gateway
@@ -50,6 +50,8 @@ class SettingsBody(BaseModel):
     enabled: Optional[bool] = None
     public_api_url: Optional[str] = Field(None, max_length=512)
     vision_provider_slug: Optional[str] = Field(None, max_length=128)
+    # Company node that phones go through; empty = they connect directly.
+    phone_node_id: Optional[str] = Field(None, max_length=64)
     media_retention_hours: Optional[int] = Field(None, ge=1, le=24 * 30)
     events_retention_days: Optional[int] = Field(None, ge=1, le=365)
     max_devices_per_user: Optional[int] = Field(None, ge=1, le=50)
@@ -88,7 +90,15 @@ async def put_device_settings(
 
         if not await provider_slug_exists(slug):
             raise DeviceError("unknown_llm_provider", 422)
+    tenant = device_settings.tenant_id()
+    chosen = (changes.get("phone_node_id") or "").strip()
+    if chosen:
+        node = await registry.get_device(chosen, tenant)
+        if node is None or not relay.eligible(node, tenant):
+            raise DeviceError("phone_node_not_usable", 422)
     await device_settings.save_settings(dict(changes), actor=_actor(auth))
+    if "phone_node_id" in changes:
+        await gateway.move_phones(tenant)
     await record_admin_action(
         tenant_id=device_settings.tenant_id(),
         actor=_actor(auth),

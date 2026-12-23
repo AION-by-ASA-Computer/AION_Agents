@@ -26,10 +26,11 @@ from src.data.models import (
     DeviceTrigger,
     DeviceTriggerRun,
 )
-from src.devices import bindings, ports
+from src.devices import bindings, ports, registry
 from src.devices import settings as device_settings
 from src.devices.errors import DeviceError
 from src.devices.gateway import gateway
+from src.devices.protocol import vocabulary as v
 from src.devices.triggers import catalogue, runner, schedule, store
 
 logger = logging.getLogger("aion.devices.triggers")
@@ -90,6 +91,19 @@ class Occurrence:
     test: bool = False
     follow_up: bool = False
     merged: int = 0
+
+
+@dataclass
+class StreamNeeds:
+    """What the rules on one child want its event streams to carry."""
+
+    labels: set = field(default_factory=set)
+    models: set = field(default_factory=set)
+    # Events a rule will want a picture of.
+    pictures: set = field(default_factory=set)
+
+    def objects(self) -> Tuple[set, set]:
+        return self.labels, self.models
 
 
 class Engine:
@@ -210,8 +224,8 @@ class Engine:
 
     # -- rules -------------------------------------------------------------
 
-    async def _rules(self, tenant: str) -> List[Tuple[DeviceTrigger, str]]:
-        """Enabled triggers with the child their port reaches for their owner.
+    async def _bound(self, tenant: str) -> List[Tuple[DeviceTrigger, bindings.Port]]:
+        """Enabled triggers with what their port reaches for their owner.
         Access is checked later, so that a refusal leaves a row."""
         async with get_async_session_maker()() as session:
             triggers = list(
@@ -231,39 +245,40 @@ class Engine:
             profile_slug=None,
             scopes=[ports.COMPANY_SCOPE, *{t.user_id for t in triggers}],
         )
-        by_key = {
-            (p.binding.profile_slug, p.name, p.binding.scope): p.child.id for p in bound
-        }
+        by_key = {(p.binding.profile_slug, p.name, p.binding.scope): p for p in bound}
         out = []
         for trigger in triggers:
             key = (trigger.agent_slug, trigger.port)
-            child = by_key.get((*key, trigger.user_id)) or by_key.get(
+            port = by_key.get((*key, trigger.user_id)) or by_key.get(
                 (*key, ports.COMPANY_SCOPE)
             )
-            if child:
-                out.append((trigger, child))
+            if port:
+                out.append((trigger, port))
         return out
 
-    async def wanted_objects(
-        self, tenant: str
-    ) -> Dict[str, Tuple[List[str], Optional[str]]]:
-        """Per child, the ``(labels, model)`` its ``object_detected`` stream must
-        carry: the union of what the rules on it ask for."""
-        wanted: Dict[str, Tuple[set, set]] = {}
-        for trigger, child in await self._rules(tenant):
-            if trigger.kind != "object_detected":
+    async def _rules(self, tenant: str) -> List[Tuple[DeviceTrigger, str]]:
+        return [(t, port.child.id) for t, port in await self._bound(tenant)]
+
+    async def wanted_streams(self, tenant: str) -> Dict[str, StreamNeeds]:
+        """Per child, the objects and pictures the rules on it ask for."""
+        wanted: Dict[str, StreamNeeds] = {}
+        for trigger, port in await self._bound(tenant):
+            if trigger.kind.startswith("device_"):
                 continue
             params = store.params_of(trigger)
-            labels, models = wanted.setdefault(child, (set(), set()))
-            labels.update(params.get("labels") or [])
-            models.add(params.get("model"))
-        return {
-            child: (
-                sorted(labels),
-                next(iter(models)) if len(models) == 1 else None,
-            )
-            for child, (labels, models) in wanted.items()
-        }
+            need = wanted.setdefault(port.child.id, StreamNeeds())
+            if trigger.kind == "object_detected":
+                need.labels.update(params.get("labels") or [])
+                need.models.add(params.get("model"))
+            # A picture only when someone will look at it and no question has
+            # to be asked on the device for it.
+            if (
+                (trigger.kind == "described" or trigger.check_text)
+                and port.effective_consent()["policy"] == v.CONSENT_STATION
+                and "camera.snapshot" in registry.effective_capabilities(port.child)
+            ):
+                need.pictures.update(catalogue.events_of(trigger.kind, params))
+        return wanted
 
     # -- events ----------------------------------------------------------------
 

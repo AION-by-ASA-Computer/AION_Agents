@@ -34,6 +34,8 @@ MODEL_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 CHILD_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 # Tool / event names: dotted segments (``camera.snapshot``, ``com.acme.valve.open``).
 NAME_RE = re.compile(r"^[a-zA-Z0-9_-]{1,64}(\.[a-zA-Z0-9_-]{1,64}){1,7}$")
+# Vendor extensions of a child, ``com.example/name``.
+VENDOR_RE = re.compile(r"^[a-z0-9-]{1,63}(\.[a-z0-9-]{1,63}){1,7}/[a-z0-9_.-]{1,64}$")
 
 
 def clean_text(value: Any, limit: int = LABEL_MAX) -> str:
@@ -64,17 +66,19 @@ def _detects(value: Any) -> List[Dict[str, Any]]:
     """The models of a child. An invalid entry or label is dropped, not fatal:
     it only hides a choice. Titles are untrusted text."""
     out: List[Dict[str, Any]] = []
+    seen: set = set()
     for item in value if isinstance(value, list) else []:
         if not isinstance(item, dict) or item.get("kind") not in DETECT_KINDS:
             continue
         model = item.get("model")
-        if not isinstance(model, str) or not MODEL_RE.match(model):
+        if not isinstance(model, str) or not MODEL_RE.match(model) or model in seen:
             continue
+        seen.add(model)
         labels = item.get("labels")
         out.append(
             {
                 "model": model,
-                "title": clean_text(item.get("title"), 80),
+                "title": clean_text(item.get("title"), 120),
                 "kind": item["kind"],
                 "labels": list(
                     dict.fromkeys(
@@ -102,7 +106,8 @@ def _child(raw: Any) -> Dict[str, Any]:
     if not isinstance(caps, dict) or len(caps) > MAX_ITEMS:
         raise _fail("capabilities")
     for name, spec in caps.items():
-        if not NAME_RE.match(str(name)) or not isinstance(spec, dict):
+        known = NAME_RE.match(str(name)) or VENDOR_RE.match(str(name))
+        if not known or not isinstance(spec, dict):
             raise _fail("capabilities")
 
     def _enum(key: str, allowed: tuple, default: str) -> str:

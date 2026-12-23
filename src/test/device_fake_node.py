@@ -65,8 +65,15 @@ class FakeNode:
             except Exception:  # noqa: BLE001 - already closed
                 pass
 
-    def __init__(self, client, *, children: Optional[List[dict]] = None) -> None:
+    def __init__(
+        self,
+        client,
+        *,
+        children: Optional[List[dict]] = None,
+        node_class: str = "node",
+    ) -> None:
         self.client = client
+        self.node_class = node_class
         self.key = ec.generate_private_key(ec.SECP256R1())
         self.children = children if children is not None else [dict(CAMERA)]
         self.node_id = ""
@@ -104,7 +111,7 @@ class FakeNode:
         return {
             "adlVersion": "1.0",
             "revision": 1,
-            "class": "node",
+            "class": self.node_class,
             "platform": "linux",
             "software": {"name": "fake", "version": "1"},
             "limits": {"maxConcurrentCalls": 2},
@@ -163,10 +170,14 @@ class FakeNode:
 
     # -- WebSocket -------------------------------------------------------------
 
-    def connect(self, ticket: Optional[str] = None) -> "FakeNode":
+    def connect(
+        self, ticket: Optional[str] = None, *, relay_ticket: str = ""
+    ) -> "FakeNode":
+        headers = {"X-ADL-Relay-Ticket": relay_ticket} if relay_ticket else {}
         self._ctx = self.client.websocket_connect(
             "/v1/devices/connect",
             subprotocols=["adl.v1", f"adl.ticket.{ticket or self.ticket}"],
+            headers=headers,
         )
         self.ws = self._ctx.__enter__()
         FakeNode._open.append(self._ctx)

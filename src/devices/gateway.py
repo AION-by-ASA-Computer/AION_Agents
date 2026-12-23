@@ -21,7 +21,7 @@ from starlette.websockets import WebSocket, WebSocketState
 
 from src.data.engine import get_async_session_maker
 from src.data.models import Device, User
-from src.devices import events_store, pairing, registry
+from src.devices import events_store, pairing, registry, relay
 from src.devices import settings as device_settings
 from src.devices.errors import DeviceError
 from src.devices.protocol import events as events_protocol
@@ -71,6 +71,9 @@ class Connection:
         self.closed = False
         self.session = DeviceMcpSession(self.send, client_version=_version())
         self.tools: Set[str] = set()
+        self.is_phone = node.device_class == "phone"
+        # The node relaying this connection, once its proof was accepted.
+        self.via_node_id: Optional[str] = None
         self.slots = asyncio.Semaphore(4)
         # subscription id -> (child row id, child key, event name)
         self.subscriptions: Dict[str, Tuple[str, str, str]] = {}
@@ -117,6 +120,25 @@ def _version() -> str:
     from src.mcp_native_http import _aion_version
 
     return _aion_version()
+
+
+def object_arguments(
+    manifest: Dict[str, Any], labels: set, models: set
+) -> Optional[Dict[str, Any]]:
+    """``labels``/``model`` of an object stream, within what the child's models
+    have: one unknown label would refuse the whole stream. A child that lists
+    no object model takes them as a plain filter."""
+    model = next(iter(models)) if len(models) == 1 else None
+    detects = [d for d in manifest.get("detects") or [] if d.get("kind") == "object"]
+    if detects:
+        chosen = [d for d in detects if d.get("model") == model]
+        if not chosen:
+            chosen, model = detects, None
+        offered = {label for d in chosen for label in d.get("labels") or []}
+        labels = labels & offered
+    if not labels:
+        return None
+    return {"labels": sorted(labels)[:200], **({"model": model} if model else {})}
 
 
 class DeviceGateway:
@@ -176,6 +198,10 @@ class DeviceGateway:
             return
 
         conn = Connection(ws, node)
+        conn.via_node_id = await relay.accepted(
+            ws.headers.get(relay.RELAY_HEADER, ""), node
+        )
+        await registry.set_via(node.id, conn.via_node_id)
         previous = self._connections.get(node.id)
         self._connections[node.id] = conn
         if previous is not None:
@@ -183,6 +209,9 @@ class DeviceGateway:
         await registry.touch(node.id)
         self.schedule_sync(conn)
         _triggers().node_connected(node.id)
+        chosen = await relay.phone_node(node.tenant_id)
+        if chosen is not None and chosen.id == node.id:
+            await self.move_phones(node.tenant_id)
         try:
             await self._read(conn)
         finally:
@@ -307,6 +336,9 @@ class DeviceGateway:
                     "extensions"
                 ) or {}
                 manifest = validate_manifest(extensions.get(EXTENSION_KEY))
+                conn.is_phone = manifest["class"] == "phone"
+                if conn.is_phone and not conn.via_node_id:
+                    manifest = relay.phone_only(manifest)
                 listed = await conn.session.list_tools()
                 if EVENTS_EXTENSION_KEY in extensions:
                     await conn.session.list_events()
@@ -344,7 +376,7 @@ class DeviceGateway:
                 for name in registry.granted_of(child)["events"]:
                     if name in declared:
                         wanted[(child.id, child.child_key, name)] = None
-        arguments = await self._stream_arguments(conn, wanted)
+        arguments = await self._stream_arguments(conn, wanted, children)
         for sub_id, key in list(conn.subscriptions.items()):
             if key not in wanted or conn.arguments.get(key) != arguments.get(key):
                 del conn.subscriptions[sub_id]
@@ -365,22 +397,39 @@ class DeviceGateway:
             )
 
     async def _stream_arguments(
-        self, conn: Connection, wanted: Dict[Tuple[str, str, str], None]
+        self,
+        conn: Connection,
+        wanted: Dict[Tuple[str, str, str], None],
+        children: list,
     ) -> Dict[Tuple[str, str, str], Dict[str, Any]]:
-        """Extra arguments per stream. Objects are only asked for when a rule
-        names them: the node runs its models for what is subscribed, so an
-        unused ``object_detected`` stream is dropped from ``wanted``."""
-        keys = [k for k in wanted if k[2] == "vision.object_detected"]
-        if not keys:
+        """Extra arguments per stream: what the trigger rules need.
+
+        Objects are only asked for when a rule names them (the node runs its
+        models for what is subscribed), so an unused object stream is dropped
+        from ``wanted``. A picture is asked with an event only when a rule will
+        look at one and the device allows photos without asking.
+        """
+        if not wanted:
             return {}
-        objects = await _triggers().wanted_objects(conn.tenant)
+        needs = await _triggers().wanted_streams(conn.tenant)
+        manifests = {c.id: registry.manifest_of(c) for c in children}
         out = {}
-        for key in keys:
-            if key[0] not in objects:
-                del wanted[key]
-                continue
-            labels, model = objects[key[0]]
-            out[key] = {"labels": labels, **({"model": model} if model else {})}
+        for key in list(wanted):
+            child_id, _, name = key
+            need = needs.get(child_id)
+            args: Dict[str, Any] = {}
+            if name in ("vision.object_detected", "vision.object_left"):
+                asked = need and object_arguments(
+                    manifests.get(child_id) or {}, *need.objects()
+                )
+                if not asked:
+                    del wanted[key]
+                    continue
+                args = asked
+            if need and name in need.pictures:
+                args["attach"] = "snapshot"
+            if args:
+                out[key] = args
         return out
 
     async def _may_listen(self, node_id: str) -> bool:
@@ -493,6 +542,15 @@ class DeviceGateway:
         if conn is not None:
             await conn.close(code)
 
+    async def move_phones(self, tenant: str) -> None:
+        """Close the phones that are not on the path they should use, so that
+        they ask again. Called when the choice changes or the node arrives."""
+        chosen = await relay.phone_node(tenant)
+        target = chosen.id if chosen and self.is_online(chosen.id) else None
+        for node_id, conn in list(self._connections.items()):
+            if conn.is_phone and conn.tenant == tenant and conn.via_node_id != target:
+                await self.disconnect(node_id, frames.CLOSE_MAINTENANCE)
+
     async def resubscribe(self) -> None:
         """Align the event streams of every connected node (triggers changed)."""
         for conn in list(self._connections.values()):
@@ -515,6 +573,11 @@ class DeviceGateway:
     async def revalidate(self) -> None:
         """Drop connections that lost their right to exist (periodic)."""
         for node_id, conn in list(self._connections.items()):
+            if conn.via_node_id:
+                chosen = await relay.phone_node(conn.tenant)
+                if chosen is None or chosen.id != conn.via_node_id:
+                    await self.disconnect(node_id, frames.CLOSE_MAINTENANCE)
+                    continue
             async with get_async_session_maker()() as session:
                 node = await session.get(Device, node_id)
                 owner_gone = bool(

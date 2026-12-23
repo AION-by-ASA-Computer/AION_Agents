@@ -31,7 +31,7 @@ from src.api.auth_password_setup import _client_ip
 from src.api.device_common import device_errors, http_error
 from src.data.audit import record_admin_action
 from src.data.models import Device
-from src.devices import media, pairing, speech
+from src.devices import media, pairing, relay, speech
 from src.devices import settings as device_settings
 from src.devices.errors import DeviceError
 from src.devices.gateway import gateway
@@ -112,7 +112,13 @@ async def session_challenge(body: ChallengeBody, request: Request) -> Dict[str, 
 async def open_session(body: SessionBody, request: Request) -> Dict[str, Any]:
     await _limit(f"devsess:ip:{_client_ip(request)}", SESSION_LIMIT)
     ticket = await pairing.open_session(body.nodeId, body.nonce, body.signature)
-    return {"ticket": ticket, "expiresInSec": pairing.TICKET_TTL_SEC}
+    out: Dict[str, Any] = {"ticket": ticket, "expiresInSec": pairing.TICKET_TTL_SEC}
+    # A phone replaces the path of its API base with this one, or goes back to
+    # the direct one on null; it keeps its pairing either way.
+    node = await pairing.paired_node(body.nodeId)
+    if node is not None and node.device_class == "phone":
+        out["nodePath"] = await relay.node_path(node.tenant_id)
+    return out
 
 
 async def require_node(authorization: Optional[str] = Header(None)) -> Device:

@@ -18,6 +18,7 @@ NEEDS_APPROVAL = "needs_approval"
 NEEDS_STATION = "needs_station"
 NEEDS_VISION_MODEL = "needs_vision_model"
 NEEDS_NODE_MODEL = "needs_node_model"
+NEEDS_NODE = "needs_node"
 NOT_SUPPORTED = "not_supported"
 
 MOTION = "vision.motion"
@@ -48,6 +49,9 @@ AFTER = {
 }
 ALL_PORTS = ("camera", "microphone", "speaker", "display", "sensor")
 _SENSOR_RE = re.compile(r"^[A-Za-z0-9 ._-]{1,64}$")
+
+# Events a phone can only report through a node that looks at its pictures.
+MODEL_EVENTS = frozenset({PERSON_ENTERED, PERSON_LEFT, OBJECT, POSE, GESTURE})
 
 _CONFIDENCE = {"type": "number", "minimum": 0, "maximum": 1}
 _MINUTES = {"type": "integer", "minimum": 1, "maximum": 120}
@@ -294,12 +298,14 @@ def availability(
     granted: List[str],
     personal: bool,
     check: Availability,
+    no_node: Optional[Availability] = None,
 ) -> Availability:
     """What stands between a port's device and this kind.
 
     ``manifest`` is the connected child's, None when nothing is connected;
     ``check`` is the state of the picture check (only ``described`` needs it).
     Without ``params`` (the catalogue) ``described`` counts every ``after``.
+    ``no_node`` is given for a phone that connects directly: it has no models.
     """
     found = get(kind)
     if manifest is None:
@@ -314,6 +320,8 @@ def availability(
             events = tuple(offered[:1]) or (MOTION,)
     missing = [e for e in events if e not in declared]
     if missing:
+        if no_node is not None and MODEL_EVENTS.intersection(missing):
+            return no_node
         if found.detects and found.detects in (manifest.get("available") or []):
             return Availability(
                 NEEDS_NODE_MODEL, "model_not_installed", "install_model"

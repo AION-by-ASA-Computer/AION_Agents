@@ -2192,6 +2192,8 @@ class Device(Base):
     location: Mapped[Optional[str]] = mapped_column(String(128))
     device_class: Mapped[str] = mapped_column(String(16), nullable=False)
     platform: Mapped[Optional[str]] = mapped_column(String(32))
+    # Node only: the node relaying its connection (src/devices/relay.py).
+    via_node_id: Mapped[Optional[str]] = mapped_column(String(64))
     bus: Mapped[Optional[str]] = mapped_column(String(16))
     stable_id: Mapped[Optional[str]] = mapped_column(String(16))
     # P-256 JWK of the node, NULL on children.
@@ -2501,6 +2503,8 @@ class DeviceSettings(Base):
     public_api_url: Mapped[Optional[str]] = mapped_column(String(512))
     # Slug of an ``llm_providers`` row used to look at pictures; NULL = agent's.
     vision_provider_slug: Mapped[Optional[str]] = mapped_column(String(128))
+    # Company node that phones connect through; NULL = they connect directly.
+    phone_node_id: Mapped[Optional[str]] = mapped_column(String(64))
     media_retention_hours: Mapped[int] = mapped_column(Integer, default=24)
     events_retention_days: Mapped[int] = mapped_column(Integer, default=30)
     # JSON list of the kinds users may connect; "[]" forbids personal devices.
