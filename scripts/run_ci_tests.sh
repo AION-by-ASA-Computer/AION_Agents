@@ -23,6 +23,7 @@ MODULES=(
   src/test/test_app_identity.py
   src/test/test_extensions.py
   src/test/test_devices.py
+  src/test/test_device_triggers.py
   src/test/test_turn_cancel.py
   src/test/test_device_turn_cancel.py
 )

@@ -76,6 +76,8 @@ class Connection:
         self.subscriptions: Dict[str, Tuple[str, str, str]] = {}
         # Extra stream arguments in force, by subscription key.
         self.arguments: Dict[Tuple[str, str, str], Any] = {}
+        # Discovery and a rule change may both align the streams.
+        self.subscribing = asyncio.Lock()
         self.ready = asyncio.Event()
         self._send_lock = asyncio.Lock()
         self._sync_task: Optional[asyncio.Task] = None
@@ -324,6 +326,10 @@ class DeviceGateway:
             await asyncio.sleep(1)  # a node that keeps changing is throttled
 
     async def _subscribe(self, conn: Connection) -> None:
+        async with conn.subscribing:
+            await self._align_streams(conn)
+
+    async def _align_streams(self, conn: Connection) -> None:
         """Align the streams with the granted events of the approved children."""
         wanted: Dict[Tuple[str, str, str], None] = {}
         children = await registry.list_children(conn.node_id)

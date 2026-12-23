@@ -4417,7 +4417,9 @@
       "approved": "Node approved",
       "child_approved": "Permissions saved",
       "child_disabled": "Device disabled",
-      "revoked": "Node revoked"
+      "revoked": "Node revoked",
+      "trigger_paused": "Automation paused",
+      "trigger_resumed": "Automation resumed"
     },
     "errors": {
       "load_failed": "Could not load devices",
@@ -4548,6 +4550,40 @@
       "if_supported": "Works if the person's device supports it.",
       "voice_settings": "Same as Settings ({{voice}})",
       "voice_hint": "Only for this agent. A voice of another language may have an accent."
+    },
+    "triggers": {
+      "title": "Automations",
+      "hint": "What people start from device events. Names, instructions and answers stay private.",
+      "owner": "Person",
+      "agent": "Agent",
+      "port": "Port",
+      "kind": "When",
+      "runs": "Last 24 hours",
+      "state": "State",
+      "on": "On",
+      "off": "Off",
+      "paused_admin": "Paused by an admin",
+      "paused_quota": "Paused: too many runs",
+      "runs_value": "{{ran}} runs of {{total}} events",
+      "pause": "Pause",
+      "resume": "Resume",
+      "kinds": {
+        "motion_started": "Movement starts",
+        "motion_ended": "Movement ends",
+        "person_entered": "A person arrives",
+        "person_left": "A person leaves",
+        "person_stays": "A person stays",
+        "object_detected": "An object is seen",
+        "pose": "A posture is seen",
+        "gesture": "A gesture is made",
+        "described": "Something described happens",
+        "speech_started": "Someone speaks",
+        "sound_detected": "A sound is heard",
+        "sensor_threshold": "A sensor crosses a threshold",
+        "button": "A button is pressed",
+        "device_offline": "A device goes offline",
+        "device_online": "A device comes back"
+      }
     }
   }
 }

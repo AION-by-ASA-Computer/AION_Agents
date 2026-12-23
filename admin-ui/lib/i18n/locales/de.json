@@ -4417,7 +4417,9 @@
       "approved": "Knoten freigegeben",
       "child_approved": "Berechtigungen gespeichert",
       "child_disabled": "Gerät deaktiviert",
-      "revoked": "Knoten widerrufen"
+      "revoked": "Knoten widerrufen",
+      "trigger_paused": "Automatisierung pausiert",
+      "trigger_resumed": "Automatisierung fortgesetzt"
     },
     "errors": {
       "load_failed": "Geräte konnten nicht geladen werden",
@@ -4548,6 +4550,40 @@
       "if_supported": "Funktioniert, wenn das Gerät der Person es unterstützt.",
       "voice_settings": "Wie in den Einstellungen ({{voice}})",
       "voice_hint": "Nur für diesen Agenten. Eine Stimme einer anderen Sprache kann einen Akzent haben."
+    },
+    "triggers": {
+      "title": "Automatisierungen",
+      "hint": "Was Personen durch Geräteereignisse starten. Namen, Anweisungen und Antworten bleiben privat.",
+      "owner": "Person",
+      "agent": "Agent",
+      "port": "Anschluss",
+      "kind": "Wann",
+      "runs": "Letzte 24 Stunden",
+      "state": "Status",
+      "on": "Aktiv",
+      "off": "Aus",
+      "paused_admin": "Von einem Admin pausiert",
+      "paused_quota": "Pausiert: zu viele Ausführungen",
+      "runs_value": "{{ran}} Ausführungen bei {{total}} Ereignissen",
+      "pause": "Pausieren",
+      "resume": "Fortsetzen",
+      "kinds": {
+        "motion_started": "Bewegung beginnt",
+        "motion_ended": "Bewegung endet",
+        "person_entered": "Eine Person kommt",
+        "person_left": "Eine Person geht",
+        "person_stays": "Eine Person bleibt",
+        "object_detected": "Ein Gegenstand wird gesehen",
+        "pose": "Eine Körperhaltung wird gesehen",
+        "gesture": "Eine Geste wird gemacht",
+        "described": "Etwas Beschriebenes passiert",
+        "speech_started": "Jemand spricht",
+        "sound_detected": "Ein Geräusch ist zu hören",
+        "sensor_threshold": "Ein Sensor überschreitet einen Schwellwert",
+        "button": "Eine Taste wird gedrückt",
+        "device_offline": "Ein Gerät geht offline",
+        "device_online": "Ein Gerät ist wieder da"
+      }
     }
   }
 }

@@ -4417,7 +4417,9 @@
       "approved": "Nœud approuvé",
       "child_approved": "Autorisations enregistrées",
       "child_disabled": "Appareil désactivé",
-      "revoked": "Nœud révoqué"
+      "revoked": "Nœud révoqué",
+      "trigger_paused": "Automatisation en pause",
+      "trigger_resumed": "Automatisation reprise"
     },
     "errors": {
       "load_failed": "Impossible de charger les appareils",
@@ -4548,6 +4550,40 @@
       "if_supported": "Fonctionne si l'appareil de la personne le permet.",
       "voice_settings": "Comme dans les paramètres ({{voice}})",
       "voice_hint": "Pour cet agent seulement. Une voix d'une autre langue peut avoir un accent."
+    },
+    "triggers": {
+      "title": "Automatisations",
+      "hint": "Ce que les personnes déclenchent à partir des événements des appareils. Noms, consignes et réponses restent privés.",
+      "owner": "Personne",
+      "agent": "Agent",
+      "port": "Port",
+      "kind": "Quand",
+      "runs": "24 dernières heures",
+      "state": "État",
+      "on": "Active",
+      "off": "Éteinte",
+      "paused_admin": "Mise en pause par un admin",
+      "paused_quota": "En pause : trop d'exécutions",
+      "runs_value": "{{ran}} exécutions pour {{total}} événements",
+      "pause": "Mettre en pause",
+      "resume": "Reprendre",
+      "kinds": {
+        "motion_started": "Un mouvement commence",
+        "motion_ended": "Un mouvement se termine",
+        "person_entered": "Une personne arrive",
+        "person_left": "Une personne part",
+        "person_stays": "Une personne reste",
+        "object_detected": "Un objet est vu",
+        "pose": "Une posture est vue",
+        "gesture": "Un geste est fait",
+        "described": "Quelque chose que vous avez décrit se produit",
+        "speech_started": "Quelqu'un parle",
+        "sound_detected": "Un son est entendu",
+        "sensor_threshold": "Un capteur franchit un seuil",
+        "button": "Un bouton est pressé",
+        "device_offline": "Un appareil passe hors ligne",
+        "device_online": "Un appareil revient"
+      }
     }
   }
 }

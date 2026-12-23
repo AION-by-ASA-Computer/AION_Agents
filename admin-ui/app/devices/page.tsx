@@ -24,6 +24,7 @@ import { NodeCard } from "@/components/devices/NodeCard";
 import { PairingDialog } from "@/components/devices/PairingDialog";
 import { Requirements } from "@/components/devices/Requirements";
 import { SettingsCard } from "@/components/devices/SettingsCard";
+import { TriggersList } from "@/components/devices/TriggersList";
 import { adminCall, errorText, k, type Call, type Child, type DeviceNode, type PairingCode, type Settings } from "@/components/devices/shared";
 
 export default function DevicesPage() {
@@ -126,6 +127,7 @@ export default function DevicesPage() {
               />
             ))}
           </div>
+          <TriggersList version={version} busy={busy} t={t} call={call} />
         </>
       )}
 

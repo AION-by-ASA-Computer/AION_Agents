@@ -4417,7 +4417,9 @@
       "approved": "Nodo aprobado",
       "child_approved": "Permisos guardados",
       "child_disabled": "Dispositivo desactivado",
-      "revoked": "Nodo revocado"
+      "revoked": "Nodo revocado",
+      "trigger_paused": "Automatización pausada",
+      "trigger_resumed": "Automatización reanudada"
     },
     "errors": {
       "load_failed": "No se pudieron cargar los dispositivos",
@@ -4548,6 +4550,40 @@
       "if_supported": "Funciona si el dispositivo de la persona lo admite.",
       "voice_settings": "Como en Ajustes ({{voice}})",
       "voice_hint": "Solo para este agente. Una voz de otro idioma puede tener acento."
+    },
+    "triggers": {
+      "title": "Automatizaciones",
+      "hint": "Lo que las personas activan con eventos de los dispositivos. Nombres, instrucciones y respuestas son privados.",
+      "owner": "Persona",
+      "agent": "Agente",
+      "port": "Puerto",
+      "kind": "Cuándo",
+      "runs": "Últimas 24 horas",
+      "state": "Estado",
+      "on": "Activa",
+      "off": "Apagada",
+      "paused_admin": "Pausada por un admin",
+      "paused_quota": "Pausada: demasiadas ejecuciones",
+      "runs_value": "{{ran}} ejecuciones de {{total}} eventos",
+      "pause": "Pausar",
+      "resume": "Reanudar",
+      "kinds": {
+        "motion_started": "Empieza un movimiento",
+        "motion_ended": "Termina un movimiento",
+        "person_entered": "Llega una persona",
+        "person_left": "Una persona se va",
+        "person_stays": "Una persona se queda",
+        "object_detected": "Se ve un objeto",
+        "pose": "Se ve una postura",
+        "gesture": "Alguien hace un gesto",
+        "described": "Ocurre algo que has descrito",
+        "speech_started": "Alguien habla",
+        "sound_detected": "Se oye un sonido",
+        "sensor_threshold": "Un sensor supera un umbral",
+        "button": "Se pulsa un botón",
+        "device_offline": "Un dispositivo se desconecta",
+        "device_online": "Un dispositivo vuelve"
+      }
     }
   }
 }
