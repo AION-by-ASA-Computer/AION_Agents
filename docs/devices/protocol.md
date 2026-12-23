@@ -65,7 +65,9 @@ After connecting, the server sends `server/discover`, `tools/list`, `events/list
 that path on the same origin, with the same key; `null` moves it back to its direct
 base. The phone reads it at every session, moves to `/node` only after signing in
 there, and asks the direct address when `/node` does not answer (network error,
-`404`, `502`, `503`, `504`). Only the value `/node` is followed.
+`404`, `502`, `503`, `504`). Only the value `/node` is followed. After a failure of
+`/node`, sign-in or WebSocket, the phone leaves it alone for one minute, doubling
+up to fifteen.
 
 On the `/node` path only, while the phone may send, the camera it watches with
 declares `"com.aion-asa/frames": {"maxWidth": 640, "maxFps": 5}`. The relay opens

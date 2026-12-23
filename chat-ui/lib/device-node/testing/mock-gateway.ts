@@ -37,6 +37,10 @@ export class MockGateway {
   useNode = false;
   /** The Node is set but does not answer. */
   nodeDown = false;
+  /** Sign-in works through `/node`, the WebSocket does not (a proxy without upgrade). */
+  nodeSocketBroken = false;
+  /** Accept a direct WebSocket although phones are set to use the Node. */
+  directAllowed = false;
   socketPath = "";
   /** Camera pictures received. */
   pictures = 0;
@@ -80,8 +84,10 @@ export class MockGateway {
       const offered = String(req.headers["sec-websocket-protocol"] ?? "").split(",").map((p) => p.trim());
       const ticket = offered.find((p) => p.startsWith("adl.ticket."))?.slice("adl.ticket.".length);
       const nodeId = ticket && this.tickets.get(ticket);
+      if (this.nodeSocketBroken && req.url?.startsWith("/node/")) return void socket.destroy();
       this.sockets.handleUpgrade(req, socket, head, (ws) => {
-        if (!nodeId || req.url !== `${this.useNode && !this.nodeDown ? "/node" : ""}/v1/devices/connect`) return ws.close(4401);
+        if (!nodeId || (req.url !== `${this.useNode && !this.nodeDown ? "/node" : ""}/v1/devices/connect` &&
+          !(this.directAllowed && req.url === "/v1/devices/connect"))) return ws.close(4401);
         this.socketPath = req.url;
         this.socket?.close(4409);
         this.socket = ws;

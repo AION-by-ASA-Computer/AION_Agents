@@ -120,6 +120,22 @@ export const nodeBase = (apiBase: string): string => checkApiBase(new URL("/node
 /** The Node path does not answer: nothing there, or the Node behind it is down or not ready. */
 const nodeUnreachable = (error: unknown) => error instanceof GatewayError && [0, 404, 502, 503, 504].includes(error.status);
 
+const NODE_RETRY_MIN_MS = 60_000;
+const NODE_RETRY_MAX_MS = 15 * 60_000;
+/** Phones leaving `/node` alone for a while after it failed (a missing or broken proxy route, say). */
+const nodeBackoff = new WeakMap<Identity, { until: number; delay: number }>();
+
+/** The Node path failed: stay direct, and wait longer each time before trying it again. */
+export function nodeFailed(identity: Identity): void {
+  const delay = Math.min(NODE_RETRY_MAX_MS, (nodeBackoff.get(identity)?.delay ?? NODE_RETRY_MIN_MS / 2) * 2);
+  nodeBackoff.set(identity, { until: Date.now() + delay, delay });
+}
+
+/** A live connection through the Node path opened: forget earlier failures. */
+export function nodeWorked(identity: Identity): void {
+  nodeBackoff.delete(identity);
+}
+
 /**
  * Signs in and follows `nodePath`: the phone moves to AION Node, or back, by
  * itself, with the same key and pairing. It moves to the Node only after having
@@ -133,24 +149,27 @@ async function signInAndMove(
   const direct = identity.directBase ?? identity.apiBase;
   const at = (apiBase: string) => signIn(fetchImpl, { ...identity, apiBase });
   let session: Session | null = null;
-  let viaNode = !!identity.directBase;
+  const resting = (nodeBackoff.get(identity)?.until ?? 0) > Date.now();
+  let viaNode = !!identity.directBase && !resting;
   if (viaNode) {
     try {
       session = await at(identity.apiBase);
     } catch (error) {
       if (!nodeUnreachable(error)) throw error;
+      nodeFailed(identity);
       viaNode = false;
     }
   }
   session ??= await at(direct);
   if (!session.nodePath) {
     viaNode = false;
-  } else if (!viaNode) {
+  } else if (!viaNode && !((nodeBackoff.get(identity)?.until ?? 0) > Date.now())) {
     try {
       session = await at(nodeBase(direct));
       viaNode = true;
     } catch (error) {
       if (!nodeUnreachable(error)) throw error;
+      nodeFailed(identity);
     }
   }
   if (viaNode !== !!identity.directBase) {

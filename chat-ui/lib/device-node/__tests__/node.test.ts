@@ -6,6 +6,7 @@ import { after, before, beforeEach, describe, test } from "node:test";
 
 import type { CameraHandle, DetectorFactory, MediaBackend } from "../media.ts";
 import type { JsonRpcMessage, Manifest } from "../protocol.ts";
+import { nodeWorked } from "../http.ts";
 import { PhoneNode } from "../runtime.ts";
 import { MemoryNodeStore } from "../store.ts";
 import { MockGateway } from "../testing/mock-gateway.ts";
@@ -433,6 +434,8 @@ describe("phone node", () => {
       assert.equal(gateway.socketPath, "/v1/devices/connect");
       gateway.nodeDown = false;
       node.stopLive();
+      // As after the wait that follows a failure.
+      nodeWorked((await store.getIdentity())!);
       await until(() => !gateway.socket);
       await node.start();
       await until(() => gateway.socketPath.startsWith("/node/") && node.getState().link === "online");
@@ -446,6 +449,33 @@ describe("phone node", () => {
       assert.equal((await store.getIdentity())!.apiBase, gateway.apiBase);
     } finally {
       gateway.useNode = false;
+    }
+  });
+
+  // A broken /node route must not be retried in a loop: the phone settles on the direct address.
+  test("stays direct when the Node path cannot hold a connection", async () => {
+    node.stopLive();
+    await until(() => !gateway.socket);
+    gateway.useNode = gateway.nodeSocketBroken = true;
+    // The mock refuses direct sockets while the Node is in use; let this one through.
+    gateway.directAllowed = true;
+    // Browsers report a refused upgrade with "close"; Node's WebSocket only with "error".
+    class BrowserLike extends WebSocket {
+      constructor(url: string, protocols: string[]) {
+        super(url, protocols);
+        let closed = false;
+        this.addEventListener("close", () => (closed = true));
+        this.addEventListener("error", () => setTimeout(() => !closed && this.onclose?.({ code: 1006 } as CloseEvent), 0));
+      }
+    }
+    (node as unknown as { deps: { WebSocketImpl: typeof WebSocket } }).deps.WebSocketImpl = BrowserLike;
+    try {
+      await node.start();
+      await until(() => !!gateway.socket && node.getState().link === "online");
+      assert.equal(gateway.socketPath, "/v1/devices/connect");
+      assert.equal((await store.getIdentity())!.apiBase, gateway.apiBase);
+    } finally {
+      gateway.useNode = gateway.nodeSocketBroken = gateway.directAllowed = false;
     }
   });
 
