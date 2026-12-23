@@ -3355,6 +3355,15 @@
         "health": "Dienststatus wird geprüft…",
         "done": "Fertig"
       }
+    },
+    "modal": {
+      "current_title": "Neu in AION {{version}}",
+      "available_title": "AION {{version}} ist verfügbar",
+      "upgrade_heading": "Für Administratoren",
+      "all_changes": "Alle Änderungen in {{version}}",
+      "got_it": "Verstanden",
+      "later": "Später",
+      "close": "Schließen"
     }
   },
   "admin_service_accounts": {

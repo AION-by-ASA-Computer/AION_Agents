@@ -11,6 +11,7 @@ import { fetchAuthStatus, resetAuthStatusCache } from "@/lib/auth/status";
 import { AdminBrand } from "@/components/brand/AdminBrand";
 import { VersionUpdateBanner } from "@/components/VersionUpdateBanner";
 import { UpdateProgressOverlay } from "@/components/update/UpdateProgressOverlay";
+import { ReleaseModals } from "@/components/update/ReleaseModals";
 import { useT } from "@/lib/i18n/use-t";
 import { cn } from "@/lib/cn";
 import { ExtensionNavLinks } from "@/components/extensions/ExtensionNavLinks";
@@ -337,6 +338,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         {isSuperadmin && <VersionUpdateBanner className="mx-4 mt-4 sm:mx-6 lg:mx-8" />}
         {/* One-click upgrade progress: opens on start or when an upgrade is already running. */}
         {isSuperadmin && <UpdateProgressOverlay />}
+        {/* "What's new" after an update; "update available" for super-admins. */}
+        <ReleaseModals isSuperadmin={isSuperadmin} />
         <div className="mx-auto w-full max-w-[96rem] px-4 py-6 sm:px-6 lg:px-8">
           {pageLevel === null ? (
             // Area not granted: explain instead of showing a page full of 403 errors.
