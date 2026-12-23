@@ -2218,5 +2218,253 @@
       "why_port": "l'agent l'exige",
       "why_binding": "votre choix pour cet agent"
     }
+  },
+  "triggers": {
+    "chooser": {
+      "time": "À une heure donnée",
+      "time_hint": "Chaque jour, chaque semaine ou à intervalles.",
+      "event": "Quand quelque chose se produit",
+      "event_hint": "Une personne entre, un son est entendu, un capteur franchit un seuil.",
+      "need_schedules": "Il vous manque l'autorisation « Automatisations » : demandez-la à votre administrateur.",
+      "need_devices": "Il vous manque l'autorisation « Appareils » : demandez-la à votre administrateur.",
+      "unavailable": "Ce serveur ne propose pas encore d'automatisations sur événement."
+    },
+    "kind": {
+      "motion_started": {
+        "name": "Mouvement",
+        "hint": "Quelque chose commence à bouger."
+      },
+      "motion_ended": {
+        "name": "Fin du mouvement",
+        "hint": "Tout redevient immobile."
+      },
+      "person_entered": {
+        "name": "Personne détectée",
+        "hint": "Quelqu'un entre dans le champ."
+      },
+      "person_left": {
+        "name": "Personne partie",
+        "hint": "Quelqu'un sort du champ."
+      },
+      "person_stays": {
+        "name": "Personne qui reste",
+        "hint": "Quelqu'un reste un moment."
+      },
+      "object_detected": {
+        "name": "Objet détecté",
+        "hint": "Voiture, colis, animal et plus."
+      },
+      "pose": {
+        "name": "Posture",
+        "hint": "Chute, allongé, mains levées."
+      },
+      "gesture": {
+        "name": "Geste",
+        "hint": "Un geste de la main devant la caméra."
+      },
+      "described": {
+        "name": "Ce que vous décrivez",
+        "hint": "Écrivez quoi chercher : l'agent regarde et répond oui ou non."
+      },
+      "speech_started": {
+        "name": "Quelqu'un parle",
+        "hint": "Le micro entend une voix commencer."
+      },
+      "sound_detected": {
+        "name": "Son",
+        "hint": "Un son d'un type choisi."
+      },
+      "sensor_threshold": {
+        "name": "Seuil d'un capteur",
+        "hint": "Une valeur franchit le seuil ou repasse dessous."
+      },
+      "button": {
+        "name": "Bouton",
+        "hint": "Un bouton est pressé."
+      },
+      "device_offline": {
+        "name": "Appareil hors ligne",
+        "hint": "L'appareil ne répond plus depuis un moment."
+      },
+      "device_online": {
+        "name": "Appareil de nouveau en ligne",
+        "hint": "L'appareil est de nouveau joignable."
+      }
+    },
+    "when": {
+      "motion_started": "un mouvement commence",
+      "motion_ended": "le mouvement s'arrête",
+      "person_entered": "une personne entre",
+      "person_left": "une personne s'en va",
+      "person_stays": "une personne reste {{minutes}} minutes",
+      "object_detected": "ceci est vu : {{labels}}",
+      "pose": "quelqu'un est dans cette posture : {{states}}",
+      "gesture": "ce geste est fait : {{labels}}",
+      "described": "on voit « {{text}} »",
+      "speech_started": "quelqu'un commence à parler",
+      "sound_detected": "ceci est entendu : {{labels}}",
+      "sensor_threshold": "un capteur franchit son seuil",
+      "button": "un bouton est pressé",
+      "device_offline": "l'appareil reste hors ligne {{minutes}} minutes",
+      "device_online": "l'appareil se reconnecte"
+    },
+    "availability": {
+      "needs_approval": "À approuver sur l'appareil",
+      "needs_station": "L'appareil demande avant chaque photo : activez le mode station",
+      "needs_vision_model": "Il faut un modèle qui voit les images : demandez à votre administrateur",
+      "needs_node_model": "Modèle non installé sur le Node",
+      "not_supported": "Cet appareil ne le fait pas"
+    },
+    "label": {
+      "fallen": "chute",
+      "lying": "allongé",
+      "hands_raised": "mains levées",
+      "open_palm": "paume ouverte",
+      "closed_fist": "poing fermé",
+      "thumb_up": "pouce levé",
+      "thumb_down": "pouce baissé",
+      "victory": "signe de victoire",
+      "pointing_up": "index levé"
+    },
+    "summary": {
+      "when": "Quand {{event}} ({{port}} de {{agent}}), {{hours}},",
+      "check": "après avoir vérifié « {{text}} »,",
+      "then": "l'agent suit les instructions et vous prévient par : {{where}}. Au plus {{max}} fois par heure.",
+      "always": "à toute heure",
+      "hours": "entre {{from}} et {{to}} ({{days}})",
+      "every_day": "tous les jours"
+    },
+    "deliver": {
+      "chat": "Chat",
+      "telegram": "Telegram",
+      "email": "E-mail",
+      "telegram_hint": "Seulement si votre Telegram est lié.",
+      "email_hint": "Seulement si le serveur envoie des e-mails et que vous avez une adresse. Les images ne sont pas jointes."
+    },
+    "outcome": {
+      "ran": "Exécutée",
+      "running": "En cours",
+      "filtered": "Non lancée : l'événement ne correspond pas",
+      "out_of_hours": "Non lancée : hors des horaires",
+      "cooldown": "Non lancée : trop proche de la précédente",
+      "quota": "Non lancée : limite horaire atteinte",
+      "merged": "Regroupée avec l'exécution suivante",
+      "stale": "Non lancée : événement arrivé trop tard",
+      "check_no": "Non lancée : la vérification a répondu non",
+      "check_failed": "Vérification impossible",
+      "denied": "Non lancée : accès non autorisé",
+      "failed": "Échec"
+    },
+    "runs": {
+      "error": "Impossible de lire l'historique.",
+      "empty": "Rien ne s'est encore produit.",
+      "test": "Essai",
+      "merged": "Comprend {{count}} autres événements."
+    },
+    "card": {
+      "kind": "Quand quelque chose se produit",
+      "paused_quota": "En pause : la limite horaire a été atteinte trois heures de suite.",
+      "paused_other": "Mise en pause par le système : vérifiez l'accès à l'agent et à l'appareil.",
+      "last": "Dernière fois : {{outcome}} · {{when}}",
+      "history": "Historique",
+      "paused_admin": "Mise en pause par un administrateur.",
+      "offline": "L'appareil {{device}} est hors ligne : aucun événement d'ici son retour.",
+      "no_device": "Aucun appareil n'est relié à ce port."
+    },
+    "try": "Essayer",
+    "load_error": "Impossible de charger les automatisations sur événement.",
+    "dialog": {
+      "title": "Quand quelque chose se produit",
+      "trying": "Essai en cours",
+      "trying_hint": "L'automatisation est enregistrée. Elle s'exécute avec un événement d'exemple, marqué comme essai.",
+      "not_connected": "Aucun appareil connecté",
+      "no_ports": "Aucun agent que vous pouvez utiliser n'a de port caméra, micro ou capteur. Demandez au gestionnaire de l'agent d'en ajouter un.",
+      "open_devices": "Ouvrir Appareils",
+      "no_catalogue": "Impossible de savoir ce que ce port peut détecter. Réessayez.",
+      "step": "Étape {{n}} sur {{total}}",
+      "next": "Suivant",
+      "save_try": "Enregistrer et essayer",
+      "observe_only": "L'agent peut seulement regarder, lire et vous prévenir : il ne commande rien.",
+      "not_an_alarm": "Ceci n'est pas un système d'alarme ou de secours certifié.",
+      "will_grant": "En enregistrant, vous autorisez cet appareil à signaler l'événement. Sur un appareil d'entreprise, seul un administrateur le peut."
+    },
+    "step": {
+      "where": "Où regarder",
+      "what": "Ce qui doit se produire",
+      "details": "Détails et horaires",
+      "action": "Ce que fait l'agent",
+      "summary": "Récapitulatif"
+    },
+    "field": {
+      "description": "Ce qu'il doit voir",
+      "description_hint": "Par exemple : un colis tombé au sol.",
+      "after": "Quand regarder",
+      "minutes": "Minutes",
+      "states": "Postures",
+      "labels": "Quoi détecter",
+      "labels_hint": "Mots séparés par des virgules, tels que le modèle les nomme (ex. person, car).",
+      "hours_only": "Seulement à certaines heures",
+      "from": "De",
+      "to": "À",
+      "days": "Jours",
+      "hours_hint": "Heure de {{tz}}. Une plage qui finit avant de commencer passe minuit.",
+      "check": "Vérifier avant de prévenir (facultatif)",
+      "check_hint": "Une question oui/non sur la photo, par exemple : est-ce un coursier ?",
+      "instructions": "Ce que l'agent doit faire",
+      "instructions_hint": "Par exemple : décris en deux lignes qui est arrivé.",
+      "deliver": "Où vous prévenir",
+      "may_speak": "Peut parler sur l'appareil",
+      "may_speak_hint": "Sinon il écrit seulement.",
+      "cooldown": "Attente minimale entre deux exécutions (secondes)",
+      "max": "Exécutions maximales par heure"
+    },
+    "session": {
+      "daily": "Une conversation par jour",
+      "new": "Une nouvelle à chaque fois",
+      "fixed": "Toujours la même"
+    },
+    "missing": {
+      "port": "Choisissez où regarder.",
+      "kind": "Choisissez ce qui doit se produire.",
+      "text": "Décrivez ce qu'il doit voir.",
+      "labels": "Choisissez au moins une chose à détecter.",
+      "states": "Choisissez au moins une posture.",
+      "minutes": "Les minutes vont de 1 à 120.",
+      "hours": "Choisissez au moins un jour et deux heures différentes.",
+      "name": "Donnez un nom à l'automatisation.",
+      "instructions": "Écrivez ce que l'agent doit faire.",
+      "limits": "Au moins 10 secondes d'attente, 1 à 60 exécutions par heure."
+    },
+    "error": {
+      "feature_not_allowed": "Vos autorisations ne le permettent pas.",
+      "network_error": "Serveur injoignable.",
+      "event_grant_required": "L'appareil doit d'abord être autorisé : revenez à « Ce qui doit se produire ».",
+      "trigger_unavailable": "Ce port ne peut pas le faire pour le moment.",
+      "paused_by_admin": "Un administrateur l'a mise en pause : lui seul peut la reprendre.",
+      "too_many_triggers": "Vous avez atteint le nombre maximal d'automatisations sur événement (50).",
+      "port_not_found": "Le port choisi n'existe plus.",
+      "agent_not_allowed": "Vous ne pouvez plus utiliser cet agent.",
+      "trigger_not_found": "Cette automatisation n'existe plus.",
+      "invalid_params": "Vérifiez les détails de l'événement.",
+      "invalid_schedule": "Vérifiez les jours et les horaires.",
+      "invalid_check_text": "La vérification d'image ne s'applique pas à cet événement.",
+      "http_404": "Le serveur ne sait pas encore le faire.",
+      "devices_disabled": "Les appareils sont désactivés sur ce serveur."
+    },
+    "reason": {
+      "device_not_connected": "Aucun appareil connecté",
+      "model_not_installed": "Modèle non installé sur le Node",
+      "event_not_reported": "Cet appareil ne le fait pas",
+      "event_not_granted": "L'appareil n'est pas encore autorisé à le signaler",
+      "no_snapshot": "Cet appareil ne prend pas de photos",
+      "snapshot_not_granted": "L'appareil n'est pas autorisé à prendre des photos",
+      "device_asks_before_photos": "L'appareil demande avant chaque photo : activez le mode station",
+      "no_vision_model": "Il faut un modèle qui voit les images : demandez à votre administrateur",
+      "not_a_camera": "La vérification d'image demande une caméra"
+    },
+    "action": {
+      "grant_on_create": "En enregistrant, vous autorisez l'appareil à le signaler",
+      "ask_admin": "Appareil d'entreprise : demandez à l'administrateur de l'autoriser"
+    }
   }
 }

@@ -2218,5 +2218,253 @@
       "why_port": "der Agent verlangt es",
       "why_binding": "deine Wahl für diesen Agenten"
     }
+  },
+  "triggers": {
+    "chooser": {
+      "time": "Zu einer Uhrzeit",
+      "time_hint": "Täglich, wöchentlich oder in Abständen.",
+      "event": "Wenn etwas passiert",
+      "event_hint": "Jemand kommt herein, ein Geräusch ist zu hören, ein Sensor überschreitet einen Schwellwert.",
+      "need_schedules": "Ihnen fehlt die Berechtigung „Automationen“: Fragen Sie Ihren Administrator.",
+      "need_devices": "Ihnen fehlt die Berechtigung „Geräte“: Fragen Sie Ihren Administrator.",
+      "unavailable": "Dieser Server bietet noch keine ereignisgesteuerten Automationen."
+    },
+    "kind": {
+      "motion_started": {
+        "name": "Bewegung",
+        "hint": "Etwas beginnt sich zu bewegen."
+      },
+      "motion_ended": {
+        "name": "Bewegung beendet",
+        "hint": "Alles steht wieder still."
+      },
+      "person_entered": {
+        "name": "Person erkannt",
+        "hint": "Jemand kommt ins Bild."
+      },
+      "person_left": {
+        "name": "Person gegangen",
+        "hint": "Jemand verlässt das Bild."
+      },
+      "person_stays": {
+        "name": "Person bleibt",
+        "hint": "Jemand bleibt eine Weile."
+      },
+      "object_detected": {
+        "name": "Objekt erkannt",
+        "hint": "Auto, Paket, Tier und mehr."
+      },
+      "pose": {
+        "name": "Körperhaltung",
+        "hint": "Gestürzt, liegend, Hände hoch."
+      },
+      "gesture": {
+        "name": "Geste",
+        "hint": "Eine Handgeste vor der Kamera."
+      },
+      "described": {
+        "name": "Etwas, das Sie beschreiben",
+        "hint": "Schreiben Sie, wonach gesucht wird: Der Agent schaut und antwortet mit Ja oder Nein."
+      },
+      "speech_started": {
+        "name": "Jemand spricht",
+        "hint": "Das Mikrofon hört eine Stimme."
+      },
+      "sound_detected": {
+        "name": "Geräusch",
+        "hint": "Ein Geräusch einer gewählten Art."
+      },
+      "sensor_threshold": {
+        "name": "Sensor-Schwellwert",
+        "hint": "Ein Wert über- oder unterschreitet den Schwellwert."
+      },
+      "button": {
+        "name": "Taste",
+        "hint": "Eine Taste wird gedrückt."
+      },
+      "device_offline": {
+        "name": "Gerät offline",
+        "hint": "Das Gerät meldet sich seit einer Weile nicht."
+      },
+      "device_online": {
+        "name": "Gerät wieder online",
+        "hint": "Das Gerät ist wieder erreichbar."
+      }
+    },
+    "when": {
+      "motion_started": "eine Bewegung beginnt",
+      "motion_ended": "die Bewegung endet",
+      "person_entered": "eine Person hereinkommt",
+      "person_left": "eine Person geht",
+      "person_stays": "eine Person {{minutes}} Minuten bleibt",
+      "object_detected": "Folgendes gesehen wird: {{labels}}",
+      "pose": "jemand diese Haltung einnimmt: {{states}}",
+      "gesture": "diese Geste gemacht wird: {{labels}}",
+      "described": "„{{text}}“ zu sehen ist",
+      "speech_started": "jemand zu sprechen beginnt",
+      "sound_detected": "Folgendes zu hören ist: {{labels}}",
+      "sensor_threshold": "ein Sensor seinen Schwellwert überschreitet",
+      "button": "eine Taste gedrückt wird",
+      "device_offline": "das Gerät {{minutes}} Minuten offline bleibt",
+      "device_online": "das Gerät wieder online ist"
+    },
+    "availability": {
+      "needs_approval": "Muss am Gerät freigegeben werden",
+      "needs_station": "Das Gerät fragt vor jedem Foto: Stationsmodus aktivieren",
+      "needs_vision_model": "Benötigt ein Modell, das Bilder versteht: Fragen Sie Ihren Administrator",
+      "needs_node_model": "Modell auf dem Node nicht installiert",
+      "not_supported": "Dieses Gerät kann das nicht"
+    },
+    "label": {
+      "fallen": "gestürzt",
+      "lying": "liegend",
+      "hands_raised": "Hände hoch",
+      "open_palm": "offene Hand",
+      "closed_fist": "geschlossene Faust",
+      "thumb_up": "Daumen hoch",
+      "thumb_down": "Daumen runter",
+      "victory": "Victory-Zeichen",
+      "pointing_up": "Zeigefinger hoch"
+    },
+    "summary": {
+      "when": "Wenn {{event}} ({{port}} von {{agent}}), {{hours}},",
+      "check": "nach der Prüfung „{{text}}“,",
+      "then": "folgt der Agent den Anweisungen und meldet sich über: {{where}}. Höchstens {{max}}-mal pro Stunde.",
+      "always": "zu jeder Zeit",
+      "hours": "zwischen {{from}} und {{to}} Uhr ({{days}})",
+      "every_day": "täglich"
+    },
+    "deliver": {
+      "chat": "Chat",
+      "telegram": "Telegram",
+      "email": "E-Mail",
+      "telegram_hint": "Nur wenn Ihr Telegram verknüpft ist.",
+      "email_hint": "Nur wenn der Server E-Mails sendet und Sie eine Adresse haben. Bilder werden nicht angehängt."
+    },
+    "outcome": {
+      "ran": "Ausgeführt",
+      "running": "Läuft",
+      "filtered": "Nicht gestartet: Ereignis passt nicht",
+      "out_of_hours": "Nicht gestartet: außerhalb der Zeiten",
+      "cooldown": "Nicht gestartet: zu kurz nach dem letzten Mal",
+      "quota": "Nicht gestartet: Stundenlimit erreicht",
+      "merged": "Mit dem nächsten Lauf zusammengefasst",
+      "stale": "Nicht gestartet: Ereignis kam zu spät",
+      "check_no": "Nicht gestartet: Die Prüfung ergab Nein",
+      "check_failed": "Prüfung nicht möglich",
+      "denied": "Nicht gestartet: Zugriff nicht erlaubt",
+      "failed": "Fehlgeschlagen"
+    },
+    "runs": {
+      "error": "Der Verlauf konnte nicht geladen werden.",
+      "empty": "Noch ist nichts passiert.",
+      "test": "Test",
+      "merged": "Enthält {{count}} weitere Ereignisse."
+    },
+    "card": {
+      "kind": "Wenn etwas passiert",
+      "paused_quota": "Pausiert: Das Stundenlimit wurde drei Stunden in Folge erreicht.",
+      "paused_other": "Vom System pausiert: Prüfen Sie den Zugriff auf Agent und Gerät.",
+      "last": "Zuletzt: {{outcome}} · {{when}}",
+      "history": "Verlauf",
+      "paused_admin": "Von einem Administrator pausiert.",
+      "offline": "Das Gerät {{device}} ist offline: Bis es zurück ist, kommen keine Ereignisse.",
+      "no_device": "An diesem Anschluss ist kein Gerät."
+    },
+    "try": "Testen",
+    "load_error": "Die ereignisgesteuerten Automationen konnten nicht geladen werden.",
+    "dialog": {
+      "title": "Wenn etwas passiert",
+      "trying": "Wird getestet",
+      "trying_hint": "Die Automation ist gespeichert. Sie läuft jetzt mit einem Beispielereignis, als Test markiert.",
+      "not_connected": "Kein Gerät verbunden",
+      "no_ports": "Kein Agent, den Sie nutzen können, hat einen Kamera-, Mikrofon- oder Sensoranschluss. Bitten Sie den Verwalter, einen hinzuzufügen.",
+      "open_devices": "Geräte öffnen",
+      "no_catalogue": "Was dieser Anschluss erkennen kann, ließ sich nicht laden. Versuchen Sie es erneut.",
+      "step": "Schritt {{n}} von {{total}}",
+      "next": "Weiter",
+      "save_try": "Speichern und testen",
+      "observe_only": "Der Agent kann nur sehen, lesen und Sie informieren: Er steuert nichts.",
+      "not_an_alarm": "Dies ist kein zertifiziertes Alarm- oder Notrufsystem.",
+      "will_grant": "Mit dem Speichern erlauben Sie diesem Gerät, das Ereignis zu melden. Bei Firmengeräten kann das nur ein Administrator."
+    },
+    "step": {
+      "where": "Wo geschaut wird",
+      "what": "Was passieren soll",
+      "details": "Details und Zeiten",
+      "action": "Was der Agent tut",
+      "summary": "Zusammenfassung"
+    },
+    "field": {
+      "description": "Was er sehen soll",
+      "description_hint": "Zum Beispiel: ein Paket auf dem Boden.",
+      "after": "Wann geschaut wird",
+      "minutes": "Minuten",
+      "states": "Haltungen",
+      "labels": "Was erkannt werden soll",
+      "labels_hint": "Durch Kommas getrennte Wörter, wie das Modell sie nennt (z. B. person, car).",
+      "hours_only": "Nur zu bestimmten Zeiten",
+      "from": "Von",
+      "to": "Bis",
+      "days": "Tage",
+      "hours_hint": "Zeit von {{tz}}. Endet der Zeitraum vor dem Beginn, geht er über Mitternacht.",
+      "check": "Vor dem Melden prüfen (optional)",
+      "check_hint": "Eine Ja/Nein-Frage zum Bild, zum Beispiel: Ist es ein Kurier?",
+      "instructions": "Was der Agent tun soll",
+      "instructions_hint": "Zum Beispiel: Beschreibe in zwei Zeilen, wer gekommen ist.",
+      "deliver": "Wo Sie informiert werden",
+      "may_speak": "Darf am Gerät sprechen",
+      "may_speak_hint": "Sonst schreibt er nur.",
+      "cooldown": "Mindestabstand zwischen Läufen (Sekunden)",
+      "max": "Höchstzahl pro Stunde"
+    },
+    "session": {
+      "daily": "Eine Unterhaltung pro Tag",
+      "new": "Jedes Mal eine neue",
+      "fixed": "Immer dieselbe"
+    },
+    "missing": {
+      "port": "Wählen Sie, wo geschaut wird.",
+      "kind": "Wählen Sie, was passieren soll.",
+      "text": "Beschreiben Sie, was er sehen soll.",
+      "labels": "Wählen Sie mindestens eine Sache.",
+      "states": "Wählen Sie mindestens eine Haltung.",
+      "minutes": "Minuten von 1 bis 120.",
+      "hours": "Wählen Sie mindestens einen Tag und zwei verschiedene Zeiten.",
+      "name": "Geben Sie der Automation einen Namen.",
+      "instructions": "Schreiben Sie, was der Agent tun soll.",
+      "limits": "Mindestens 10 Sekunden Abstand, 1 bis 60 Läufe pro Stunde."
+    },
+    "error": {
+      "feature_not_allowed": "Ihre Berechtigungen erlauben das nicht.",
+      "network_error": "Server nicht erreichbar.",
+      "event_grant_required": "Das Gerät muss zuerst freigegeben werden: Gehen Sie zurück zu „Was passieren soll“.",
+      "trigger_unavailable": "Dieser Anschluss kann das derzeit nicht.",
+      "paused_by_admin": "Ein Administrator hat sie pausiert: Nur er kann sie fortsetzen.",
+      "too_many_triggers": "Die Höchstzahl ereignisgesteuerter Automationen (50) ist erreicht.",
+      "port_not_found": "Der gewählte Anschluss existiert nicht mehr.",
+      "agent_not_allowed": "Sie dürfen diesen Agenten nicht mehr nutzen.",
+      "trigger_not_found": "Diese Automation existiert nicht mehr.",
+      "invalid_params": "Prüfen Sie die Details des Ereignisses.",
+      "invalid_schedule": "Prüfen Sie Tage und Zeiten.",
+      "invalid_check_text": "Die Bildprüfung passt nicht zu diesem Ereignis.",
+      "http_404": "Der Server kann das noch nicht.",
+      "devices_disabled": "Geräte sind auf diesem Server deaktiviert."
+    },
+    "reason": {
+      "device_not_connected": "Kein Gerät verbunden",
+      "model_not_installed": "Modell auf dem Node nicht installiert",
+      "event_not_reported": "Dieses Gerät kann das nicht",
+      "event_not_granted": "Das Gerät darf das noch nicht melden",
+      "no_snapshot": "Dieses Gerät macht keine Fotos",
+      "snapshot_not_granted": "Das Gerät darf keine Fotos machen",
+      "device_asks_before_photos": "Das Gerät fragt vor jedem Foto: Stationsmodus aktivieren",
+      "no_vision_model": "Benötigt ein Modell, das Bilder versteht: Fragen Sie Ihren Administrator",
+      "not_a_camera": "Die Bildprüfung braucht eine Kamera"
+    },
+    "action": {
+      "grant_on_create": "Mit dem Speichern erlauben Sie dem Gerät, es zu melden",
+      "ask_admin": "Firmengerät: Bitten Sie den Administrator um Freigabe"
+    }
   }
 }

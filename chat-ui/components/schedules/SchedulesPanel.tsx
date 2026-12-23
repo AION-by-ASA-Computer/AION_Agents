@@ -4,6 +4,11 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "reac
 import { CalendarClock, CheckCircle2, PauseCircle, Plus, Search, X } from "lucide-react";
 
 import { ShellSectionHeader } from "@/components/layout/ShellSectionHeader";
+import { NewAutomationChooser } from "@/components/triggers/NewAutomationChooser";
+import { TriggerCard } from "@/components/triggers/TriggerCard";
+import { TriggerDialog } from "@/components/triggers/TriggerDialog";
+import { useTriggers } from "@/components/triggers/useTriggers";
+import { Dialog, dangerBtn, outlineBtn } from "@/components/settings/ui";
 import { ScheduleJobCard } from "@/components/schedules/ScheduleJobCard";
 import { DeleteScheduleDialog } from "@/components/schedules/DeleteScheduleDialog";
 import {
@@ -30,23 +35,30 @@ import { cn } from "@/lib/cn";
 type FilterTab = "all" | "active" | "paused";
 
 /**
- * "Automazioni" page (route `/schedules`): the user's own scheduled jobs.
+ * "Automazioni" page (route `/schedules`): the user's own scheduled jobs and,
+ * with the `devices` feature too, their device triggers ("When something
+ * happens", `components/triggers`).
  *
  * Gated by the `schedules` chat feature (group rule, `chat_features` from
- * `/auth/me`): without it the sidebar entry is hidden and this panel shows
- * `FeatureNotEnabled` instead of the jobs, also when the backend answers
- * `403 feature_not_allowed` (permissions changed since `/auth/me` was read).
+ * `/auth/me`), also when the backend answers `403 feature_not_allowed`
+ * (permissions changed since `/auth/me` was read). Someone with only `devices`
+ * sees the page too, told which permission is missing; with neither it shows
+ * `FeatureNotEnabled`.
  */
 export function SchedulesPanel() {
   const t = useT();
   const { setHeader, setDock, setDockOpen, clearChrome } = useShellActions();
   const userId = useStoredUserId();
   const token = useStoredToken();
-  const { hasFeature } = useCurrentUser();
+  const { hasFeature, user } = useCurrentUser();
   // `forbidden` covers a 403 received after a stale `/auth/me` said "allowed".
   const [forbidden, setForbidden] = useState(false);
   const featureAllowed = hasFeature("schedules");
   const allowed = featureAllowed && !forbidden;
+  // Listed only when `/auth/me` names it: a backend without it has no device API.
+  const devicesAllowed = !!user?.chat_features?.includes("devices");
+  const triggers = useTriggers(userId, token, allowed || devicesAllowed);
+  const [choosing, setChoosing] = useState(false);
   const [jobs, setJobs] = useState<ScheduledJobRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState<string | null>(null);
@@ -106,10 +118,10 @@ export function SchedulesPanel() {
     void load();
   }
 
-  const headerAction = cronEnabled && allowed ? (
+  const headerAction = allowed || devicesAllowed ? (
     <button
       type="button"
-      onClick={() => openCreate()}
+      onClick={() => setChoosing(true)}
       className="focus-ring flex items-center gap-1.5 rounded-xl bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 px-4 py-2 text-xs sm:text-sm font-semibold shadow-sm hover:bg-zinc-800 dark:hover:bg-white transition cursor-pointer"
     >
       <Plus className="h-4 w-4" aria-hidden />
@@ -129,6 +141,7 @@ export function SchedulesPanel() {
     setDock(null);
     setDockOpen(false);
   }, [setHeader, setDock, setDockOpen, t, headerAction]);
+
 
   useLayoutEffect(() => {
     return () => clearChrome();
@@ -154,9 +167,30 @@ export function SchedulesPanel() {
   const filteredActive = useMemo(() => filterBySearch(activeJobs), [activeJobs, filterBySearch]);
   const filteredPaused = useMemo(() => filterBySearch(pausedJobs), [pausedJobs, filterBySearch]);
 
+  const query = searchQuery.trim().toLowerCase();
+  const found = triggers.items.filter((x) => !query || `${x.name} ${triggers.agentName(x.agent_slug)} ${x.port}`.toLowerCase().includes(query));
+  const activeTriggers = found.filter((x) => x.enabled);
+  const pausedTriggers = found.filter((x) => !x.enabled);
+  const total = jobs.length + triggers.items.length;
+  const activeCount = activeJobs.length + triggers.items.filter((x) => x.enabled).length;
+
   const totalFilteredCount =
-    (selectedTab === "all" || selectedTab === "active" ? filteredActive.length : 0) +
-    (selectedTab === "all" || selectedTab === "paused" ? filteredPaused.length : 0);
+    (selectedTab === "all" || selectedTab === "active" ? filteredActive.length + activeTriggers.length : 0) +
+    (selectedTab === "all" || selectedTab === "paused" ? filteredPaused.length + pausedTriggers.length : 0);
+
+  const triggerCard = (trigger: (typeof triggers.items)[number]) => (
+    <TriggerCard
+      key={trigger.id}
+      api={triggers.api}
+      trigger={trigger}
+      agentName={triggers.agentName(trigger.agent_slug)}
+      busy={triggers.busy}
+      onTest={() => void triggers.run(() => triggers.api.test(trigger.id))}
+      onToggle={() => void triggers.run(() => triggers.api.setEnabled(trigger.id, !trigger.enabled))}
+      onEdit={() => triggers.edit(trigger)}
+      onDelete={() => triggers.askDelete(trigger)}
+    />
+  );
 
   async function toggleJob(job: ScheduledJobRow) {
     if (!userId) return;
@@ -184,7 +218,7 @@ export function SchedulesPanel() {
     await load();
   }
 
-  if (!allowed) return <FeatureNotEnabled />;
+  if (!allowed && !devicesAllowed) return <FeatureNotEnabled />;
 
   if (loading) {
     return (
@@ -197,6 +231,18 @@ export function SchedulesPanel() {
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 lg:px-8 space-y-8">
+        {!allowed ? (
+          <div role="status" className="rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-sm">
+            {t("triggers.chooser.need_schedules")}
+          </div>
+        ) : null}
+
+        {triggers.error ? (
+          <div role="alert" className="rounded-2xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+            {triggers.error}
+          </div>
+        ) : null}
+
         {/* Avvisi Stato Cron / Feature Disabled */}
         {!cronEnabled ? (
           <div className="rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs sm:text-sm text-amber-900 dark:text-amber-200">
@@ -211,7 +257,7 @@ export function SchedulesPanel() {
         ) : null}
 
         {/* Toolbar: Ricerca & Tab Categorie (stile Integrazioni) */}
-        {jobs.length > 0 && cronEnabled ? (
+        {total > 0 ? (
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pb-2 border-b border-border/70 dark:border-white/10">
             {/* Tab Categorie */}
             <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-2xl bg-muted/40 dark:bg-zinc-900/80 border border-border/70 dark:border-white/10 shadow-2xs">
@@ -227,7 +273,7 @@ export function SchedulesPanel() {
               >
                 <span>Tutte</span>
                 <span className="rounded-full bg-muted dark:bg-zinc-700/60 px-1.5 py-0.2 text-[10px] font-bold">
-                  {jobs.length}
+                  {total}
                 </span>
               </button>
 
@@ -244,7 +290,7 @@ export function SchedulesPanel() {
                 <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
                 <span>Attive</span>
                 <span className="rounded-full bg-emerald-500/15 px-1.5 py-0.2 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
-                  {activeJobs.length}
+                  {activeCount}
                 </span>
               </button>
 
@@ -261,7 +307,7 @@ export function SchedulesPanel() {
                 <PauseCircle className="h-3.5 w-3.5 text-amber-500" />
                 <span>Ferme</span>
                 <span className="rounded-full bg-amber-500/15 px-1.5 py-0.2 text-[10px] font-bold text-amber-800 dark:text-amber-300">
-                  {pausedJobs.length}
+                  {total - activeCount}
                 </span>
               </button>
             </div>
@@ -290,14 +336,14 @@ export function SchedulesPanel() {
         ) : null}
 
         {/* Nessun risultato dalla ricerca */}
-        {jobs.length > 0 && totalFilteredCount === 0 ? (
+        {total > 0 && totalFilteredCount === 0 ? (
           <div className="py-12 text-center text-sm text-muted-foreground rounded-2xl border border-dashed border-border/80 bg-card/40">
             Nessuna automazione trovata per i filtri selezionati.
           </div>
         ) : null}
 
         {/* Sezione 1: Automazioni Attive */}
-        {(selectedTab === "all" || selectedTab === "active") && filteredActive.length > 0 ? (
+        {(selectedTab === "all" || selectedTab === "active") && filteredActive.length + activeTriggers.length > 0 ? (
           <section className="space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -306,7 +352,7 @@ export function SchedulesPanel() {
                   Automazioni attive
                 </h2>
                 <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
-                  {filteredActive.length}
+                  {filteredActive.length + activeTriggers.length}
                 </span>
               </div>
             </div>
@@ -338,12 +384,13 @@ export function SchedulesPanel() {
                   }
                 />
               ))}
+              {activeTriggers.map(triggerCard)}
             </div>
           </section>
         ) : null}
 
         {/* Sezione 2: Automazioni in pausa / ferme */}
-        {(selectedTab === "all" || selectedTab === "paused") && filteredPaused.length > 0 ? (
+        {(selectedTab === "all" || selectedTab === "paused") && filteredPaused.length + pausedTriggers.length > 0 ? (
           <section className="space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -352,7 +399,7 @@ export function SchedulesPanel() {
                   Automazioni in pausa
                 </h2>
                 <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-300">
-                  {filteredPaused.length}
+                  {filteredPaused.length + pausedTriggers.length}
                 </span>
               </div>
             </div>
@@ -384,16 +431,57 @@ export function SchedulesPanel() {
                   }
                 />
               ))}
+              {pausedTriggers.map(triggerCard)}
             </div>
           </section>
         ) : null}
 
         {/* Stato Vuoto se 0 automazioni */}
-        {jobs.length === 0 && !fetchError && cronEnabled ? (
+        {total === 0 && !fetchError && cronEnabled && allowed ? (
           <SchedulesEmptyState
             onCreate={() => openCreate()}
             onUseTemplate={(prompt, name) => openCreate({ prompt, name })}
           />
+        ) : null}
+
+        {choosing ? (
+          <NewAutomationChooser
+            timeMissing={!allowed ? t("triggers.chooser.need_schedules") : !cronEnabled ? cronHint || t("schedulesPage.feature_disabled") : null}
+            eventMissing={
+              !devicesAllowed ? t("triggers.chooser.need_devices") : !allowed ? t("triggers.chooser.need_schedules") : triggers.unavailable ? t("triggers.chooser.unavailable") : null
+            }
+            onClose={() => setChoosing(false)}
+            onTime={() => {
+              setChoosing(false);
+              openCreate();
+            }}
+            onEvent={() => {
+              setChoosing(false);
+              triggers.create();
+            }}
+          />
+        ) : null}
+
+        {triggers.editing !== undefined ? (
+          <TriggerDialog api={triggers.api} agents={triggers.agents} trigger={triggers.editing} onClose={triggers.close} />
+        ) : null}
+
+        {triggers.deleting ? (
+          <div className="settings-scope">
+            <Dialog title={t("schedulesPage.delete_dialog_title")} closeLabel={t("btn.close")} onClose={() => triggers.askDelete(null)}>
+              <p className="text-sm">
+                {t("schedulesPage.delete_dialog_desc")} <strong>{triggers.deleting.name}</strong>?
+              </p>
+              <div className="mt-5 flex justify-end gap-2">
+                <button type="button" className={outlineBtn} onClick={() => triggers.askDelete(null)}>
+                  {t("schedulesPage.cancel")}
+                </button>
+                <button type="button" className={dangerBtn} disabled={triggers.busy} onClick={() => void triggers.remove()}>
+                  {t("schedulesPage.delete_dialog_btn")}
+                </button>
+              </div>
+            </Dialog>
+          </div>
         ) : null}
 
         {/* Modale Creazione / Modifica Automazione */}
