@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import os
+import time
 import uuid
 from typing import Any, Dict, List, Literal, Optional, Set
 
@@ -25,6 +26,8 @@ from src.api.ownership import (
     claim_conversation_for_write,
     effective_user_id,
 )
+from src.access.conversations import get_conversation_access
+from src.runtime.conversation_events import conversation_events
 from src.api.profile_access import enforce_auth_profile_access
 from src.chart_queue import chart_queue
 from src.main import get_agent, set_event_loop
@@ -47,16 +50,46 @@ _prepare_snapshots: Dict[str, Dict[str, Any]] = {}
 
 
 class BackgroundChatRun:
-    def __init__(self, conversation_id: str):
+    def __init__(
+        self,
+        conversation_id: str,
+        *,
+        turn_id: Optional[str] = None,
+        started_by_user_id: Optional[str] = None,
+        started_by_display_name: Optional[str] = None,
+        user_message_id: Optional[str] = None,
+        assistant_message_id: Optional[str] = None,
+    ):
         self.conversation_id = conversation_id
         self.task: Optional[asyncio.Task] = None
         self.queues: Set[asyncio.Queue] = set()
         self.history: List[Dict[str, Any]] = []
+        # Raw pipeline chunks (without the SSE `event`/`data` wrapper) for
+        # collaborative viewers joining mid-turn and the public snapshot.
+        self.raw_chunks: List[Dict[str, Any]] = []
         self.is_done = False
         self.error: Optional[str] = None
+        self.stopped = False
+        self.turn_id = turn_id or str(uuid.uuid4())
+        self.started_by_user_id = started_by_user_id
+        self.started_by_display_name = started_by_display_name or started_by_user_id
+        self.user_message_id = user_message_id
+        self.assistant_message_id = assistant_message_id
+        self.started_at = time.time()
 
 
 _background_runs: Dict[str, BackgroundChatRun] = {}
+# One lock per conversation closes the race between two simultaneous POSTs
+# checking `_background_runs` and both starting a turn.
+_run_locks: Dict[str, asyncio.Lock] = {}
+
+
+def _run_lock(conversation_id: str) -> asyncio.Lock:
+    lock = _run_locks.get(conversation_id)
+    if lock is None:
+        lock = asyncio.Lock()
+        _run_locks[conversation_id] = lock
+    return lock
 
 
 def _runtime_dict(
@@ -183,8 +216,26 @@ async def _run_pipeline_in_background(
             # logger.info(f"[SSE CHUNK] {chunk}")
             event_data = {"event": "message", "data": json.dumps(chunk)}
             run.history.append(event_data)
+            if isinstance(chunk, dict):
+                run.raw_chunks.append(chunk)
             for q in list(run.queues):
                 await q.put(event_data)
+            # Collaborative viewers follow the same turn from the
+            # conversation event stream (src/api/conversation_events.py).
+            try:
+                conversation_events.publish_sync(
+                    conversation_id,
+                    "chunk",
+                    {
+                        "turn_id": run.turn_id,
+                        "user_message_id": run.user_message_id,
+                        "assistant_message_id": run.assistant_message_id,
+                        "chunk": chunk,
+                    },
+                    actor=uid,
+                )
+            except Exception as pub_exc:
+                logger.debug("turn chunk publish failed: %s", pub_exc)
 
     except Exception as e:
         logger.error(
@@ -205,11 +256,55 @@ async def _run_pipeline_in_background(
         run.history.append(error_event)
         for q in list(run.queues):
             await q.put(error_event)
+        try:
+            await conversation_events.publish(
+                conversation_id,
+                "turn_error",
+                {
+                    "turn_id": run.turn_id,
+                    "assistant_message_id": run.assistant_message_id,
+                    "user_message_id": run.user_message_id,
+                },
+                actor=uid,
+            )
+        except Exception:
+            pass
     finally:
         run.is_done = True
         for q in list(run.queues):
             await q.put(None)
         _background_runs.pop(conversation_id, None)
+        conversation_events.clear_active_turn(conversation_id)
+        # Bump the conversation revision once per finished turn so clients
+        # that lost an event detect a gap and reload the snapshot.
+        try:
+            from datetime import datetime, timezone
+            from src.data.engine import get_async_session_maker
+            from src.data.models import Conversation
+
+            async with get_async_session_maker()() as session:
+                row = await session.get(Conversation, conversation_id)
+                if row is not None:
+                    row.revision = int(getattr(row, "revision", 0) or 0) + 1
+                    session.add(row)
+                    await session.commit()
+                    rev = row.revision
+                else:
+                    rev = None
+            if not run.error:
+                await conversation_events.publish(
+                    conversation_id,
+                    "turn_stopped" if run.stopped else "turn_finished",
+                    {
+                        "turn_id": run.turn_id,
+                        "assistant_message_id": run.assistant_message_id,
+                        "user_message_id": run.user_message_id,
+                    },
+                    actor=uid,
+                    revision=rev,
+                )
+        except Exception as fin_exc:
+            logger.debug("turn finalize event failed: %s", fin_exc)
 
 
 async def _stop_background_run(
@@ -616,7 +711,30 @@ async def chat_stop(
     cid = (conversation_id or session_id or "").strip()
     if not cid:
         raise HTTPException(400, detail="conversation_id or session_id required")
-    await assert_conversation_access(cid, uid)
+    row, access = await get_conversation_access(cid, uid)
+    if row is None or not access.can_read:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    run = _background_runs.get(cid)
+    if (
+        run is not None
+        and not run.is_done
+        and run.started_by_user_id
+        and run.started_by_user_id != uid
+        and not access.is_owner
+    ):
+        raise HTTPException(status_code=403, detail={"code": "turn_stop_forbidden"})
+    if run is not None and not run.is_done:
+        run.stopped = True
+        await conversation_events.publish(
+            cid,
+            "turn_stopped",
+            {
+                "turn_id": run.turn_id,
+                "assistant_message_id": run.assistant_message_id,
+                "user_message_id": run.user_message_id,
+            },
+            actor=uid,
+        )
     await redis_set_stream_cancel(cid)
     await _stop_background_run(cid, timeout=15.0)
     return {"ok": True, "conversation_id": cid, "session_id": cid}
@@ -666,6 +784,19 @@ async def chat_stream(
     # altri (es. file caricati da un altro utente con lo stesso id) => 404.
     await claim_conversation_for_write(body.conversation_id, uid)
 
+    # Shared project chat: a collaborator may send turns, but cannot change
+    # the chat's agent profile. The conversation profile must be allowed to
+    # the sender (otherwise the turn is refused).
+    existing_row, access = await get_conversation_access(body.conversation_id, uid)
+    if existing_row is not None and not access.can_read:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    if existing_row is not None and not access.can_send_turn:
+        raise HTTPException(status_code=403, detail={"code": "conversation_read_only"})
+    if existing_row is not None and not access.is_owner:
+        body.profile = await enforce_auth_profile_access(
+            auth, existing_row.profile_slug
+        )
+
     conversation_owner_mismatch = False
     if os.getenv("AION_UNIFIED_DB", "1").lower() in ("1", "true", "yes"):
         try:
@@ -703,8 +834,9 @@ async def chat_stream(
                     )
                     session.add(r)
                     await session.commit()
-                elif (r.user_id or "") != (uid or ""):
-                    conversation_owner_mismatch = True
+                elif existing_row is not None and not access.is_owner:
+                    # Collaborative turn: do not touch title/profile/metadata.
+                    pass
                 else:
                     meta = json.loads(r.metadata_json or "{}")
                     updated = False
@@ -741,8 +873,22 @@ async def chat_stream(
                     if updated:
                         r.metadata_json = json.dumps(meta)
                         r.updated_at = datetime.now(timezone.utc)
+                        r.revision = int(getattr(r, "revision", 0) or 0) + 1
                         session.add(r)
                         await session.commit()
+                        await conversation_events.publish(
+                            body.conversation_id,
+                            "conversation_updated",
+                            {
+                                "title": r.title,
+                                "profile_slug": r.profile_slug,
+                                "metadata": meta,
+                                "updated_at": r.updated_at.isoformat(),
+                                "revision": r.revision,
+                            },
+                            actor=uid,
+                            revision=r.revision,
+                        )
         except Exception as e:
             logger.error(
                 "Error ensuring/updating conversation metadata in v1 chat: %s", e
@@ -767,13 +913,6 @@ async def chat_stream(
     if body.turn_attachments:
         turn_att = [a.model_dump() for a in body.turn_attachments]
 
-    # Stop any in-flight turn before starting a new one (client abort is not enough).
-    if not _project_access_err:
-        await _stop_background_run(body.conversation_id, timeout=45.0)
-        # /chat/stop (or _stop_background_run) leaves a cancel flag that would
-        # be consumed by the new run's cancel checker — clear before starting.
-        await redis_clear_stream_cancel(body.conversation_id)
-
     run: Optional[BackgroundChatRun] = None
     if not _project_access_err:
         try:
@@ -781,19 +920,93 @@ async def chat_stream(
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e)) from e
 
-        run = BackgroundChatRun(normalized_conversation_id)
-        _background_runs[normalized_conversation_id] = run
-        run.task = asyncio.create_task(
-            _run_pipeline_in_background(
-                conversation_id=normalized_conversation_id,
-                body=body,
-                uid=uid,
-                resolved_agent_mode=resolved_agent_mode,
-                att=att,
-                turn_att=turn_att,
-            ),
-            name=f"chat-run-{body.conversation_id[:8]}",
-        )
+        # One active turn per conversation. A collaborator's POST must never
+        # silently cancel another participant's turn: answer 409 with who is
+        # running it instead. The lock closes the race between two simultaneous
+        # requests before `_background_runs` is populated.
+        async with _run_lock(normalized_conversation_id):
+            active_run = _background_runs.get(normalized_conversation_id)
+            if (
+                active_run is not None
+                and not active_run.is_done
+                and active_run.started_by_user_id
+                and active_run.started_by_user_id != uid
+            ):
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "code": "turn_in_progress",
+                        "started_by": active_run.started_by_display_name,
+                        "started_at": active_run.started_at,
+                    },
+                )
+            if active_run is not None and not active_run.is_done:
+                active_run.stopped = True
+            # Stop any in-flight turn before starting a new one (same user;
+            # a different participant would have answered 409 above).
+            await _stop_background_run(body.conversation_id, timeout=45.0)
+            # /chat/stop (or _stop_background_run) leaves a cancel flag that
+            # would be consumed by the new run's cancel checker — clear.
+            await redis_clear_stream_cancel(body.conversation_id)
+
+            from src.runtime.turn_message_ids import ensure_turn_message_ids
+
+            user_mid, assistant_mid = ensure_turn_message_ids(
+                body.user_message_id, body.assistant_message_id
+            )
+            body.user_message_id = user_mid
+            body.assistant_message_id = assistant_mid
+            try:
+                from src.api.conversation_events import display_name_for
+
+                actor_name = await display_name_for(uid) or uid
+            except Exception:
+                actor_name = uid
+            run = BackgroundChatRun(
+                normalized_conversation_id,
+                turn_id=str(uuid.uuid4()),
+                started_by_user_id=uid,
+                started_by_display_name=actor_name,
+                user_message_id=user_mid,
+                assistant_message_id=assistant_mid,
+            )
+            _background_runs[normalized_conversation_id] = run
+            conversation_events.set_active_turn(
+                normalized_conversation_id,
+                {
+                    "turn_id": run.turn_id,
+                    "user_message_id": user_mid,
+                    "assistant_message_id": assistant_mid,
+                    "actor": uid,
+                    "actor_display_name": actor_name,
+                    "started_by": uid,
+                    "started_at": run.started_at,
+                },
+                chunks=run.raw_chunks,
+            )
+            await conversation_events.publish(
+                normalized_conversation_id,
+                "turn_started",
+                {
+                    "turn_id": run.turn_id,
+                    "user_message_id": user_mid,
+                    "assistant_message_id": assistant_mid,
+                    "actor_display_name": actor_name,
+                    "started_at": run.started_at,
+                },
+                actor=uid,
+            )
+            run.task = asyncio.create_task(
+                _run_pipeline_in_background(
+                    conversation_id=normalized_conversation_id,
+                    body=body,
+                    uid=uid,
+                    resolved_agent_mode=resolved_agent_mode,
+                    att=att,
+                    turn_att=turn_att,
+                ),
+                name=f"chat-run-{body.conversation_id[:8]}",
+            )
 
     q = asyncio.Queue()
     if run:
@@ -909,6 +1122,15 @@ async def chat_sync(
     )
 
     await claim_conversation_for_write(conversation_id, uid)
+    existing_row, access = await get_conversation_access(conversation_id, uid)
+    if existing_row is not None and not access.can_read:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    if existing_row is not None and not access.can_send_turn:
+        raise HTTPException(status_code=403, detail={"code": "conversation_read_only"})
+    if existing_row is not None and not access.is_owner:
+        body.profile = await enforce_auth_profile_access(
+            auth, existing_row.profile_slug
+        )
     conversation_owner_mismatch = False
     if os.getenv("AION_UNIFIED_DB", "1").lower() in ("1", "true", "yes"):
         try:
@@ -941,8 +1163,8 @@ async def chat_sync(
                         )
                     )
                     await session.commit()
-                elif (r.user_id or "") != (uid or ""):
-                    conversation_owner_mismatch = True
+                elif existing_row is not None and not access.is_owner:
+                    pass
                 else:
                     if r.profile_slug != body.profile:
                         r.profile_slug = body.profile
@@ -968,6 +1190,21 @@ async def chat_sync(
     )
 
     timeout = float(body.timeout_seconds or 300.0)
+    active_run = _background_runs.get(conversation_id.strip())
+    if (
+        active_run is not None
+        and not active_run.is_done
+        and active_run.started_by_user_id
+        and active_run.started_by_user_id != uid
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "turn_in_progress",
+                "started_by": active_run.started_by_display_name,
+                "started_at": active_run.started_at,
+            },
+        )
     # Un turno precedente scaduto (o /chat/stop) lascia il flag di cancel per
     # 120 s: azzerarlo, altrimenti questo turno si annulla da solo.
     await redis_clear_stream_cancel(conversation_id)
@@ -1062,6 +1299,25 @@ async def chat_sync(
     charts = list(result.get("charts") or []) + chart_queue.get_serialized(
         conversation_id
     )
+    try:
+        from src.data.engine import get_async_session_maker
+        from src.data.models import Conversation
+
+        async with get_async_session_maker()() as session:
+            row = await session.get(Conversation, conversation_id)
+            if row is not None:
+                row.revision = int(getattr(row, "revision", 0) or 0) + 1
+                session.add(row)
+                await session.commit()
+                await conversation_events.publish(
+                    conversation_id,
+                    "message_updated",
+                    {"revision": row.revision},
+                    actor=uid,
+                    revision=row.revision,
+                )
+    except Exception:
+        pass
     return ChatSyncResponse(
         text=result.get("text") or "",
         conversation_id=conversation_id,

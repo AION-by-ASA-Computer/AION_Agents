@@ -370,8 +370,46 @@ async def _patch_sqlite_columns(engine: AsyncEngine, conn) -> None:
             ("owner_user_id", "owner_user_id VARCHAR(64)"),
             ("updated_at", "updated_at DATETIME"),
             ("archived_at", "archived_at DATETIME"),
+            # Chat sharing (c0h1a2t3s065): default visibility for new chats.
+            (
+                "default_chat_visibility",
+                "default_chat_visibility VARCHAR(16) NOT NULL DEFAULT 'private'",
+            ),
         ):
             await _sqlite_add_column_if_missing(conn, "projects", col, ddl)
+    # Chat sharing + realtime collaboration (c0h1a2t3s065). create_all builds
+    # conversation_share_links; existing SQLite databases still need the new
+    # columns (safe ADD COLUMN, constants defaults).
+    if await _sqlite_table_exists(conn, "conversations"):
+        for col, ddl in (
+            (
+                "visibility",
+                "visibility VARCHAR(16) NOT NULL DEFAULT 'private'",
+            ),
+            ("shared_at", "shared_at DATETIME"),
+            ("shared_by_user_id", "shared_by_user_id VARCHAR(256)"),
+            ("revision", "revision INTEGER NOT NULL DEFAULT 0"),
+        ):
+            await _sqlite_add_column_if_missing(conn, "conversations", col, ddl)
+        await _sqlite_create_index_if_missing(
+            conn,
+            "ix_conversations_project_visibility",
+            "CREATE INDEX IF NOT EXISTS ix_conversations_project_visibility "
+            "ON conversations(project_id, visibility)",
+        )
+    if await _sqlite_table_exists(conn, "messages"):
+        await _sqlite_add_column_if_missing(
+            conn,
+            "messages",
+            "author_user_id",
+            "author_user_id VARCHAR(256)",
+        )
+        await _sqlite_create_index_if_missing(
+            conn,
+            "ix_messages_author_user_id",
+            "CREATE INDEX IF NOT EXISTS ix_messages_author_user_id "
+            "ON messages(author_user_id)",
+        )
     if await _sqlite_table_exists(conn, "cached_sql_queries"):
         for col, ddl in (
             ("owner_user_id", "owner_user_id VARCHAR(64)"),

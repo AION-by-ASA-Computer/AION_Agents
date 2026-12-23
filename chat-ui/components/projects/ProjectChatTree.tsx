@@ -164,6 +164,7 @@ export function ProjectChatTree({
               error={rowError}
               onError={setRowError}
               className="min-h-10 rounded-2xl p-1"
+              showShared={false}
             />
           </div>
         </>
