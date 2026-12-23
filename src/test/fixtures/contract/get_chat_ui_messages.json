@@ -2,6 +2,10 @@
   "messages": [
     {
       "artifacts": [],
+      "author": {
+        "display_name": "sre-bot",
+        "user_id": "sre-bot"
+      },
       "content": "Analizza l'allarme",
       "created_at": "<iso:nofrac:naive>",
       "feedback_comment": null,
@@ -18,6 +22,10 @@
       "archived": true,
       "archived_reason": "mid_turn_compaction",
       "artifacts": [],
+      "author": {
+        "display_name": "sre-bot",
+        "user_id": "sre-bot"
+      },
       "content": "Prima risposta, poi archiviata.",
       "created_at": "<iso:nofrac:naive>",
       "feedback_comment": null,
@@ -42,6 +50,10 @@
     },
     {
       "artifacts": [],
+      "author": {
+        "display_name": "sre-bot",
+        "user_id": "sre-bot"
+      },
       "content": "Continua",
       "created_at": "<iso:nofrac:naive>",
       "feedback_comment": null,
@@ -56,6 +68,10 @@
     },
     {
       "artifacts": [],
+      "author": {
+        "display_name": "sre-bot",
+        "user_id": "sre-bot"
+      },
       "content": "Risposta con timeline salvata.",
       "created_at": "<iso:nofrac:naive>",
       "feedback_comment": null,
@@ -95,6 +111,10 @@
     },
     {
       "artifacts": [],
+      "author": {
+        "display_name": "sre-bot",
+        "user_id": "sre-bot"
+      },
       "content": "Riassumi",
       "created_at": "<iso:nofrac:naive>",
       "feedback_comment": null,
@@ -119,6 +139,10 @@
           "storage_key": "workspace/report.md"
         }
       ],
+      "author": {
+        "display_name": "sre-bot",
+        "user_id": "sre-bot"
+      },
       "content": "Risposta con timeline ricostruita.",
       "created_at": "<iso:nofrac:naive>",
       "feedback_comment": null,

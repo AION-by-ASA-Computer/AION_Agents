@@ -716,7 +716,17 @@ async def chat_stop_compat(
     from src.access.conversations import get_conversation_access
 
     row, access = await get_conversation_access(sid, user_id)
-    if row is None or not access.can_read:
+    if row is None:
+        # Legacy open mode (no password auth): sessions without a DB row were
+        # accepted by assert_conversation_access and stay supported here.
+        from src.chat_auth import password_auth_enabled
+
+        if password_auth_enabled():
+            from fastapi import HTTPException as _HTTPException
+
+            raise _HTTPException(status_code=404, detail="Conversation not found")
+        access = None
+    elif not access.can_read:
         from fastapi import HTTPException as _HTTPException
 
         raise _HTTPException(status_code=404, detail="Conversation not found")
@@ -729,7 +739,7 @@ async def chat_stop_compat(
             and not run.is_done
             and run.started_by_user_id
             and run.started_by_user_id != user_id
-            and not access.is_owner
+            and not (access is not None and access.is_owner)
         ):
             from fastapi import HTTPException as _HTTPException
 
