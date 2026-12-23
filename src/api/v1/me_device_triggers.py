@@ -29,16 +29,24 @@ class Deliver(BaseModel):
     email: bool = False
 
 
+class TriggerEvent(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: str = Field(..., max_length=32)
+    params: Dict[str, Any] = Field(default_factory=dict, max_length=8)
+
+
 class TriggerPatch(BaseModel):
-    """Every member optional; ``params`` and ``schedule`` replace the old ones."""
+    """Every member optional; ``events`` and ``schedule`` replace the old ones."""
 
     model_config = ConfigDict(extra="forbid")
 
     name: Optional[str] = Field(None, max_length=120)
     agent_slug: Optional[str] = Field(None, max_length=128)
     port: Optional[str] = Field(None, max_length=64)
-    kind: Optional[str] = Field(None, max_length=32)
-    params: Optional[Dict[str, Any]] = Field(None, max_length=8)
+    events: Optional[List[TriggerEvent]] = Field(None, max_length=store.MAX_EVENTS)
+    keep_looking: Optional[bool] = None
+    reasoning: Optional[str] = Field(None, max_length=16)
     schedule: Optional[Dict[str, Any]] = Field(None, max_length=8)
     check_text: Optional[str] = Field(None, max_length=store.MAX_CHECK)
     instructions: Optional[str] = Field(None, max_length=store.MAX_INSTRUCTIONS)
@@ -55,18 +63,18 @@ class TriggerCreate(TriggerPatch):
     name: str = Field(..., min_length=1, max_length=120)
     agent_slug: str = Field(..., min_length=1, max_length=128)
     port: str = Field(..., min_length=1, max_length=64)
-    kind: str = Field(..., max_length=32)
+    events: List[TriggerEvent] = Field(..., max_length=store.MAX_EVENTS)
     instructions: str = Field(..., min_length=1, max_length=store.MAX_INSTRUCTIONS)
     enabled: bool = True
 
 
 def _data(body: TriggerPatch) -> Dict[str, Any]:
     data = body.model_dump(exclude_unset=True, exclude={"grant_events"})
-    # These two may be set back to "none"; a null elsewhere means "unchanged".
+    # These may be set back to "none"; a null elsewhere means "unchanged".
     return {
         k: v
         for k, v in data.items()
-        if v is not None or k in ("schedule", "check_text")
+        if v is not None or k in ("schedule", "check_text", "reasoning")
     }
 
 

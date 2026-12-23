@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy import delete, func, select
 
@@ -42,7 +42,11 @@ MAX_INSTRUCTIONS = 4000
 MAX_CHECK = 300
 SESSION_MODES = ("daily", "new", "fixed")
 # Changing one of these means checking the port again.
-_TARGET = ("agent_slug", "port", "kind", "params", "check_text")
+_TARGET = ("agent_slug", "port", "events", "check_text", "keep_looking")
+MAX_EVENTS = 6
+REASONING = ("off", "low", "medium", "high")
+# Rows that say why nothing happened; the card shows the last real one.
+PASSIVE = ("filtered", "out_of_hours", "cooldown", "quota", "merged", "stale")
 
 
 def _json(raw: Optional[str]) -> Any:
@@ -58,8 +62,18 @@ def iso(value: Optional[datetime]) -> Optional[str]:
     return (value if value.tzinfo else value.replace(tzinfo=timezone.utc)).isoformat()
 
 
-def params_of(row: DeviceTrigger) -> Dict[str, Any]:
-    return _json(row.params_json) or {}
+def events_of(row: DeviceTrigger) -> List[Tuple[str, Dict[str, Any]]]:
+    """``(kind, params)`` of every event that starts the rule."""
+    return [(e["kind"], e.get("params") or {}) for e in _json(row.events_json) or []]
+
+
+def kinds_of(row: DeviceTrigger) -> List[str]:
+    return [kind for kind, _ in events_of(row)]
+
+
+def params_of(row: DeviceTrigger, kind: str) -> Optional[Dict[str, Any]]:
+    """Parameters of one kind of the rule, None when it does not have it."""
+    return next((p for k, p in events_of(row) if k == kind), None)
 
 
 def schedule_of(row: DeviceTrigger) -> Optional[Dict[str, Any]]:
@@ -171,6 +185,7 @@ def _availability(
     port: Optional[bindings.Port],
     check: Availability,
     no_node: Optional[Availability] = None,
+    keep_looking: bool = False,
 ) -> Availability:
     return catalogue.availability(
         kind,
@@ -180,6 +195,7 @@ def _availability(
         personal=bool(port) and port.binding.scope != ports.COMPANY_SCOPE,
         check=check,
         no_node=no_node,
+        keep_looking=keep_looking,
     )
 
 
@@ -301,6 +317,15 @@ def _known_labels(
         )
 
 
+def _unavailable(state: Availability, kind: Optional[str]) -> DeviceError:
+    return DeviceError(
+        "trigger_unavailable",
+        409,
+        "This port cannot do that now",
+        detail={**state.view(), "kind": kind},
+    )
+
+
 async def _require_usable(
     tenant: str,
     principal: Principal,
@@ -314,34 +339,29 @@ async def _require_usable(
     profile = agent_profile_of(principal, row.agent_slug)
     definition, port, check = await port_state(tenant, principal, profile, row.port)
     row.agent_slug, row.port = profile.slug, definition.name
-    kind = catalogue.get(row.kind)
-    if definition.kind not in kind.port_kinds:
-        raise DeviceError("wrong_port_kind", 422)
-    params = params_of(row)
-    state = _availability(row.kind, params, port, check, await _node_gap(tenant, port))
-    _known_labels(row.kind, params, port)
-    grant = state.action == "grant_on_create"
-    # A picture check must work too, whatever the kind; checked before any grant.
-    needs_picture = row.kind == "described" or bool(row.check_text)
-    wanted = state
+    no_node = await _node_gap(tenant, port)
+    to_grant: Dict[str, None] = {}
+    for kind, params in events_of(row):
+        if definition.kind not in catalogue.get(kind).port_kinds:
+            raise DeviceError("wrong_port_kind", 422, detail={"kind": kind})
+        state = _availability(kind, params, port, check, no_node, row.keep_looking)
+        _known_labels(kind, params, port)
+        if state.action == "grant_on_create":
+            to_grant.update(dict.fromkeys(state.events_to_grant))
+        elif state.availability != catalogue.READY:
+            raise _unavailable(state, kind)
+    # A picture check must work too, whatever the kinds; checked before any grant.
+    needs_picture = "described" in kinds_of(row) or bool(row.check_text)
     if needs_picture and check.availability != catalogue.READY:
-        if state.availability == catalogue.READY or grant:
-            wanted = check
-    if wanted.availability != catalogue.READY and not (grant and wanted is state):
-        raise DeviceError(
-            "trigger_unavailable",
-            409,
-            "This port cannot do that now",
-            detail=wanted.view(),
-        )
-    if not grant:
+        raise _unavailable(check, None)
+    if not to_grant:
         return
     if not grant_events:
         raise DeviceError(
             "event_grant_required",
             409,
             "The device must be allowed to report this",
-            detail={"events": list(state.events_to_grant)},
+            detail={"events": list(to_grant)},
         )
     granted = registry.granted_of(port.child)
     await service.approve_child(
@@ -349,27 +369,116 @@ async def _require_usable(
         port.child.id,
         actor=actor,
         capabilities=granted["capabilities"],
-        events=sorted(set(granted["events"]) | set(state.events_to_grant)),
+        events=sorted(set(granted["events"]) | set(to_grant)),
     )
 
 
 # -- writing -----------------------------------------------------------------
 
 
-def _apply(row: DeviceTrigger, data: Dict[str, Any]) -> None:
+def _clean_events(raw: Any) -> List[Dict[str, Any]]:
+    """The events of a rule: valid, each kind once, ``described`` alone."""
+    if not isinstance(raw, list) or not 1 <= len(raw) <= MAX_EVENTS:
+        raise DeviceError("invalid_events", 422, f"1 to {MAX_EVENTS} events")
+    out = []
+    for item in raw:
+        if not isinstance(item, dict) or set(item) - {"kind", "params"}:
+            raise DeviceError("invalid_events", 422)
+        kind = catalogue.get(item.get("kind")).id
+        out.append(
+            {"kind": kind, "params": catalogue.clean_params(kind, item.get("params"))}
+        )
+    kinds = [e["kind"] for e in out]
+    if len(set(kinds)) != len(kinds) or ("described" in kinds and len(kinds) > 1):
+        raise DeviceError("invalid_events", 422, "Each kind once, described alone")
+    return out
+
+
+def _takes_check(kind: str) -> bool:
+    """Whether a question about the picture makes sense for this event."""
+    return (
+        kind != "described"
+        and "camera" in catalogue.get(kind).port_kinds
+        and not kind.startswith("device_")
+    )
+
+
+def new_values() -> Dict[str, Any]:
+    """Columns of a rule nobody has filled in yet."""
+    now = datetime.now(timezone.utc)
+    return {
+        "enabled": True,
+        "name": "",
+        "agent_slug": "",
+        "port": "",
+        "events_json": "[]",
+        "deliver_json": "{}",
+        "instructions": "",
+        "may_speak": False,
+        "keep_looking": False,
+        "session_mode": "daily",
+        "cooldown_sec": 60,
+        "max_runs_per_hour": 30,
+        "created_at": now,
+        "updated_at": now,
+    }
+
+
+# What a person fills in, as the API takes and returns it.
+DRAFT_FIELDS = (
+    "name",
+    "agent_slug",
+    "port",
+    "events",
+    "check_text",
+    "keep_looking",
+    "instructions",
+    "may_speak",
+    "reasoning",
+    "schedule",
+    "deliver",
+    "session_mode",
+    "cooldown_sec",
+    "max_runs_per_hour",
+)
+
+
+def input_view(row: DeviceTrigger) -> Dict[str, Any]:
+    """``DRAFT_FIELDS`` of a rule, saved or not."""
+    return {
+        "name": row.name,
+        "agent_slug": row.agent_slug,
+        "port": row.port,
+        "events": [{"kind": k, "params": p} for k, p in events_of(row)],
+        "check_text": row.check_text,
+        "keep_looking": row.keep_looking,
+        "instructions": row.instructions,
+        "may_speak": row.may_speak,
+        "reasoning": row.reasoning,
+        "schedule": schedule_of(row),
+        "deliver": deliver_of(row),
+        "session_mode": row.session_mode,
+        "cooldown_sec": row.cooldown_sec,
+        "max_runs_per_hour": row.max_runs_per_hour,
+    }
+
+
+def apply(row: DeviceTrigger, data: Dict[str, Any]) -> None:
     """Validate ``data`` (only the members present) onto ``row``."""
     if "name" in data:
-        row.name = clean_text(data["name"])
-        if not row.name:
-            raise DeviceError("invalid_name", 422)
+        row.name = clean_text(data["name"])[:120]
     for key in ("agent_slug", "port"):
         if key in data:
             setattr(row, key, str(data[key] or ""))
-    if "kind" in data:
-        row.kind = catalogue.get(data["kind"]).id
-    if "kind" in data or "params" in data:
-        raw = data.get("params", params_of(row))
-        row.params_json = json.dumps(catalogue.clean_params(row.kind, raw))
+    if "events" in data:
+        row.events_json = json.dumps(_clean_events(data["events"]))
+    if "keep_looking" in data:
+        row.keep_looking = bool(data["keep_looking"])
+    if "reasoning" in data:
+        level = str(data["reasoning"] or "").strip() or None
+        if level and level not in REASONING:
+            raise DeviceError("invalid_reasoning", 422)
+        row.reasoning = level
     if "schedule" in data:
         cleaned = schedule.clean(data["schedule"])
         row.schedule_json = json.dumps(cleaned) if cleaned else None
@@ -388,21 +497,23 @@ def _apply(row: DeviceTrigger, data: Dict[str, Any]) -> None:
             row.session_id = row.session_day = None
         row.session_mode = data["session_mode"]
     for key, low, high in (
-        ("cooldown_sec", 10, 86400),
-        ("max_runs_per_hour", 1, 60),
+        ("cooldown_sec", 5, 86400),
+        ("max_runs_per_hour", 1, 120),
     ):
         if key in data:
             value = data[key]
             if not isinstance(value, int) or not low <= value <= high:
                 raise DeviceError(f"invalid_{key}", 422)
             setattr(row, key, value)
+    if not row.name:
+        raise DeviceError("invalid_name", 422)
+    if not events_of(row):
+        raise DeviceError("invalid_events", 422, f"1 to {MAX_EVENTS} events")
     if not row.instructions or len(row.instructions) > MAX_INSTRUCTIONS:
         raise DeviceError("invalid_instructions", 422)
     if row.check_text and (
         len(row.check_text) > MAX_CHECK
-        or row.kind == "described"
-        or "camera" not in catalogue.get(row.kind).port_kinds
-        or row.kind.startswith("device_")
+        or not all(_takes_check(kind) for kind in kinds_of(row))
     ):
         raise DeviceError("invalid_check_text", 422)
 
@@ -418,7 +529,7 @@ async def _audit(row: DeviceTrigger, actor: str, operation: str, **extra: Any) -
         payload={
             "agent": row.agent_slug,
             "port": row.port,
-            "kind": row.kind,
+            "kinds": kinds_of(row),
             **extra,
         },
     )
@@ -457,35 +568,11 @@ async def create(
         )
     if count >= MAX_PER_USER:
         raise DeviceError("too_many_triggers", 409)
-    now = datetime.now(timezone.utc)
-    row = DeviceTrigger(
-        id=f"trg_{uuid.uuid4().hex}",
-        tenant_id=tenant,
-        user_id=user_id,
-        enabled=bool(data.get("enabled", True)),
-        agent_slug="",
-        port="",
-        instructions="",
-        may_speak=False,
-        session_mode="daily",
-        cooldown_sec=60,
-        max_runs_per_hour=6,
-        created_at=now,
-        updated_at=now,
-    )
-    _apply(
-        row,
-        {
-            "name": "",
-            "agent_slug": "",
-            "port": "",
-            "kind": "",
-            "params": {},
-            "deliver": {},
-            "instructions": "",
-            **{k: val for k, val in data.items() if k != "enabled"},
-        },
-    )
+    row = DeviceTrigger(**new_values())
+    row.id = f"trg_{uuid.uuid4().hex}"
+    row.tenant_id, row.user_id = tenant, user_id
+    row.enabled = bool(data.get("enabled", True))
+    apply(row, {k: value for k, value in data.items() if k != "enabled"})
     await _require_usable(
         tenant, principal, row, grant_events=grant_events, actor=actor
     )
@@ -508,7 +595,7 @@ async def update(
 ) -> DeviceTrigger:
     principal = await principal_of(user_id, tenant)
     row = await get_own(tenant, user_id, trigger_id)
-    _apply(row, data)
+    apply(row, data)
     if any(key in data for key in _TARGET):
         await _require_usable(
             tenant, principal, row, grant_events=grant_events, actor=actor
@@ -596,6 +683,7 @@ def run_view(row: DeviceTriggerRun) -> Dict[str, Any]:
         "reason": row.reason,
         "test": row.is_test,
         "merged_count": row.merged_count,
+        "look_count": row.look_count,
         "check_answer": _json(row.check_answer),
         "media_id": row.media_id,
         "conversation_id": row.conversation_id,
@@ -605,12 +693,18 @@ def run_view(row: DeviceTriggerRun) -> Dict[str, Any]:
     }
 
 
-async def runs(trigger_id: str, limit: int = 50) -> List[Dict[str, Any]]:
+async def runs(
+    trigger_id: str, limit: int = 50, *, real: bool = False
+) -> List[Dict[str, Any]]:
+    """Newest first; ``real`` leaves out the rows where nothing was done."""
     async with get_async_session_maker()() as session:
         rows = (
             await session.execute(
                 select(DeviceTriggerRun)
-                .where(DeviceTriggerRun.trigger_id == trigger_id)
+                .where(
+                    DeviceTriggerRun.trigger_id == trigger_id,
+                    *([DeviceTriggerRun.outcome.not_in(PASSIVE)] if real else []),
+                )
                 .order_by(DeviceTriggerRun.id.desc())
                 .limit(max(1, min(limit, 200)))
             )
@@ -628,23 +722,11 @@ async def _bound_device(row: DeviceTrigger) -> Optional[Dict[str, Any]]:
 
 
 async def view(row: DeviceTrigger) -> Dict[str, Any]:
-    last = await runs(row.id, 1)
+    last = await runs(row.id, 1, real=True)
     return {
         "id": row.id,
-        "name": row.name,
+        **input_view(row),
         "enabled": row.enabled,
-        "agent_slug": row.agent_slug,
-        "port": row.port,
-        "kind": row.kind,
-        "params": params_of(row),
-        "schedule": schedule_of(row),
-        "check_text": row.check_text,
-        "instructions": row.instructions,
-        "deliver": deliver_of(row),
-        "may_speak": row.may_speak,
-        "session_mode": row.session_mode,
-        "cooldown_sec": row.cooldown_sec,
-        "max_runs_per_hour": row.max_runs_per_hour,
         "pause_reason": row.pause_reason,
         "created_at": iso(row.created_at),
         "updated_at": iso(row.updated_at),
@@ -705,7 +787,7 @@ async def admin_list(tenant: str) -> List[Dict[str, Any]]:
             "owner": identifier,
             "agent_slug": row.agent_slug,
             "port": row.port,
-            "kind": row.kind,
+            "kinds": kinds_of(row),
             "enabled": row.enabled,
             "pause_reason": row.pause_reason,
             "counts_24h": counts.get(row.id, {}),

@@ -48,4 +48,5 @@ mcp_servers:
 - stt
 - session_sandbox
 - promo_render
+- automations
 - skills_hub

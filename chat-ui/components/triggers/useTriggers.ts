@@ -9,7 +9,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { baseUserHeaders } from "@/lib/api/aion";
 import { apiBase } from "@/lib/config";
-import { createTriggersApi, TriggerError, type Trigger, type TriggerAgent } from "@/lib/triggers/api";
+import { createTriggersApi, TriggerError, type Trigger, type TriggerAgent, type TriggerInput } from "@/lib/triggers/api";
 import { useTriggerText } from "@/components/triggers/text";
 import { useT } from "@/lib/i18n/use-t";
 
@@ -27,6 +27,8 @@ export function useTriggers(userId: string, token: string | null, enabled: boole
   const [busy, setBusy] = useState(false);
   /** `undefined`: closed; `null`: a new one. */
   const [editing, setEditing] = useState<Trigger | null | undefined>(undefined);
+  /** What the AI wrote for a new one. */
+  const [seed, setSeed] = useState<TriggerInput | undefined>(undefined);
   const [deleting, setDeleting] = useState<Trigger | null>(null);
 
   const load = useCallback(async () => {
@@ -81,8 +83,16 @@ export function useTriggers(userId: string, token: string | null, enabled: boole
     busy,
     run,
     editing,
+    seed,
     deleting,
-    create: () => setEditing(null),
+    create: () => {
+      setSeed(undefined);
+      setEditing(null);
+    },
+    createFrom: (draft: TriggerInput) => {
+      setSeed(draft);
+      setEditing(null);
+    },
     edit: (trigger: Trigger) => setEditing(trigger),
     close: () => {
       setEditing(undefined);

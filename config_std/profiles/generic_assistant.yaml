@@ -45,3 +45,4 @@ mcp_servers:
 - stt
 - geocoding
 - charts
+- automations

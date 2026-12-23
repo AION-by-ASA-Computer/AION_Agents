@@ -27,6 +27,7 @@ import {
   type ScheduledRunRow,
 } from "@/lib/api/aion";
 import { isFeatureNotAllowed } from "@/lib/api/feature-errors";
+import type { TimeDraft } from "@/lib/triggers/api";
 import { isValidCronShape } from "@/lib/cron/schedule-builder";
 import { cn } from "@/lib/cn";
 import { useT } from "@/lib/i18n/use-t";
@@ -128,6 +129,7 @@ export function ScheduleJobDialog({
   token,
   initialName,
   initialPrompt,
+  initial,
   projectSlug,
   projectName,
   onClose,
@@ -138,6 +140,8 @@ export function ScheduleJobDialog({
   token: string | null;
   initialName?: string;
   initialPrompt?: string;
+  /** Whole draft of a new job, written by the AI mode. */
+  initial?: TimeDraft;
   /** Project of a new job (project panel); omitted = personal job. */
   projectSlug?: string;
   /** Display name of that project, for the dialog subtitle. */
@@ -148,14 +152,14 @@ export function ScheduleJobDialog({
   const [profiles, setProfiles] = useState<
     Array<{ name: string; slug: string; description?: string }>
   >([]);
-  const [name, setName] = useState(job?.name ?? initialName ?? "");
-  const [cron, setCron] = useState(job?.cron_expression ?? "0 9 * * *");
-  const [prompt, setPrompt] = useState(job?.prompt ?? initialPrompt ?? "");
-  const [profile, setProfile] = useState(job?.profile_slug ?? "generic_assistant");
+  const [name, setName] = useState(job?.name ?? initial?.name ?? initialName ?? "");
+  const [cron, setCron] = useState(job?.cron_expression ?? initial?.cron_expression ?? "0 9 * * *");
+  const [prompt, setPrompt] = useState(job?.prompt ?? initial?.prompt ?? initialPrompt ?? "");
+  const [profile, setProfile] = useState(job?.profile_slug ?? initial?.profile_slug ?? "generic_assistant");
   const [sessionMode, setSessionMode] = useState<"fixed" | "new">(
-    (job?.session_mode as "fixed" | "new") ?? "fixed",
+    (job?.session_mode as "fixed" | "new") ?? initial?.session_mode ?? "fixed",
   );
-  const [timezone, setTimezone] = useState(job?.timezone ?? "Europe/Rome");
+  const [timezone, setTimezone] = useState(job?.timezone ?? initial?.timezone ?? "Europe/Rome");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -169,11 +173,12 @@ export function ScheduleJobDialog({
         private: row.private,
       }));
       setProfiles(mapped);
-      if (!job && mapped[0]?.slug) setProfile(mapped[0].slug);
+      if (!job && !initial && mapped[0]?.slug) setProfile(mapped[0].slug);
     });
-  }, [userId, token, job]);
+  }, [userId, token, job, initial]);
 
-  const tzItems = COMMON_TIMEZONES.map((tz) => ({ value: tz, label: tz }));
+  const zones = COMMON_TIMEZONES.includes(timezone) ? COMMON_TIMEZONES : [timezone, ...COMMON_TIMEZONES];
+  const tzItems = zones.map((tz) => ({ value: tz, label: tz }));
 
   async function save(e: React.FormEvent) {
     e.preventDefault();

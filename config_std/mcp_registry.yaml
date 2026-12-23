@@ -83,6 +83,11 @@ cron:
   type: in_process
   description: "Built-in scheduled jobs (create_scheduled_job, …); richiede AION_CRON_ENABLED=1; merge in build_all_tools"
 
+automations:
+  type: in_process
+  display_name: "Automazioni"
+  description: "Crea e gestisce le automazioni che partono quando un dispositivo nota qualcosa (camera, microfono, sensore)"
+
 plane:
   command: uvx
   args:

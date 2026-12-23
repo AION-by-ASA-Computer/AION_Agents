@@ -3,24 +3,27 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { createTriggersApi, TriggerError, type CatalogueItem } from "../api.ts";
-import { checkReason, choosable, defaultParams, missing, newTrigger, running, sortCatalogue, toDraft, toInput, type Draft } from "../model.ts";
+import { createTriggersApi, TriggerError, type CatalogueItem, type TriggerKind, type TriggerParams } from "../api.ts";
+import { canCheck, canKeepLooking, checkReason, choosable, defaultParams, firstIncomplete, missing, newTrigger, running, sortCatalogue, toDraft, toggleEvent, toInput, type Draft } from "../model.ts";
 
-const draft = (over: Partial<Draft> = {}): Draft => ({ ...newTrigger(), agent_slug: "guard", port: "eyes", kind: "person_entered", name: "Door", instructions: "Tell me", ...over });
+const event = (kind: TriggerKind, params: TriggerParams = defaultParams(kind)) => ({ kind, params });
+const draft = (over: Partial<Draft> = {}): Draft => ({ ...newTrigger(), agent_slug: "guard", port: "eyes", events: [event("person_entered")], name: "Door", instructions: "Tell me", ...over });
 
 test("each step says what is missing", () => {
   assert.equal(missing(newTrigger(), "where"), "port");
   assert.equal(missing(newTrigger(), "what"), "kind");
-  assert.equal(missing(draft({ kind: "described", params: defaultParams("described") }), "details"), "text");
-  assert.equal(missing(draft({ kind: "object_detected", params: defaultParams("object_detected") }), "details"), "labels");
-  assert.equal(missing(draft({ kind: "person_stays", params: { minutes: 121 } }), "details"), "minutes");
+  assert.equal(missing(draft({ events: [event("described")] }), "what"), "text");
+  assert.equal(missing(draft({ events: [event("motion_started"), event("object_detected")] }), "what"), "labels");
+  assert.equal(missing(draft({ events: [event("person_stays", { minutes: 121 })] }), "what"), "minutes");
   assert.equal(missing(draft({ schedule: { days: [1], from: "08:00", to: "08:00", tz: "UTC" } }), "details"), "hours");
   // Crossing midnight is fine.
   assert.equal(missing(draft({ schedule: { days: [1], from: "19:00", to: "08:00", tz: "UTC" } }), "details"), null);
   assert.equal(missing(draft({ name: " " }), "action"), "name");
   assert.equal(missing(draft({ instructions: "" }), "action"), "instructions");
-  assert.equal(missing(draft({ cooldown_sec: 5 }), "action"), "limits");
-  assert.equal(missing(draft(), "action"), null);
+  assert.equal(missing(draft({ cooldown_sec: 4 }), "details"), "interval");
+  assert.equal(missing(draft({ max_runs_per_hour: 121 }), "action"), "limits");
+  assert.equal(firstIncomplete(draft({ cooldown_sec: 5 })), null);
+  assert.equal(firstIncomplete(draft({ events: [], name: "" })), "what");
 });
 
 test("what is sent is trimmed, keeps the chat and drops a check that cannot apply", () => {
@@ -28,9 +31,25 @@ test("what is sent is trimmed, keeps the chat and drops a check that cannot appl
   assert.equal(input.name, "Door");
   assert.equal(input.check_text, "a courier?");
   assert.equal(input.deliver.chat, true);
-  assert.equal(toInput(draft({ kind: "speech_started", check_text: "x" })).check_text, null);
+  assert.equal(toInput(draft({ events: [event("speech_started")], check_text: "x", keep_looking: true })).check_text, null);
+  assert.equal(toInput(draft({ events: [event("person_left")], keep_looking: true })).keep_looking, false);
   // Editing and saving again sends the same trigger.
   assert.deepEqual(toInput(toDraft({ ...input, id: "trg_1", enabled: true })), input);
+});
+
+test("several events start it together; a thing you describe stays alone", () => {
+  const two = toggleEvent([event("person_entered")], "motion_started");
+  assert.deepEqual(two.map((e) => e.kind), ["person_entered", "motion_started"]);
+  assert.deepEqual(toggleEvent(two, "person_entered").map((e) => e.kind), ["motion_started"]);
+  const described = toggleEvent(two, "described");
+  assert.deepEqual(described.map((e) => e.kind), ["described"]);
+  assert.deepEqual(toggleEvent(described, "pose").map((e) => e.kind), ["pose"]);
+  // The picture question needs every event to come from a picture.
+  assert.equal(canCheck(two), true);
+  assert.equal(canCheck([...two, event("speech_started")]), false);
+  assert.equal(canKeepLooking(two), true);
+  assert.equal(canKeepLooking(described), true);
+  assert.equal(canKeepLooking([event("motion_ended")]), false);
 });
 
 test("cards: ready first; a missing approval can be chosen only when saving grants it", () => {
@@ -62,11 +81,13 @@ test("calls carry the caller's headers and refusals keep their code", async () =
     },
   });
   await api.catalogue("a b", "eyes");
+  await api.draft({ text: "x", language: "it", timezone: "UTC" });
   await api.setEnabled("trg_1", false);
   await api.remove("trg_1");
   await assert.rejects(api.test("trg_1"), (e: TriggerError) => e.code === "rate_limited" && e.status === 429);
-  assert.deepEqual(calls.slice(0, 3), [
+  assert.deepEqual(calls.slice(0, 4), [
     "GET http://x/v1/me/device-triggers/catalogue?agent=a%20b&port=eyes",
+    "POST http://x/v1/me/automations/draft",
     "POST http://x/v1/me/device-triggers/trg_1/disable",
     "DELETE http://x/v1/me/device-triggers/trg_1",
   ]);

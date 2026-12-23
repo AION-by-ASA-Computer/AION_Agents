@@ -17,7 +17,8 @@ type Row = {
   owner: string;
   agent_slug: string;
   port: string;
-  kind: string;
+  /** Any of them starts it. */
+  kinds: string[];
   enabled: boolean;
   pause_reason: string | null;
   counts_24h: Record<string, number>;
@@ -64,7 +65,7 @@ export function TriggersList({ version, busy, t, call }: { version: number; busy
                 <td className="px-3 py-2">{row.owner}</td>
                 <td className="px-3 py-2">{row.agent_slug}</td>
                 <td className="px-3 py-2">{row.port}</td>
-                <td className="px-3 py-2">{t(`${x}.kinds.${row.kind}`)}</td>
+                <td className="px-3 py-2">{row.kinds.map((kind) => t(`${x}.kinds.${kind}`)).join(", ")}</td>
                 <td className="px-3 py-2 tabular-nums">
                   {t(`${x}.runs_value`, { ran: row.counts_24h.ran ?? 0, total: Object.values(row.counts_24h).reduce((a, b) => a + b, 0) })}
                 </td>

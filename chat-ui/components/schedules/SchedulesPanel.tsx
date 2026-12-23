@@ -26,6 +26,7 @@ import {
   type ScheduledJobRow,
 } from "@/lib/api/aion";
 import { isFeatureNotAllowed } from "@/lib/api/feature-errors";
+import type { TimeDraft } from "@/lib/triggers/api";
 import { useCurrentUser } from "@/lib/auth/current-user";
 import { useStoredToken, useStoredUserId } from "@/lib/auth/use-stored-auth";
 import { useShellActions } from "@/lib/shell/shell-context";
@@ -66,7 +67,7 @@ export function SchedulesPanel() {
   const [cronHint, setCronHint] = useState<string | null>(null);
   const [dialogMode, setDialogMode] = useState<"create" | "edit" | null>(null);
   const [editingJob, setEditingJob] = useState<ScheduledJobRow | null>(null);
-  const [dialogSeed, setDialogSeed] = useState<{ name?: string; prompt?: string }>({});
+  const [dialogSeed, setDialogSeed] = useState<{ name?: string; prompt?: string; draft?: TimeDraft }>({});
 
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedTab, setSelectedTab] = useState<FilterTab>("all");
@@ -105,7 +106,7 @@ export function SchedulesPanel() {
     void load();
   }, [load]);
 
-  function openCreate(seed?: { name?: string; prompt?: string }) {
+  function openCreate(seed?: { name?: string; prompt?: string; draft?: TimeDraft }) {
     setEditingJob(null);
     setDialogSeed(seed ?? {});
     setDialogMode("create");
@@ -450,6 +451,13 @@ export function SchedulesPanel() {
             eventMissing={
               !devicesAllowed ? t("triggers.chooser.need_devices") : !allowed ? t("triggers.chooser.need_schedules") : triggers.unavailable ? t("triggers.chooser.unavailable") : null
             }
+            api={triggers.api}
+            aiMissing={!allowed ? t("triggers.chooser.need_schedules") : null}
+            onDraft={(made) => {
+              setChoosing(false);
+              if (made.type === "event") triggers.createFrom(made.draft);
+              else openCreate({ draft: made.draft });
+            }}
             onClose={() => setChoosing(false)}
             onTime={() => {
               setChoosing(false);
@@ -463,7 +471,7 @@ export function SchedulesPanel() {
         ) : null}
 
         {triggers.editing !== undefined ? (
-          <TriggerDialog api={triggers.api} agents={triggers.agents} trigger={triggers.editing} onClose={triggers.close} />
+          <TriggerDialog api={triggers.api} agents={triggers.agents} trigger={triggers.editing} initial={triggers.seed} onClose={triggers.close} />
         ) : null}
 
         {triggers.deleting ? (
@@ -493,6 +501,7 @@ export function SchedulesPanel() {
             token={token}
             initialName={dialogSeed.name}
             initialPrompt={dialogSeed.prompt}
+            initial={dialogSeed.draft}
             onClose={closeDialog}
           />
         ) : null}

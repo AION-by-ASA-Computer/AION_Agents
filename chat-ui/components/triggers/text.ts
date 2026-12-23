@@ -2,8 +2,8 @@
 
 /** The words of a trigger: its one-sentence summary, its hours and the outcome of a run. */
 
-import { TriggerError, type State, type TriggerRun } from "@/lib/triggers/api";
-import { labelText, type Draft } from "@/lib/triggers/model";
+import { TriggerError, type State, type TriggerEvent, type TriggerRun } from "@/lib/triggers/api";
+import { canKeepLooking, labelText, type Draft } from "@/lib/triggers/model";
 import { getLocale } from "@/lib/i18n/i18n-store";
 import { useT } from "@/lib/i18n/use-t";
 
@@ -21,15 +21,17 @@ export function useTriggerText() {
     return text === key ? labelText(value) : text;
   };
 
-  const happens = ({ kind, params }: Pick<Draft, "kind" | "params">) =>
-    kind
-      ? t(`triggers.when.${kind}`, {
-          minutes: String(params.minutes ?? ""),
-          text: params.text ?? "",
-          labels: (params.labels ?? []).map(label).join(", "),
-          states: (params.states ?? []).map(label).join(", "),
-        })
-      : "";
+  const happens = ({ kind, params }: TriggerEvent) =>
+    t(`triggers.when.${kind}`, {
+      minutes: String(params.minutes ?? ""),
+      text: params.text ?? "",
+      labels: (params.labels ?? []).map(label).join(", "),
+      states: (params.states ?? []).map(label).join(", "),
+    });
+
+  /** Seconds as the largest whole unit: "30 s", "5 min", "1 h". */
+  const interval = (seconds: number) =>
+    seconds > 0 && seconds % 3600 === 0 ? `${seconds / 3600} h` : seconds > 0 && seconds % 60 === 0 ? `${seconds / 60} min` : `${seconds} s`;
 
   const hours = (schedule: Draft["schedule"]) =>
     schedule
@@ -40,16 +42,17 @@ export function useTriggerText() {
         })
       : t("triggers.summary.always");
 
-  /** "When a person enters at eyes of Guard, ... at most 6 times an hour." */
+  /** "When a person enters or motion starts at eyes of Guard, ... at least 1 min apart." */
   const summary = (draft: Draft, agent: string) => {
     const where = (["chat", "telegram", "email"] as const)
       .filter((channel) => channel === "chat" || draft.deliver[channel])
       .map((channel) => t(`triggers.deliver.${channel}`))
       .join(", ");
     const parts = [
-      t("triggers.summary.when", { event: happens(draft), port: draft.port, agent, hours: hours(draft.schedule) }),
+      t("triggers.summary.when", { event: draft.events.map(happens).join(t("triggers.summary.or")), port: draft.port, agent, hours: hours(draft.schedule) }),
       draft.check_text?.trim() ? t("triggers.summary.check", { text: draft.check_text.trim() }) : "",
-      t("triggers.summary.then", { where, max: String(draft.max_runs_per_hour) }),
+      t("triggers.summary.then", { where, interval: interval(draft.cooldown_sec) }),
+      draft.keep_looking && canKeepLooking(draft.events) ? t("triggers.summary.keep") : "",
     ];
     return parts.filter(Boolean).join(" ");
   };
@@ -77,5 +80,5 @@ export function useTriggerText() {
   /** Why a run did not go through, when there is a text for its code. */
   const why = (run: TriggerRun) => (run.reason ? first(`triggers.reason.${run.reason}`, `triggers.error.${run.reason}`) : undefined);
 
-  return { happens, hours, summary, outcome, why, label, unavailable, problem };
+  return { happens, interval, hours, summary, outcome, why, label, unavailable, problem };
 }

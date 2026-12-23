@@ -97,12 +97,13 @@ def eyes(agents, monkeypatch):
     return node
 
 
-def _body(**extra):
+def _body(kind="person_entered", params=None, **extra):
+    """A rule on one event unless ``events`` says otherwise."""
     return {
         "name": "Door",
         "agent_slug": AGENT,
         "port": "eyes",
-        "kind": "person_entered",
+        "events": [{"kind": kind, "params": params or {}}],
         "instructions": "Tell me who is there.",
         **extra,
     }
@@ -209,6 +210,9 @@ def test_rules_need_both_features_and_stay_private(eyes, agents):
         ({"kind": "person_stays"}, "invalid_params"),
         ({"params": {"min_confidence": 2}}, "invalid_params"),
         ({"cooldown_sec": 1}, "invalid_cooldown_sec"),
+        ({"events": []}, "invalid_events"),
+        ({"events": [{"kind": "motion_started"}] * 2}, "invalid_events"),
+        ({"reasoning": "huge"}, "invalid_reasoning"),
         (
             {"schedule": {"days": [1], "from": "25:00", "to": "1", "tz": "X"}},
             "invalid_schedule",
@@ -230,7 +234,7 @@ def test_admin_sees_rules_without_their_text_and_pauses(eyes, agents):
     listed = agents.client.get("/admin/device-triggers", headers=agents.h["boss"])
     assert listed.status_code == 200, listed.text
     item = listed.json()["items"][0]
-    assert item["owner"] == "alice" and item["kind"] == "person_entered"
+    assert item["owner"] == "alice" and item["kinds"] == ["person_entered"]
     assert "instructions" not in item and "name" not in item
     assert (
         agents.client.get("/admin/device-triggers", headers=agents.h["bob"]).status_code
@@ -449,7 +453,7 @@ def test_events_during_a_run_become_one_following_run(
     agents,
     turns,
 ):
-    """Two events while the agent works: each leaves ``merged``, one run follows."""
+    """Two events while the agent works: one ``merged`` row, one run follows."""
     made = _made(agents)
     turns.hold = threading.Event()
     _emit(eyes)
@@ -457,11 +461,124 @@ def test_events_during_a_run_become_one_following_run(
     _age(agents, 120)
     _emit(eyes)
     _emit(eyes)
-    eyes.wait(lambda: len(_runs(agents, made)) == 3)
+    eyes.wait(lambda: _runs(agents, made)[-1]["merged_count"] == 1)
     turns.hold.set()
-    rows = _wait_runs(agents, eyes, made, 4)
-    assert [r["outcome"] for r in rows] == ["ran", "merged", "merged", "ran"]
-    assert rows[3]["merged_count"] == 2 and len(turns.seen) == 2
+    rows = _wait_runs(agents, eyes, made, 3)
+    assert [r["outcome"] for r in rows] == ["ran", "merged", "ran"]
+    assert rows[2]["merged_count"] == 2 and len(turns.seen) == 2
+
+
+# -- several events, looking again, the interval --------------------------------
+
+
+PERSON_AND_MOTION = [{"kind": "person_entered"}, {"kind": "motion_started"}]
+
+
+def _answers(monkeypatch, *answers):
+    """The vision model gives these answers in turn, then repeats the last."""
+    left = list(answers)
+    seen = []
+
+    async def ask(content, system, provider):
+        seen.append(content)
+        answer = left.pop(0) if len(left) > 1 else left[0]
+        return json.dumps({"answer": answer, "reason": "seen"})
+
+    monkeypatch.setattr(vision, "ask", ask)
+    return seen
+
+
+@pytest.fixture()
+def looks(monkeypatch):
+    """Looks a few hundredths of a second apart."""
+    monkeypatch.setattr(engine_module, "LOOK_UNSURE_SEC", 0.02)
+    monkeypatch.setattr(engine_module, "LOOK_STEPS", ((float("inf"), 0.05),))
+
+
+def test_any_event_of_the_rule_starts_it(eyes, agents, turns):
+    """Movement alone is enough, and the prompt says which one it was."""
+    made = _made(agents, events=PERSON_AND_MOTION)
+    assert [e["kind"] for e in made["events"]] == ["person_entered", "motion_started"]
+    _emit(eyes, "vision.motion", state="started")
+    (row,) = _wait_runs(agents, eyes, made, 1)
+    assert row["outcome"] == "ran"
+    assert "Trigger kind: motion_started" in turns.seen[0].prompt
+
+
+def test_the_rule_looks_again_until_the_answer_is_yes(
+    eyes, agents, turns, looks, monkeypatch
+):
+    """An unclear and an empty picture do not start the agent: a new photo is
+    taken while the person is there. All of it is one row of the history."""
+    _set(agents, eyes.child, consent_policy="station")
+    seen = _answers(monkeypatch, "unsure", "no", "no", "yes")
+    made = _made(agents, check_text="Holding something?", keep_looking=True)
+    _emit(eyes)
+    eyes.wait(lambda: turns.seen)
+    (row,) = _wait_runs(agents, eyes, made, 1)
+    assert (row["outcome"], row["reason"], row["look_count"]) == ("ran", None, 3)
+    assert len(seen) == 4 and len(turns.seen) == 1
+
+
+def test_looking_stops_when_the_person_leaves(eyes, agents, turns, looks, monkeypatch):
+    _set(agents, eyes.child, consent_policy="station")
+    seen = _answers(monkeypatch, "no")
+    made = _made(agents, check_text="Holding something?", keep_looking=True)
+    _emit(eyes)
+    eyes.wait(lambda: len(seen) >= 3)
+    _emit(eyes, "vision.person_left")
+    eyes.wait(lambda: made["id"] not in engine._pending and not engine._busy)
+    count = len(seen)
+    eyes.wait(lambda: not engine._looks)
+    assert len(seen) == count and not turns.seen
+    (row,) = _runs(agents, made)
+    assert row["outcome"] == "check_no" and row["look_count"] == count - 1
+
+
+def test_a_person_who_stays_starts_it_again_after_the_interval(eyes, agents, turns):
+    """Without a new event, and the agent is told that nobody left."""
+    _made(agents, keep_looking=True, cooldown_sec=5)
+    _emit(eyes)
+    eyes.wait(lambda: len(turns.seen) == 2, timeout=9)
+    first, second = (t.prompt for t in turns.seen)
+    assert "has not started you before" in first
+    assert "nobody left the view since then" in second
+
+
+def test_an_event_inside_the_interval_is_looked_at_when_it_ends(eyes, agents, turns):
+    """Nobody who stays is missed: the second person waits for the interval."""
+    made = _made(agents, keep_looking=True, cooldown_sec=5)
+    _emit(eyes)
+    _wait_runs(agents, eyes, made, 1)
+    _emit(eyes, "vision.person_left")
+    _emit(eyes)
+    rows = _wait_runs(agents, eyes, made, 2)
+    assert rows[1]["outcome"] == "cooldown"
+    eyes.wait(lambda: len(turns.seen) == 2, timeout=8)
+    assert "the view was empty in between" in turns.seen[1].prompt
+    # The card shows what was done, not what was skipped.
+    assert _listed(agents)["last_run"]["outcome"] in ("running", "ran")
+
+
+def test_keeping_looking_also_needs_to_know_when_they_leave(eyes, agents):
+    _grant(agents, eyes.child)
+    res = _create(agents, keep_looking=True)
+    assert res.json()["detail"]["code"] == "event_grant_required"
+    assert res.json()["detail"]["events"] == [
+        "vision.person_entered",
+        "vision.person_left",
+    ]
+
+
+def test_the_rule_chooses_how_much_its_agent_reasons(eyes, agents, turns):
+    made = _made(agents, reasoning="off")
+    _emit(eyes)
+    _wait_runs(agents, eyes, made, 1)
+    assert turns.seen[0].reasoning_effort == "off"
+    cleared = agents.client.patch(
+        f"{BASE}/{made['id']}", headers=agents.h["alice"], json={"reasoning": None}
+    )
+    assert cleared.json()["reasoning"] is None
 
 
 def test_an_owner_who_lost_access_is_refused(eyes, agents, turns):

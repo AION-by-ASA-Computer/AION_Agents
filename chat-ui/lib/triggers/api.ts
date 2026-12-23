@@ -76,20 +76,29 @@ export type Delivery = { chat: boolean; telegram: boolean; email: boolean };
 
 export type SessionMode = "daily" | "new" | "fixed";
 
+/** How long the agent thinks before it acts; `null` = as the agent is set. */
+export type Reasoning = "off" | "low" | "medium" | "high";
+
+/** One of the things that start the automation. */
+export type TriggerEvent = { kind: TriggerKind; params: TriggerParams };
+
 export type TriggerInput = {
   name: string;
   agent_slug: string;
   port: string;
-  kind: TriggerKind;
-  params: TriggerParams;
+  /** Any of them starts it. */
+  events: TriggerEvent[];
   schedule: TriggerSchedule | null;
   check_text: string | null;
+  /** Look again while the person or the movement is there. */
+  keep_looking: boolean;
   instructions: string;
   deliver: Delivery;
   session_mode: SessionMode;
   cooldown_sec: number;
   max_runs_per_hour: number;
   may_speak: boolean;
+  reasoning: Reasoning | null;
   /** "Allow my own device to report this", after the form said so. */
   grant_events?: boolean;
 };
@@ -114,6 +123,8 @@ export type TriggerRun = {
   outcome: RunOutcome | null;
   reason?: string | null;
   merged_count?: number;
+  /** How many pictures were looked at before this outcome. */
+  look_count?: number;
   check_answer?: string | { answer?: string; reason?: string } | null;
   conversation_id?: string | null;
   error?: string | null;
@@ -161,13 +172,29 @@ export class TriggerError extends Error {
   }
 }
 
+/** Answer of the "with AI" mode: a draft to review, or a question (`draft` null). */
+export type AiDraft =
+  | { type: "event"; message: string; draft: TriggerInput }
+  | { type: "time"; message: string; draft: TimeDraft }
+  | { type: null; message: string; draft: null };
+
+/** An automation at a time, as its own form takes it. */
+export type TimeDraft = {
+  name: string;
+  profile_slug: string;
+  cron_expression: string;
+  timezone: string;
+  prompt: string;
+  session_mode: "fixed" | "new";
+};
+
 type Config = { base: string; headers: Record<string, string>; fetchImpl?: typeof fetch };
 
 export function createTriggersApi({ base, headers, fetchImpl }: Config) {
-  async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  async function call<T>(method: string, path: string, body?: unknown, root = "device-triggers"): Promise<T> {
     let response: Response;
     try {
-      response = await (fetchImpl ?? fetch)(`${base}/v1/me/device-triggers${path}`, {
+      response = await (fetchImpl ?? fetch)(`${base}/v1/me/${root}${path}`, {
         method,
         headers: body === undefined ? headers : { ...headers, "Content-Type": "application/json" },
         body: body === undefined ? undefined : JSON.stringify(body),
@@ -184,6 +211,8 @@ export function createTriggersApi({ base, headers, fetchImpl }: Config) {
   }
   const one = (id: string) => `/${encodeURIComponent(id)}`;
   return {
+    /** Nothing is saved: the answer fills the form. */
+    draft: (body: { text: string; language: string; timezone: string; current?: TriggerInput }) => call<AiDraft>("POST", "/draft", body, "automations"),
     catalogue: (agent: string, port: string) =>
       call<Catalogue>("GET", `/catalogue?agent=${encodeURIComponent(agent)}&port=${encodeURIComponent(port)}`),
     ports: async () => (await call<{ items: TriggerAgent[] }>("GET", "/ports")).items,

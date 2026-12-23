@@ -19,6 +19,7 @@ from . import (
     user_memory,
     llm_providers,
     me_access,
+    me_automations,
     me_profiles,
     me_api_keys,
     whatsapp,
@@ -79,3 +80,4 @@ api_v1_router.include_router(device_talk.router)
 api_v1_router.include_router(me_device_ports.router)
 api_v1_router.include_router(me_devices.router)
 api_v1_router.include_router(me_device_triggers.router)
+api_v1_router.include_router(me_automations.router)

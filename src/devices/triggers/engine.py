@@ -3,8 +3,14 @@
 One queue and one worker in process (the API runs with one worker). Every
 event that reaches an enabled trigger leaves a row in
 ``device_trigger_runs``, also when nothing runs, so "why did it not start?"
-has an answer. Order: event age, parameters, hours, cooldown, quota, then (in
-``runner``) access, picture check and turn. See ``docs/devices/triggers.md``.
+has an answer. Order: event age, parameters, hours, interval, quota, then (in
+``runner``) access, picture check and turn.
+
+A person in view or a movement lasts, so the engine remembers what is going on
+at each device. An event inside the interval is looked at when the interval
+ends, if it still goes on; a rule that keeps looking asks its question again
+and again until the answer is yes, and runs again after every interval.
+See ``docs/devices/triggers.md``.
 """
 
 from __future__ import annotations
@@ -42,16 +48,26 @@ CLOCK_SKEW_SEC = 30
 FOLLOW_UP_MAX_SEC = 600
 # What the turn does to a device must not start the same trigger again.
 OWN_ACTION_SEC = 10
-TENANT_RUNS_PER_HOUR = 60
+TENANT_RUNS_PER_HOUR = 300
 QUOTA_HOURS_TO_PAUSE = 3
 QUEUE_SIZE = 500
 SWEEP_SEC = 30
 # A node away shorter than this did not "come back".
 ONLINE_AFTER_SEC = 30
 MAX_PARALLEL_TURNS = 4
-# Outcomes that used the trigger: they start the cooldown.
-_STARTED = ("running", "ran", "failed", "check_no", "check_failed", "denied")
-# Outcomes that reached the model: they count towards the quota.
+# A signal nobody renewed for this long is not trusted any more.
+SIGNAL_SEC = 3600
+# The same when the device never says that the person left.
+SIGNAL_NO_END_SEC = 30
+# The picture of an event may be used for a look this long after it.
+OWN_PICTURE_SEC = 5
+# Seconds to the next look: soon after an unclear picture, then slower and slower.
+LOOK_UNSURE_SEC = 1
+LOOK_STEPS = ((60, 3), (300, 10), (float("inf"), 30))
+LOOK_FAILED_SEC = 30
+# Rows of these outcomes in a row become one, with a count.
+_COLLAPSED = ("cooldown", "merged", "filtered")
+# Outcomes that reached the agent: they start the interval and use the quota.
 _TURNS = ("running", "ran", "failed")
 
 
@@ -89,8 +105,27 @@ class Occurrence:
     data: Dict[str, Any] = field(default_factory=dict)
     event_row_id: Optional[int] = None
     test: bool = False
-    follow_up: bool = False
     merged: int = 0
+    kind: str = ""
+    # What must still go on for this to be looked at later; None = a moment.
+    signal: Optional[str] = None
+
+
+@dataclass
+class Signal:
+    """Something going on at a device: a person in view, a movement."""
+
+    since: datetime
+    renewed: float
+
+
+@dataclass
+class Looks:
+    """The looks of one rule at one scene, all in the same row."""
+
+    row_id: int
+    since: float = field(default_factory=time.monotonic)
+    count: int = 0
 
 
 @dataclass
@@ -120,8 +155,13 @@ class Engine:
         self._runs: set = set()
         # trigger id -> what arrived while it was running (the latest, count).
         self._busy: Dict[str, Optional[Tuple[Occurrence, int]]] = {}
-        # (trigger id, child id) -> waiting ``person_stays`` / ``device_offline``.
-        self._timers: Dict[Tuple[str, str], asyncio.Task] = {}
+        # (trigger id, child id, kind) -> waiting ``person_stays`` / ``device_offline``.
+        self._timers: Dict[Tuple[str, str, str], asyncio.Task] = {}
+        # trigger id -> the next look or run already decided.
+        self._pending: Dict[str, asyncio.Task] = {}
+        self._looks: Dict[str, Looks] = {}
+        # child id -> signal -> since when.
+        self._signals: Dict[str, Dict[str, Signal]] = {}
         self._left: Dict[str, float] = {}
         # conversation id -> trigger id, and when that trigger touched a node.
         self._sessions: Dict[str, str] = {}
@@ -139,7 +179,16 @@ class Engine:
         self._worker = asyncio.create_task(self._work(), name="device-triggers")
 
     async def stop(self) -> None:
-        tasks = [t for t in (self._worker, *self._timers.values(), *self._runs) if t]
+        tasks = [
+            t
+            for t in (
+                self._worker,
+                *self._timers.values(),
+                *self._pending.values(),
+                *self._runs,
+            )
+            if t
+        ]
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
@@ -176,12 +225,58 @@ class Engine:
     def forget(self, trigger_id: str) -> None:
         """The rule changed: nothing held for the old one may still fire."""
         self._cancel_timers(lambda key: key[0] == trigger_id)
+        self._drop_pending(trigger_id)
+        self._looks.pop(trigger_id, None)
         if trigger_id in self._busy:
             self._busy[trigger_id] = None
 
     def _cancel_timers(self, matches: Any) -> None:
         for key in [k for k in self._timers if matches(k)]:
             self._timers.pop(key).cancel()
+
+    def _drop_pending(self, trigger_id: str) -> None:
+        task = self._pending.pop(trigger_id, None)
+        # A look that fires removes itself first, so it never cancels itself.
+        if task:
+            task.cancel()
+
+    # -- what is going on --------------------------------------------------------
+
+    def _note_signal(self, child_id: str, name: str, data: Dict[str, Any], at) -> None:
+        change = catalogue.signal_change(name, data)
+        if change is None:
+            return
+        signal, on = change
+        held = self._signals.setdefault(child_id, {})
+        if not on:
+            held.pop(signal, None)
+        elif signal in held:
+            held[signal].renewed = time.monotonic()
+        else:
+            held[signal] = Signal(at, time.monotonic())
+
+    async def _going_on(self, trigger: DeviceTrigger, child_id: str) -> Optional[str]:
+        """The first thing this rule listens to that is still going on."""
+        held = self._signals.get(child_id) or {}
+        wanted = {catalogue.signal_of(k, p) for k, p in store.events_of(trigger)}
+        for signal, state in held.items():
+            if signal not in wanted:
+                continue
+            limit = SIGNAL_SEC
+            if signal == catalogue.PERSON:
+                async with get_async_session_maker()() as session:
+                    child = await session.get(Device, child_id)
+                events = registry.granted_of(child)["events"] if child else []
+                if catalogue.PERSON_LEFT not in events:
+                    limit = SIGNAL_NO_END_SEC
+            if time.monotonic() - state.renewed <= limit:
+                return signal
+        return None
+
+    def present_since(self, child_id: Optional[str]) -> Optional[datetime]:
+        """Since when somebody has been in view without a break, if known."""
+        state = (self._signals.get(child_id or "") or {}).get(catalogue.PERSON)
+        return state.since if state else None
 
     async def _work(self) -> None:
         while True:
@@ -263,21 +358,24 @@ class Engine:
         """Per child, the objects and pictures the rules on it ask for."""
         wanted: Dict[str, StreamNeeds] = {}
         for trigger, port in await self._bound(tenant):
-            if trigger.kind.startswith("device_"):
+            events = [
+                e for e in store.events_of(trigger) if not e[0].startswith("device_")
+            ]
+            if not events:
                 continue
-            params = store.params_of(trigger)
             need = wanted.setdefault(port.child.id, StreamNeeds())
-            if trigger.kind == "object_detected":
-                need.labels.update(params.get("labels") or [])
-                need.models.add(params.get("model"))
             # A picture only when someone will look at it and no question has
             # to be asked on the device for it.
-            if (
-                (trigger.kind == "described" or trigger.check_text)
-                and port.effective_consent()["policy"] == v.CONSENT_STATION
+            pictures = (
+                port.effective_consent()["policy"] == v.CONSENT_STATION
                 and "camera.snapshot" in registry.effective_capabilities(port.child)
-            ):
-                need.pictures.update(catalogue.events_of(trigger.kind, params))
+            )
+            for kind, params in events:
+                if kind == "object_detected":
+                    need.labels.update(params.get("labels") or [])
+                    need.models.add(params.get("model"))
+                if pictures and (kind == "described" or trigger.check_text):
+                    need.pictures.update(catalogue.events_of(kind, params))
         return wanted
 
     # -- events ----------------------------------------------------------------
@@ -310,51 +408,77 @@ class Engine:
             data,
             event.id,
         )
+        # Also without a rule: one made now must know that somebody is there.
+        if (now - occ.at).total_seconds() <= STALE_SEC:
+            self._note_signal(child.id, occ.name, data, occ.at)
         for trigger, bound in await self._rules(event.tenant_id):
-            if bound != child.id or trigger.kind.startswith("device_"):
+            if bound != child.id:
                 continue
             if _aware(trigger.created_at) > _aware(event.received_at):
                 continue
-            params = store.params_of(trigger)
-            if occ.name not in catalogue.events_of(trigger.kind, params):
-                continue
-            await self._offer(trigger, params, occ)
+            await self._offer(trigger, occ)
 
-    async def _offer(
-        self, trigger: DeviceTrigger, params: Dict[str, Any], occ: Occurrence
-    ) -> None:
+    async def _offer(self, trigger: DeviceTrigger, occ: Occurrence) -> None:
+        """Start the rule if any of its events is this one, or say why not."""
+        listening = [
+            (kind, params)
+            for kind, params in store.events_of(trigger)
+            if not kind.startswith("device_")
+            and occ.name in catalogue.events_of(kind, params)
+        ]
+        if not listening:
+            return
         if (_now() - occ.at).total_seconds() > STALE_SEC:
             await self._note(trigger, occ, "stale", "old_event")
             return
         acted = self._acted.get((trigger.id, occ.node_id))
-        if acted is not None and time.monotonic() - acted < OWN_ACTION_SEC:
+        # Only what it could hear of itself: a person who arrives while the
+        # agent speaks is news.
+        if (
+            occ.name.startswith("audio.")
+            and acted is not None
+            and time.monotonic() - acted < OWN_ACTION_SEC
+        ):
             await self._note(trigger, occ, "filtered", "own_action")
             return
-        stays = trigger.kind == "person_stays"
-        key = (trigger.id, occ.child_id)
-        if stays and occ.name == catalogue.PERSON_LEFT:
+        found = None
+        reason: Optional[str] = "params"
+        for kind, params in listening:
+            if kind == "person_stays":
+                reason = self._stay(trigger, params, occ)
+            elif found is None and catalogue.matches(kind, params, occ.name, occ.data):
+                found = replace(
+                    occ, kind=kind, signal=catalogue.signal_of(kind, params)
+                )
+        if found:
+            await self.fire(trigger, found)
+            return
+        change = catalogue.signal_change(occ.name, occ.data)
+        if reason == "params" and change and not change[1]:
+            return  # the expected end of what started the rule, not news
+        await self._note(trigger, occ, "filtered", reason)
+
+    def _stay(
+        self, trigger: DeviceTrigger, params: Dict[str, Any], occ: Occurrence
+    ) -> str:
+        """Start or stop the wait of ``person_stays``; what to write about it."""
+        key = (trigger.id, occ.child_id, "person_stays")
+        if occ.name == catalogue.PERSON_LEFT:
             waiting = self._timers.pop(key, None)
             if waiting:
                 waiting.cancel()
-            await self._note(trigger, occ, "filtered", "person_left")
-            return
-        if not catalogue.matches(trigger.kind, params, occ.name, occ.data):
-            await self._note(trigger, occ, "filtered", "params")
-            return
-        if stays:
-            if key in self._timers:
-                await self._note(trigger, occ, "filtered", "already_waiting")
-                return
-            await self._note(trigger, occ, "filtered", "waiting")
-            self._wait(key, params["minutes"] * 60, occ, online=True)
-            return
-        await self.fire(trigger, occ)
+            return "person_left"
+        if key in self._timers:
+            return "already_waiting"
+        occ = replace(occ, kind="person_stays")
+        self._wait(key, params["minutes"] * 60, occ, online=True)
+        return "waiting"
 
     # -- timers ------------------------------------------------------------
 
     def _wait(
         self,
-        key: Tuple[str, str],
+        key: Tuple[str, str, str],
         seconds: float,
         occ: Occurrence,
         *,
@@ -377,23 +501,23 @@ class Engine:
 
         self._timers[key] = asyncio.create_task(later())
 
+    async def _children(self, node_id: str) -> set:
+        async with get_async_session_maker()() as session:
+            rows = await session.execute(
+                select(Device.id).where(Device.parent_id == node_id)
+            )
+            return set(rows.scalars())
+
     async def _of_node(self, node_id: str, kind: str) -> List[Tuple[Any, str]]:
         async with get_async_session_maker()() as session:
             node = await session.get(Device, node_id)
-            if node is None:
-                return []
-            children = {
-                c
-                for c in (
-                    await session.execute(
-                        select(Device.id).where(Device.parent_id == node_id)
-                    )
-                ).scalars()
-            }
+        if node is None:
+            return []
+        children = await self._children(node_id)
         return [
             (t, c)
             for t, c in await self._rules(node.tenant_id)
-            if c in children and t.kind == kind
+            if c in children and store.params_of(t, kind) is not None
         ]
 
     async def _offline(self, node_id: str) -> None:
@@ -401,8 +525,10 @@ class Engine:
             return  # replaced by a newer connection
         self._left[node_id] = time.monotonic()
         # Nobody can tell any more whether the person is still there.
+        for child in await self._children(node_id):
+            self._signals.pop(child, None)
         for trigger, child in await self._of_node(node_id, "person_stays"):
-            waiting = self._timers.pop((trigger.id, child), None)
+            waiting = self._timers.pop((trigger.id, child, "person_stays"), None)
             if waiting:
                 waiting.cancel()
         for trigger, child in await self._of_node(node_id, "device_offline"):
@@ -411,17 +537,24 @@ class Engine:
     def _offline_timer(
         self, trigger: DeviceTrigger, child: str, node_id: str, already: float
     ) -> None:
-        key = (trigger.id, child)
+        key = (trigger.id, child, "device_offline")
         if key in self._timers:
             return
-        minutes = store.params_of(trigger)["minutes"]
-        occ = Occurrence("device.offline", _now(), child, node_id, {"minutes": minutes})
+        minutes = store.params_of(trigger, "device_offline")["minutes"]
+        occ = Occurrence(
+            "device.offline",
+            _now(),
+            child,
+            node_id,
+            {"minutes": minutes},
+            kind="device_offline",
+        )
         self._wait(key, max(0, minutes * 60 - already), occ, online=False)
 
     async def _online(self, node_id: str) -> None:
         left = self._left.pop(node_id, None)
         for trigger, child in await self._of_node(node_id, "device_offline"):
-            waiting = self._timers.pop((trigger.id, child), None)
+            waiting = self._timers.pop((trigger.id, child, "device_offline"), None)
             if waiting:
                 waiting.cancel()
         # Only a node seen leaving: a restart of the server is not news.
@@ -429,7 +562,10 @@ class Engine:
             return
         for trigger, child in await self._of_node(node_id, "device_online"):
             await self.fire(
-                trigger, Occurrence("device.online", _now(), child, node_id)
+                trigger,
+                Occurrence(
+                    "device.online", _now(), child, node_id, kind="device_online"
+                ),
             )
 
     # -- running ---------------------------------------------------------------
@@ -442,6 +578,10 @@ class Engine:
         reason: Optional[str] = None,
     ) -> DeviceTriggerRun:
         now = _now()
+        if outcome in _COLLAPSED and not occ.test:
+            again = await self._collapse(trigger.id, occ, outcome, reason, now)
+            if again:
+                return again
         row = DeviceTriggerRun(
             trigger_id=trigger.id,
             event_row_id=occ.event_row_id,
@@ -454,6 +594,32 @@ class Engine:
         )
         async with get_async_session_maker()() as session:
             session.add(row)
+            await session.commit()
+        return row
+
+    async def _collapse(
+        self,
+        trigger_id: str,
+        occ: Occurrence,
+        outcome: str,
+        reason: Optional[str],
+        now: datetime,
+    ) -> Optional[DeviceTriggerRun]:
+        """Count this in the newest row when it says the same thing."""
+        async with get_async_session_maker()() as session:
+            row = (
+                await session.execute(
+                    select(DeviceTriggerRun)
+                    .where(DeviceTriggerRun.trigger_id == trigger_id)
+                    .order_by(DeviceTriggerRun.id.desc())
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
+            if row is None or (row.outcome, row.reason) != (outcome, reason):
+                return None
+            row.merged_count += 1
+            row.event_row_id = occ.event_row_id
+            row.started_at = row.finished_at = now
             await session.commit()
         return row
 
@@ -499,58 +665,201 @@ class Engine:
                 return False
         return True
 
-    async def fire(
-        self, trigger: DeviceTrigger, occ: Occurrence
-    ) -> Optional[DeviceTriggerRun]:
-        """Apply hours, cooldown and quota, then run or queue. Returns the row."""
-        async with self._lock:
-            if not occ.test:
-                if not schedule.active(store.schedule_of(trigger), _now()):
-                    return await self._note(trigger, occ, "out_of_hours")
-                since = _now() - timedelta(seconds=trigger.cooldown_sec)
-                if not occ.follow_up and await self._count(
+    async def _interval_left(self, trigger: DeviceTrigger) -> float:
+        """Seconds until the agent may be started again."""
+        async with get_async_session_maker()() as session:
+            last = await session.scalar(
+                select(func.max(DeviceTriggerRun.started_at)).where(
                     DeviceTriggerRun.trigger_id == trigger.id,
-                    DeviceTriggerRun.outcome.in_(_STARTED),
+                    DeviceTriggerRun.outcome.in_(_TURNS),
                     DeviceTriggerRun.is_test.is_(False),
-                    DeviceTriggerRun.started_at > since,
-                ):
-                    return await self._note(trigger, occ, "cooldown")
-            over = await self._over_quota(trigger)
-            if over:
-                row = await self._note(trigger, occ, "quota", over)
-                if over == "quota" and await self._keeps_hitting_quota(trigger.id):
-                    await store.pause(trigger.id, "quota", actor="system")
-                return row
+                )
+            )
+        if last is None:
+            return 0
+        return trigger.cooldown_sec - (_now() - _aware(last)).total_seconds()
+
+    async def fire(
+        self, trigger: DeviceTrigger, occ: Occurrence, *, again: bool = False
+    ) -> Optional[DeviceTriggerRun]:
+        """Apply hours, interval and quota, then run or wait. Returns the row.
+
+        ``again`` is a look or a run the engine decided itself, not an event:
+        it only leaves a row when something comes of it.
+        """
+        async with self._lock:
             if trigger.id in self._busy:
                 if occ.test:
                     raise DeviceError("trigger_busy", 409)
                 waiting = self._busy[trigger.id]
                 self._busy[trigger.id] = (occ, (waiting[1] if waiting else 0) + 1)
-                return await self._note(trigger, occ, "merged")
-            row = await self._note(
-                trigger, occ, "running", "test" if occ.test else None
-            )
+                return None if again else await self._note(trigger, occ, "merged")
+            if not occ.test:
+                if not schedule.active(store.schedule_of(trigger), _now()):
+                    self._looks.pop(trigger.id, None)
+                    if again:
+                        return None
+                    return await self._note(trigger, occ, "out_of_hours")
+                left = await self._interval_left(trigger)
+                if left > 0:
+                    # Not lost when it lasts: looked at when the interval ends.
+                    if occ.signal or again:
+                        self._later(trigger.id, occ, left)
+                    if again:
+                        return None
+                    return await self._note(trigger, occ, "cooldown")
+            over = await self._over_quota(trigger)
+            if over:
+                return await self._refuse_quota(trigger, occ, over, again)
+            looks = None if occ.test else self._looks.get(trigger.id)
+            # A new event is looked at now, not when the next look was due.
+            self._drop_pending(trigger.id)
+            if looks:
+                looks.count += 1
+                row = None
+                run_id = looks.row_id
+            else:
+                row = await self._note(
+                    trigger, occ, "running", "test" if occ.test else None
+                )
+                run_id = row.id
             self._busy[trigger.id] = None
-            task = asyncio.create_task(self._run(trigger.id, row.id, occ))
+            task = asyncio.create_task(self._run(trigger.id, run_id, occ, looks))
             self._runs.add(task)
             task.add_done_callback(self._runs.discard)
             return row
 
-    async def _finish(self, run_id: int, result: runner.Result) -> None:
+    async def _refuse_quota(
+        self, trigger: DeviceTrigger, occ: Occurrence, over: str, again: bool
+    ) -> Optional[DeviceTriggerRun]:
+        self._looks.pop(trigger.id, None)
+        if again:
+            # Somebody who simply stays is not a rule gone wrong: said once an
+            # hour, and it does not count towards the pause.
+            said = await self._count(
+                DeviceTriggerRun.trigger_id == trigger.id,
+                DeviceTriggerRun.outcome == "quota",
+                DeviceTriggerRun.started_at >= _now() - timedelta(hours=1),
+            )
+            self._later(trigger.id, occ, max(trigger.cooldown_sec, LOOK_FAILED_SEC))
+            if said:
+                return None
+            return await self._note(trigger, occ, "quota", "still_there")
+        row = await self._note(trigger, occ, "quota", over)
+        if over == "quota" and await self._keeps_hitting_quota(trigger.id):
+            await store.pause(trigger.id, "quota", actor="system")
+        return row
+
+    # -- looking again -----------------------------------------------------------
+
+    def _later(self, trigger_id: str, occ: Occurrence, seconds: float) -> None:
+        """Consider ``occ`` again after ``seconds``, if there is still a reason."""
+
+        async def later() -> None:
+            await asyncio.sleep(max(0, seconds))
+            self._pending.pop(trigger_id, None)
+            async with get_async_session_maker()() as session:
+                trigger = await session.get(DeviceTrigger, trigger_id)
+            if trigger is None or not trigger.enabled:
+                self._looks.pop(trigger_id, None)
+                return
+            age = (_now() - occ.at).total_seconds()
+            now = occ
+            if occ.signal:
+                signal = await self._going_on(trigger, occ.child_id)
+                if signal is None:
+                    self._looks.pop(trigger_id, None)
+                    return
+                if age > OWN_PICTURE_SEC:
+                    # What the event said and showed is old: look now.
+                    now = replace(
+                        occ, at=_now(), data={}, event_row_id=None, signal=signal
+                    )
+            elif age > FOLLOW_UP_MAX_SEC:
+                await self._note(trigger, occ, "stale", "old_event")
+                return
+            await self.fire(trigger, now, again=True)
+
+        self._drop_pending(trigger_id)
+        task = asyncio.create_task(later())
+        self._pending[trigger_id] = task
+
+    def _next_look(self, trigger_id: str, result: runner.Result) -> float:
+        """How long to wait before asking the same question again."""
+        if result.outcome == "check_failed" and result.reason != "unsure":
+            return LOOK_FAILED_SEC
+        elapsed = time.monotonic() - self._looks[trigger_id].since
+        slow = next(gap for limit, gap in LOOK_STEPS if elapsed < limit)
+        if result.reason == "unsure" and elapsed < LOOK_STEPS[0][0]:
+            return LOOK_UNSURE_SEC
+        return slow
+
+    async def _after(
+        self,
+        trigger_id: str,
+        run_id: int,
+        occ: Occurrence,
+        result: runner.Result,
+        waiting: Optional[Tuple[Occurrence, int]],
+    ) -> None:
+        """What follows a look or a run: another look, another run or nothing."""
+        async with get_async_session_maker()() as session:
+            trigger = await session.get(DeviceTrigger, trigger_id)
+        looked = result.outcome in ("check_no", "check_failed")
+        if not looked or trigger is None or not trigger.enabled:
+            self._looks.pop(trigger_id, None)
+        if trigger is None or not trigger.enabled or result.outcome == "denied":
+            return
+        if waiting:
+            occ = replace(waiting[0], merged=waiting[1])
+        elif occ.test or not (trigger.keep_looking and occ.signal):
+            self._looks.pop(trigger_id, None)
+            return
+        if not looked:
+            self._later(trigger_id, occ, await self._interval_left(trigger))
+        elif trigger.keep_looking and occ.signal:
+            self._looks.setdefault(trigger_id, Looks(run_id))
+            self._later(trigger_id, occ, self._next_look(trigger_id, result))
+        else:
+            self._later(trigger_id, occ, 0)
+
+    async def _finish(self, run_id: int, result: runner.Result, looks: int) -> None:
         async with get_async_session_maker()() as session:
             row = await session.get(DeviceTriggerRun, run_id)
             if row is None:  # the trigger was deleted meanwhile
                 return
             row.outcome = result.outcome
-            row.reason = result.reason or row.reason
+            row.reason = result.reason or ("test" if row.is_test else None)
             row.check_answer = result.check_answer
             row.media_id = result.media_id
             row.conversation_id = result.conversation_id
             row.error = (result.error or "")[:500] or None
+            row.look_count = looks
             row.finished_at = _now()
             await session.commit()
 
-    async def _run(self, trigger_id: str, run_id: int, occ: Occurrence) -> None:
+    async def _started(self, run_id: int) -> None:
+        """The question got its yes: the row of the looks becomes a run."""
+        async with get_async_session_maker()() as session:
+            await session.execute(
+                update(DeviceTriggerRun)
+                .where(DeviceTriggerRun.id == run_id)
+                .values(
+                    outcome="running",
+                    reason=None,
+                    started_at=_now(),
+                    finished_at=None,
+                )
+            )
+            await session.commit()
+
+    async def _run(
+        self,
+        trigger_id: str,
+        run_id: int,
+        occ: Occurrence,
+        looks: Optional[Looks] = None,
+    ) -> None:
         result = runner.Result("failed", "interrupted")
         try:
             async with self._slots:
@@ -559,7 +868,12 @@ class Engine:
                 if trigger is None or not (trigger.enabled or occ.test):
                     result = runner.Result("filtered", "disabled")
                 else:
-                    result = await runner.execute(self, trigger, occ)
+
+                    async def started() -> None:
+                        if looks:
+                            await self._started(run_id)
+
+                    result = await runner.execute(self, trigger, occ, started)
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001 - the row must tell
@@ -567,21 +881,10 @@ class Engine:
             result = runner.Result("failed", "internal_error", error=type(exc).__name__)
         finally:
             waiting = self._busy.pop(trigger_id, None)
-            await asyncio.shield(self._finish(run_id, result))
-        if waiting:
-            await self._follow_up(trigger_id, *waiting)
-
-    async def _follow_up(self, trigger_id: str, occ: Occurrence, merged: int) -> None:
-        """The one run for everything that arrived during the previous one."""
-        async with get_async_session_maker()() as session:
-            trigger = await session.get(DeviceTrigger, trigger_id)
-        if trigger is None or not trigger.enabled:
-            return
-        occ = replace(occ, follow_up=True, merged=merged)
-        if (_now() - occ.at).total_seconds() > FOLLOW_UP_MAX_SEC:
-            await self._note(trigger, occ, "stale", "old_event")
-            return
-        await self.fire(trigger, occ)
+            await asyncio.shield(
+                self._finish(run_id, result, looks.count if looks else 0)
+            )
+        await self._after(trigger_id, run_id, occ, result, waiting)
 
     async def test(self, trigger: DeviceTrigger) -> DeviceTriggerRun:
         """Run now with a sample event; hours and cooldown do not apply."""
@@ -591,19 +894,16 @@ class Engine:
         async with get_async_session_maker()() as session:
             child = bound.get(trigger.id) or ""
             device = await session.get(Device, child) if child else None
-        params = store.params_of(trigger)
-        names = (
-            ()
-            if trigger.kind.startswith("device_")
-            else catalogue.events_of(trigger.kind, params)
-        )
+        kind, params = store.events_of(trigger)[0]
+        names = () if kind.startswith("device_") else catalogue.events_of(kind, params)
         occ = Occurrence(
-            names[0] if names else "device." + trigger.kind.split("_")[1],
+            names[0] if names else "device." + kind.split("_")[1],
             _now(),
             device.id if device else None,
             device.parent_id if device else None,
             {"sample": True},
             test=True,
+            kind=kind,
         )
         return await self.fire(trigger, occ)
 
@@ -620,9 +920,10 @@ class Engine:
             await session.commit()
         tenant = device_settings.tenant_id()
         for trigger, child in await self._rules(tenant):
-            if trigger.kind == "person_stays":
+            if store.params_of(trigger, "person_stays"):
                 await self._recover_stay(trigger, child)
-            elif trigger.kind == "device_offline":
+            offline = store.params_of(trigger, "device_offline")
+            if offline:
                 async with get_async_session_maker()() as session:
                     device = await session.get(Device, child)
                     node = await session.get(Device, device.parent_id)
@@ -631,7 +932,7 @@ class Engine:
                     continue
                 away = (_now() - seen).total_seconds()
                 # One that was already overdue before the restart has fired.
-                if away < store.params_of(trigger)["minutes"] * 60 + STALE_SEC:
+                if away < offline["minutes"] * 60 + STALE_SEC:
                     self._offline_timer(trigger, child, node.id, away)
         await self._sweep()
 
@@ -661,7 +962,7 @@ class Engine:
         ):
             return
         at = event_time(event.observed_at, event.received_at)
-        minutes = store.params_of(trigger)["minutes"]
+        minutes = store.params_of(trigger, "person_stays")["minutes"]
         left = minutes * 60 - (_now() - at).total_seconds()
         if left < -STALE_SEC:
             return
@@ -672,9 +973,11 @@ class Engine:
             device.parent_id,
             json.loads(event.data_json or "{}"),
             event.id,
+            kind="person_stays",
         )
         # Overdue: leave the node the time to reconnect.
-        self._wait((trigger.id, child), max(left, SWEEP_SEC), occ, online=True)
+        key = (trigger.id, child, "person_stays")
+        self._wait(key, max(left, SWEEP_SEC), occ, online=True)
 
 
 engine = Engine()

@@ -2228,7 +2228,8 @@
       "event_hint": "Entra una persona, si sente un suono, un sensore supera una soglia.",
       "need_schedules": "Ti manca il permesso «Automazioni»: chiedilo all'amministratore.",
       "need_devices": "Ti manca il permesso «Dispositivi»: chiedilo all'amministratore.",
-      "unavailable": "Questo server non offre ancora gli automatismi a evento."
+      "unavailable": "Questo server non offre ancora gli automatismi a evento.",
+      "by_hand": "Oppure impostala tu"
     },
     "kind": {
       "motion_started": {
@@ -2331,10 +2332,12 @@
     "summary": {
       "when": "Quando {{event}} ({{port}} di {{agent}}), {{hours}},",
       "check": "dopo aver controllato «{{text}}»,",
-      "then": "l'agente segue le istruzioni e ti avvisa in: {{where}}. Al massimo {{max}} volte l'ora.",
+      "then": "l'agente segue le istruzioni e ti avvisa in: {{where}}. Tra due partenze passano almeno {{interval}}.",
       "always": "a qualsiasi ora",
       "hours": "tra le {{from}} e le {{to}} ({{days}})",
-      "every_day": "tutti i giorni"
+      "every_day": "tutti i giorni",
+      "or": " o ",
+      "keep": "Continua a guardare finché la scena dura."
     },
     "deliver": {
       "chat": "Chat",
@@ -2348,11 +2351,11 @@
       "running": "In corso",
       "filtered": "Non partita: l'evento non corrisponde",
       "out_of_hours": "Non partita: fuori orario",
-      "cooldown": "Non partita: troppo vicina alla precedente",
+      "cooldown": "In attesa: non è ancora passato l'intervallo minimo",
       "quota": "Non partita: raggiunto il massimo orario",
       "merged": "Unita all'esecuzione successiva",
       "stale": "Non partita: evento arrivato troppo tardi",
-      "check_no": "Non partita: il controllo ha risposto no",
+      "check_no": "Ha guardato: la risposta era no",
       "check_failed": "Controllo non riuscito",
       "denied": "Non partita: accesso non consentito",
       "failed": "Errore"
@@ -2361,7 +2364,8 @@
       "error": "Impossibile leggere lo storico.",
       "empty": "Non è ancora successo nulla.",
       "test": "Prova",
-      "merged": "Comprende altri {{count}} eventi."
+      "merged": "Comprende altri {{count}} eventi.",
+      "looks": "Ha guardato {{count}} volte."
     },
     "card": {
       "kind": "Quando succede qualcosa",
@@ -2393,7 +2397,7 @@
     "step": {
       "where": "Dove guardare",
       "what": "Cosa deve succedere",
-      "details": "Dettagli e orari",
+      "details": "Quando deve partire",
       "action": "Cosa fa l'agente",
       "summary": "Riepilogo"
     },
@@ -2410,15 +2414,26 @@
       "to": "Alle",
       "days": "Giorni",
       "hours_hint": "Ora di {{tz}}. Un orario che finisce prima di iniziare passa la mezzanotte.",
-      "check": "Controlla prima di avvisare (facoltativo)",
-      "check_hint": "Una domanda sì/no sulla foto, per esempio: è un corriere?",
+      "check": "Domanda sull'immagine (facoltativa)",
+      "check_hint": "L'agente parte solo se la risposta è sì. Senza domanda parte a ogni evento.",
       "instructions": "Cosa deve fare l'agente",
-      "instructions_hint": "Per esempio: descrivi in due righe chi è arrivato.",
+      "instructions_hint": "Per esempio: di' cosa ha in mano. Se è la stessa persona e ha lo stesso oggetto, non ripeterlo per un minuto.",
       "deliver": "Dove avvisarti",
       "may_speak": "Può parlare sul dispositivo",
       "may_speak_hint": "Altrimenti scrive soltanto.",
-      "cooldown": "Attesa minima tra due esecuzioni (secondi)",
-      "max": "Massimo di esecuzioni l'ora"
+      "cooldown": "Intervallo minimo tra una partenza e la successiva",
+      "max": "Massimo di esecuzioni l'ora",
+      "check_example": "La persona ha qualcosa in mano?",
+      "keep_looking": "Continua a guardare",
+      "keep_looking_check": "Finché la persona o il movimento c'è, ripete la domanda finché la risposta è sì.",
+      "keep_looking_hint": "Se la persona o il movimento c'è ancora, riparte ogni volta che scade l'intervallo minimo.",
+      "cooldown_hint": "L'agente sa quanto tempo è passato e se qualcuno è uscito: le eccezioni scrivile nelle istruzioni.",
+      "other": "Altro",
+      "seconds": "Secondi",
+      "hours_off": "Adesso vale a qualsiasi ora.",
+      "speed": "Velocità dell'agente",
+      "speed_hint": "Meno ragiona, prima risponde. Per gli avvisi a voce conviene «Subito».",
+      "max_hint": "Un limite di sicurezza."
     },
     "session": {
       "daily": "Una conversazione al giorno",
@@ -2427,7 +2442,7 @@
     },
     "missing": {
       "port": "Scegli dove guardare.",
-      "kind": "Scegli cosa deve succedere.",
+      "kind": "Scegli almeno una cosa che deve succedere.",
       "text": "Descrivi cosa deve vedere.",
       "labels": "Scegli almeno una cosa da rilevare.",
       "states": "Scegli almeno una postura.",
@@ -2435,7 +2450,8 @@
       "hours": "Scegli almeno un giorno e due orari diversi.",
       "name": "Dai un nome all'automazione.",
       "instructions": "Scrivi cosa deve fare l'agente.",
-      "limits": "Attesa di almeno 10 secondi, da 1 a 60 esecuzioni l'ora."
+      "limits": "Da 1 a 120 esecuzioni l'ora.",
+      "interval": "L'intervallo va da 5 secondi a 24 ore."
     },
     "error": {
       "feature_not_allowed": "I tuoi permessi non lo consentono.",
@@ -2454,7 +2470,12 @@
       "devices_disabled": "La funzione Dispositivi è disattivata su questo server.",
       "label_not_available": "I modelli del dispositivo non riconoscono una delle voci scelte.",
       "trigger_busy": "Questa automazione sta già girando.",
-      "triggers_not_running": "Le automazioni a evento sono ferme su questo server."
+      "triggers_not_running": "Le automazioni a evento sono ferme su questo server.",
+      "invalid_events": "Controlla gli eventi scelti.",
+      "invalid_reasoning": "Scegli una velocità dell'agente.",
+      "invalid_name": "Dai un nome all'automazione.",
+      "draft_failed": "L'IA non è riuscita a prepararla. Prova a scriverlo in un altro modo, oppure impostala tu.",
+      "assistant_unavailable": "Il modello dell'IA non risponde. Riprova tra poco, oppure impostala tu."
     },
     "reason": {
       "device_not_connected": "Nessun dispositivo collegato",
@@ -2469,13 +2490,57 @@
       "no_node_configured": "Serve AION Node",
       "phone_not_through_node": "Il telefono non passa ancora da AION Node",
       "no_answer": "Il modello non ha risposto: controlla che sia acceso",
-      "interrupted": "L'esecuzione si è interrotta"
+      "interrupted": "L'esecuzione si è interrotta",
+      "unsure": "Dall'immagine non si capiva",
+      "still_there": "La scena continua ma il massimo orario è raggiunto"
     },
     "action": {
       "grant_on_create": "Salvando autorizzi il dispositivo a segnalarlo",
       "ask_admin": "Dispositivo aziendale: chiedi all'amministratore di autorizzarlo",
       "set_phone_node": "Chiedi all'amministratore di far passare i telefoni da AION Node",
       "reopen_phone_page": "Riapri la pagina sul telefono: passerà da AION Node"
+    },
+    "ai": {
+      "title": "Descrivila con l'IA",
+      "hint": "Scrivi cosa vuoi che succeda: l'IA prepara l'automazione e tu la controlli prima di salvarla.",
+      "placeholder": "Quando… allora…",
+      "send": "Invia",
+      "working": "Preparo l'automazione…",
+      "example_hand": "Quando vedi una persona con qualcosa in mano, dimmi ad alta voce cos'è. Se è sempre la stessa persona aspetta almeno un minuto.",
+      "example_parcel": "Di notte, avvisami se un pacco è a terra.",
+      "example_morning": "Ogni mattina alle 8 riassumimi le notizie.",
+      "made": "Ecco la bozza: controllala e salvala.",
+      "change": "Vuoi cambiare qualcosa? Scrivilo qui",
+      "is_time": "Questa richiesta parte a un orario: chiudi e creala da «Nuova automazione»."
+    },
+    "steps": {
+      "where": "Dove",
+      "what": "Cosa",
+      "details": "Quando",
+      "action": "Agente",
+      "summary": "Riepilogo"
+    },
+    "step_hint": {
+      "where": "Scegli l'agente e il suo dispositivo.",
+      "what": "Puoi sceglierne più di uno: basta che ne succeda uno.",
+      "details": "Decidi cosa verificare e ogni quanto può ripartire.",
+      "action": "Scrivi le istruzioni come le diresti a una persona.",
+      "summary": "Controlla il percorso, dall'evento all'avviso."
+    },
+    "speed": {
+      "agent": "Come l'agente",
+      "off": "Subito",
+      "low": "Ragiona poco",
+      "medium": "Ragiona",
+      "high": "Ragiona a fondo"
+    },
+    "flow": {
+      "when": "Quando",
+      "check": "Guarda l'immagine e verifica",
+      "until_yes": "Ripete finché la risposta è sì",
+      "again": "Poi",
+      "again_keep": "Dopo almeno {{interval}} riparte, anche se la scena sta continuando.",
+      "again_event": "Dopo almeno {{interval}} può ripartire con un nuovo evento."
     }
   }
 }

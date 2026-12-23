@@ -238,6 +238,27 @@ def events_of(kind: str, params: Mapping[str, Any]) -> Tuple[str, ...]:
     return get(kind).events
 
 
+# What goes on for a while: it starts with an event and ends with another.
+PERSON, MOVEMENT = "person", "motion"
+_SIGNALS = {"motion_started": MOVEMENT, "person_entered": PERSON}
+
+
+def signal_of(kind: str, params: Mapping[str, Any]) -> Optional[str]:
+    """What must still be going on for this event to be looked at again."""
+    if kind == "described":
+        kind = params["after"]
+    return _SIGNALS.get(kind)
+
+
+def signal_change(name: str, data: Mapping[str, Any]) -> Optional[Tuple[str, bool]]:
+    """``(signal, on)`` when an event starts or ends one."""
+    if name in (PERSON_ENTERED, PERSON_LEFT):
+        return PERSON, name == PERSON_ENTERED
+    if name == MOTION and data.get("state") in ("started", "ended"):
+        return MOVEMENT, data["state"] == "started"
+    return None
+
+
 def matches(kind: str, params: Mapping[str, Any], name: str, data: Mapping) -> bool:
     """Whether an event of ``events_of`` satisfies the parameters.
 
@@ -299,6 +320,7 @@ def availability(
     personal: bool,
     check: Availability,
     no_node: Optional[Availability] = None,
+    keep_looking: bool = False,
 ) -> Availability:
     """What stands between a port's device and this kind.
 
@@ -327,6 +349,9 @@ def availability(
                 NEEDS_NODE_MODEL, "model_not_installed", "install_model"
             )
         return Availability(NOT_SUPPORTED, "event_not_reported", None)
+    # To look until the person leaves, the device must also say that they left.
+    if keep_looking and signal_of(kind, params) == PERSON and PERSON_LEFT in declared:
+        events = tuple(dict.fromkeys((*events, PERSON_LEFT)))
     ungranted = tuple(e for e in events if e not in granted)
     if ungranted:
         return Availability(

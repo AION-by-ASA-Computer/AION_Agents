@@ -52,6 +52,7 @@ export function TriggerRuns({ api, id, limit = 20 }: { api: TriggersApi; id: str
                 <span className="text-muted-foreground">{run.started_at ? new Date(run.started_at).toLocaleString() : ""}</span>
               </p>
               {why ? <p className="mt-1 break-words text-muted-foreground">{why}</p> : null}
+              {(run.look_count ?? 0) > 1 ? <p className="mt-1 text-muted-foreground">{t("triggers.runs.looks", { count: String(run.look_count) })}</p> : null}
               {run.merged_count ? <p className="mt-1 text-muted-foreground">{t("triggers.runs.merged", { count: String(run.merged_count) })}</p> : null}
             </div>
             {run.conversation_id ? (

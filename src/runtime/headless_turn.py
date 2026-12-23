@@ -171,6 +171,7 @@ async def run_headless_turn(
     turn_attachments: Optional[List[Dict[str, Any]]] = None,
     on_finish: Optional[Callable[[HeadlessTurnResult], Awaitable[None]]] = None,
     log_label: str = "headless turn",
+    reasoning_effort: Optional[str] = None,
 ) -> HeadlessTurnResult:
     """Run one agent turn in an existing conversation and return its outcome.
 
@@ -179,6 +180,7 @@ async def run_headless_turn(
     stopped first. While this one runs it is registered as the conversation's
     background run (redis ``stream_active`` + chunk fan-out), so chat-ui can
     follow it. The pipeline persists the prompt and the answer.
+    ``reasoning_effort`` None leaves the agent's own level.
 
     Errors of the agent or the pipeline are returned in the result, not raised.
     Cancellation is re-raised. ``on_finish`` receives the result after cleanup
@@ -241,6 +243,7 @@ async def run_headless_turn(
             user_message_id=result.user_message_id,
             assistant_message_id=result.assistant_message_id,
             message_source=message_source,
+            reasoning_effort=reasoning_effort,
         ):
             event_data = {"event": "message", "data": json.dumps(chunk)}
             run.history.append(event_data)

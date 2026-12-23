@@ -741,6 +741,11 @@ async def build_mcp_tools(
 
         return build_orchestration_haystack_tools(session_id, user_id)
 
+    if server_config.get("type") == "in_process" and name == "automations":
+        from .runtime.automation_tools import build_automation_tools
+
+        return build_automation_tools(session_id, user_id)
+
     if session_id:
         existing_ctx = mcp_manager.get_session_context(session_id)
         target_slug = (

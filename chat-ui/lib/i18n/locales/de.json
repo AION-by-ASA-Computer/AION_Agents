@@ -2228,7 +2228,8 @@
       "event_hint": "Jemand kommt herein, ein Geräusch ist zu hören, ein Sensor überschreitet einen Schwellwert.",
       "need_schedules": "Ihnen fehlt die Berechtigung „Automationen“: Fragen Sie Ihren Administrator.",
       "need_devices": "Ihnen fehlt die Berechtigung „Geräte“: Fragen Sie Ihren Administrator.",
-      "unavailable": "Dieser Server bietet noch keine ereignisgesteuerten Automationen."
+      "unavailable": "Dieser Server bietet noch keine ereignisgesteuerten Automationen.",
+      "by_hand": "Oder selbst einrichten"
     },
     "kind": {
       "motion_started": {
@@ -2331,10 +2332,12 @@
     "summary": {
       "when": "Wenn {{event}} ({{port}} von {{agent}}), {{hours}},",
       "check": "nach der Prüfung „{{text}}“,",
-      "then": "folgt der Agent den Anweisungen und meldet sich über: {{where}}. Höchstens {{max}}-mal pro Stunde.",
+      "then": "folgt der Agent den Anweisungen und benachrichtigt dich per: {{where}}. Zwischen zwei Starts liegen mindestens {{interval}}.",
       "always": "zu jeder Zeit",
       "hours": "zwischen {{from}} und {{to}} Uhr ({{days}})",
-      "every_day": "täglich"
+      "every_day": "täglich",
+      "or": " oder ",
+      "keep": "Sie sieht weiter hin, solange die Szene dauert."
     },
     "deliver": {
       "chat": "Chat",
@@ -2348,11 +2351,11 @@
       "running": "Läuft",
       "filtered": "Nicht gestartet: Ereignis passt nicht",
       "out_of_hours": "Nicht gestartet: außerhalb der Zeiten",
-      "cooldown": "Nicht gestartet: zu kurz nach dem letzten Mal",
+      "cooldown": "Wartet: Der Mindestabstand ist noch nicht vorbei",
       "quota": "Nicht gestartet: Stundenlimit erreicht",
       "merged": "Mit dem nächsten Lauf zusammengefasst",
       "stale": "Nicht gestartet: Ereignis kam zu spät",
-      "check_no": "Nicht gestartet: Die Prüfung ergab Nein",
+      "check_no": "Hingesehen: Die Antwort war Nein",
       "check_failed": "Prüfung nicht möglich",
       "denied": "Nicht gestartet: Zugriff nicht erlaubt",
       "failed": "Fehlgeschlagen"
@@ -2361,7 +2364,8 @@
       "error": "Der Verlauf konnte nicht geladen werden.",
       "empty": "Noch ist nichts passiert.",
       "test": "Test",
-      "merged": "Enthält {{count}} weitere Ereignisse."
+      "merged": "Enthält {{count}} weitere Ereignisse.",
+      "looks": "{{count}}-mal hingesehen."
     },
     "card": {
       "kind": "Wenn etwas passiert",
@@ -2393,7 +2397,7 @@
     "step": {
       "where": "Wo geschaut wird",
       "what": "Was passieren soll",
-      "details": "Details und Zeiten",
+      "details": "Wann sie starten soll",
       "action": "Was der Agent tut",
       "summary": "Zusammenfassung"
     },
@@ -2410,15 +2414,26 @@
       "to": "Bis",
       "days": "Tage",
       "hours_hint": "Zeit von {{tz}}. Endet der Zeitraum vor dem Beginn, geht er über Mitternacht.",
-      "check": "Vor dem Melden prüfen (optional)",
-      "check_hint": "Eine Ja/Nein-Frage zum Bild, zum Beispiel: Ist es ein Kurier?",
+      "check": "Frage zum Bild (optional)",
+      "check_hint": "Der Agent startet nur, wenn die Antwort Ja ist. Ohne Frage startet er bei jedem Ereignis.",
       "instructions": "Was der Agent tun soll",
-      "instructions_hint": "Zum Beispiel: Beschreibe in zwei Zeilen, wer gekommen ist.",
+      "instructions_hint": "Zum Beispiel: Sag, was die Person in der Hand hat. Ist es dieselbe Person mit demselben Gegenstand, wiederhole es eine Minute lang nicht.",
       "deliver": "Wo Sie informiert werden",
       "may_speak": "Darf am Gerät sprechen",
       "may_speak_hint": "Sonst schreibt er nur.",
-      "cooldown": "Mindestabstand zwischen Läufen (Sekunden)",
-      "max": "Höchstzahl pro Stunde"
+      "cooldown": "Mindestabstand zwischen zwei Starts",
+      "max": "Höchstzahl pro Stunde",
+      "check_example": "Hat die Person etwas in der Hand?",
+      "keep_looking": "Weiter hinsehen",
+      "keep_looking_check": "Solange die Person oder die Bewegung da ist, wird gefragt, bis die Antwort Ja ist.",
+      "keep_looking_hint": "Ist die Person oder die Bewegung noch da, startet sie nach jedem Mindestabstand erneut.",
+      "cooldown_hint": "Der Agent weiß, wie viel Zeit vergangen ist und ob jemand gegangen ist: Ausnahmen gehören in die Anweisungen.",
+      "other": "Andere",
+      "seconds": "Sekunden",
+      "hours_off": "Gilt derzeit rund um die Uhr.",
+      "speed": "Tempo des Agenten",
+      "speed_hint": "Je weniger er nachdenkt, desto schneller antwortet er. Für gesprochene Hinweise passt „Sofort“.",
+      "max_hint": "Eine Sicherheitsgrenze."
     },
     "session": {
       "daily": "Eine Unterhaltung pro Tag",
@@ -2427,7 +2442,7 @@
     },
     "missing": {
       "port": "Wählen Sie, wo geschaut wird.",
-      "kind": "Wählen Sie, was passieren soll.",
+      "kind": "Wähle mindestens etwas, das passieren muss.",
       "text": "Beschreiben Sie, was er sehen soll.",
       "labels": "Wählen Sie mindestens eine Sache.",
       "states": "Wählen Sie mindestens eine Haltung.",
@@ -2435,7 +2450,8 @@
       "hours": "Wählen Sie mindestens einen Tag und zwei verschiedene Zeiten.",
       "name": "Geben Sie der Automation einen Namen.",
       "instructions": "Schreiben Sie, was der Agent tun soll.",
-      "limits": "Mindestens 10 Sekunden Abstand, 1 bis 60 Läufe pro Stunde."
+      "limits": "1 bis 120 Ausführungen pro Stunde.",
+      "interval": "Der Abstand reicht von 5 Sekunden bis 24 Stunden."
     },
     "error": {
       "feature_not_allowed": "Ihre Berechtigungen erlauben das nicht.",
@@ -2454,7 +2470,12 @@
       "devices_disabled": "Geräte sind auf diesem Server deaktiviert.",
       "label_not_available": "Die Modelle des Geräts erkennen eine der gewählten Angaben nicht.",
       "trigger_busy": "Diese Automatisierung läuft bereits.",
-      "triggers_not_running": "Ereignis-Automatisierungen laufen auf diesem Server nicht."
+      "triggers_not_running": "Ereignis-Automatisierungen laufen auf diesem Server nicht.",
+      "invalid_events": "Prüfe die gewählten Ereignisse.",
+      "invalid_reasoning": "Wähle ein Tempo für den Agenten.",
+      "invalid_name": "Gib der Automatisierung einen Namen.",
+      "draft_failed": "Die KI konnte sie nicht vorbereiten. Formuliere es anders oder richte sie selbst ein.",
+      "assistant_unavailable": "Das KI-Modell antwortet nicht. Versuche es gleich noch einmal oder richte sie selbst ein."
     },
     "reason": {
       "device_not_connected": "Kein Gerät verbunden",
@@ -2469,13 +2490,57 @@
       "no_node_configured": "Benötigt AION Node",
       "phone_not_through_node": "Das Telefon läuft noch nicht über AION Node",
       "no_answer": "Das Modell hat nicht geantwortet: Prüfen Sie, ob es läuft",
-      "interrupted": "Die Ausführung wurde unterbrochen"
+      "interrupted": "Die Ausführung wurde unterbrochen",
+      "unsure": "Auf dem Bild war es nicht zu erkennen",
+      "still_there": "Die Szene dauert an, aber das Stundenlimit ist erreicht"
     },
     "action": {
       "grant_on_create": "Mit dem Speichern erlauben Sie dem Gerät, es zu melden",
       "ask_admin": "Firmengerät: Bitten Sie den Administrator um Freigabe",
       "set_phone_node": "Bitten Sie den Administrator, die Telefone über AION Node zu leiten",
       "reopen_phone_page": "Öffnen Sie die Seite auf dem Telefon neu: Sie läuft dann über AION Node"
+    },
+    "ai": {
+      "title": "Mit KI beschreiben",
+      "hint": "Schreib, was passieren soll: Die KI bereitet die Automatisierung vor und du prüfst sie vor dem Speichern.",
+      "placeholder": "Wenn… dann…",
+      "send": "Senden",
+      "working": "Automatisierung wird vorbereitet…",
+      "example_hand": "Wenn du eine Person mit etwas in der Hand siehst, sag mir laut, was es ist. Ist es noch dieselbe Person, warte mindestens eine Minute.",
+      "example_parcel": "Sag mir nachts Bescheid, wenn ein Paket auf dem Boden liegt.",
+      "example_morning": "Fasse mir jeden Morgen um 8 die Nachrichten zusammen.",
+      "made": "Hier ist der Entwurf: Prüfe und speichere ihn.",
+      "change": "Etwas ändern? Schreib es hier",
+      "is_time": "Diese Anfrage startet zu einer Uhrzeit: Schließe das Fenster und erstelle sie über „Neue Automatisierung“."
+    },
+    "steps": {
+      "where": "Wo",
+      "what": "Was",
+      "details": "Wann",
+      "action": "Agent",
+      "summary": "Übersicht"
+    },
+    "step_hint": {
+      "where": "Wähle den Agenten und sein Gerät.",
+      "what": "Du kannst mehrere wählen: Eines davon genügt.",
+      "details": "Lege fest, was geprüft wird und wie oft sie wieder starten darf.",
+      "action": "Schreib die Anweisungen so, wie du sie einer Person geben würdest.",
+      "summary": "Prüfe den Ablauf vom Ereignis bis zur Nachricht."
+    },
+    "speed": {
+      "agent": "Wie beim Agenten",
+      "off": "Sofort",
+      "low": "Denkt kurz nach",
+      "medium": "Denkt nach",
+      "high": "Denkt gründlich nach"
+    },
+    "flow": {
+      "when": "Wenn",
+      "check": "Sieht das Bild an und prüft",
+      "until_yes": "Fragt erneut, bis die Antwort Ja ist",
+      "again": "Danach",
+      "again_keep": "Nach mindestens {{interval}} startet sie erneut, auch wenn die Szene andauert.",
+      "again_event": "Nach mindestens {{interval}} kann ein neues Ereignis sie wieder starten."
     }
   }
 }

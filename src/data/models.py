@@ -2433,21 +2433,24 @@ class DeviceTrigger(Base):
     enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     agent_slug: Mapped[str] = mapped_column(String(128), nullable=False)
     port: Mapped[str] = mapped_column(String(64), nullable=False)
-    # Catalogue id (src/devices/triggers/catalogue.py).
-    kind: Mapped[str] = mapped_column(String(32), nullable=False)
-    params_json: Mapped[str] = mapped_column("params", Text, default="{}")
+    # [{"kind": catalogue id, "params": {}}]: any of them starts the rule.
+    events_json: Mapped[str] = mapped_column("events", Text, default="[]")
+    # Look again, and run again after the interval, while the scene lasts.
+    keep_looking: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     # NULL = always.
     schedule_json: Mapped[Optional[str]] = mapped_column("schedule", Text)
     check_text: Mapped[Optional[str]] = mapped_column(String(300))
     instructions: Mapped[str] = mapped_column(Text, nullable=False)
     deliver_json: Mapped[str] = mapped_column("deliver", Text, default="{}")
     may_speak: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # Reasoning level of its turns; NULL = the agent's own.
+    reasoning: Mapped[Optional[str]] = mapped_column(String(16))
     # daily | new | fixed; ``session_id``/``session_day`` remember the chat.
     session_mode: Mapped[str] = mapped_column(String(8), default="daily")
     session_id: Mapped[Optional[str]] = mapped_column(String(64))
     session_day: Mapped[Optional[str]] = mapped_column(String(10))
     cooldown_sec: Mapped[int] = mapped_column(Integer, default=60, nullable=False)
-    max_runs_per_hour: Mapped[int] = mapped_column(Integer, default=6, nullable=False)
+    max_runs_per_hour: Mapped[int] = mapped_column(Integer, default=30, nullable=False)
     # quota | admin; a paused trigger is also disabled.
     pause_reason: Mapped[Optional[str]] = mapped_column(String(32))
     created_at: Mapped[datetime] = mapped_column(
@@ -2474,6 +2477,8 @@ class DeviceTriggerRun(Base):
     reason: Mapped[Optional[str]] = mapped_column(String(64))
     is_test: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     merged_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    # Further looks at the same scene, after the first.
+    look_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     # {"answer", "reason"} of the picture check: model output, untrusted.
     check_answer: Mapped[Optional[str]] = mapped_column(Text)
     media_id: Mapped[Optional[str]] = mapped_column(String(64))
