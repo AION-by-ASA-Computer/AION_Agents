@@ -25,6 +25,12 @@ zone to delete the project) next to the **Membri** tab, so managing members
 is one click away. Members without the permission see only the read-only tabs
 and can leave the project from **Membri**.
 
+Below the project chats the page shows a compact summary with the number of
+chats, documents and members; the action next to each count opens the matching
+right-panel tab (or focuses the composer for a new chat). Project settings
+stay in the right sidebar, opened by the single settings button (managers
+only).
+
 ## Shared chats and collaboration
 
 Each chat of a project starts **private** (or with the project's configured

@@ -48,7 +48,7 @@ import { ChatWorkspace } from "@/components/chat/ChatWorkspace";
 import { useT } from "@/lib/i18n/use-t";
 import { useShellActions } from "@/lib/shell/shell-context";
 import { ProjectChatTree } from "./ProjectChatTree";
-import { ProjectPageSections } from "./ProjectPageSections";
+import { ProjectPageSummary } from "./ProjectPageSummary";
 import { SharedChatsSection } from "./SharedChatsSection";
 import { ProjectSidePanel, type ProjectPanelTab } from "./ProjectSidePanel";
 import {
@@ -262,11 +262,15 @@ export function ProjectWorkspace({ slug }: { slug: string }) {
             }
           />
           <SharedChatsSection slug={project.slug} />
-          <ProjectPageSections
+          <ProjectPageSummary
             project={project}
-            onProjectChanged={setProject}
-            onMembersChanged={reloadProject}
-            onLeft={() => router.push("/projects")}
+            onOpenPanel={(tab) => {
+              setPanelTab(tab);
+              setPanelOpen(true);
+            }}
+            onNewChat={() =>
+              composerWrapRef.current?.querySelector("textarea")?.focus()
+            }
           />
         </div>
       </div>

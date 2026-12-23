@@ -1873,6 +1873,14 @@
     }
   },
   "collab": {
+    "summary_title": "Project summary",
+    "summary_chats": "Chats",
+    "summary_docs": "Documents",
+    "summary_users": "Users",
+    "summary_add": "Add",
+    "summary_new_chat": "New chat",
+    "summary_open": "Open",
+
     "project_overview": "Project overview",
     "project_tab": "Settings",
     "link_active": "Active",

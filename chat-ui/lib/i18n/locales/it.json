@@ -1873,6 +1873,14 @@
     }
   },
   "collab": {
+    "summary_title": "Riepilogo progetto",
+    "summary_chats": "Chat",
+    "summary_docs": "Documenti",
+    "summary_users": "Utenti",
+    "summary_add": "Aggiungi",
+    "summary_new_chat": "Nuova chat",
+    "summary_open": "Apri",
+
     "project_overview": "Riepilogo progetto",
     "project_tab": "Impostazioni",
     "link_active": "Attivo",
