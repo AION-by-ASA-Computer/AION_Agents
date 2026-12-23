@@ -30,6 +30,7 @@ import {
   type MyProfileInput,
   type ProfilePart,
 } from "@/lib/api/my-profiles";
+import { useCurrentUser } from "@/lib/auth/current-user";
 import { useT } from "@/lib/i18n/use-t";
 import {
   BlockPicker,
@@ -39,9 +40,10 @@ import {
 } from "./BlockPicker";
 import { fieldCls, ModalShell, primaryBtn, secondaryBtn } from "./ModalShell";
 import { describeSaveError } from "./errors";
+import { MyProfileDevicesSection } from "./MyProfileDevicesSection";
 import { MyProfileLlmSection } from "./MyProfileLlmSection";
 
-type Tab = "instructions" | "skills" | "tools" | "llm";
+type Tab = "instructions" | "skills" | "tools" | "llm" | "devices";
 
 export function MyProfileEditorDialog({
   profile,
@@ -62,6 +64,7 @@ export function MyProfileEditorDialog({
 }) {
   const t = useT();
   const [tab, setTab] = useState<Tab>("instructions");
+  const { user } = useCurrentUser();
   // Search + "attached only" filter of the skills and tools tabs (as in the admin-ui editor).
   const [skillQuery, setSkillQuery] = useState("");
   const [skillsAttachedOnly, setSkillsAttachedOnly] = useState(false);
@@ -158,6 +161,9 @@ export function MyProfileEditorDialog({
       count: form.skills.length,
     },
     { id: "llm", label: t("myProfilesPage.tab_llm") },
+    ...(user?.chat_features?.includes("devices")
+      ? [{ id: "devices" as const, label: t("sidebar.devices") }]
+      : []),
   ];
 
   return (
@@ -424,6 +430,10 @@ export function MyProfileEditorDialog({
               </p>
             ) : null}
           </div>
+        ) : null}
+
+        {tab === "devices" ? (
+          <MyProfileDevicesSection slug={profile.slug} userId={userId} token={token} />
         ) : null}
 
         {tab === "llm" ? (

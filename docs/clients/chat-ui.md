@@ -136,6 +136,18 @@ Path: `/integrations`. Panel for personal credentials on servers with `credentia
 | Side threads (select a passage → child conversation in the dock) | Yes — see [Side threads](./side-threads.md) |
 | Voice dictation (microphone → text in the composer, Esc cancels) | Yes (`VoiceInputButton`, `hooks/use-voice-dictation.ts`); shown only when `/v1/voice/status` is enabled and the page is HTTPS or `localhost` |
 
+## Listen to an answer
+
+When the server has a voice configured, each finished assistant message has a
+**Listen** button; pressing it again (**Stop listening**) ends it. The answer is
+fetched sentence by sentence, so it starts before all of it is ready. One message
+plays at a time, and changing chat or sending a new message stops it. It does not
+depend on the devices feature.
+
+The browser asks by message id (`GET /v1/speech`, then
+`POST /v1/speech/messages/{id}` and `GET /v1/speech/messages/{id}/{n}`): the
+server decides what is read and who may hear it, and no free text is sent.
+
 ## Conversation branches in the sidebar
 
 Editing an older message forks the chat into a **branch** (`POST /chat-ui/conversations/{id}/fork`): a chat of its own, with the turns before the edited message copied over.

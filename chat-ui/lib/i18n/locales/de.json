@@ -391,6 +391,7 @@
     }
   },
   "sidebar": {
+    "devices": "Geräte",
     "branches_expand": "Zweige anzeigen",
     "branches_collapse": "Zweige ausblenden",
     "branches_count": "Zweige: {{count}}",
@@ -950,7 +951,13 @@
       "feedback_title": "Feedback zur Antwort",
       "feedback_submit": "Senden",
       "feedback_cancel": "Abbrechen",
-      "memorize_instruction_user": "OBLIGATORISCHE AKTION: Analysieren Sie die folgende Konversationsrunde (Frage, Denken und Antwort) und extrahieren Sie die wichtigsten dauerhaften Fakten und Informationen, die man sich merken sollte. Sie MÜSSEN das Tool 'memory_note' aufrufen und IMMER scope='user' setzen (ausschließlich im persönlichen Speicher des Benutzers speichern, NIEMALS unter scope='project') für jede extrahierte Information (eine Zeile pro Notiz, max. 500 Zeichen, category='fact' oder passend, scope='user'). Wenn SQL-Abfragen oder Schemata vorhanden sind, verwenden Sie auch 'sql_memory_save'. Duplizieren Sie keine Notizen. ERST NACHDEM die Speicher-Tools erfolgreich ausgeführt wurden (oder festgestellt wurde, dass die Information bereits existiert), antworten Sie mit einem einzigen Satz, der genau mit 'Der Agent hat gespeichert: ' beginnt, gefolgt von einer kurzen Zusammenfassung (oder 'Der Agent hat festgestellt, dass die Info bereits im Speicher vorhanden ist')."
+      "memorize_instruction_user": "OBLIGATORISCHE AKTION: Analysieren Sie die folgende Konversationsrunde (Frage, Denken und Antwort) und extrahieren Sie die wichtigsten dauerhaften Fakten und Informationen, die man sich merken sollte. Sie MÜSSEN das Tool 'memory_note' aufrufen und IMMER scope='user' setzen (ausschließlich im persönlichen Speicher des Benutzers speichern, NIEMALS unter scope='project') für jede extrahierte Information (eine Zeile pro Notiz, max. 500 Zeichen, category='fact' oder passend, scope='user'). Wenn SQL-Abfragen oder Schemata vorhanden sind, verwenden Sie auch 'sql_memory_save'. Duplizieren Sie keine Notizen. ERST NACHDEM die Speicher-Tools erfolgreich ausgeführt wurden (oder festgestellt wurde, dass die Information bereits existiert), antworten Sie mit einem einzigen Satz, der genau mit 'Der Agent hat gespeichert: ' beginnt, gefolgt von einer kurzen Zusammenfassung (oder 'Der Agent hat festgestellt, dass die Info bereits im Speicher vorhanden ist').",
+      "listen": "Vorlesen",
+      "listen_stop": "Vorlesen stoppen",
+      "listen_loading": "Audio wird vorbereitet",
+      "listen_empty": "Nichts vorzulesen",
+      "listen_rate": "Sprachausgabe ausgelastet, bitte gleich erneut versuchen",
+      "listen_failed": "Audio konnte nicht abgespielt werden"
     },
     "plan": {
       "task": {
@@ -1864,6 +1871,352 @@
       "expand": "Threads anzeigen",
       "collapse": "Threads ausblenden",
       "count": "{{count}} Threads"
+    }
+  },
+  "device": {
+    "talk": {
+      "title": "Mit dem Agenten sprechen",
+      "agent": "Agent",
+      "hold": "Zum Sprechen halten",
+      "release": "Loslassen zum Senden",
+      "tap_to_send": "Tippen zum Senden",
+      "stop": "Abbrechen",
+      "paused": "Die Datenschutzpause ist aktiv: Das Mikrofon ist aus.",
+      "you": "Sie haben gesagt",
+      "reply": "Antwort",
+      "phase": {
+        "listening": "Ich höre zu…",
+        "sending": "Wird gesendet…",
+        "transcribing": "Wird abgeschrieben…",
+        "thinking": "Ich überlege…",
+        "speaking": "Ich antworte…"
+      },
+      "error": {
+        "too_short": "Ich habe nichts gehört. Halten Sie beim Sprechen gedrückt.",
+        "no_mic": "Das Mikrofon ist nicht verfügbar. Erlauben Sie den Zugriff in den Browsereinstellungen.",
+        "interrupted": "Die Aufnahme wurde unterbrochen. Versuchen Sie es erneut.",
+        "busy": "Das Telefon ist beschäftigt. Versuchen Sie es gleich noch einmal.",
+        "rate": "Zu viele Anfragen. Warten Sie einen Moment.",
+        "transcription": "Zuhören ist noch nicht verfügbar. Wenden Sie sich an Ihren Administrator.",
+        "unavailable": "Mit diesem Agenten können Sie nicht mehr sprechen. Prüfen Sie die Seite Geräte.",
+        "failed": "Etwas ist schiefgelaufen. Versuchen Sie es erneut.",
+        "recognition": "Dieser Browser konnte die Spracherkennung nicht starten. Wählen Sie am Computer eine andere Erkennung für das Mikrofon.",
+        "engine_changed": "Die Umwandlung Ihrer Stimme in Text wurde geändert. Fragen Sie noch einmal."
+      },
+      "own_engine": "Der Browser wandelt Ihre Stimme in Text um und kann sie an seinen Hersteller senden."
+    },
+    "title": "Telefon als Gerät",
+    "insecure": "Kamera und Mikrofon benötigen eine sichere Verbindung (HTTPS oder localhost). Öffnen Sie diese Seite über HTTPS.",
+    "unsupported": "Dieser Browser kann nicht als Gerät verwendet werden.",
+    "pair": {
+      "heading": "Dieses Telefon koppeln",
+      "intro": "Dieses Telefon wird zu Augen, Ohren und Stimme Ihrer Agenten. Wählen Sie aus, was sie verwenden dürfen.",
+      "name": "Gerätename",
+      "name_default": "Mein Telefon",
+      "submit": "Dieses Telefon koppeln",
+      "no_code": "Es fehlt der Kopplungscode. Scannen Sie den QR-Code erneut.",
+      "replaces": "Dieses Telefon ist bereits gekoppelt. Eine neue Kopplung ersetzt die bisherige.",
+      "invalid": "Der Code ist ungültig oder abgelaufen. Erstellen Sie einen neuen.",
+      "disabled": "Geräte sind auf diesem Server deaktiviert. Wenden Sie sich an Ihren Administrator.",
+      "rate": "Zu viele Versuche. Warten Sie einen Moment und versuchen Sie es erneut.",
+      "failed": "Kopplung fehlgeschlagen. Prüfen Sie die Verbindung und versuchen Sie es erneut."
+    },
+    "confirm": {
+      "title": "Geben Sie diese Zahl in AION ein",
+      "text": "Geben Sie sie auf der Seite ein, auf der Sie das Gerät hinzugefügt haben.",
+      "waiting": "Warten auf Freigabe…",
+      "rejected": "Die Kopplung wurde abgelehnt oder entfernt."
+    },
+    "unpaired": {
+      "title": "Nicht gekoppelt",
+      "text": "Scannen Sie den Kopplungs-QR-Code mit der Kamera dieses Telefons."
+    },
+    "start": "Starten",
+    "start_hint": "Zum Verbinden tippen. Das Telefon arbeitet nur, solange diese Seite geöffnet und sichtbar ist.",
+    "stop": "Verbindung trennen",
+    "reconnect": "Hier verwenden",
+    "link": {
+      "stopped": "Nicht verbunden",
+      "connecting": "Verbindung wird hergestellt…",
+      "online": "Verbunden",
+      "waiting": "Verbindung wird wiederhergestellt…",
+      "pending_approval": "Warten auf Freigabe",
+      "replaced": "Anderswo geöffnet",
+      "revoked": "Zugriff widerrufen",
+      "unknown_node": "Unbekanntes Gerät"
+    },
+    "mode": {
+      "label": "Modus",
+      "personal": "Persönlich",
+      "personal_hint": "Vor jedem Foto und jeder Aufnahme werden Sie gefragt.",
+      "station": "Station",
+      "station_hint": "Das Telefon bleibt an und beobachtet. Lassen Sie es am Ladegerät."
+    },
+    "station": {
+      "camera": "Beobachtet mit",
+      "watching": "Kamera an: Beobachtung läuft",
+      "off": "Keine Beobachtung",
+      "person": "Person erkannt",
+      "motion": "Bewegung",
+      "loading": "Personenerkennung wird geladen…",
+      "failed": "Die Personenerkennung konnte nicht gestartet werden. Fotos funktionieren weiterhin.",
+      "no_wakelock": "Dieser Browser kann den Bildschirm nicht eingeschaltet lassen. Deaktivieren Sie die automatische Sperre.",
+      "enable": "Schalten Sie diese Kamera unten ein, um die Beobachtung zu starten.",
+      "privacy": "Das Video bleibt auf diesem Telefon. Gesendet werden nur angeforderte Fotos und Ereignisbilder.",
+      "other": "Fragt der Agent nach der anderen Kamera, pausiert die Überwachung kurz.",
+      "unattended": "Ohne Nachfrage",
+      "pictures": "Fotos ohne Nachfrage aufnehmen",
+      "pictures_hint": "Mit beiden Kameras, wenn ein Agent ein Bild braucht.",
+      "listen": "Ohne Nachfrage zuhören",
+      "listen_hint": "Der Agent kann ohne Rückfrage aufnehmen.",
+      "unattended_note": "Das Telefon zeigt immer an, wenn es fotografiert oder aufnimmt. Privatsphäre stoppt alles. Ein Agent oder deine Einstellungen können trotzdem eine Bestätigung verlangen.",
+      "notice": "Im Stationsmodus nimmt dieses Telefon Fotos ohne Nachfrage auf. Unten kannst du das ausschalten."
+    },
+    "capture": {
+      "question": "Ihre Frage wird aufgenommen",
+      "photo": "Foto wird aufgenommen",
+      "audio": "Audioaufnahme: noch {{seconds}} s"
+    },
+    "pause": "Datenschutzpause",
+    "resume": "Fortsetzen",
+    "paused_title": "Datenschutzpause ist aktiv",
+    "paused_text": "Bis Sie fortsetzen, wird nichts aufgenommen, abgespielt oder angezeigt.",
+    "devices_title": "Was Agenten verwenden dürfen",
+    "child": {
+      "camera-back": "Rückkamera",
+      "camera-front": "Frontkamera",
+      "mic": "Mikrofon",
+      "speaker": "Lautsprecher",
+      "display": "Bildschirmnachrichten"
+    },
+    "state": {
+      "online": "Verfügbar",
+      "offline": "Offline",
+      "error": "Problem",
+      "off": "Aus",
+      "unsupported": "Hier nicht unterstützt",
+      "denied": "Zugriff im Browser blockiert"
+    },
+    "permission_error": "Der Browser hat keinen Zugriff gewährt auf: {{device}}. Prüfen Sie die Website-Einstellungen.",
+    "prompt": {
+      "photo_title": "Foto aufnehmen?",
+      "photo_text": "Ein Agent bittet um ein Foto ({{device}}).",
+      "audio_title": "Audio aufnehmen?",
+      "audio_text": "Ein Agent möchte {{seconds}} Sekunden über das Mikrofon aufnehmen.",
+      "allow": "Erlauben",
+      "deny": "Nicht erlauben",
+      "message_title": "Nachricht von einem Agenten",
+      "ok": "OK",
+      "close": "Schließen",
+      "watch_title": "Durch die Kamera zuschauen lassen?",
+      "watch_text_front": "Ein Agent möchte {{seconds}} Sekunden lang durch die Frontkamera schauen.",
+      "watch_text_back": "Ein Agent möchte {{seconds}} Sekunden lang durch die Rückkamera schauen.",
+      "transcribe_text": "Was Sie sagen {{seconds}} Sekunden lang in Text umwandeln? Das macht der Browser; er kann Ihre Stimme an seinen Hersteller senden.",
+      "transcribe_title": "Zuhören?"
+    },
+    "forget": "Dieses Telefon vergessen",
+    "forget_confirm": "Dieses Telefon vergessen? Zum erneuten Koppeln benötigen Sie einen neuen QR-Code.",
+    "forget_yes": "Vergessen",
+    "cancel": "Abbrechen",
+    "watch": {
+      "title_front": "Schaut durch die Frontkamera",
+      "title_back": "Schaut durch die Rückkamera",
+      "started_front": "Ein Agent schaut jetzt {{seconds}} Sekunden lang durch die Frontkamera.",
+      "started_back": "Ein Agent schaut jetzt {{seconds}} Sekunden lang durch die Rückkamera.",
+      "ended": "Beobachtung beendet.",
+      "left": "Noch {{seconds}} Sekunden",
+      "stop": "Stoppen",
+      "sending": "Gesehenes wird gesendet…"
+    },
+    "voice": {
+      "silent": "Kein Ton? Stummschaltung und Lautstärke prüfen."
+    }
+  },
+  "devicesPage": {
+    "setup": {
+      "title": "Telefon mit {{agent}} verbinden",
+      "needs": "Benötigt: {{parts}}",
+      "banner": "Dieser Agent kann Ihr Telefon nutzen",
+      "connect": "Telefon verbinden",
+      "dismiss": "Hinweis ausblenden",
+      "use": "„{{device}}“ verwenden",
+      "another": "Weiteres Telefon hinzufügen",
+      "confirm": "Bestätigen und verbinden",
+      "ready": "Bereit",
+      "ready_hint": "Tippen Sie am Telefon auf Starten: Der Agent kann es jetzt nutzen.",
+      "missing": "Ihr Telefon bietet nicht an: {{parts}}. Schalten Sie das am Telefon ein und versuchen Sie es erneut.",
+      "retry": "Erneut versuchen",
+      "advanced": "Erweitert",
+      "section_title": "Agenten, die Ihr Telefon nutzen können",
+      "section_description": "Verbinden Sie Ihr Telefon in einem Schritt.",
+      "section_empty": "Keiner Ihrer Agenten nutzt Ihre Geräte.",
+      "private_hint": "Was dieser Agent von Ihrem Telefon nutzen kann. Jede Änderung wird sofort gespeichert.",
+      "add_kind": "Was",
+      "add_port": "Hinzufügen",
+      "remove": "Entfernen",
+      "kind": {
+        "camera": "Kamera",
+        "microphone": "Mikrofon",
+        "speaker": "Lautsprecher",
+        "display": "Bildschirm",
+        "sensor": "Sensor"
+      },
+      "unavailable": {
+        "microphone": "Zuhören ist noch nicht verfügbar. Wenden Sie sich an Ihren Administrator.",
+        "camera": "Sehen ist noch nicht verfügbar. Wenden Sie sich an Ihren Administrator.",
+        "speaker": "Sprechen ist noch nicht verfügbar. Wenden Sie sich an Ihren Administrator.",
+        "display": "Meldungen auf dem Bildschirm sind noch nicht verfügbar. Wenden Sie sich an Ihren Administrator.",
+        "other": "Das ist noch nicht verfügbar. Wenden Sie sich an Ihren Administrator."
+      },
+      "camera": {
+        "front": "Frontkamera",
+        "back": "Rückkamera",
+        "watch_front": "Für einige Sekunden zuschauen lassen (vorne)",
+        "watch_back": "Für einige Sekunden zuschauen lassen (hinten)"
+      },
+      "map": {
+        "none": "Nicht verbunden",
+        "nothing": "Kein Gerät zum Verbinden ({{kind}}): auf der Telefonseite einschalten",
+        "off": "am Telefon ausgeschaltet",
+        "offline": "derzeit nicht erreichbar",
+        "same": "Diese verwenden dasselbe Gerät: {{ports}}",
+        "failed": "Verbindung fehlgeschlagen: {{ports}}",
+        "both": "Beide Kameras: der Agent entscheidet"
+      }
+    },
+    "title": "Geräte",
+    "subtitle": "Telefone und andere Geräte, die deine Agenten nutzen können",
+    "loading": "Geräte werden geladen…",
+    "add": "Gerät hinzufügen",
+    "approve": "Genehmigen",
+    "name": "Name",
+    "location": "Standort",
+    "rename_title": "Gerät umbenennen",
+    "last_seen": "Zuletzt gesehen: {{time}}",
+    "empty_title": "Noch keine Geräte",
+    "empty_hint": "Füge ein Telefon hinzu: QR-Code scannen und festlegen, was es darf.",
+    "pair": {
+      "title": "Gerät hinzufügen",
+      "description": "Scanne den Code mit der Kamera des Telefons.",
+      "qr_label": "QR-Code zum Koppeln",
+      "expires": "Der Code läuft in {{time}} ab",
+      "copy": "Link kopieren",
+      "copied": "Link kopiert",
+      "next": "Danach zeigt das Telefon eine Nummer an: Gib sie hier zur Bestätigung ein. Teile den Code und den Link nicht.",
+      "expired": "Der Code ist abgelaufen.",
+      "new_code": "Neuer Code",
+      "arrived": "„{{name}}“ wurde gekoppelt: Bestätige es mit seiner Nummer."
+    },
+    "confirm": {
+      "label": "Auf dem Gerät angezeigte Nummer",
+      "hint": "Sechs Ziffern. Wenn du das Gerät nicht kennst, widerrufe es.",
+      "submit": "Gerät bestätigen"
+    },
+    "status": {
+      "online": "Online",
+      "offline": "Offline",
+      "error": "Fehler",
+      "pending": "Freigabe offen",
+      "disabled": "Deaktiviert",
+      "revoked": "Widerrufen"
+    },
+    "revoke": {
+      "action": "Widerrufen",
+      "title": "„{{name}}“ widerrufen?",
+      "description": "Es wird sofort getrennt und verliert seine Verbindungen zu Agenten. Zur erneuten Nutzung muss es neu gekoppelt werden."
+    },
+    "part": {
+      "none": "Das Gerät hat noch nichts gemeldet: Lass seine Seite geöffnet.",
+      "approve_title": "„{{name}}“ genehmigen",
+      "edit_title": "Berechtigungen von „{{name}}“",
+      "description": "Erlaube nur das Nötige.",
+      "capabilities": "Was ein Agent tun darf",
+      "events": "Was das Gerät melden darf",
+      "change": "Ändern",
+      "disable": "Deaktivieren",
+      "status_only": "Nur Status",
+      "events_hint": "Ein Telefon sendet sie nur im Stationsmodus, und zwar von der Kamera, mit der es beobachtet."
+    },
+    "consent": {
+      "label": "Zustimmung für Fotos und Aufnahmen",
+      "station": "Ohne Nachfrage",
+      "station_hint": "Für eine angekündigte Station. Das Gerät kann trotzdem nachfragen.",
+      "session": "Einmal pro Chat fragen",
+      "session_hint": "Nach dem ersten Ja wird im selben Chat nicht erneut gefragt.",
+      "ask": "Jedes Mal fragen",
+      "ask_hint": "Jede Aufnahme muss auf dem Gerät bestätigt werden.",
+      "never": "Nie",
+      "never_hint": "Fotos und Aufnahmen sind gesperrt."
+    },
+    "capability": {
+      "camera_snapshot": "Fotos aufnehmen",
+      "camera_clip": "Kurze Videos aufnehmen",
+      "mic_record": "Audio aufnehmen",
+      "speaker_say": "Sprechen",
+      "speaker_play": "Audio abspielen",
+      "display_show": "Meldungen und Fragen anzeigen",
+      "sensor_read": "Sensor auslesen",
+      "location_get": "Standort auslesen",
+      "audio_open": "Audiokanal öffnen",
+      "audio_flush": "Audiokanal leeren",
+      "audio_close": "Audiokanal schließen",
+      "camera_burst": "Einige Sekunden lang zuschauen"
+    },
+    "event": {
+      "vision_motion": "Bewegung",
+      "vision_person_entered": "Person erschienen",
+      "vision_person_left": "Person gegangen",
+      "input_pressed": "Taste gedrückt"
+    },
+    "ports": {
+      "inactive": "Inaktiv",
+      "title": "Verbindungen zu Agenten",
+      "description": "Ein Agent nutzt nur die Teile, die du hier verbindest.",
+      "empty": "Noch keine Verbindungen.",
+      "need_part": "Genehmige zuerst ein Teil eines Geräts.",
+      "agent": "Agent",
+      "device": "Geräteteil",
+      "name": "Name der Verbindung",
+      "name_hint": "So nennt der Agent sie, zum Beispiel „Eingang“.",
+      "choose": "Auswählen…",
+      "inherit": "Wie beim Gerät",
+      "connect": "Verbinden",
+      "disconnect": "Trennen",
+      "replaces": "Dieser Name ist vergeben: Die Verbindung zu {{device}} wird ersetzt."
+    },
+    "events": {
+      "title": "Letzte Ereignisse",
+      "empty": "Keine Ereignisse empfangen."
+    },
+    "error": {
+      "personal_devices_disabled": "Ihr Administrator hat persönliche Geräte deaktiviert.",
+      "port_not_found": "Der Agent hat diesen Anschluss nicht mehr.",
+      "port_kind_mismatch": "Dieser Teil des Geräts passt nicht zu diesem Anschluss.",
+      "port_not_for_users": "Dieser Anschluss ist Firmengeräten vorbehalten.",
+      "too_many_attempts": "Zu viele falsche Nummern: Das Telefon wurde entfernt. Beginnen Sie mit einem neuen Code erneut.",
+      "node_not_approved": "Bestätigen Sie zuerst das Gerät mit der angezeigten Nummer.",
+      "devices_disabled": "Dein Administrator hat Geräte deaktiviert: Du kannst sie nur entfernen.",
+      "feature_not_allowed": "Deine Gruppe erlaubt diese Funktion nicht.",
+      "device_limit_reached": "Du hast die maximale Anzahl an Geräten erreicht: Widerrufe eines.",
+      "public_url_not_configured": "Die öffentliche API-Adresse fehlt: Wende dich an deinen Administrator.",
+      "wrong_confirmation_code": "Die Nummer stimmt nicht. Prüfe sie auf dem Gerät.",
+      "not_pending": "Das Gerät ist bereits bestätigt.",
+      "device_not_found": "Das Gerät existiert nicht mehr.",
+      "device_not_approved": "Genehmige zuerst diesen Teil des Geräts.",
+      "agent_not_found": "Agent nicht verfügbar.",
+      "invalid_port_name": "Ungültiger Name: kein „/“, höchstens 64 Zeichen.",
+      "network_error": "Der Server ist nicht erreichbar.",
+      "generic": "Das hat nicht geklappt. Versuche es erneut."
+    },
+    "effective": {
+      "station": "Ohne Nachfrage",
+      "session": "Fragt einmal pro Chat",
+      "ask": "Fragt",
+      "never": "Nie",
+      "why_device": "für dieses Gerät eingestellt",
+      "why_phone": "das Telefon ist im Stationsmodus",
+      "why_port": "der Agent verlangt es",
+      "why_binding": "deine Wahl für diesen Agenten"
     }
   }
 }

@@ -5,6 +5,7 @@ import { useT } from "@/lib/i18n/use-t";
 import { getStoredToken } from "@/lib/auth/storage";
 import { getLocale, initLocaleFromStorage } from "@/lib/i18n/i18n-store";
 import { syncLanguagePreferenceToServer } from "@/lib/i18n/sync-language";
+import { isDevicePath } from "@/lib/device-node/routes";
 
 /**
  * LanguageSync — Componente invisibile che sincronizza l'attributo `lang` 
@@ -26,7 +27,8 @@ export function LanguageSync() {
     // Inizializza lingua (localStorage o browser) post-idratazione
     initLocaleFromStorage();
 
-    const token = getStoredToken();
+    // Read the location directly: this runs once, and the device pages must not use the user's token.
+    const token = isDevicePath(window.location.pathname) ? null : getStoredToken();
     if (token) {
       void syncLanguagePreferenceToServer(token);
     }

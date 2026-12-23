@@ -32,6 +32,7 @@ import {
   Trash2,
   X,
   FolderKanban,
+  Smartphone,
 } from "lucide-react";
 
 import {
@@ -385,6 +386,11 @@ export function ThreadSidebar({
       // Own scheduled jobs: only with the `schedules` chat feature (group rule).
       ...(hasFeature("schedules")
         ? [{ section: "schedules" as const, href: "/schedules", icon: Clock, label: t("sidebar.schedules") }]
+        : []),
+      // Own devices: listed only when `/auth/me` names the feature, because a
+      // backend without it has no device API (`hasFeature` would allow it).
+      ...(me?.chat_features?.includes("devices")
+        ? [{ section: "devices" as const, href: "/devices", icon: Smartphone, label: t("sidebar.devices") }]
         : []),
       // Private agent profiles (access control Phase 3). Always listed: existing
       // profiles stay usable/deletable even without the `private_profiles` feature.
