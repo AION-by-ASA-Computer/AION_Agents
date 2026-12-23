@@ -5,6 +5,34 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0](https://github.com/AION-by-ASA-Computer/AION_Agents/compare/v2.0.0...v2.1.0) (2026-12-23)
+
+
+### Features
+
+* condivisione chat e collaborazione realtime nei progetti ([a96bfd0](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/a96bfd067fe2b95ac454812f2b6ccd59aee85635))
+* modal con le novità dopo l'aggiornamento e quando è disponibile un update ([d2c6bbd](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/d2c6bbd7c1ae3e728d56f72cb0901a15f9c8896f))
+* public bilingual changelog and in-app release notes ([a5c3bca](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/a5c3bca6d74a1edcfcba4f6ccbf7c0fc0b9ef2af))
+* share project chats with live collaboration and public links ([b8cdf5b](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/b8cdf5b2d295314a242a9de38a148602e45385bc))
+* **ui:** compact project summary with quick actions opening sidebar tabs ([73ccbb1](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/73ccbb148886b6f04bf5ef44e948562a3aaa9113))
+* **ui:** larger presence indicator with hover list of people present ([de53b55](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/de53b553d5fbcf785ed598a12c24899d05be7df0))
+* **ui:** project settings from chat header, project-wide presence, controls on the right ([fbe6a6c](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/fbe6a6c6ef824642bb36af4d37369051edfdea8a))
+* **ui:** redesign share modal and move project settings with members into right sidebar ([98c614b](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/98c614b843eaa09a8bbdee9fc51b413d6179def7))
+* **ui:** sidebar plus opens project page and project overview sections ([fa0aa03](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/fa0aa03a9b7f8c921ebe5d8bbc11172772e3875b))
+
+
+### Bug Fixes
+
+* preserve legacy open-mode stop and update chat contract fixture ([0165730](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/0165730f45becb6f9c10a365c42266b901e21060))
+* **ui:** always show project settings/panel access in right sidebar ([75f981f](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/75f981f17b071902dda66c73616485a0d6d8504b))
+* **ui:** render share dialog in a body portal so it stays in the viewport ([f696d9b](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/f696d9b86c29fdac40bc6d74ef9a9be0a74b889a))
+
+
+### Documentation
+
+* changelog pubblico bilingue, note di rilascio per versione e bozza news automatica ([91a6d73](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/91a6d732c898a1836f837ecaeb938826a1ae9021))
+* note di rilascio per le chat condivise ([f51892e](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/f51892e8d016224aa214a5afaeec0fa136855d76))
+
 ## [2.0.0](https://github.com/AION-by-ASA-Computer/AION_Agents/compare/v1.7.1...v2.0.0) (2026-12-16)
 
 
