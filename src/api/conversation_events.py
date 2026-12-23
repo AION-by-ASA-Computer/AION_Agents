@@ -24,7 +24,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sse_starlette.sse import EventSourceResponse
 
-from src.access.conversations import get_conversation_access
+from src.access.conversations import get_conversation_access, project_member_allowed
 from src.api.auth.scopes import Scope
 from src.api.ownership import chat_user_id_scope
 from src.data.engine import get_async_session_maker
@@ -59,6 +59,21 @@ async def display_name_for(user_id: Optional[str]) -> Optional[str]:
     return row[0] or row[1] or user_id
 
 
+def _project_presence_payload(project_room: str) -> Dict[str, Any]:
+    """Named participants of a project room (no emails, no connection ids)."""
+    rows = conversation_events.presence_list(project_room)
+    return {
+        "participants": [
+            {
+                "user_id": p.get("user_id"),
+                "display_name": p.get("display_name"),
+            }
+            for p in rows
+            if not p.get("anonymous")
+        ]
+    }
+
+
 async def _still_readable(conversation_id: str, caller: str) -> bool:
     row, access = await get_conversation_access(
         conversation_id, caller, tenant_id=_tenant()
@@ -79,6 +94,26 @@ async def conversation_events_sse(
 
     sub, replay, resync = conversation_events.subscribe(conv_id, after=after)
     display_name = await display_name_for(user_id)
+    # Project-wide presence: every open chat of the same project joins the
+    # project room, so collaborators see who is around in the project (like
+    # Word's presence avatars) even when they are viewing another chat.
+    project_room: Optional[str] = None
+    if row.project_id is not None and await project_member_allowed(
+        user_id, int(row.project_id), _tenant()
+    ):
+        project_room = f"project:{int(row.project_id)}"
+        conversation_events.listen_room(sub, project_room)
+        conversation_events.join_presence(
+            project_room,
+            sub.connection_id,
+            user_id=user_id,
+            display_name=display_name,
+        )
+        conversation_events.publish_room_event(
+            project_room,
+            "project_presence",
+            _project_presence_payload(project_room),
+        )
     participants = conversation_events.join_presence(
         conv_id,
         sub.connection_id,
@@ -185,6 +220,14 @@ async def conversation_events_sse(
         except asyncio.CancelledError:
             raise
         finally:
+            if project_room is not None:
+                conversation_events.leave_presence(project_room, sub.connection_id)
+                conversation_events.publish_room_event(
+                    project_room,
+                    "project_presence",
+                    _project_presence_payload(project_room),
+                )
+                conversation_events.unlisten_room(sub, project_room)
             conversation_events.unsubscribe(sub)
             remaining = conversation_events.leave_presence(conv_id, sub.connection_id)
             conversation_events.publish_sync(

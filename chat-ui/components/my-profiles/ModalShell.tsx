@@ -8,6 +8,7 @@
  */
 
 import type { ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 
 import { cn } from "@/lib/cn";
@@ -45,9 +46,14 @@ export function ModalShell({
   /** Replaces the default body padding/scrolling classes. */
   bodyClassName?: string;
 }) {
-  return (
+  // Portal to <body>: dialogs are also opened from the chat header, whose
+  // backdrop-filter would otherwise become the containing block of this
+  // position:fixed overlay and push it off-screen.
+  if (typeof document === "undefined") return null;
+
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 sm:p-6 backdrop-blur-md animate-in fade-in duration-200"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/75 p-4 sm:p-6 backdrop-blur-md animate-in fade-in duration-200"
       role="presentation"
       onClick={onClose}
     >
@@ -95,7 +101,8 @@ export function ModalShell({
           {footer}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

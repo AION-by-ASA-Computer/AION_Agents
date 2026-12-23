@@ -35,11 +35,12 @@ RING_SIZE = 1000
 
 
 class _Subscriber:
-    __slots__ = ("queue", "conversation_id", "connection_id")
+    __slots__ = ("queue", "conversation_id", "connection_id", "rooms")
 
     def __init__(self, conversation_id: str, connection_id: str) -> None:
         self.conversation_id = conversation_id
         self.connection_id = connection_id
+        self.rooms: Set[str] = {conversation_id}
         self.queue: asyncio.Queue = asyncio.Queue()
 
 
@@ -175,12 +176,43 @@ class ConversationEventHub:
                 resync = True
         return sub, replay, resync
 
-    def unsubscribe(self, sub: _Subscriber) -> None:
-        subs = self._subs.get(sub.conversation_id)
+    def listen_room(self, sub: _Subscriber, room: str) -> None:
+        """Attach an existing subscription queue to another broadcast room
+        (e.g. ``project:<id>`` presence) without opening a second SSE stream."""
+        if room in sub.rooms:
+            return
+        sub.rooms.add(room)
+        self._subs.setdefault(room, set()).add(sub)
+
+    def unlisten_room(self, sub: _Subscriber, room: str) -> None:
+        sub.rooms.discard(room)
+        subs = self._subs.get(room)
         if subs is not None:
             subs.discard(sub)
             if not subs:
-                self._subs.pop(sub.conversation_id, None)
+                self._subs.pop(room, None)
+
+    def publish_room_event(
+        self, room: str, event_type: str, payload: Optional[Dict[str, Any]] = None
+    ) -> Dict[str, Any]:
+        """Ephemeral broadcast to a room (no ring/sequence; presence only)."""
+        event: Dict[str, Any] = {
+            "type": event_type,
+            "room": room,
+            "timestamp": time.time(),
+            **(payload or {}),
+        }
+        for sub in list(self._subs.get(room, ())):
+            try:
+                sub.queue.put_nowait(event)
+            except Exception:
+                pass
+        return event
+
+    def unsubscribe(self, sub: _Subscriber) -> None:
+        for room in list(sub.rooms):
+            self.unlisten_room(sub, room)
+        sub.rooms.clear()
 
     # -- active turn snapshot ----------------------------------------------------
 

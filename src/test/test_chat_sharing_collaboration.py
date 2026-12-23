@@ -143,6 +143,8 @@ async def test_project_visibility_members_and_shared_list(monkeypatch, tmp_path)
         assert detail["visibility"] == "project"
         assert detail["capabilities"]["can_read"] is True
         assert detail["capabilities"]["can_manage_chat"] is False
+        assert detail["project"]["slug"] == "alfa"
+        assert detail["project"]["can_manage"] is False
         assert detail["owner"]["display_name"] == "anna" or detail["owner"]["user_id"] == "anna"
         assert isinstance(detail["event_seq"], int)
 
@@ -410,6 +412,14 @@ async def test_realtime_hub_replay_resync_and_presence(monkeypatch, tmp_path):
     assert len(p1) == 1 and len(p2) == 2
     left = hub.leave_presence("conv1", "conn1")
     assert [p["user_id"] for p in left] == ["bruno"]
+    # Project-wide presence rooms can be attached to the same subscriber queue.
+    room_sub, _r, _rs = hub.subscribe("chat-a")
+    hub.listen_room(room_sub, "project:1")
+    hub.publish_room_event("project:1", "project_presence", {"participants": [{"user_id": "anna"}]})
+    queued = room_sub.queue.get_nowait()
+    assert queued["type"] == "project_presence" and queued["participants"][0]["user_id"] == "anna"
+    hub.unlisten_room(room_sub, "project:1")
+    hub.unsubscribe(room_sub)
     hub.clear_conversation("conv1")
     assert hub.current_seq("conv1") == 0
     assert hub.presence_list("conv1") == []

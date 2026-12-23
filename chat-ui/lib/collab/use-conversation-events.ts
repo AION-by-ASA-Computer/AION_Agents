@@ -49,6 +49,8 @@ export type ConversationRealtimeState = {
   details: (ConversationSharingDetails & { title?: string | null; project?: { slug: string; name: string } | null }) | null;
   capabilities: ConversationCapabilities | null;
   participants: CollabParticipant[];
+  /** Every participant currently viewing any chat of the same project. */
+  projectParticipants: CollabParticipant[];
   anonymousViewers: number;
   remoteTurn: RemoteTurn | null;
   refreshTick: number;
@@ -80,6 +82,7 @@ export function useConversationEvents({
   const [connected, setConnected] = useState(false);
   const [details, setDetails] = useState<ConversationRealtimeState["details"]>(null);
   const [participants, setParticipants] = useState<CollabParticipant[]>([]);
+  const [projectParticipants, setProjectParticipants] = useState<CollabParticipant[]>([]);
   const [anonymousViewers, setAnonymousViewers] = useState(0);
   const [remoteTurn, setRemoteTurn] = useState<RemoteTurn | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
@@ -96,6 +99,7 @@ export function useConversationEvents({
     detailsCidRef.current = conversationId;
     setDetails(null);
     setParticipants([]);
+    setProjectParticipants([]);
     setAnonymousViewers(0);
     setRemoteTurn(null);
     setAccessRevoked(false);
@@ -149,6 +153,11 @@ export function useConversationEvents({
         const list = Array.isArray(ev.participants) ? (ev.participants as CollabParticipant[]) : [];
         setParticipants(list.filter((p) => !p.anonymous));
         setAnonymousViewers(Number(ev.anonymous_viewers) || 0);
+        return;
+      }
+      if (type === "project_presence") {
+        const list = Array.isArray(ev.participants) ? (ev.participants as CollabParticipant[]) : [];
+        setProjectParticipants(list.filter((p) => !p.anonymous));
         return;
       }
       if (type === "turn_snapshot") {
@@ -332,6 +341,7 @@ export function useConversationEvents({
     capabilities:
       (details?.capabilities as ConversationCapabilities | undefined) ?? null,
     participants,
+    projectParticipants,
     anonymousViewers,
     remoteTurn,
     refreshTick,

@@ -1132,10 +1132,32 @@ async def get_conversation_chat_ui(
         if r.project_id is not None:
             project_row = await session.get(Project, r.project_id)
             if project_row is not None:
+                from src.access.principal import load_principal_for
+                from src.projects import service as projects_service
+
+                principal = await load_principal_for(user_id, tenant)
+                can_manage = await projects_service.can_manage(principal, project_row)
+                is_project_owner = await projects_service.is_owner(
+                    principal, project_row
+                )
+                is_admin = not is_project_owner and await projects_service.is_manager(
+                    principal, project_row
+                )
                 project_info = {
                     "id": project_row.id,
                     "slug": project_row.slug,
                     "name": project_row.name or project_row.slug,
+                    "role": (
+                        "superadmin"
+                        if principal.is_superadmin
+                        else ("owner" if is_project_owner else ("admin" if is_admin else "member"))
+                    ),
+                    "can_manage": can_manage,
+                    "can_own": await projects_service.can_own(principal, project_row),
+                    "default_chat_visibility": getattr(
+                        project_row, "default_chat_visibility", "private"
+                    )
+                    or "private",
                 }
         owner_display = r.user_id
         from src.data.models import User

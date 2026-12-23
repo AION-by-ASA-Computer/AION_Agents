@@ -1580,7 +1580,14 @@ export type ConversationCapabilities = {
 export type ConversationSharingDetails = {
   profile_slug?: string | null;
   title?: string | null;
-  project?: { slug: string; name: string } | null;
+  project?: {
+    slug: string;
+    name: string;
+    role?: string;
+    can_manage?: boolean;
+    can_own?: boolean;
+    default_chat_visibility?: "private" | "project";
+  } | null;
   visibility?: "private" | "project";
   is_owner?: boolean;
   capabilities?: ConversationCapabilities;

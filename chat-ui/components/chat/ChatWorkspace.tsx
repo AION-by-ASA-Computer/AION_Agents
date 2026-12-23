@@ -148,6 +148,8 @@ import { AgentFilesSection } from "@/components/dock/AgentFilesSection";
 import { PromptDebugPanel, type PromptSnapshot } from "@/components/dock/PromptDebugPanel";
 import { MemoryDockPanel } from "@/components/memory/MemoryDockPanel";
 import type { ChatProjectRef } from "@/components/layout/ChatHeader";
+import { ProjectSettingsDialog } from "@/components/projects/ProjectSettingsDialog";
+import { getProject, type Project } from "@/lib/api/projects";
 import { fetchProjectMemoryOverview } from "@/lib/api/project-memory";
 import {
   hasMemoryProtocolSkill,
@@ -965,6 +967,14 @@ export function ChatWorkspace({
   /** Project workspace of this chat (conversations.project_id), shown as a
    *  badge in the header with a link back to the project page. */
   const [chatProject, setChatProject] = useState<ChatProjectRef | null>(null);
+  /** Full project loaded on demand for the settings dialog opened from the header. */
+  const [projectSettings, setProjectSettings] = useState<Project | null>(null);
+  const openProjectSettings = useCallback(() => {
+    if (!chatProject || !userId) return;
+    getProject(userId, chatProject.slug, token)
+      .then((p) => setProjectSettings(p))
+      .catch((err: unknown) => console.error("[ChatWorkspace] project settings load failed:", err));
+  }, [chatProject, userId, token]);
   const [sideThreads, setSideThreads] = useState<SideThreadSummary[]>([]);
   const [sideThreadTarget, setSideThreadTarget] = useState<SideThreadTarget | null>(null);
   /**
@@ -3262,7 +3272,11 @@ export function ChatWorkspace({
             });
           }
           if (details.project && typeof details.project.slug === "string") {
-            setChatProject({ slug: details.project.slug, name: String(details.project.name ?? details.project.slug) });
+            setChatProject({
+              slug: details.project.slug,
+              name: String(details.project.name ?? details.project.slug),
+              can_manage: Boolean(details.project.can_manage),
+            });
           }
           if (details.parent_conversation_id) {
             setThreadOrigin({
@@ -4485,6 +4499,7 @@ export function ChatWorkspace({
         project={chatProject}
         canExport={hasMessages && (collab.capabilities?.can_export ?? true)}
         canEditTitle={collab.capabilities ? collab.capabilities.can_manage_chat !== false : true}
+        onProjectSettings={chatProject?.can_manage ? openProjectSettings : undefined}
         sharingSlot={
           !launcher && collab.details ? (
             <ShareControls
@@ -4494,6 +4509,7 @@ export function ChatWorkspace({
               details={{ ...collab.details, project: chatProject }}
               capabilities={collab.capabilities}
               participants={collab.participants}
+              projectParticipants={collab.projectParticipants}
               anonymousViewers={collab.anonymousViewers}
               onChanged={collab.reloadDetails}
             />
@@ -4526,8 +4542,10 @@ export function ChatWorkspace({
     collab.details,
     collab.capabilities,
     collab.participants,
+    collab.projectParticipants,
     collab.anonymousViewers,
     collab.reloadDetails,
+    openProjectSettings,
     userId,
     token,
   ]);
@@ -6688,6 +6706,24 @@ export function ChatWorkspace({
       )}
       {textSelection ? (
         <SelectionThreadPopover selection={textSelection} onOpen={openSideThreadFromSelection} />
+      ) : null}
+      {projectSettings ? (
+        <ProjectSettingsDialog
+          project={projectSettings}
+          onClose={() => setProjectSettings(null)}
+          onChanged={(updated) => {
+            setProjectSettings(updated);
+            setChatProject({
+              slug: updated.slug,
+              name: updated.name,
+              can_manage: updated.can_manage,
+            });
+          }}
+          onDeleted={() => {
+            setProjectSettings(null);
+            router.push("/projects");
+          }}
+        />
       ) : null}
     </SubagentPanelContext.Provider>
   );

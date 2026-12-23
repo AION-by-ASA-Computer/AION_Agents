@@ -31,6 +31,7 @@ export function ShareControls({
   details,
   capabilities,
   participants,
+  projectParticipants,
   anonymousViewers = 0,
   onChanged,
 }: {
@@ -40,6 +41,8 @@ export function ShareControls({
   details: Details;
   capabilities: ConversationCapabilities | null;
   participants: CollabParticipant[];
+  /** Project-wide presence (every chat of the project); falls back to chat presence. */
+  projectParticipants?: CollabParticipant[];
   anonymousViewers?: number;
   onChanged: () => void;
 }) {
@@ -51,12 +54,18 @@ export function ShareControls({
 
   // Presence: one chip per distinct named user (not the caller), plus anonymous count.
   const byUser = new Map<string, string>();
-  for (const p of participants) {
+  const presenceSource =
+    projectParticipants && projectParticipants.length
+      ? projectParticipants
+      : participants;
+  for (const p of presenceSource) {
     const id = p.user_id || "";
     if (!id || id === userId) continue;
     if (!byUser.has(id)) byUser.set(id, p.display_name || id);
   }
   const others = Array.from(byUser.entries());
+  const shown = others.slice(0, 4);
+  const extra = others.length - shown.length;
 
   return (
     <div className="flex min-w-0 items-center gap-1.5">
@@ -78,7 +87,7 @@ export function ShareControls({
         >
           <Users className="h-3 w-3 text-muted-foreground" aria-hidden />
           <span className="flex -space-x-1.5">
-            {others.slice(0, 4).map(([id, name]) => (
+            {shown.map(([id, name]) => (
               <span
                 key={id}
                 className={cn(
@@ -89,6 +98,11 @@ export function ShareControls({
                 {initials(name)}
               </span>
             ))}
+            {extra > 0 ? (
+              <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full border border-background bg-muted px-1 text-[9px] font-semibold text-muted-foreground">
+                +{extra}
+              </span>
+            ) : null}
           </span>
           {anonymousViewers > 0 ? (
             <span className="text-[10px] text-muted-foreground">{anonymousViewers}</span>
