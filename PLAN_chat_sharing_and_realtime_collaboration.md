@@ -242,17 +242,17 @@ sidebar globale senza badge/contesto.
 
 | Azione | Owner | Project member (visibility=project) | Public link |
 |---|---|---|---|
-| Leggere messaggi / timeline / SSE | ✅ | ✅ | ✅ (se link attivo) |
-| Inviare un nuovo turno | ✅ | ✅ (se ha accesso al profilo agente; altrimenti 403) | ❌ |
-| Fermare un turno in corso | ✅ | solo il proprio (`turn_user_id == caller`) | ❌ |
-| Approvare elicitation / piano | ✅ / initiator | solo il proprio turno | ❌ |
-| Cambiare titolo, profilo, metadata chat | ✅ | ❌ (403 `conversation_owner_only`) | ❌ |
-| Cambiare visibilità progetto | ✅ | ❌ | ❌ |
-| Creare/revocare link pubblico | ✅ | ❌ | ❌ |
-| Eliminare chat / messaggi / fork / edit | ✅ | ❌ | ❌ |
-| Allegati/file della sessione | ✅ | ✅ (lettura/scrittura se può inviare) | ❌ (di default) |
-| Fissare, cartelle personali | ✅ (proprie) | ❌ sulle chat altrui (la chat resta condivisa, non entra nelle cartelle personali) | ❌ |
-| Presence | ✅ | ✅ | contatore anonimo |
+| Leggere messaggi / timeline / SSE | Sì | Sì | Sì (se link attivo) |
+| Inviare un nuovo turno | Sì | Sì (se ha accesso al profilo agente; altrimenti 403) | No |
+| Fermare un turno in corso | Sì | solo il proprio (`turn_user_id == caller`) | No |
+| Approvare elicitation / piano | Sì / initiator | solo il proprio turno | No |
+| Cambiare titolo, profilo, metadata chat | Sì | No (403 `conversation_owner_only`) | No |
+| Cambiare visibilità progetto | Sì | No | No |
+| Creare/revocare link pubblico | Sì | No | No |
+| Eliminare chat / messaggi / fork / edit | Sì | No | No |
+| Allegati/file della sessione | Sì | Sì (lettura/scrittura se può inviare) | No (di default) |
+| Fissare, cartelle personali | Sì (proprie) | No sulle chat altrui (la chat resta condivisa, non entra nelle cartelle personali) | No |
+| Presence | Sì | Sì | contatore anonimo |
 
 ### 4.3 Turni concorrenti, identità e sicurezza
 
@@ -655,10 +655,10 @@ Nuovo modulo `src/runtime/conversation_events.py`:
 ## 10. Test
 
 - **Access matrix unit/integration** (pytest, `src/test/`):
-  - chat privata: owner ✅, altro membro progetto ❌ 404;
-  - chat `project`: owner ✅, membro ✅, non membro ❌ 404,
-    membro rimosso ❌ 404 immediato, feature `projects` revocata ❌;
-  - super-admin non membro ❌ (D4);
+  - chat privata: owner Sì, altro membro progetto No 404;
+  - chat `project`: owner Sì, membro Sì, non membro No 404,
+    membro rimosso No 404 immediato, feature `projects` revocata No;
+  - super-admin non membro No (D4);
   - visibilità non valida / chat non di progetto → 422/409;
   - default progetto applicato alla creazione e non retroattivo;
   - link pubblico: creazione, lettura anonima, scadenza, revoca, rotazione,
@@ -672,9 +672,9 @@ Nuovo modulo `src/runtime/conversation_events.py`:
     project memory condivisa;
   - profile non permesso al membro → 403 leggibile;
   - concorrenza: secondo POST durante run attivo → 409, run intatto;
-    stop da initiator/owner ✅, da altro membro ❌;
+    stop da initiator/owner Sì, da altro membro No;
   - elicitation: solo initiator risolve; piano: solo initiator/owner approva;
-  - upload/file di sessione: accesso condiviso consentito, dopo unshare ❌.
+  - upload/file di sessione: accesso condiviso consentito, dopo unshare No.
 - **Realtime**:
   - due client SSE (owner + membro) sulla stessa chat: turno inviato da uno
     arriva all'altro con `turn_started`, chunk, `message_*`, `turn_finished`;

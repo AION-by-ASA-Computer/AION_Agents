@@ -35,13 +35,13 @@ transcripts stay private to their creator; personal folders remain personal.
 
 | Action | Owner | Project member | Public link |
 |---|---|---|---|
-| Read the transcript and live updates | ✅ | ✅ | ✅ |
-| Send a new turn | ✅ | ✅ (if the agent profile is allowed) | ❌ |
-| Stop a turn | ✅ | only their own turn | ❌ |
-| Approve MCP cards / plans | only the turn they started | only the turn they started | ❌ |
-| Change title, profile, visibility, link | ✅ | ❌ | ❌ |
-| Delete chat / messages, fork, edit, rate | ✅ | ❌ | ❌ |
-| Download/generate session files | ✅ | ✅ | ❌ |
+| Read the transcript and live updates | Yes | Yes | Yes |
+| Send a new turn | Yes | Yes (if the agent profile is allowed) | No |
+| Stop a turn | Yes | only their own turn | No |
+| Approve MCP cards / plans | only the turn they started | only the turn they started | No |
+| Change title, profile, visibility, link | Yes | No | No |
+| Delete chat / messages, fork, edit, rate | Yes | No | No |
+| Download/generate session files | Yes | Yes | No |
 
 Each turn runs with the identity of the user who sent it (personal memory,
 credentials and SQL QueryMemory are per user, as in their private chats); the

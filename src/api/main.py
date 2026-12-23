@@ -188,7 +188,7 @@ def _cleanup_orphaned_mcp_remotes() -> None:
     import subprocess
 
     try:
-        logger.info("🧹 Rimozione processi mcp-remote orfani...")
+        logger.info("Rimozione processi mcp-remote orfani...")
         subprocess.run(
             ["pkill", "-f", "mcp-remote"],
             stdout=subprocess.DEVNULL,
@@ -205,7 +205,7 @@ def _cleanup_orphaned_mcp_remotes() -> None:
     import subprocess
 
     try:
-        logger.info("🧹 Rimozione processi mcp-remote orfani...")
+        logger.info("Rimozione processi mcp-remote orfani...")
         subprocess.run(
             ["pkill", "-f", "mcp-remote"],
             stdout=subprocess.DEVNULL,

@@ -2805,7 +2805,7 @@ export function ChatWorkspace({
           const partialText = (state.assistantContent ?? "").trim();
           if (partialText && activeConversationRef.current === targetConvId) {
             const partialReasoning = state.reasoning?.trim() || undefined;
-            const STOP_BADGE = `\n\n---\n*⚠️ ${t("chat.interrupted")}*`;
+            const STOP_BADGE = `\n\n---\n*${t("chat.interrupted")}*`;
             const contentToSave = partialText + STOP_BADGE;
 
             const completedSteps = turnSteps(state);
@@ -2828,7 +2828,7 @@ export function ChatWorkspace({
           return;
         }
         const msg = e instanceof Error ? e.message : String(e);
-        setMessages((m) => [...m, { id: randomUUID(), role: "assistant", content: `❌ ${msg}` }]);
+        setMessages((m) => [...m, { id: randomUUID(), role: "assistant", content: msg }]);
       } finally {
         if (streamGen !== clientStreamGenRef.current) return;
         streamingRef.current = false;
@@ -4673,7 +4673,7 @@ export function ChatWorkspace({
                   onClick={() => setProfileSearchQuery("")}
                   className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground text-xs p-0.5 rounded-full"
                 >
-                  ✕
+                  ×
                 </button>
               )}
             </div>

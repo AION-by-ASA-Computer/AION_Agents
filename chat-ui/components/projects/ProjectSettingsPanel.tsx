@@ -231,12 +231,12 @@ export function ProjectSettingsPanel({
             [
               {
                 value: "private" as const,
-                title: `🔒 ${t("collab.visibility_private") || "Privata"}`,
+                title: t("collab.visibility_private") || "Privata",
                 desc: t("collab.visibility_private_hint") || "Solo il proprietario può aprirla.",
               },
               {
                 value: "project" as const,
-                title: `👥 ${t("collab.visibility_project") || "Condivisa nel progetto"}`,
+                title: t("collab.visibility_project") || "Condivisa nel progetto",
                 desc:
                   t("collab.visibility_project_hint") ||
                   "Visibile a tutti i membri, in tempo reale.",
