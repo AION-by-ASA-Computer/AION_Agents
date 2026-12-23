@@ -177,7 +177,13 @@ def send(version: str, releases: Path = RELEASES) -> int:
     request = urllib.request.Request(
         f"{base}/v1/ci/news/release-file",
         data=json.dumps(payload).encode(),
-        headers={"Content-Type": "application/json", "X-Aion-Ci-Key": token},
+        # Cloudflare, in front of the Control Plane, refuses urllib's default
+        # client name (HTTP 403, "error code: 1010"): send our own.
+        headers={
+            "Content-Type": "application/json",
+            "User-Agent": "aion-release-notes/1.0",
+            "X-Aion-Ci-Key": token,
+        },
     )
     try:
         with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310 - fixed https URL

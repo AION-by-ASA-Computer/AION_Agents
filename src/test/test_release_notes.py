@@ -67,3 +67,21 @@ def test_fragment_requires_both_languages():
 def test_pull_request_gate(tmp_path, title, changed, labels, passes):
     """Scenario: which pull requests must bring a release note."""
     assert (notes.check(title, changed, labels, _releases(tmp_path)) == "") is passes
+
+
+def test_send_names_its_client(tmp_path, monkeypatch):
+    """Scenario: the request must not use urllib's default client name (Cloudflare 1010)."""
+    import io
+    import urllib.request
+
+    seen = {}
+
+    def fake_urlopen(request, timeout):
+        seen["agent"] = request.get_header("User-agent")
+        return io.BytesIO(b'{"result": "created"}')
+
+    (tmp_path / "9.0.0.md").write_text("# AION Agents 9.0.0\n")
+    monkeypatch.setenv("NEWS_CI_TOKEN", "test-token")
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    assert notes.send("9.0.0", tmp_path) == 0
+    assert seen["agent"] == "aion-release-notes/1.0"
