@@ -73,6 +73,17 @@ gh secret set RELEASE_PLEASE_TOKEN --repo AION-by-ASA-Computer/AION_Agent
 2. Release-please updates the Release PR.
 3. Merge when ready → new tag + GitHub Release.
 
+## Release notes, changelog and news
+
+`CHANGELOG.md` is the technical list of commits. What users and administrators read is
+written by hand in Italian and English under [`releases/`](https://github.com/AION-by-ASA-Computer/AION_Agents/tree/main/releases):
+
+1. every `feat` / `fix` pull request adds a note in `releases/next/` (checked by CI);
+2. on the release PR, CI assembles `releases/X.Y.Z.md` and `releases/X.Y.Z.en.md`;
+3. after the merge the portal publishes them at `docs.aion-asa.com/changelog/agents/`, and the
+   Control Plane receives a **draft** news item (repository secret `NEWS_CI_TOKEN`);
+4. an operator reviews and publishes the news; the newsletter is sent by hand.
+
 ## Container images (GHCR)
 
 When a GitHub Release is **published**, [`.github/workflows/release-images.yml`](https://github.com/AION-by-ASA-Computer/AION_Agent/blob/main/.github/workflows/release-images.yml) builds and pushes:

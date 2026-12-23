@@ -1,0 +1,38 @@
+name: Changelog
+# Requires a customer-facing release note (releases/next/) on pull requests that change
+# something users can notice. See releases/README.md.
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, labeled, unlabeled]
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  release-note:
+    name: Release note present
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # release-please consumes the notes and dependency bots do not write them
+    if: >-
+      !startsWith(github.head_ref, 'release-please--') &&
+      github.event.pull_request.user.login != 'dependabot[bot]'
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          submodules: false
+          persist-credentials: false
+
+      - name: Check release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: |
+          gh pr diff "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --name-only > "$RUNNER_TEMP/changed.txt"
+          python3 scripts/release_notes.py check --changed-files "$RUNNER_TEMP/changed.txt"

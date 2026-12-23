@@ -647,6 +647,13 @@ with a custom logo, "Powered by AION" (link to aion-asa.com) is always shown
 under every logo and in the email footer. Never make it optional. See
 `docs/configuration/branding.md`.
 
+### Release notes (changelog + news)
+
+`feat`/`fix` changes add `releases/next/<slug>.md` (`type`, `it`, `en`; see `releases/README.md`),
+written for users. CI assembles `releases/X.Y.Z(.en).md` on the release PR, the portal shows them
+at `docs.aion-asa.com/changelog/agents/` and the Control Plane gets a draft news item
+(`scripts/release_notes.py`). Never edit the assembled files on the release branch.
+
 ### Documentation
 - Single source of truth: `docs/` directory
 - Rendered site: `website/` (Docusaurus)
