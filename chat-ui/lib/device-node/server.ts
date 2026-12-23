@@ -18,6 +18,7 @@ import {
   type JsonRpcMessage,
   type Manifest,
 } from "./protocol.ts";
+import { FRAMES_CLOSE, FRAMES_OPEN, framesRequest, MEDIA_TICKET, type FramesRequest } from "./frames.ts";
 import type { EventHub, StreamArgs } from "./events.ts";
 
 export type Consent = "granted" | "ask";
@@ -28,6 +29,12 @@ export interface DeviceHost {
   getManifest(): Manifest;
   /** Throws `AdlError` for refusals the Gateway must understand. */
   callTool(name: string, target: string, args: Record<string, unknown>, context: ToolContext): Promise<ToolOutput>;
+  /** AION Node wants pictures: returns the new stream's id. Throws `AdlError` when it may not. */
+  openFrames(request: FramesRequest): number;
+  /** Ends the stream with this id, or any stream; nothing is announced. */
+  closeFrames(streamId?: number): void;
+  /** The phone's own ticket, for AION Node to upload an event's picture with. */
+  mediaTicket(): Promise<string>;
 }
 
 /** A tool argument out of range: answered as JSON-RPC "invalid params". */
@@ -84,8 +91,6 @@ const TOOLS: Record<string, { description: string; properties: Record<string, un
 
 const EVENT_DESCRIPTIONS: Record<string, string> = {
   "vision.motion": "Movement started or ended in front of the camera.",
-  "vision.person_entered": "A person appeared in front of the camera.",
-  "vision.person_left": "No person is visible any more.",
 };
 
 export class NodeServer {
@@ -103,6 +108,7 @@ export class NodeServer {
     for (const controller of this.calls.values()) controller.abort(new AdlError("offline"));
     this.calls.clear();
     this.hub.reset();
+    this.host.closeFrames();
   }
 
   async handle(message: JsonRpcMessage, send: Send): Promise<void> {
@@ -132,6 +138,13 @@ export class NodeServer {
           return reply({ events: this.listEvents() });
         case "events/stream":
           return await this.stream(id, params, send, fail);
+        case FRAMES_OPEN:
+          return reply({ streamId: this.host.openFrames(framesRequest(params)) });
+        case FRAMES_CLOSE:
+          this.host.closeFrames(Number(params.streamId));
+          return reply({});
+        case MEDIA_TICKET:
+          return reply({ ticket: await this.host.mediaTicket() });
         default:
           return fail(RPC_METHOD_NOT_FOUND, `unknown method ${method}`);
       }

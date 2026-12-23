@@ -148,6 +148,19 @@ The browser asks by message id (`GET /v1/speech`, then
 `POST /v1/speech/messages/{id}` and `GET /v1/speech/messages/{id}/{n}`): the
 server decides what is read and who may hear it, and no free text is sent.
 
+## Automations (`/schedules`)
+
+The **Automations** page lists two kinds of automation, and **New automation** asks which one to create:
+
+- **At a time**: a prompt the agent runs on a schedule (needs the `schedules` chat feature).
+- **When something happens**: a rule on a [device](../devices/overview.md) port of an agent, for example "when a person comes in" (needs the `devices` and `schedules` chat features).
+
+The second kind is a guided form: where to look, what must happen, details and hours, what the agent does and where it tells you, then a sentence that sums up the rule. A kind that the connected device cannot do stays visible with the reason. Saving a rule on your own device also allows the device to report that event, and the form says so first. Each rule shows how it last went and a history in plain words, such as "Did not run: outside the hours".
+
+A person with only one of the two features still sees the page, with what is missing.
+
+The shapes exchanged with the backend are in `chat-ui/lib/triggers/api.ts`.
+
 ## Conversation branches in the sidebar
 
 Editing an older message forks the chat into a **branch** (`POST /chat-ui/conversations/{id}/fork`): a chat of its own, with the turns before the edited message copied over.

@@ -118,6 +118,10 @@ async function openCamera(facing: Facing): Promise<CameraHandle> {
     return canvas;
   };
 
+  // Small canvas of the motion comparison.
+  const motion = document.createElement("canvas");
+  motion.width = 64;
+  motion.height = 48;
   const probe = document.createElement("canvas");
   probe.width = probe.height = PROBE_SIZE;
   const measure = () => {
@@ -145,7 +149,12 @@ async function openCamera(facing: Facing): Promise<CameraHandle> {
       const long = Math.max(video.videoWidth, video.videoHeight);
       return encode(Math.min(video.videoWidth, Math.round((video.videoWidth * maxSide) / long)), black);
     },
-    frame: (width) => createImageBitmap(draw(width)),
+    async pixels() {
+      if (stopped) throw new DOMException("camera stopped", "InvalidStateError");
+      const context = motion.getContext("2d", { willReadFrequently: true })!;
+      context.drawImage(video, 0, 0, motion.width, motion.height);
+      return context.getImageData(0, 0, motion.width, motion.height).data;
+    },
     onLost: (callback) => {
       lost = callback;
     },

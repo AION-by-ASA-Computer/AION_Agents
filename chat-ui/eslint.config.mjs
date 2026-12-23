@@ -29,8 +29,6 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
-    // Third-party detector runtime copied at build time, and its classic worker.
-    "public/vision/**",
   ]),
 ]);
 

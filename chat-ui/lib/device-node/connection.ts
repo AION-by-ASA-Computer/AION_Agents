@@ -5,7 +5,7 @@
  */
 
 import { decodeFrame } from "./codec.ts";
-import { GatewayError, openSession, type FetchLike } from "./http.ts";
+import { GatewayError, nodeFailed, nodeWorked, openSession, type FetchLike } from "./http.ts";
 import { MAX_TEXT_FRAME_BYTES, SUBPROTOCOL, type JsonRpcMessage } from "./protocol.ts";
 import type { NodeServer } from "./server.ts";
 import type { Identity } from "./store.ts";
@@ -47,6 +47,7 @@ type Options = {
   server: NodeServer;
   onStatus: (status: LinkStatus) => void;
   WebSocketImpl?: typeof WebSocket;
+  onMoved?: (identity: Identity) => unknown;
 };
 
 export class NodeConnection {
@@ -94,10 +95,15 @@ export class NodeConnection {
     if (this.socket?.readyState === 1) this.socket.send(JSON.stringify(message));
   }
 
+  /** Sends a camera picture; dropped, never queued, while the network still holds the one before. */
+  sendPicture(bytes: Uint8Array<ArrayBuffer>): void {
+    if (this.socket?.readyState === 1 && !this.socket.bufferedAmount) this.socket.send(bytes);
+  }
+
   /** A ticket with at least a minute left, also used for media uploads. */
   async getTicket(): Promise<string> {
     if (this.ticket && this.ticket.expiresAt - Date.now() > 60_000) return this.ticket.value;
-    this.ticketRequest ??= openSession(this.options.fetchImpl, this.options.identity)
+    this.ticketRequest ??= openSession(this.options.fetchImpl, this.options.identity, this.options.onMoved)
       .then((session) => {
         this.ticket = { value: session.ticket, expiresAt: Date.now() + session.expiresInSec * 1000 };
         return session.ticket;
@@ -156,10 +162,12 @@ export class NodeConnection {
     socket.binaryType = "arraybuffer";
     this.socket = socket;
     let openedAt = 0;
+    const viaNode = !!this.options.identity.directBase;
 
     socket.onopen = () => {
       if (generation !== this.generation) return;
       openedAt = Date.now();
+      if (viaNode) nodeWorked(this.options.identity);
       this.setStatus("online");
     };
     socket.onmessage = (event) => {
@@ -173,6 +181,8 @@ export class NodeConnection {
       if (event.code === CLOSE_REVOKED) return this.stop("revoked");
       // Another copy of this Node took over: fighting back would ping-pong for ever.
       if (event.code === CLOSE_REPLACED) return this.stop("replaced");
+      // Signed in there but no live connection: the next attempt goes direct.
+      if (viaNode && !openedAt) nodeFailed(this.options.identity);
       if (event.code === CLOSE_BAD_TICKET) this.ticket = null;
       if (event.code === CLOSE_RATE_LIMITED || event.code === CLOSE_MAINTENANCE) this.attempt = Math.max(this.attempt, 5);
       this.retry(generation);

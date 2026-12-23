@@ -51,8 +51,9 @@ export type BinaryFrame = {
   payload: Uint8Array;
 };
 
-export function encodeFrame(frame: BinaryFrame): Uint8Array<ArrayBuffer> {
-  if (frame.payload.length + FRAME_HEADER_BYTES > MAX_FRAME_BYTES) throw new RangeError("frame too large");
+/** `maxBytes` is higher only for the camera pictures sent to AION Node. */
+export function encodeFrame(frame: BinaryFrame, maxBytes = MAX_FRAME_BYTES): Uint8Array<ArrayBuffer> {
+  if (frame.payload.length + FRAME_HEADER_BYTES > maxBytes) throw new RangeError("frame too large");
   const out = new Uint8Array(FRAME_HEADER_BYTES + frame.payload.length);
   const view = new DataView(out.buffer);
   view.setUint8(0, 1);

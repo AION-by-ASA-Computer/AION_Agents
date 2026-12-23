@@ -1956,13 +1956,10 @@
       "camera": "Observar con",
       "watching": "Cámara encendida: observando",
       "off": "Sin observar",
-      "person": "Persona detectada",
       "motion": "Movimiento",
-      "loading": "Cargando la detección de personas…",
-      "failed": "No se ha podido iniciar la detección de personas. Las fotos siguen funcionando.",
       "no_wakelock": "Este navegador no puede mantener la pantalla encendida. Desactiva el bloqueo automático.",
       "enable": "Activa esta cámara más abajo para empezar a observar.",
-      "privacy": "El vídeo se queda en este teléfono. Solo se envían las fotos solicitadas y las de los eventos.",
+      "privacy": "El vídeo se queda en este teléfono, salvo cuando la página dice que AION Node lo está analizando. El movimiento se compara aquí.",
       "other": "Si el agente pide la otra cámara, la vigilancia se detiene un momento.",
       "unattended": "Sin preguntar",
       "pictures": "Hacer fotos sin preguntar",
@@ -1970,7 +1967,11 @@
       "listen": "Escuchar sin preguntar",
       "listen_hint": "El agente puede grabar sin preguntar.",
       "unattended_note": "El teléfono siempre muestra cuándo hace una foto o graba. La privacidad lo detiene todo. Un agente o tus ajustes pueden seguir exigiendo una confirmación.",
-      "notice": "En modo Estación este teléfono hace fotos sin preguntar. Puedes desactivarlo más abajo."
+      "notice": "En modo Estación este teléfono hace fotos sin preguntar. Puedes desactivarlo más abajo.",
+      "video_sending": "AION Node está analizando el vídeo",
+      "video_stopped": "El vídeo no se envía a AION Node",
+      "video_stop": "Detener",
+      "video_resume": "Reanudar"
     },
     "capture": {
       "question": "Grabando tu pregunta",
@@ -2217,6 +2218,262 @@
       "why_phone": "el teléfono está en modo Estación",
       "why_port": "lo exige el agente",
       "why_binding": "tu elección para este agente"
+    }
+  },
+  "triggers": {
+    "chooser": {
+      "time": "A una hora",
+      "time_hint": "Cada día, cada semana o a intervalos.",
+      "event": "Cuando ocurre algo",
+      "event_hint": "Entra una persona, se oye un sonido, un sensor supera un umbral.",
+      "need_schedules": "Te falta el permiso «Automatizaciones»: pídeselo al administrador.",
+      "need_devices": "Te falta el permiso «Dispositivos»: pídeselo al administrador.",
+      "unavailable": "Este servidor aún no ofrece automatizaciones por evento."
+    },
+    "kind": {
+      "motion_started": {
+        "name": "Movimiento",
+        "hint": "Algo empieza a moverse."
+      },
+      "motion_ended": {
+        "name": "Fin del movimiento",
+        "hint": "Todo vuelve a estar quieto."
+      },
+      "person_entered": {
+        "name": "Persona detectada",
+        "hint": "Alguien entra en la imagen."
+      },
+      "person_left": {
+        "name": "Persona que se va",
+        "hint": "Alguien sale de la imagen."
+      },
+      "person_stays": {
+        "name": "Persona que permanece",
+        "hint": "Alguien se queda un rato."
+      },
+      "object_detected": {
+        "name": "Objeto detectado",
+        "hint": "Coche, paquete, animal y más."
+      },
+      "pose": {
+        "name": "Postura",
+        "hint": "Caída, tumbado, manos arriba."
+      },
+      "gesture": {
+        "name": "Gesto",
+        "hint": "Un gesto de la mano ante la cámara."
+      },
+      "described": {
+        "name": "Algo que describes",
+        "hint": "Escribe qué buscar: el agente mira y responde sí o no."
+      },
+      "speech_started": {
+        "name": "Alguien habla",
+        "hint": "El micrófono oye empezar una voz."
+      },
+      "sound_detected": {
+        "name": "Sonido",
+        "hint": "Un sonido del tipo elegido."
+      },
+      "sensor_threshold": {
+        "name": "Umbral de un sensor",
+        "hint": "Un valor supera el umbral o vuelve por debajo."
+      },
+      "button": {
+        "name": "Botón",
+        "hint": "Se pulsa un botón."
+      },
+      "device_offline": {
+        "name": "Dispositivo desconectado",
+        "hint": "El dispositivo lleva un rato sin responder."
+      },
+      "device_online": {
+        "name": "Dispositivo de nuevo conectado",
+        "hint": "El dispositivo vuelve a estar accesible."
+      }
+    },
+    "when": {
+      "motion_started": "empieza un movimiento",
+      "motion_ended": "el movimiento termina",
+      "person_entered": "entra una persona",
+      "person_left": "una persona se va",
+      "person_stays": "una persona permanece {{minutes}} minutos",
+      "object_detected": "se ve: {{labels}}",
+      "pose": "alguien está en esta postura: {{states}}",
+      "gesture": "se hace el gesto: {{labels}}",
+      "described": "se ve «{{text}}»",
+      "speech_started": "alguien empieza a hablar",
+      "sound_detected": "se oye: {{labels}}",
+      "sensor_threshold": "un sensor cruza su umbral",
+      "button": "se pulsa un botón",
+      "device_offline": "el dispositivo sigue desconectado {{minutes}} minutos",
+      "device_online": "el dispositivo vuelve a conectarse"
+    },
+    "availability": {
+      "needs_approval": "Requiere aprobación en el dispositivo",
+      "needs_station": "El dispositivo pide permiso antes de cada foto: activa el modo estación",
+      "needs_vision_model": "Necesita un modelo que vea imágenes: consulta al administrador",
+      "needs_node_model": "Modelo no instalado en el Node",
+      "not_supported": "Este dispositivo no lo hace",
+      "needs_node": "Necesita AION Node: el reconocimiento se hace allí, no en el teléfono. Consulta al administrador"
+    },
+    "label": {
+      "fallen": "caída",
+      "lying": "tumbado",
+      "hands_raised": "manos arriba",
+      "open_palm": "mano abierta",
+      "closed_fist": "puño cerrado",
+      "thumb_up": "pulgar arriba",
+      "thumb_down": "pulgar abajo",
+      "victory": "signo de victoria",
+      "pointing_up": "índice arriba"
+    },
+    "summary": {
+      "when": "Cuando {{event}} ({{port}} de {{agent}}), {{hours}},",
+      "check": "tras comprobar «{{text}}»,",
+      "then": "el agente sigue las instrucciones y te avisa en: {{where}}. Como máximo {{max}} veces por hora.",
+      "always": "a cualquier hora",
+      "hours": "entre las {{from}} y las {{to}} ({{days}})",
+      "every_day": "todos los días"
+    },
+    "deliver": {
+      "chat": "Chat",
+      "telegram": "Telegram",
+      "email": "Correo",
+      "telegram_hint": "Solo si tu Telegram está vinculado.",
+      "email_hint": "Solo si el servidor envía correo y tienes una dirección. Las imágenes no se adjuntan."
+    },
+    "outcome": {
+      "ran": "Ejecutada",
+      "running": "En curso",
+      "filtered": "No se ejecutó: el evento no coincide",
+      "out_of_hours": "No se ejecutó: fuera de horario",
+      "cooldown": "No se ejecutó: demasiado pronto tras la anterior",
+      "quota": "No se ejecutó: límite por hora alcanzado",
+      "merged": "Unida a la siguiente ejecución",
+      "stale": "No se ejecutó: el evento llegó demasiado tarde",
+      "check_no": "No se ejecutó: la comprobación respondió no",
+      "check_failed": "No se pudo comprobar",
+      "denied": "No se ejecutó: acceso no permitido",
+      "failed": "Error"
+    },
+    "runs": {
+      "error": "No se pudo leer el historial.",
+      "empty": "Todavía no ha ocurrido nada.",
+      "test": "Prueba",
+      "merged": "Incluye {{count}} eventos más."
+    },
+    "card": {
+      "kind": "Cuando ocurre algo",
+      "paused_quota": "En pausa: alcanzó el límite por hora tres horas seguidas.",
+      "paused_other": "Pausada por el sistema: revisa el acceso al agente y al dispositivo.",
+      "last": "Última vez: {{outcome}} · {{when}}",
+      "history": "Historial",
+      "paused_admin": "Pausada por un administrador.",
+      "offline": "El dispositivo {{device}} está desconectado: no llegan eventos hasta que vuelva.",
+      "no_device": "Ningún dispositivo conectado a este puerto."
+    },
+    "try": "Probar",
+    "load_error": "No se pudieron cargar las automatizaciones por evento.",
+    "dialog": {
+      "title": "Cuando ocurre algo",
+      "trying": "Probando",
+      "trying_hint": "La automatización está guardada. Se ejecuta ahora con un evento de ejemplo, marcado como prueba.",
+      "not_connected": "Ningún dispositivo conectado",
+      "no_ports": "Ningún agente que puedas usar tiene un puerto de cámara, micrófono o sensor. Pide a quien gestiona el agente que añada uno.",
+      "open_devices": "Abrir Dispositivos",
+      "no_catalogue": "No se pudo saber qué detecta este puerto. Inténtalo de nuevo.",
+      "step": "Paso {{n}} de {{total}}",
+      "next": "Siguiente",
+      "save_try": "Guardar y probar",
+      "observe_only": "El agente solo puede mirar, leer y avisarte: no acciona nada.",
+      "not_an_alarm": "No es un sistema de alarma o de emergencia certificado.",
+      "will_grant": "Al guardar autorizas a este dispositivo a notificar el evento. En un dispositivo de empresa solo puede hacerlo un administrador."
+    },
+    "step": {
+      "where": "Dónde mirar",
+      "what": "Qué debe ocurrir",
+      "details": "Detalles y horario",
+      "action": "Qué hace el agente",
+      "summary": "Resumen"
+    },
+    "field": {
+      "description": "Qué debe ver",
+      "description_hint": "Por ejemplo: un paquete caído en el suelo.",
+      "after": "Cuándo mirar",
+      "minutes": "Minutos",
+      "states": "Posturas",
+      "labels": "Qué detectar",
+      "labels_hint": "Palabras separadas por comas, como las nombra el modelo (p. ej. person, car).",
+      "hours_only": "Solo a ciertas horas",
+      "from": "Desde",
+      "to": "Hasta",
+      "days": "Días",
+      "hours_hint": "Hora de {{tz}}. Un horario que acaba antes de empezar cruza la medianoche.",
+      "check": "Comprobar antes de avisar (opcional)",
+      "check_hint": "Una pregunta de sí o no sobre la foto, por ejemplo: ¿es un repartidor?",
+      "instructions": "Qué debe hacer el agente",
+      "instructions_hint": "Por ejemplo: describe en dos líneas quién ha llegado.",
+      "deliver": "Dónde avisarte",
+      "may_speak": "Puede hablar en el dispositivo",
+      "may_speak_hint": "Si no, solo escribe.",
+      "cooldown": "Espera mínima entre ejecuciones (segundos)",
+      "max": "Máximo de ejecuciones por hora"
+    },
+    "session": {
+      "daily": "Una conversación al día",
+      "new": "Una nueva cada vez",
+      "fixed": "Siempre la misma"
+    },
+    "missing": {
+      "port": "Elige dónde mirar.",
+      "kind": "Elige qué debe ocurrir.",
+      "text": "Describe qué debe ver.",
+      "labels": "Elige al menos una cosa.",
+      "states": "Elige al menos una postura.",
+      "minutes": "Los minutos van de 1 a 120.",
+      "hours": "Elige al menos un día y dos horas distintas.",
+      "name": "Pon un nombre a la automatización.",
+      "instructions": "Escribe qué debe hacer el agente.",
+      "limits": "Al menos 10 segundos de espera, de 1 a 60 ejecuciones por hora."
+    },
+    "error": {
+      "feature_not_allowed": "Tus permisos no lo permiten.",
+      "network_error": "No se puede conectar con el servidor.",
+      "event_grant_required": "Primero hay que autorizar el dispositivo: vuelve a «Qué debe ocurrir».",
+      "trigger_unavailable": "Este puerto no puede hacerlo ahora.",
+      "paused_by_admin": "La pausó un administrador: solo él puede reanudarla.",
+      "too_many_triggers": "Has alcanzado el máximo de automatizaciones por evento (50).",
+      "port_not_found": "El puerto elegido ya no existe.",
+      "agent_not_allowed": "Ya no puedes usar este agente.",
+      "trigger_not_found": "Esta automatización ya no existe.",
+      "invalid_params": "Revisa los detalles del evento.",
+      "invalid_schedule": "Revisa los días y horarios.",
+      "invalid_check_text": "La comprobación de imagen no vale para este evento.",
+      "http_404": "El servidor aún no puede hacerlo.",
+      "devices_disabled": "Los dispositivos están desactivados en este servidor.",
+      "label_not_available": "Los modelos del dispositivo no reconocen una de las opciones elegidas.",
+      "trigger_busy": "Esta automatización ya se está ejecutando.",
+      "triggers_not_running": "Las automatizaciones por evento están paradas en este servidor."
+    },
+    "reason": {
+      "device_not_connected": "Ningún dispositivo conectado",
+      "model_not_installed": "Modelo no instalado en el Node",
+      "event_not_reported": "Este dispositivo no lo hace",
+      "event_not_granted": "El dispositivo aún no está autorizado a notificarlo",
+      "no_snapshot": "Este dispositivo no hace fotos",
+      "snapshot_not_granted": "El dispositivo no está autorizado a hacer fotos",
+      "device_asks_before_photos": "El dispositivo pide permiso antes de cada foto: activa el modo estación",
+      "no_vision_model": "Necesita un modelo que vea imágenes: consulta al administrador",
+      "not_a_camera": "La comprobación de imagen requiere una cámara",
+      "no_node_configured": "Necesita AION Node",
+      "phone_not_through_node": "El teléfono aún no pasa por AION Node"
+    },
+    "action": {
+      "grant_on_create": "Al guardar autorizas al dispositivo a notificarlo",
+      "ask_admin": "Dispositivo de empresa: pide al administrador que lo autorice",
+      "set_phone_node": "Pide al administrador que los teléfonos pasen por AION Node",
+      "reopen_phone_page": "Vuelve a abrir la página en el teléfono: pasará por AION Node"
     }
   }
 }

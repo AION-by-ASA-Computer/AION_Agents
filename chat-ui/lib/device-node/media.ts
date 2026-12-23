@@ -18,8 +18,8 @@ export interface CameraHandle {
   ready(): Promise<void>;
   /** The picture as it is now, at once, at most `maxSide` pixels on its long side. */
   still(maxSide: number): Promise<Snapshot>;
-  /** Small frame handed to the detection worker (raw pixels never leave the phone). */
-  frame(width: number): Promise<ImageBitmap>;
+  /** A tiny picture as RGBA values, for the motion comparison; it never leaves the page. */
+  pixels(): Promise<Uint8ClampedArray>;
   /** Called once if the track ends, is muted or stops delivering frames. */
   onLost(callback: () => void): void;
   stop(): void;
@@ -48,8 +48,6 @@ export interface MediaBackend {
   unlockSpeech(): void;
 }
 
-export type DetectorStatus = "loading" | "running" | "failed";
-
 export interface Detector {
   stop(): void;
 }
@@ -58,7 +56,6 @@ export type DetectorFactory = (
   camera: CameraHandle,
   callbacks: {
     onEvent: (name: string, data: Record<string, unknown>) => void;
-    onStatus: (status: DetectorStatus) => void;
-    onPresence: (person: boolean, motion: boolean) => void;
+    onPresence: (motion: boolean) => void;
   },
 ) => Detector;

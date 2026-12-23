@@ -253,7 +253,7 @@ function Countdown({ endsAt }: { endsAt: number }) {
 function Station({ node, state }: { node: PhoneNode; state: NodeState }) {
   const t = useT();
   const video = useRef<HTMLVideoElement>(null);
-  const { preview, detector, settings, person, motion } = state;
+  const { preview, settings, motion, video: sending } = state;
   useEffect(() => {
     if (video.current) video.current.srcObject = (preview as MediaStream | null) ?? null;
   }, [preview]);
@@ -270,14 +270,20 @@ function Station({ node, state }: { node: PhoneNode; state: NodeState }) {
           <span aria-hidden className={cn("h-2.5 w-2.5 shrink-0 rounded-full", watching ? "animate-pulse bg-red-500" : "bg-neutral-400")} />
           {t(watching ? "device.station.watching" : "device.station.off")}
         </p>
-        {(person || motion) && (
+        {motion && (
           <p className="absolute bottom-2 left-2 rounded-full bg-black/70 px-3 py-1 text-xs font-semibold text-white">
-            {t(person ? "device.station.person" : "device.station.motion")}
+            {t("device.station.motion")}
           </p>
         )}
       </div>
-      {detector === "loading" && <p className="text-sm text-muted-foreground">{t("device.station.loading")}</p>}
-      {detector === "failed" && <AuthAlert>{t("device.station.failed")}</AuthAlert>}
+      {sending !== "off" && (
+        <div role="status" className="flex flex-wrap items-center gap-3 rounded-xl border border-primary/40 bg-primary/10 p-3">
+          <p className="min-w-0 flex-1 text-sm font-semibold">{t(`device.station.video_${sending}`)}</p>
+          <button type="button" className={cn(authOutlineBtnCls, "!w-auto px-4")} onClick={() => node.setVideoStopped(sending === "sending")}>
+            {t(sending === "sending" ? "device.station.video_stop" : "device.station.video_resume")}
+          </button>
+        </div>
+      )}
       {!settings.enabled[settings.stationCamera] && (
         <p className="text-sm text-muted-foreground">{t("device.station.enable")}</p>
       )}

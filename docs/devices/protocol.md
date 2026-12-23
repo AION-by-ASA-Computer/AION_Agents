@@ -59,6 +59,27 @@ When a call is given up (the person pressed Stop, the client went away, a job wa
 
 After connecting, the server sends `server/discover`, `tools/list`, `events/list` and one `events/stream` per subscribed event. `events/stream` is long-lived: no response is sent while it is open. A node that ends one sends `notifications/events/terminated` and then the response; a refused subscription is answered at once with an error. When devices or tools change, the node sends `notifications/com.aion-asa/device_changed`.
 
+### Phones through AION Node
+
+`POST /v1/devices/session` answers `nodePath`: `"/node"` moves the phone's base to
+that path on the same origin, with the same key; `null` moves it back to its direct
+base. The phone reads it at every session, moves to `/node` only after signing in
+there, and asks the direct address when `/node` does not answer (network error,
+`404`, `502`, `503`, `504`). Only the value `/node` is followed. After a failure of
+`/node`, sign-in or WebSocket, the phone leaves it alone for one minute, doubling
+up to fifteen.
+
+On the `/node` path only, while the phone may send, the camera it watches with
+declares `"com.aion-asa/frames": {"maxWidth": 640, "maxFps": 5}`. The relay opens
+pictures with `com.aion-asa/frames.open {target, fps, maxWidth}`, answered with a
+`streamId`, and ends them with `com.aion-asa/frames.close {target, streamId}`.
+Each picture is a binary frame: the 16-byte header of audio frames, type `3`, the
+stream id, a sequence from 0, milliseconds since the stream opened, then one
+JPEG, at most 256 KiB in all. A phone that stops by itself sends the notification
+`com.aion-asa/frames.closed {streamId}`. The relay also asks
+`com.aion-asa/media.ticket` for the phone's ticket, to upload the picture that
+caused an event. A phone connected directly refuses both with `permission_denied`.
+
 ## Manifest
 
 `server/discover` returns `capabilities.extensions["com.aion-asa/device"]`:

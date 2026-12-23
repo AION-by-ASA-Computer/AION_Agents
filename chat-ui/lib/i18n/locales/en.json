@@ -1956,13 +1956,10 @@
       "camera": "Watching with",
       "watching": "Camera on: watching",
       "off": "Not watching",
-      "person": "Person detected",
       "motion": "Movement",
-      "loading": "Loading person detection…",
-      "failed": "Person detection could not start. Photos still work.",
       "no_wakelock": "This browser cannot keep the screen on. Turn off auto-lock.",
       "enable": "Turn on this camera below to start watching.",
-      "privacy": "Video stays on this phone. Only requested photos and event snapshots are sent.",
+      "privacy": "The video stays on this phone, except while the page says AION Node is analysing it. Movement is compared here.",
       "other": "If the agent asks for the other camera, watching pauses for a moment.",
       "unattended": "Without asking",
       "pictures": "Take pictures without asking",
@@ -1970,7 +1967,11 @@
       "listen": "Listen without asking",
       "listen_hint": "The agent can record without a question.",
       "unattended_note": "The phone always shows when it takes a picture or records. Privacy stops everything. An agent or your settings can still require a question.",
-      "notice": "In Station mode this phone takes pictures without asking. You can turn this off below."
+      "notice": "In Station mode this phone takes pictures without asking. You can turn this off below.",
+      "video_sending": "AION Node is analysing the video",
+      "video_stopped": "Video not sent to AION Node",
+      "video_stop": "Stop",
+      "video_resume": "Resume"
     },
     "capture": {
       "question": "Recording your question",
@@ -2217,6 +2218,262 @@
       "why_phone": "the phone is in station mode",
       "why_port": "the agent requires it",
       "why_binding": "your choice for this agent"
+    }
+  },
+  "triggers": {
+    "chooser": {
+      "time": "At a time",
+      "time_hint": "Every day, every week or at intervals.",
+      "event": "When something happens",
+      "event_hint": "A person comes in, a sound is heard, a sensor crosses a threshold.",
+      "need_schedules": "You lack the “Automations” permission: ask your administrator.",
+      "need_devices": "You lack the “Devices” permission: ask your administrator.",
+      "unavailable": "This server does not offer event automations yet."
+    },
+    "kind": {
+      "motion_started": {
+        "name": "Motion",
+        "hint": "Something starts moving."
+      },
+      "motion_ended": {
+        "name": "Motion stopped",
+        "hint": "Everything is still again."
+      },
+      "person_entered": {
+        "name": "Person detected",
+        "hint": "Someone comes into view."
+      },
+      "person_left": {
+        "name": "Person left",
+        "hint": "Someone leaves the view."
+      },
+      "person_stays": {
+        "name": "Person stays",
+        "hint": "Someone stays for a while."
+      },
+      "object_detected": {
+        "name": "Object detected",
+        "hint": "Car, parcel, animal and more."
+      },
+      "pose": {
+        "name": "Posture",
+        "hint": "Fallen, lying, hands raised."
+      },
+      "gesture": {
+        "name": "Gesture",
+        "hint": "A hand gesture in front of the camera."
+      },
+      "described": {
+        "name": "Something you describe",
+        "hint": "Write what to look for: the agent looks and answers yes or no."
+      },
+      "speech_started": {
+        "name": "Someone speaks",
+        "hint": "The microphone hears a voice begin."
+      },
+      "sound_detected": {
+        "name": "Sound",
+        "hint": "A sound of a chosen type."
+      },
+      "sensor_threshold": {
+        "name": "Sensor threshold",
+        "hint": "A value goes above or back below the threshold."
+      },
+      "button": {
+        "name": "Button",
+        "hint": "A button is pressed."
+      },
+      "device_offline": {
+        "name": "Device offline",
+        "hint": "The device has been silent for a while."
+      },
+      "device_online": {
+        "name": "Device back online",
+        "hint": "The device is reachable again."
+      }
+    },
+    "when": {
+      "motion_started": "motion starts",
+      "motion_ended": "motion stops",
+      "person_entered": "a person comes in",
+      "person_left": "a person leaves",
+      "person_stays": "a person stays {{minutes}} minutes",
+      "object_detected": "this is seen: {{labels}}",
+      "pose": "someone is in this posture: {{states}}",
+      "gesture": "this gesture is made: {{labels}}",
+      "described": "“{{text}}” is seen",
+      "speech_started": "someone starts speaking",
+      "sound_detected": "this is heard: {{labels}}",
+      "sensor_threshold": "a sensor crosses its threshold",
+      "button": "a button is pressed",
+      "device_offline": "the device stays offline for {{minutes}} minutes",
+      "device_online": "the device comes back online"
+    },
+    "availability": {
+      "needs_approval": "Needs approval on the device",
+      "needs_station": "The device asks before each photo: turn on station mode",
+      "needs_vision_model": "Needs a model that can see pictures: ask your administrator",
+      "needs_node_model": "Model not installed on the Node",
+      "not_supported": "This device cannot do this",
+      "needs_node": "Needs AION Node: recognition runs there, not in the phone. Ask your administrator"
+    },
+    "label": {
+      "fallen": "fallen",
+      "lying": "lying down",
+      "hands_raised": "hands raised",
+      "open_palm": "open palm",
+      "closed_fist": "closed fist",
+      "thumb_up": "thumb up",
+      "thumb_down": "thumb down",
+      "victory": "victory sign",
+      "pointing_up": "pointing up"
+    },
+    "summary": {
+      "when": "When {{event}} ({{port}} of {{agent}}), {{hours}},",
+      "check": "after checking “{{text}}”,",
+      "then": "the agent follows the instructions and tells you in: {{where}}. At most {{max}} times an hour.",
+      "always": "at any time",
+      "hours": "between {{from}} and {{to}} ({{days}})",
+      "every_day": "every day"
+    },
+    "deliver": {
+      "chat": "Chat",
+      "telegram": "Telegram",
+      "email": "Email",
+      "telegram_hint": "Only if your Telegram is linked.",
+      "email_hint": "Only if the server sends email and you have an address. Pictures are not attached."
+    },
+    "outcome": {
+      "ran": "Ran",
+      "running": "Running",
+      "filtered": "Did not run: the event did not match",
+      "out_of_hours": "Did not run: outside the hours",
+      "cooldown": "Did not run: too soon after the last one",
+      "quota": "Did not run: hourly limit reached",
+      "merged": "Merged into the next run",
+      "stale": "Did not run: the event arrived too late",
+      "check_no": "Did not run: the check answered no",
+      "check_failed": "The check could not decide",
+      "denied": "Did not run: access not allowed",
+      "failed": "Failed"
+    },
+    "runs": {
+      "error": "The history could not be read.",
+      "empty": "Nothing has happened yet.",
+      "test": "Test",
+      "merged": "Includes {{count}} more events."
+    },
+    "card": {
+      "kind": "When something happens",
+      "paused_quota": "Paused: it reached the hourly limit three hours in a row.",
+      "paused_other": "Paused by the system: check your access to the agent and the device.",
+      "last": "Last time: {{outcome}} · {{when}}",
+      "history": "History",
+      "paused_admin": "Paused by an administrator.",
+      "offline": "The device {{device}} is offline: no events arrive until it is back.",
+      "no_device": "No device is connected to this port."
+    },
+    "try": "Try",
+    "load_error": "The event automations could not be loaded.",
+    "dialog": {
+      "title": "When something happens",
+      "trying": "Trying it",
+      "trying_hint": "The automation is saved. It runs now with a sample event, marked as a test.",
+      "not_connected": "No device connected",
+      "no_ports": "No agent you can use has a camera, microphone or sensor port. Ask whoever manages the agent to add one.",
+      "open_devices": "Open Devices",
+      "no_catalogue": "What this port can detect could not be read. Try again.",
+      "step": "Step {{n}} of {{total}}",
+      "next": "Next",
+      "save_try": "Save and try",
+      "observe_only": "The agent can only look, read and tell you: it controls nothing.",
+      "not_an_alarm": "This is not a certified alarm or emergency system.",
+      "will_grant": "By saving you allow this device to report the event. On a company device only an administrator can."
+    },
+    "step": {
+      "where": "Where to look",
+      "what": "What must happen",
+      "details": "Details and hours",
+      "action": "What the agent does",
+      "summary": "Summary"
+    },
+    "field": {
+      "description": "What it must see",
+      "description_hint": "For example: a parcel fallen on the floor.",
+      "after": "When to look",
+      "minutes": "Minutes",
+      "states": "Postures",
+      "labels": "What to detect",
+      "labels_hint": "Comma separated words, as the model names them (e.g. person, car).",
+      "hours_only": "Only at certain hours",
+      "from": "From",
+      "to": "To",
+      "days": "Days",
+      "hours_hint": "Time of {{tz}}. Hours ending before they start cross midnight.",
+      "check": "Check before telling (optional)",
+      "check_hint": "A yes/no question about the picture, for example: is it a courier?",
+      "instructions": "What the agent should do",
+      "instructions_hint": "For example: describe in two lines who arrived.",
+      "deliver": "Where to tell you",
+      "may_speak": "May speak on the device",
+      "may_speak_hint": "Otherwise it only writes.",
+      "cooldown": "Minimum wait between runs (seconds)",
+      "max": "Maximum runs per hour"
+    },
+    "session": {
+      "daily": "One conversation a day",
+      "new": "A new one every time",
+      "fixed": "Always the same one"
+    },
+    "missing": {
+      "port": "Choose where to look.",
+      "kind": "Choose what must happen.",
+      "text": "Describe what it must see.",
+      "labels": "Choose at least one thing to detect.",
+      "states": "Choose at least one posture.",
+      "minutes": "Minutes go from 1 to 120.",
+      "hours": "Choose at least one day and two different times.",
+      "name": "Name the automation.",
+      "instructions": "Write what the agent should do.",
+      "limits": "Wait at least 10 seconds, 1 to 60 runs an hour."
+    },
+    "error": {
+      "feature_not_allowed": "Your permissions do not allow this.",
+      "network_error": "The server cannot be reached.",
+      "event_grant_required": "The device must be allowed first: go back to “What must happen”.",
+      "trigger_unavailable": "This port cannot do that now.",
+      "paused_by_admin": "An administrator paused it: only an administrator can resume it.",
+      "too_many_triggers": "You reached the maximum number of event automations (50).",
+      "port_not_found": "The chosen port no longer exists.",
+      "agent_not_allowed": "You can no longer use this agent.",
+      "trigger_not_found": "This automation no longer exists.",
+      "invalid_params": "Check the details of the event.",
+      "invalid_schedule": "Check days and hours.",
+      "invalid_check_text": "The picture check cannot be used with this event.",
+      "http_404": "The server cannot do this yet.",
+      "devices_disabled": "Devices are turned off on this server.",
+      "label_not_available": "The device's models do not recognise one of the chosen items.",
+      "trigger_busy": "This automation is already running.",
+      "triggers_not_running": "Event automations are not running on this server."
+    },
+    "reason": {
+      "device_not_connected": "No device connected",
+      "model_not_installed": "Model not installed on the Node",
+      "event_not_reported": "This device cannot do this",
+      "event_not_granted": "The device is not allowed to report this yet",
+      "no_snapshot": "This device cannot take pictures",
+      "snapshot_not_granted": "The device is not allowed to take pictures",
+      "device_asks_before_photos": "The device asks before each photo: turn on station mode",
+      "no_vision_model": "Needs a model that can see pictures: ask your administrator",
+      "not_a_camera": "The picture check needs a camera",
+      "no_node_configured": "Needs AION Node",
+      "phone_not_through_node": "The phone does not go through AION Node yet"
+    },
+    "action": {
+      "grant_on_create": "Saving allows the device to report it",
+      "ask_admin": "Company device: ask your administrator to allow it",
+      "set_phone_node": "Ask your administrator to send phones through AION Node",
+      "reopen_phone_page": "Reopen the page on the phone: it will go through AION Node"
     }
   }
 }

@@ -6,6 +6,7 @@ import { after, before, beforeEach, describe, test } from "node:test";
 
 import type { CameraHandle, DetectorFactory, MediaBackend } from "../media.ts";
 import type { JsonRpcMessage, Manifest } from "../protocol.ts";
+import { nodeWorked } from "../http.ts";
 import { PhoneNode } from "../runtime.ts";
 import { MemoryNodeStore } from "../store.ts";
 import { MockGateway } from "../testing/mock-gateway.ts";
@@ -31,7 +32,7 @@ type Fake = {
   played: number[];
 };
 
-/** Fake camera, microphone, speaker and person detector. */
+/** Fake camera, microphone, speaker and motion detector. */
 function fakeDevices(): Fake {
   const fake = { open: 0, holdRecording: false, holdSound: false, deaf: false, played: [], hang: null, black: false, opened: [], most: 0, unplugged: false, lose: () => {}, emit: () => {} } as unknown as Fake;
   const jpeg = () => new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], { type: "image/jpeg" });
@@ -51,7 +52,7 @@ function fakeDevices(): Fake {
         if (fake.unplugged) throw new DOMException("camera stopped", "InvalidStateError");
         return { blob: jpeg(), width: 768, height: 432, black: fake.black };
       },
-      frame: async () => ({}) as ImageBitmap,
+      pixels: async () => new Uint8ClampedArray(64 * 48 * 4),
       onLost: (callback) => (fake.lose = callback),
       stop: () => {
         if (!stopped) fake.open--;
@@ -85,7 +86,6 @@ function fakeDevices(): Fake {
   };
   fake.detector = (_camera, callbacks) => {
     fake.emit = callbacks.onEvent;
-    callbacks.onStatus("running");
     return { stop: () => (fake.emit = () => {}) };
   };
   return fake;
@@ -170,7 +170,7 @@ describe("phone node", () => {
       "display.show",
     ]);
     // Cameras declare their events in Personal mode too, so they can be granted in advance.
-    const vision = ["vision.motion", "vision.person_entered", "vision.person_left"];
+    const vision = ["vision.motion"];
     const listed = (await gateway.request("events/list")).result as { events: { name: string }[] };
     assert.deepEqual(listed.events.map((e) => e.name), vision);
     assert.deepEqual(found.children.map((c) => (c as unknown as { events: string[] }).events), [vision, vision, [], [], []]);
@@ -360,12 +360,12 @@ describe("phone node", () => {
   });
 
   // Station events reach the subscription with a snapshot uploaded before emission.
-  test("person events carry a snapshot and replay after reconnect", async () => {
+  test("motion events carry a snapshot and replay after reconnect", async () => {
     await node.setMode("station");
-    const params = { name: "vision.person_entered", arguments: { target: "camera-back", attach: "snapshot" } };
+    const params = { name: "vision.motion", arguments: { target: "camera-back", attach: "snapshot" } };
     void gateway.request("events/stream", { ...params, cursor: null }, "sub-1");
     await gateway.waitFor((m) => m.method === "notifications/events/active");
-    fake.emit("vision.person_entered", { count: 1, confidence: 0.8 });
+    fake.emit("vision.motion", { state: "started", score: 0.8 });
     const event = await gateway.waitFor((m) => m.method === "notifications/events/event");
     const data = event.params!.data as { media: { mediaId: string }[] };
     assert.equal(data.media[0].mediaId, gateway.media.at(-1)!.mediaId);
@@ -373,12 +373,110 @@ describe("phone node", () => {
     // Emitted while nobody is subscribed: delivered on the next stream, after the cursor.
     gateway.socket!.close(4401);
     await until(() => !gateway.socket);
-    fake.emit("vision.person_entered", { count: 2, confidence: 0.9 });
+    fake.emit("vision.motion", { state: "ended", score: 0 });
     await until(() => !!gateway.socket && node.getState().link === "online");
     gateway.received.length = 0;
     void gateway.request("events/stream", { ...params, cursor: event.params!.cursor }, "sub-2");
     const replayed = await gateway.waitFor((m) => m.method === "notifications/events/event");
-    assert.equal((replayed.params!.data as { count: number }).count, 2);
+    assert.equal((replayed.params!.data as { state: string }).state, "ended");
+  });
+
+  // Told to use AION Node, the phone moves to /node with the same pairing, and only there sends pictures.
+  test("moves to AION Node and sends pictures until stopped", async () => {
+    const open = (params = { target: "camera-back", fps: 5, maxWidth: 640 }) => gateway.request("com.aion-asa/frames.open", params);
+    await node.setMode("station");
+    assert.ok((await open()).error, "no pictures on a direct connection");
+    const nodeId = (await store.getIdentity())!.nodeId;
+    node.stopLive();
+    await until(() => !gateway.socket);
+    gateway.useNode = true;
+    try {
+      await node.start();
+      await until(() => !!gateway.socket && node.getState().link === "online" && fake.open === 1);
+      assert.equal(gateway.socketPath, "/node/v1/devices/connect");
+      const identity = (await store.getIdentity())!;
+      assert.deepEqual([identity.apiBase, identity.nodeId], [`${gateway.apiBase}/node`, nodeId]);
+
+      // The capability is offered only while pictures may flow; each stream has its own id.
+      const offers = async () => "com.aion-asa/frames" in (await manifest()).children[0].capabilities;
+      assert.equal(await offers(), true);
+      const opened = (await open()).result as { streamId: number };
+      await until(() => gateway.pictures > 0);
+      assert.equal(node.getState().video, "sending");
+      const ticket = (await gateway.request("com.aion-asa/media.ticket")).result as { ticket: string };
+      assert.match(ticket.ticket, /^adlt_/);
+
+      // Stop says so to AION Node, takes the offer back and refuses a new stream.
+      gateway.received.length = 0;
+      node.setVideoStopped(true);
+      const closed = await gateway.waitFor((m) => m.method === "com.aion-asa/frames.closed");
+      assert.equal(closed.params!.streamId, opened.streamId);
+      await gateway.waitFor(changed);
+      assert.equal(node.getState().video, "stopped");
+      assert.equal(await offers(), false);
+      assert.equal(errorCode(await open()), "user_declined");
+      await node.setPaused(true);
+      assert.equal(node.getState().video, "off");
+      assert.equal(errorCode(await open()), "privacy_mode");
+      await node.setPaused(false);
+      node.setVideoStopped(false);
+      const again = (await open()).result as { streamId: number };
+      assert.notEqual(again.streamId, opened.streamId);
+      await gateway.request("com.aion-asa/frames.close", { target: "camera-back", streamId: again.streamId });
+      assert.equal(node.getState().video, "off");
+
+      // The Node stops answering: the phone asks the direct address and stays there.
+      gateway.nodeDown = true;
+      node.stopLive();
+      await until(() => !gateway.socket);
+      await node.start();
+      await until(() => !!gateway.socket && node.getState().link === "online");
+      assert.equal(gateway.socketPath, "/v1/devices/connect");
+      gateway.nodeDown = false;
+      node.stopLive();
+      // As after the wait that follows a failure.
+      nodeWorked((await store.getIdentity())!);
+      await until(() => !gateway.socket);
+      await node.start();
+      await until(() => gateway.socketPath.startsWith("/node/") && node.getState().link === "online");
+
+      // Back to a direct connection when AION Node is taken away.
+      gateway.useNode = false;
+      node.stopLive();
+      await until(() => !gateway.socket);
+      await node.start();
+      await until(() => !!gateway.socket && node.getState().link === "online");
+      assert.equal((await store.getIdentity())!.apiBase, gateway.apiBase);
+    } finally {
+      gateway.useNode = false;
+    }
+  });
+
+  // A broken /node route must not be retried in a loop: the phone settles on the direct address.
+  test("stays direct when the Node path cannot hold a connection", async () => {
+    node.stopLive();
+    await until(() => !gateway.socket);
+    gateway.useNode = gateway.nodeSocketBroken = true;
+    // The mock refuses direct sockets while the Node is in use; let this one through.
+    gateway.directAllowed = true;
+    // Browsers report a refused upgrade with "close"; Node's WebSocket only with "error".
+    class BrowserLike extends WebSocket {
+      constructor(url: string, protocols: string[]) {
+        super(url, protocols);
+        let closed = false;
+        this.addEventListener("close", () => (closed = true));
+        this.addEventListener("error", () => setTimeout(() => !closed && this.onclose?.({ code: 1006 } as CloseEvent), 0));
+      }
+    }
+    (node as unknown as { deps: { WebSocketImpl: typeof WebSocket } }).deps.WebSocketImpl = BrowserLike;
+    try {
+      await node.start();
+      await until(() => !!gateway.socket && node.getState().link === "online");
+      assert.equal(gateway.socketPath, "/v1/devices/connect");
+      assert.equal((await store.getIdentity())!.apiBase, gateway.apiBase);
+    } finally {
+      gateway.useNode = gateway.nodeSocketBroken = gateway.directAllowed = false;
+    }
   });
 
   // Close codes: replaced stays down, revoked ends the pairing's life.

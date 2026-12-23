@@ -86,7 +86,12 @@ export async function pairNode(
   return { nodeId: String(body.nodeId), confirmationCode: String(body.confirmationCode), apiBase: paired };
 }
 
-type Session = { ticket: string; expiresInSec: number };
+type Session = {
+  ticket: string;
+  expiresInSec: number;
+  /** `"/node"` while this phone is to go through AION Node, else null. */
+  nodePath: string | null;
+};
 
 /**
  * Sessions being opened. A Node has one challenge at a time, so two callers (the
@@ -95,13 +100,85 @@ type Session = { ticket: string; expiresInSec: number };
 const opening = new WeakMap<Identity, Promise<Session>>();
 
 /** Challenge → signature → ticket. Throws `pending_approval`, `revoked`, `unknown_node`. */
-export function openSession(fetchImpl: FetchLike, identity: Identity): Promise<Session> {
+export function openSession(
+  fetchImpl: FetchLike,
+  identity: Identity,
+  /** Called when the phone changed address, so that the change can be kept. */
+  onMoved?: (identity: Identity) => unknown,
+): Promise<Session> {
   let pending = opening.get(identity);
   if (!pending) {
-    pending = signIn(fetchImpl, identity).finally(() => opening.delete(identity));
+    pending = signInAndMove(fetchImpl, identity, onMoved).finally(() => opening.delete(identity));
     opening.set(identity, pending);
   }
   return pending;
+}
+
+/** AION Node, at a fixed path of the paired origin: never an address a server writes. */
+export const nodeBase = (apiBase: string): string => checkApiBase(new URL("/node", apiBase).href);
+
+/** The Node path does not answer: nothing there, or the Node behind it is down or not ready. */
+const nodeUnreachable = (error: unknown) => error instanceof GatewayError && [0, 404, 502, 503, 504].includes(error.status);
+
+const NODE_RETRY_MIN_MS = 60_000;
+const NODE_RETRY_MAX_MS = 15 * 60_000;
+/** Phones leaving `/node` alone for a while after it failed (a missing or broken proxy route, say). */
+const nodeBackoff = new WeakMap<Identity, { until: number; delay: number }>();
+
+/** The Node path failed: stay direct, and wait longer each time before trying it again. */
+export function nodeFailed(identity: Identity): void {
+  const delay = Math.min(NODE_RETRY_MAX_MS, (nodeBackoff.get(identity)?.delay ?? NODE_RETRY_MIN_MS / 2) * 2);
+  nodeBackoff.set(identity, { until: Date.now() + delay, delay });
+}
+
+/** A live connection through the Node path opened: forget earlier failures. */
+export function nodeWorked(identity: Identity): void {
+  nodeBackoff.delete(identity);
+}
+
+/**
+ * Signs in and follows `nodePath`: the phone moves to AION Node, or back, by
+ * itself, with the same key and pairing. It moves to the Node only after having
+ * signed in there, and asks the direct address whenever the Node does not answer.
+ */
+async function signInAndMove(
+  fetchImpl: FetchLike,
+  identity: Identity,
+  onMoved?: (identity: Identity) => unknown,
+): Promise<Session> {
+  const direct = identity.directBase ?? identity.apiBase;
+  const at = (apiBase: string) => signIn(fetchImpl, { ...identity, apiBase });
+  let session: Session | null = null;
+  const resting = (nodeBackoff.get(identity)?.until ?? 0) > Date.now();
+  let viaNode = !!identity.directBase && !resting;
+  if (viaNode) {
+    try {
+      session = await at(identity.apiBase);
+    } catch (error) {
+      if (!nodeUnreachable(error)) throw error;
+      nodeFailed(identity);
+      viaNode = false;
+    }
+  }
+  session ??= await at(direct);
+  if (!session.nodePath) {
+    viaNode = false;
+  } else if (!viaNode && !((nodeBackoff.get(identity)?.until ?? 0) > Date.now())) {
+    try {
+      session = await at(nodeBase(direct));
+      viaNode = true;
+    } catch (error) {
+      if (!nodeUnreachable(error)) throw error;
+      nodeFailed(identity);
+    }
+  }
+  if (viaNode !== !!identity.directBase) {
+    identity.apiBase = viaNode ? nodeBase(direct) : direct;
+    if (viaNode) identity.directBase = direct;
+    else delete identity.directBase;
+    await onMoved?.(identity);
+  }
+  return session;
 }
 
 async function signIn(fetchImpl: FetchLike, identity: Identity): Promise<Session> {
@@ -120,7 +197,12 @@ async function signIn(fetchImpl: FetchLike, identity: Identity): Promise<Session
     nonce,
     signature: base64url(new Uint8Array(signature)),
   });
-  return { ticket: String(session.ticket), expiresInSec: Number(session.expiresInSec) || 600 };
+  return {
+    ticket: String(session.ticket),
+    expiresInSec: Number(session.expiresInSec) || 600,
+    // Only the one path AION Node is served at is ever followed.
+    nodePath: session.nodePath === "/node" ? "/node" : null,
+  };
 }
 
 export async function uploadMedia(

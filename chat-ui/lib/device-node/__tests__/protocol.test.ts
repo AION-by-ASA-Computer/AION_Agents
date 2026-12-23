@@ -3,11 +3,11 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { runInNewContext } from "node:vm";
 
 import { base64url, decodeFrame, encodeFrame, fromHex, signingHost, signingInput, toHex } from "../codec.ts";
 import { backoffMs } from "../connection.ts";
-import { Analyzer, EdgeDetector } from "../detection/analyzer.ts";
+import { EdgeDetector, MotionAnalyzer } from "../detection/motion.ts";
+import { FRAME_TYPE_JPEG, framesRequest, jpegFrame } from "../frames.ts";
 import { EVENT_BUFFER_SIZE, EventHub } from "../events.ts";
 import { checkApiBase, GatewayError, generateNodeKey, pairNode } from "../http.ts";
 import type { JsonRpcMessage } from "../protocol.ts";
@@ -75,33 +75,26 @@ test("hysteresis emits edges only", () => {
   assert.equal(edge.push(false, 20_000), null);
 });
 
-// A person who stands still keeps being checked and is not reported as gone.
-test("analyzer keeps confirming a still person", () => {
-  const analyzer = new Analyzer();
-  const person = { count: 1, confidence: 0.9 };
-  assert.equal(analyzer.forceDetect, false);
-  const names = [0, 1, 2].flatMap((i) => analyzer.push({ score: 0.1, moving: true, persons: person }, i * 500));
-  assert.deepEqual(names.map((e) => e.name), ["vision.motion", "vision.person_entered"]);
-  for (let i = 3; i < 30; i++) {
-    assert.equal(analyzer.forceDetect, true);
-    analyzer.push({ score: 0, moving: false, persons: person }, i * 500);
-  }
-  assert.equal(analyzer.personPresent, true);
+// Only a difference between pictures: movement starts after three changed ones and ends after five still seconds.
+test("motion comes from the difference between pictures", () => {
+  const analyzer = new MotionAnalyzer();
+  const picture = (grey: number) => new Uint8ClampedArray(64 * 48 * 4).fill(grey);
+  const events = [0, 100, 200, 100].map((grey, i) => analyzer.push(picture(grey), i * 500));
+  assert.deepEqual(events.map((e) => e?.data.state ?? null), [null, null, null, "started"]);
+  assert.equal(analyzer.push(picture(100), 7_000)?.data.state, "ended");
+  assert.equal(analyzer.moving, false);
 });
 
-// The frame differencing of the worker: identical frames score 0, changed pixels are counted.
-test("worker motion score", () => {
-  const source = readFileSync(new URL("../../../public/vision/detector-worker.js", import.meta.url), "utf8");
-  const sandbox: Record<string, unknown> = { self: {}, URL };
-  runInNewContext(`${source}\nthis.score = motionScore;`, sandbox);
-  const score = sandbox.score as (a: Uint8Array, b: Uint8Array) => number;
-  const still = new Uint8Array(16);
-  const half = new Uint8Array(16).fill(200, 0, 8);
-  assert.equal(score(still, still), 0);
-  assert.equal(score(still, half), 0.5);
+// The relay cannot ask for more than the phone ever sends, and a picture has its own size limit.
+test("camera pictures for AION Node", () => {
+  assert.deepEqual(framesRequest({ target: "camera-back", fps: 30, maxWidth: 4000 }), { target: "camera-back", fps: 5, maxWidth: 640 });
+  const frame = jpegFrame(new Uint8Array(200_000), 3, 7, 1400);
+  assert.equal(decodeFrame(frame).type, FRAME_TYPE_JPEG);
+  // The bytes the Node's own test vector expects.
+  assert.equal(toHex(jpegFrame(fromHex("ffd8ffd9"), 3, 7, 1400)), "01030000000000030000000700000578ffd8ffd9");
+  assert.throws(() => jpegFrame(new Uint8Array(256 * 1024), 1, 0, 0));
 });
 
-// Buffered events are replayed after the cursor, filtered by age, and truncation is reported.
 test("events replay after the cursor", async () => {
   const hub = new EventHub(new MemoryNodeStore());
   for (let i = 0; i < EVENT_BUFFER_SIZE + 5; i++) {
