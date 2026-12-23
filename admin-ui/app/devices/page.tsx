@@ -106,7 +106,7 @@ export default function DevicesPage() {
 
       {state === "ready" && settings && (
         <>
-          <SettingsCard settings={settings} busy={busy} t={t} call={call} />
+          <SettingsCard settings={settings} nodes={nodes} busy={busy} t={t} call={call} />
           <Requirements version={version} onChange={reload} />
           <div className="mt-6 space-y-3">
             {nodes.length === 0 && (

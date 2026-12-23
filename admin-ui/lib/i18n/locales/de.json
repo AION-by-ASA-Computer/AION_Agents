@@ -4305,7 +4305,10 @@
       "save": "Speichern",
       "personal_kinds": "Benutzer dürfen eigene verbinden:",
       "personal_kinds_hint": "Nur an Anschlüsse für Benutzer, bei Agenten, die sie nutzen dürfen.",
-      "personal_kinds_none": "Persönliche Geräte sind verboten: kein Koppeln, Verbinden oder Nutzen."
+      "personal_kinds_none": "Persönliche Geräte sind verboten: kein Koppeln, Verbinden oder Nutzen.",
+      "phone_node": "Telefone verbinden sich über",
+      "phone_node_none": "Direkt mit AION Agents",
+      "phone_node_hint": "Ein Firmenknoten mit Erkennungsmodellen. Telefone erhalten so Auslöser für Personen, Gegenstände und Körperhaltungen; sie wechseln von selbst, ohne neue Kopplung."
     },
     "empty": {
       "title": "Noch keine Geräte",
@@ -4456,7 +4459,8 @@
       "media_too_large": "Die Aufnahme ist zu groß.",
       "speech_voice_unknown": "Diese Stimme gibt es nicht.",
       "speech_voice_not_installed": "Diese Stimme ist noch nicht auf dem Server. Fragen Sie einen Administrator.",
-      "speech_voice_download_failed": "Die Stimme konnte nicht heruntergeladen werden."
+      "speech_voice_download_failed": "Die Stimme konnte nicht heruntergeladen werden.",
+      "phone_node_not_usable": "Wählen Sie einen freigegebenen Firmenknoten"
     },
     "code_label": "Nummer auf dem Gerät",
     "kind": {
@@ -4485,7 +4489,9 @@
         "stt_engine": "Transkriptions-Engine",
         "stt_model": "Transkriptionsmodell",
         "vision_compare": "Das Modell kann mehrere Bilder vergleichen",
-        "speech": "Stimme für Lautsprecher"
+        "speech": "Stimme für Lautsprecher",
+        "phone_node": "Knoten für Telefone",
+        "phone_node_model": "Erkennungsmodell auf dem Knoten"
       },
       "detail": {
         "disabled_by_server": "Vom Server abgeschaltet.",
@@ -4500,7 +4506,9 @@
         "server_voice": "Der Sprachserver wird verwendet.",
         "server_voice_failed": "Der letzte Versuch mit dem Sprachserver ist fehlgeschlagen; die Stimme des Geräts wird verwendet.",
         "no_address": "Der Sprachserver hat keine Adresse.",
-        "chosen": "Die Ports dieses Agenten nutzen eigene Engines."
+        "chosen": "Die Ports dieses Agenten nutzen eigene Engines.",
+        "phone_node_offline": "Der Knoten ist nicht verbunden: Telefone verbinden sich solange direkt.",
+        "no_model_seen": "Noch kein Modell erkannt. Es erscheint, sobald ein Telefon oder eine Kamera über den Knoten verbunden ist."
       },
       "action": {
         "enable_feature": "Aktivieren",

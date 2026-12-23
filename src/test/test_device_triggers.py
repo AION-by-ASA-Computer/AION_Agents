@@ -14,6 +14,7 @@ import itertools
 import json
 import threading
 from datetime import datetime, timedelta, timezone
+from functools import partial
 from types import SimpleNamespace
 from typing import Optional, get_args
 
@@ -849,3 +850,17 @@ def test_only_an_approved_company_node_can_be_chosen(agents):
     # A node that is not connected does not receive phones.
     hub.ws.close()
     phone.wait(lambda: phone.session().json()["nodePath"] is None)
+
+
+def test_requirements_say_whether_the_phone_node_is_there_and_has_a_model(agents):
+    def states() -> dict:
+        items = agents.call(partial(readiness.checks, "default", kinds=["camera"]))
+        return {i["id"]: i["status"] for i in items if i["id"].startswith("phone")}
+
+    assert states() == {}
+    hub = _relay_node(agents)
+    _wait_online(agents, hub)
+    assert _choose(agents, hub.node_id).status_code == 200
+    assert states() == {"phone_node": "ok", "phone_node_model": "warning"}
+    hub.ws.close()
+    hub.wait(lambda: states()["phone_node"] == "warning")

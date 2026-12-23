@@ -4305,7 +4305,10 @@
       "save": "Enregistrer",
       "personal_kinds": "Les utilisateurs peuvent connecter les leurs :",
       "personal_kinds_hint": "Uniquement aux ports destinés aux utilisateurs, sur les agents autorisés.",
-      "personal_kinds_none": "Les appareils personnels sont interdits : ni appairage, ni connexion, ni usage."
+      "personal_kinds_none": "Les appareils personnels sont interdits : ni appairage, ni connexion, ni usage.",
+      "phone_node": "Les téléphones passent par",
+      "phone_node_none": "Directement vers AION Agents",
+      "phone_node_hint": "Un nœud d'entreprise avec les modèles de reconnaissance. Les téléphones obtiennent les déclencheurs pour personnes, objets et postures ; ils basculent seuls, sans nouvel appairage."
     },
     "empty": {
       "title": "Aucun appareil",
@@ -4456,7 +4459,8 @@
       "media_too_large": "L'enregistrement est trop volumineux.",
       "speech_voice_unknown": "Cette voix n'existe pas.",
       "speech_voice_not_installed": "Cette voix n'est pas encore sur le serveur. Demandez à un administrateur.",
-      "speech_voice_download_failed": "La voix n'a pas pu être téléchargée."
+      "speech_voice_download_failed": "La voix n'a pas pu être téléchargée.",
+      "phone_node_not_usable": "Choisissez un nœud d'entreprise approuvé"
     },
     "code_label": "Numéro sur l'appareil",
     "kind": {
@@ -4485,7 +4489,9 @@
         "stt_engine": "Moteur de transcription",
         "stt_model": "Modèle de transcription",
         "vision_compare": "Le modèle compare plusieurs images",
-        "speech": "Voix des haut-parleurs"
+        "speech": "Voix des haut-parleurs",
+        "phone_node": "Nœud pour les téléphones",
+        "phone_node_model": "Modèle de reconnaissance sur le nœud"
       },
       "detail": {
         "disabled_by_server": "Désactivé par le serveur.",
@@ -4500,7 +4506,9 @@
         "server_voice": "Le serveur vocal est utilisé.",
         "server_voice_failed": "Le dernier essai avec le serveur vocal a échoué ; la voix de l'appareil est utilisée.",
         "no_address": "Le serveur vocal n'a pas d'adresse.",
-        "chosen": "Les ports de cet agent utilisent leurs propres moteurs."
+        "chosen": "Les ports de cet agent utilisent leurs propres moteurs.",
+        "phone_node_offline": "Le nœud n'est pas connecté : les téléphones se connectent directement en attendant.",
+        "no_model_seen": "Aucun modèle vu pour l'instant. Il apparaît dès qu'un téléphone ou une caméra passe par le nœud."
       },
       "action": {
         "enable_feature": "Activer",

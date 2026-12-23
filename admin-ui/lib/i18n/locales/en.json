@@ -4305,7 +4305,10 @@
       "save": "Save",
       "personal_kinds": "Users may connect their own:",
       "personal_kinds_hint": "Only to ports meant for users, on agents they may use.",
-      "personal_kinds_none": "Personal devices are forbidden: no pairing, no connection, no use."
+      "personal_kinds_none": "Personal devices are forbidden: no pairing, no connection, no use.",
+      "phone_node": "Phones connect through",
+      "phone_node_none": "Directly to AION Agents",
+      "phone_node_hint": "A company node with recognition models. Phones then get person, object and pose triggers; they move by themselves, without pairing again."
     },
     "empty": {
       "title": "No devices yet",
@@ -4456,7 +4459,8 @@
       "media_too_large": "The recording is too large.",
       "speech_voice_unknown": "This voice does not exist.",
       "speech_voice_not_installed": "This voice is not on the server yet. Ask an administrator.",
-      "speech_voice_download_failed": "The voice could not be downloaded."
+      "speech_voice_download_failed": "The voice could not be downloaded.",
+      "phone_node_not_usable": "Choose an approved company node"
     },
     "code_label": "Number on the device",
     "kind": {
@@ -4485,7 +4489,9 @@
         "stt_engine": "Transcription engine",
         "stt_model": "Transcription model",
         "vision_compare": "The model can compare several pictures",
-        "speech": "Voice for speakers"
+        "speech": "Voice for speakers",
+        "phone_node": "Node for phones",
+        "phone_node_model": "Recognition model on the node"
       },
       "detail": {
         "disabled_by_server": "Turned off by the server.",
@@ -4500,7 +4506,9 @@
         "server_voice": "The voice server is used.",
         "server_voice_failed": "The last attempt with the voice server failed; the device's own voice is used.",
         "no_address": "The voice server has no address.",
-        "chosen": "The ports of this agent use their own engines."
+        "chosen": "The ports of this agent use their own engines.",
+        "phone_node_offline": "The node is not connected: phones connect directly meanwhile.",
+        "no_model_seen": "No model seen yet. It shows once a phone or a camera is connected through the node."
       },
       "action": {
         "enable_feature": "Turn on",

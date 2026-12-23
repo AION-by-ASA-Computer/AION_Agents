@@ -4305,7 +4305,10 @@
       "save": "Salva",
       "personal_kinds": "Gli utenti possono collegare i propri:",
       "personal_kinds_hint": "Solo sulle porte destinate agli utenti, negli agenti che possono usare.",
-      "personal_kinds_none": "I dispositivi personali sono vietati: niente abbinamento, collegamento o uso."
+      "personal_kinds_none": "I dispositivi personali sono vietati: niente abbinamento, collegamento o uso.",
+      "phone_node": "I telefoni si collegano tramite",
+      "phone_node_none": "Direttamente ad AION Agents",
+      "phone_node_hint": "Un nodo aziendale con i modelli di riconoscimento. I telefoni ottengono così gli avvisi per persone, oggetti e posture; si spostano da soli, senza nuovo abbinamento."
     },
     "empty": {
       "title": "Nessun dispositivo",
@@ -4456,7 +4459,8 @@
       "media_too_large": "La registrazione è troppo grande.",
       "speech_voice_unknown": "Questa voce non esiste.",
       "speech_voice_not_installed": "Questa voce non è ancora sul server. Chiedi a un amministratore.",
-      "speech_voice_download_failed": "Non è stato possibile scaricare la voce."
+      "speech_voice_download_failed": "Non è stato possibile scaricare la voce.",
+      "phone_node_not_usable": "Scegli un nodo aziendale approvato"
     },
     "code_label": "Numero sul dispositivo",
     "kind": {
@@ -4485,7 +4489,9 @@
         "stt_engine": "Motore di trascrizione",
         "stt_model": "Modello di trascrizione",
         "vision_compare": "Il modello confronta più immagini",
-        "speech": "Voce per gli altoparlanti"
+        "speech": "Voce per gli altoparlanti",
+        "phone_node": "Nodo per i telefoni",
+        "phone_node_model": "Modello di riconoscimento sul nodo"
       },
       "detail": {
         "disabled_by_server": "Disattivata dal server.",
@@ -4500,7 +4506,9 @@
         "server_voice": "È in uso il server vocale.",
         "server_voice_failed": "L'ultimo tentativo con il server vocale non è riuscito; si usa la voce del dispositivo.",
         "no_address": "Il server vocale non ha un indirizzo.",
-        "chosen": "Le porte di questo agente usano motori propri."
+        "chosen": "Le porte di questo agente usano motori propri.",
+        "phone_node_offline": "Il nodo non è collegato: nel frattempo i telefoni si collegano direttamente.",
+        "no_model_seen": "Nessun modello ancora rilevato. Compare quando un telefono o una telecamera è collegato tramite il nodo."
       },
       "action": {
         "enable_feature": "Attiva",

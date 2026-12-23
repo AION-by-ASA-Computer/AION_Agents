@@ -19,9 +19,10 @@ from typing import Any, Dict, Iterable, List, Optional, Set
 from urllib.parse import urlsplit
 
 import httpx
+from sqlalchemy import or_, select
 
 from src.data.engine import get_async_session_maker
-from src.data.models import DeviceSettings
+from src.data.models import Device, DeviceSettings
 from src.devices import ports as definitions
 from src.devices import settings as device_settings
 from src.devices import vision
@@ -117,6 +118,38 @@ async def _general(tenant: str) -> List[Dict[str, Any]]:
                 "public_url_reachable", "all", WARNING, detail="unreachable_from_server"
             )
         )
+    return out
+
+
+async def _phone_node(tenant: str) -> List[Dict[str, Any]]:
+    """When phones go through a node: is it connected, and has any model been
+    seen (on its own devices or on a phone it relays)."""
+    from src.devices import relay
+    from src.devices.gateway import gateway
+
+    chosen = await relay.phone_node(tenant)
+    if chosen is None:
+        return []
+    out = [
+        _check("phone_node", "camera", OK)
+        if gateway.is_online(chosen.id)
+        else _check("phone_node", "camera", WARNING, detail="phone_node_offline")
+    ]
+    async with get_async_session_maker()() as session:
+        nodes = select(Device.id).where(
+            or_(Device.id == chosen.id, Device.via_node_id == chosen.id)
+        )
+        manifests = (
+            await session.execute(
+                select(Device.manifest_json).where(Device.parent_id.in_(nodes))
+            )
+        ).scalars()
+        seen = any('"detects"' in (raw or "") for raw in manifests)
+    out.append(
+        _check("phone_node_model", "camera", OK)
+        if seen
+        else _check("phone_node_model", "camera", WARNING, detail="no_model_seen")
+    )
     return out
 
 
@@ -384,6 +417,7 @@ async def checks(
     if "camera" in wanted:
         out.append(await _vision_check(tenant, profile))
         out.append(await _compare_check(tenant, profile))
+        out.extend(await _phone_node(tenant))
     if "microphone" in wanted:
         if await _integrated_needed(tenant, profile, "microphone"):
             out.extend(_stt_checks())

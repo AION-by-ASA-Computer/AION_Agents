@@ -126,6 +126,8 @@ export interface Settings {
   enabled: boolean;
   public_api_url: string | null;
   vision_provider_slug: string | null;
+  /** Company node that phones connect through; null = directly. */
+  phone_node_id: string | null;
   media_retention_hours: number;
   events_retention_days: number;
   max_devices_per_user: number;

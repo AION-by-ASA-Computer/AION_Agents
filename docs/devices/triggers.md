@@ -26,17 +26,37 @@ People need the chat features `devices` **and** `schedules`, the use of the agen
 | `device_offline`, `device_online` | any | the node is away for some minutes, or comes back | `minutes` |
 
 The catalogue (`GET /v1/me/device-triggers/catalogue?agent=&port=`) gives each one an availability for that port:
-`ready`, `needs_approval`, `needs_station`, `needs_vision_model`, `needs_node_model` or `not_supported`, with a reason
+`ready`, `needs_approval`, `needs_station`, `needs_vision_model`, `needs_node`, `needs_node_model` or `not_supported`, with a reason
 and the action that would fix it. On one's own device, creating the rule can allow the event it needs, after the person
 says so (`grant_events`). On a company device only an admin allows events.
 
 Detectors run on the device or its node. AION receives facts such as "a person arrived", never video. `pose`,
 `sound_detected` and `described` are **not a certified alarm or rescue system**.
 
+## Phones through an AION Node
+
+A phone runs no recognition model. Without a node it connects straight to AION for photos, watching, talking, voice
+and motion; person, object, pose and gesture triggers say `needs_node`.
+
+With a node, phones connect through it: the node looks at the pictures the phone sends while a rule needs them, and
+adds what it recognises. The phone keeps its own key, owner, consent and pairing.
+
+1. Pair and approve a company node, and turn on its phone access (see the node's documentation).
+2. Set `AION_NODE_RELAY_ADDR=host:port` for the reverse proxy, which then serves `/node/*` (it may be another machine;
+   keep the connection to it on a trusted network).
+3. In Admin → Devices choose it under "Phones connect through".
+
+`POST /v1/devices/session` answers a phone with `nodePath`: `/node` while that node is connected, else `null`. When the
+setting changes, or the node arrives, phones are disconnected (`4503`) and ask again. The node proves itself with its
+own ticket in `X-ADL-Relay-Ticket`; without a valid proof from the chosen node, what only a model can report
+(`detects`, person, object, pose and gesture events) is ignored. Pictures sent to the node never reach AION, except the
+one of an event a rule wants to check.
+
 ## Picture check
 
 `described`, and the optional `check_text` of any camera rule, take **one** photo and ask the vision model a yes/no
-question. The device must allow photos without asking (station consent), because nobody is there to answer. Only a `yes`
+question. The picture that came with the event is used when there is one, so a person who has already left is still
+there to see. The device must allow photos without asking (station consent), because nobody is there to answer. Only a `yes`
 starts `described`. An optional check stops the run on `no` and lets it run, saying so, when the model cannot tell. At
 most one check every 10 seconds and 60 an hour per rule. The photo expires like every capture and is never sent by
 Telegram or email.

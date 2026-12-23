@@ -52,6 +52,19 @@
 		}
 	}
 
+	# --- Phones through an AION Node (optional) ----------------------------
+	# /node/* goes to the node's "phone access" listener, WebSocket included,
+	# only when AION_NODE_RELAY_ADDR (host:port) is set. The node may run on
+	# another machine. See docs/devices/triggers.md.
+	handle /node/* {
+		@no_node expression `"{$AION_NODE_RELAY_ADDR:off}" == "off"`
+		respond @no_node 404
+		reverse_proxy {$AION_NODE_RELAY_ADDR:off} {
+			flush_interval -1
+			header_up Host {host}
+		}
+	}
+
 	# --- Documentazione (Docusaurus static) -------------------------------
 	# baseUrl è già "/docs/" nella build -> nessuno strip
 	handle /docs* {

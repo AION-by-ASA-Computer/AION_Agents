@@ -4305,7 +4305,10 @@
       "save": "Guardar",
       "personal_kinds": "Los usuarios pueden conectar los suyos:",
       "personal_kinds_hint": "Solo en los puertos para usuarios, en los agentes que pueden usar.",
-      "personal_kinds_none": "Los dispositivos personales están prohibidos: sin emparejar, conectar ni usar."
+      "personal_kinds_none": "Los dispositivos personales están prohibidos: sin emparejar, conectar ni usar.",
+      "phone_node": "Los teléfonos se conectan a través de",
+      "phone_node_none": "Directamente a AION Agents",
+      "phone_node_hint": "Un nodo de empresa con modelos de reconocimiento. Así los teléfonos tienen avisos de personas, objetos y posturas; cambian solos, sin volver a emparejarse."
     },
     "empty": {
       "title": "Aún no hay dispositivos",
@@ -4456,7 +4459,8 @@
       "media_too_large": "La grabación es demasiado grande.",
       "speech_voice_unknown": "Esta voz no existe.",
       "speech_voice_not_installed": "Esta voz aún no está en el servidor. Pídela a un administrador.",
-      "speech_voice_download_failed": "No se ha podido descargar la voz."
+      "speech_voice_download_failed": "No se ha podido descargar la voz.",
+      "phone_node_not_usable": "Elija un nodo de empresa aprobado"
     },
     "code_label": "Número en el dispositivo",
     "kind": {
@@ -4485,7 +4489,9 @@
         "stt_engine": "Motor de transcripción",
         "stt_model": "Modelo de transcripción",
         "vision_compare": "El modelo compara varias imágenes",
-        "speech": "Voz para altavoces"
+        "speech": "Voz para altavoces",
+        "phone_node": "Nodo para los teléfonos",
+        "phone_node_model": "Modelo de reconocimiento en el nodo"
       },
       "detail": {
         "disabled_by_server": "Desactivado por el servidor.",
@@ -4500,7 +4506,9 @@
         "server_voice": "Se usa el servidor de voz.",
         "server_voice_failed": "El último intento con el servidor de voz falló; se usa la voz del dispositivo.",
         "no_address": "El servidor de voz no tiene dirección.",
-        "chosen": "Los puertos de este agente usan sus propios motores."
+        "chosen": "Los puertos de este agente usan sus propios motores.",
+        "phone_node_offline": "El nodo no está conectado: mientras tanto los teléfonos se conectan directamente.",
+        "no_model_seen": "Aún no se ha visto ningún modelo. Aparece cuando un teléfono o una cámara se conecta a través del nodo."
       },
       "action": {
         "enable_feature": "Activar",

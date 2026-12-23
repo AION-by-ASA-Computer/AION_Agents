@@ -9,10 +9,24 @@ import { cn } from "@/lib/cn";
 import { useT } from "@/lib/i18n/use-t";
 import { inputCls, outlineBtn } from "@/components/ui/classes";
 import { Switch } from "@/components/settings/ui";
-import { PORT_KINDS, k, type Call, type Settings } from "@/components/devices/shared";
+import { PORT_KINDS, k, type Call, type DeviceNode, type Settings } from "@/components/devices/shared";
 
 /** Feature switch and tenant settings; fields are saved together. */
-export function SettingsCard({ settings, busy, t, call }: { settings: Settings; busy: boolean; t: ReturnType<typeof useT>; call: Call }) {
+export function SettingsCard({
+  settings,
+  nodes,
+  busy,
+  t,
+  call,
+}: {
+  settings: Settings;
+  nodes: DeviceNode[];
+  busy: boolean;
+  t: ReturnType<typeof useT>;
+  call: Call;
+}) {
+  // Only an approved company node can relay phones.
+  const relays = nodes.filter((n) => !n.owner && !n.private && n.approval_state === "approved" && n.class !== "phone");
   // `null` = untouched: the form then follows what the server says.
   const [draft, setDraft] = useState<Partial<Settings> | null>(null);
   const [providers, setProviders] = useState<{ slug: string; display_name: string }[]>([]);
@@ -92,6 +106,18 @@ export function SettingsCard({ settings, busy, t, call }: { settings: Settings; 
             <span className="mt-1 block text-xs font-normal text-muted-foreground">{t(`${k}.settings.vision_hint`)}</span>
           </label>
         </div>
+        <label className="block text-sm font-medium">
+          {t(`${k}.settings.phone_node`)}
+          <select className={cn(inputCls, "mt-1.5")} value={v.phone_node_id ?? ""} onChange={(e) => set({ phone_node_id: e.target.value })}>
+            <option value="">{t(`${k}.settings.phone_node_none`)}</option>
+            {relays.map((n) => (
+              <option key={n.id} value={n.id}>
+                {n.name ?? n.id}
+              </option>
+            ))}
+          </select>
+          <span className="mt-1 block text-xs font-normal text-muted-foreground">{t(`${k}.settings.phone_node_hint`)}</span>
+        </label>
         <div className="grid gap-4 sm:grid-cols-3">
           {number("media_retention_hours", 720)}
           {number("events_retention_days", 365)}

@@ -29,6 +29,8 @@ services:
       # Per prod con TLS auto: DOMAIN=cliente.example.com nel .env
       DOMAIN: http://${DOMAIN:-:80}
       LETS_ENCRYPT_EMAIL: ${LETS_ENCRYPT_EMAIL:-admin@example.com}
+      # host:port of an AION Node relaying phones; "off" = no /node route
+      AION_NODE_RELAY_ADDR: ${AION_NODE_RELAY_ADDR:-off}
     volumes:
       - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
