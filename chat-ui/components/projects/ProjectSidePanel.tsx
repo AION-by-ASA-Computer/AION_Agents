@@ -182,14 +182,14 @@ export function ProjectSidePanel({
               title={t(labelKey)}
               onClick={() => onTabChange(id)}
               className={cn(
-                "@container focus-ring relative flex min-w-8 flex-1 items-center justify-center gap-1.5 rounded-xl px-2 py-1.5 text-xs font-semibold transition-all duration-200",
+                "focus-ring relative flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 py-1.5 text-xs font-semibold transition-all duration-200",
                 active
                   ? "bg-black/[0.08] font-semibold text-foreground shadow-2xs ring-1 ring-black/10 dark:bg-white/[0.12] dark:ring-white/15"
                   : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
               )}
             >
               <Icon size={14} className="shrink-0" aria-hidden />
-              <span className="hidden truncate @min-[5.5rem]:inline">{t(labelKey)}</span>
+              <span>{t(labelKey)}</span>
             </button>
           );
         })}

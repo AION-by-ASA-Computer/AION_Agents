@@ -4157,9 +4157,9 @@ export function ChatWorkspace({
     if (pdfUrl || khubLoading || khubError) list.push("khub_file");
     if (sideThreadTarget) list.push("thread");
     if (subagentPanelInfo) list.push("subagent");
-    if (projectPanel) list.push("project");
+    if (chatProject) list.push("project");
     return list;
-  }, [pdfUrl, khubLoading, khubError, showProjectMemory, sideThreadTarget, subagentPanelInfo, projectPanel]);
+  }, [pdfUrl, khubLoading, khubError, showProjectMemory, sideThreadTarget, subagentPanelInfo, chatProject]);
 
   const planLiveMarkdown = useMemo(() => {
     if (!turnVisual) return "";
@@ -4221,7 +4221,7 @@ export function ChatWorkspace({
                 : tab === "subagent"
                   ? t("chat.subagent.panel.tab")
                   : tab === "project"
-                    ? t("projects_ws.settings")
+                    ? t("collab.project_tab") || "Impostazioni"
                     : t(`${tab}.title`);
 
             // Each tab is its own size container (`@container`): tabs share the bar
@@ -4238,7 +4238,13 @@ export function ChatWorkspace({
                     ? activeColorClass
                     : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"
                 )}
-                onClick={() => setDockTab(tab)}
+                onClick={() => {
+                  if (tab === "project" && !projectPanel) {
+                    openProjectSettings();
+                  } else {
+                    setDockTab(tab);
+                  }
+                }}
                 title={label}
                 aria-label={label}
                 aria-pressed={isActive}
@@ -4264,7 +4270,7 @@ export function ChatWorkspace({
         </div>
       </div>
     );
-  }, [tabsToRender, dockTab, closeDock, t]);
+  }, [tabsToRender, dockTab, closeDock, t, openProjectSettings, projectPanel]);
 
   const dockBody = (
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
@@ -4431,28 +4437,35 @@ export function ChatWorkspace({
           </div>
         </div>
       )}
-      {dockTab === "project" && projectPanel ? (
+      {dockTab === "project" ? (
         <div className="h-full min-h-0">
-          <ProjectChatDock
-            project={projectPanel}
-            onProjectChanged={(updated) => {
-              if (updated) {
-                setProjectPanel(updated);
-                setChatProject({
-                  slug: updated.slug,
-                  name: updated.name,
-                  can_manage: updated.can_manage,
-                });
-              } else {
-                refreshProjectPanel();
-              }
-            }}
-            onLeft={() => {
-              setProjectPanel(null);
-              setChatProject(null);
-              router.push("/projects");
-            }}
-          />
+          {projectPanel ? (
+            <ProjectChatDock
+              project={projectPanel}
+              onProjectChanged={(updated) => {
+                if (updated) {
+                  setProjectPanel(updated);
+                  setChatProject({
+                    slug: updated.slug,
+                    name: updated.name,
+                    can_manage: updated.can_manage,
+                  });
+                } else {
+                  refreshProjectPanel();
+                }
+              }}
+              onLeft={() => {
+                setProjectPanel(null);
+                setChatProject(null);
+                router.push("/projects");
+              }}
+            />
+          ) : (
+            <p className="flex items-center gap-2 p-4 text-xs text-muted-foreground">
+              <Loader2 size={14} className="animate-spin" aria-hidden />
+              {t("projects_ws.loading")}
+            </p>
+          )}
         </div>
       ) : null}
       {dockTab === "none" && (
