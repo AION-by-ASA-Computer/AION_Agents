@@ -33,8 +33,10 @@ export class MockGateway {
   readonly received: JsonRpcMessage[] = [];
   readonly pairingCode = CODE;
   socket: WebSocket | null = null;
-  /** Phones go through AION Node: the direct paths answer `use_node`, `/node` relays. */
+  /** Phones go through AION Node: sessions say `nodePath`, `/node` relays. */
   useNode = false;
+  /** The Node is set but does not answer. */
+  nodeDown = false;
   socketPath = "";
   /** Camera pictures received. */
   pictures = 0;
@@ -79,7 +81,7 @@ export class MockGateway {
       const ticket = offered.find((p) => p.startsWith("adl.ticket."))?.slice("adl.ticket.".length);
       const nodeId = ticket && this.tickets.get(ticket);
       this.sockets.handleUpgrade(req, socket, head, (ws) => {
-        if (!nodeId || req.url !== `${this.useNode ? "/node" : ""}/v1/devices/connect`) return ws.close(4401);
+        if (!nodeId || req.url !== `${this.useNode && !this.nodeDown ? "/node" : ""}/v1/devices/connect`) return ws.close(4401);
         this.socketPath = req.url;
         this.socket?.close(4409);
         this.socket = ws;
@@ -181,9 +183,8 @@ export class MockGateway {
     if (req.url?.startsWith("/node/")) {
       // No route at all: a bare 404, without the error body of AION.
       if (!this.useNode) return void res.writeHead(404).end();
+      if (this.nodeDown) return void res.writeHead(502).end();
       req.url = req.url.slice("/node".length);
-    } else if (this.useNode && req.url?.startsWith("/v1/devices/session")) {
-      return fail(409, "use_node");
     }
 
     if (req.url === "/v1/devices/media") {
@@ -291,7 +292,8 @@ export class MockGateway {
         if (!valid) return fail(401, "invalid_signature");
         const ticket = `adlt_${randomBytes(24).toString("base64url")}`;
         this.tickets.set(ticket, node.nodeId);
-        return reply(200, { ticket, expiresInSec: 600 });
+        // While the Node is not there the server says to stay direct.
+        return reply(200, { ticket, expiresInSec: 600, nodePath: this.useNode && !this.nodeDown ? "/node" : null });
       }
       default:
         return fail(404, "not_found");

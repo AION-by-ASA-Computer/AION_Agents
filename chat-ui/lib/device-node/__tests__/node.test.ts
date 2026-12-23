@@ -424,6 +424,19 @@ describe("phone node", () => {
       await gateway.request("com.aion-asa/frames.close", { target: "camera-back", streamId: again.streamId });
       assert.equal(node.getState().video, "off");
 
+      // The Node stops answering: the phone asks the direct address and stays there.
+      gateway.nodeDown = true;
+      node.stopLive();
+      await until(() => !gateway.socket);
+      await node.start();
+      await until(() => !!gateway.socket && node.getState().link === "online");
+      assert.equal(gateway.socketPath, "/v1/devices/connect");
+      gateway.nodeDown = false;
+      node.stopLive();
+      await until(() => !gateway.socket);
+      await node.start();
+      await until(() => gateway.socketPath.startsWith("/node/") && node.getState().link === "online");
+
       // Back to a direct connection when AION Node is taken away.
       gateway.useNode = false;
       node.stopLive();

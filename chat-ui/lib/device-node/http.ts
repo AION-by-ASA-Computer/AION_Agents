@@ -86,7 +86,12 @@ export async function pairNode(
   return { nodeId: String(body.nodeId), confirmationCode: String(body.confirmationCode), apiBase: paired };
 }
 
-type Session = { ticket: string; expiresInSec: number };
+type Session = {
+  ticket: string;
+  expiresInSec: number;
+  /** `"/node"` while this phone is to go through AION Node, else null. */
+  nodePath: string | null;
+};
 
 /**
  * Sessions being opened. A Node has one challenge at a time, so two callers (the
@@ -112,32 +117,49 @@ export function openSession(
 /** AION Node, at a fixed path of the paired origin: never an address a server writes. */
 export const nodeBase = (apiBase: string): string => checkApiBase(new URL("/node", apiBase).href);
 
+/** The Node path does not answer: nothing there, or the Node behind it is down or not ready. */
+const nodeUnreachable = (error: unknown) => error instanceof GatewayError && [0, 404, 502, 503, 504].includes(error.status);
+
 /**
- * AION answers `use_node` to a phone that connects directly while phones are set
- * to go through AION Node: the phone moves by itself, with the same key and
- * pairing. It goes back when the Node path says `use_direct` or no longer exists.
+ * Signs in and follows `nodePath`: the phone moves to AION Node, or back, by
+ * itself, with the same key and pairing. It moves to the Node only after having
+ * signed in there, and asks the direct address whenever the Node does not answer.
  */
 async function signInAndMove(
   fetchImpl: FetchLike,
   identity: Identity,
   onMoved?: (identity: Identity) => unknown,
 ): Promise<Session> {
-  try {
-    return await signIn(fetchImpl, identity);
-  } catch (error) {
-    const code = error instanceof GatewayError ? error.code : "";
-    if (code === "use_node" && !identity.directBase) {
-      identity.directBase = identity.apiBase;
-      identity.apiBase = nodeBase(identity.apiBase);
-    } else if ((code === "use_direct" || code === "http_404") && identity.directBase) {
-      identity.apiBase = identity.directBase;
-      delete identity.directBase;
-    } else {
-      throw error;
+  const direct = identity.directBase ?? identity.apiBase;
+  const at = (apiBase: string) => signIn(fetchImpl, { ...identity, apiBase });
+  let session: Session | null = null;
+  let viaNode = !!identity.directBase;
+  if (viaNode) {
+    try {
+      session = await at(identity.apiBase);
+    } catch (error) {
+      if (!nodeUnreachable(error)) throw error;
+      viaNode = false;
     }
-    await onMoved?.(identity);
-    return signIn(fetchImpl, identity);
   }
+  session ??= await at(direct);
+  if (!session.nodePath) {
+    viaNode = false;
+  } else if (!viaNode) {
+    try {
+      session = await at(nodeBase(direct));
+      viaNode = true;
+    } catch (error) {
+      if (!nodeUnreachable(error)) throw error;
+    }
+  }
+  if (viaNode !== !!identity.directBase) {
+    identity.apiBase = viaNode ? nodeBase(direct) : direct;
+    if (viaNode) identity.directBase = direct;
+    else delete identity.directBase;
+    await onMoved?.(identity);
+  }
+  return session;
 }
 
 async function signIn(fetchImpl: FetchLike, identity: Identity): Promise<Session> {
@@ -156,7 +178,12 @@ async function signIn(fetchImpl: FetchLike, identity: Identity): Promise<Session
     nonce,
     signature: base64url(new Uint8Array(signature)),
   });
-  return { ticket: String(session.ticket), expiresInSec: Number(session.expiresInSec) || 600 };
+  return {
+    ticket: String(session.ticket),
+    expiresInSec: Number(session.expiresInSec) || 600,
+    // Only the one path AION Node is served at is ever followed.
+    nodePath: session.nodePath === "/node" ? "/node" : null,
+  };
 }
 
 export async function uploadMedia(

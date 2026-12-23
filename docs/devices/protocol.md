@@ -61,9 +61,11 @@ After connecting, the server sends `server/discover`, `tools/list`, `events/list
 
 ### Phones through AION Node
 
-A phone answered `409` with `detail.code` `use_node` on the session endpoints
-moves its base to `/node` on the same origin, with the same key. `use_direct`, or
-a `404` there, moves it back.
+`POST /v1/devices/session` answers `nodePath`: `"/node"` moves the phone's base to
+that path on the same origin, with the same key; `null` moves it back to its direct
+base. The phone reads it at every session, moves to `/node` only after signing in
+there, and asks the direct address when `/node` does not answer (network error,
+`404`, `502`, `503`, `504`). Only the value `/node` is followed.
 
 On the `/node` path only, while the phone may send, the camera it watches with
 declares `"com.aion-asa/frames": {"maxWidth": 640, "maxFps": 5}`. The relay opens

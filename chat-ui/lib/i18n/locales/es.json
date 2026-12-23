@@ -2451,7 +2451,10 @@
       "invalid_schedule": "Revisa los días y horarios.",
       "invalid_check_text": "La comprobación de imagen no vale para este evento.",
       "http_404": "El servidor aún no puede hacerlo.",
-      "devices_disabled": "Los dispositivos están desactivados en este servidor."
+      "devices_disabled": "Los dispositivos están desactivados en este servidor.",
+      "label_not_available": "Los modelos del dispositivo no reconocen una de las opciones elegidas.",
+      "trigger_busy": "Esta automatización ya se está ejecutando.",
+      "triggers_not_running": "Las automatizaciones por evento están paradas en este servidor."
     },
     "reason": {
       "device_not_connected": "Ningún dispositivo conectado",
@@ -2462,11 +2465,15 @@
       "snapshot_not_granted": "El dispositivo no está autorizado a hacer fotos",
       "device_asks_before_photos": "El dispositivo pide permiso antes de cada foto: activa el modo estación",
       "no_vision_model": "Necesita un modelo que vea imágenes: consulta al administrador",
-      "not_a_camera": "La comprobación de imagen requiere una cámara"
+      "not_a_camera": "La comprobación de imagen requiere una cámara",
+      "no_node_configured": "Necesita AION Node",
+      "phone_not_through_node": "El teléfono aún no pasa por AION Node"
     },
     "action": {
       "grant_on_create": "Al guardar autorizas al dispositivo a notificarlo",
-      "ask_admin": "Dispositivo de empresa: pide al administrador que lo autorice"
+      "ask_admin": "Dispositivo de empresa: pide al administrador que lo autorice",
+      "set_phone_node": "Pide al administrador que los teléfonos pasen por AION Node",
+      "reopen_phone_page": "Vuelve a abrir la página en el teléfono: pasará por AION Node"
     }
   }
 }

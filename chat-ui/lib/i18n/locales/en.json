@@ -2451,7 +2451,10 @@
       "invalid_schedule": "Check days and hours.",
       "invalid_check_text": "The picture check cannot be used with this event.",
       "http_404": "The server cannot do this yet.",
-      "devices_disabled": "Devices are turned off on this server."
+      "devices_disabled": "Devices are turned off on this server.",
+      "label_not_available": "The device's models do not recognise one of the chosen items.",
+      "trigger_busy": "This automation is already running.",
+      "triggers_not_running": "Event automations are not running on this server."
     },
     "reason": {
       "device_not_connected": "No device connected",
@@ -2462,11 +2465,15 @@
       "snapshot_not_granted": "The device is not allowed to take pictures",
       "device_asks_before_photos": "The device asks before each photo: turn on station mode",
       "no_vision_model": "Needs a model that can see pictures: ask your administrator",
-      "not_a_camera": "The picture check needs a camera"
+      "not_a_camera": "The picture check needs a camera",
+      "no_node_configured": "Needs AION Node",
+      "phone_not_through_node": "The phone does not go through AION Node yet"
     },
     "action": {
       "grant_on_create": "Saving allows the device to report it",
-      "ask_admin": "Company device: ask your administrator to allow it"
+      "ask_admin": "Company device: ask your administrator to allow it",
+      "set_phone_node": "Ask your administrator to send phones through AION Node",
+      "reopen_phone_page": "Reopen the page on the phone: it will go through AION Node"
     }
   }
 }
