@@ -1873,6 +1873,7 @@
     }
   },
   "collab": {
+    "project_overview": "Riepilogo progetto",
     "project_tab": "Impostazioni",
     "link_active": "Attivo",
     "link_inactive": "Non attivo",

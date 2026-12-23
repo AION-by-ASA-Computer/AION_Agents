@@ -62,7 +62,7 @@ const TABS: { id: ProjectPanelTab; icon: typeof FileText; labelKey: string }[] =
  * "Istruzioni" tab: SOUL.md of the project rendered as Markdown. The owner
  * (`project.can_manage`) gets "Modifica" (full editor dialog); members read.
  */
-function ProjectInstructions({ project }: { project: Project }) {
+export function ProjectInstructions({ project }: { project: Project }) {
   const t = useT();
   const userId = useStoredUserId();
   const token = useStoredToken();

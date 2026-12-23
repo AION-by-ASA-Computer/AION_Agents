@@ -20,7 +20,6 @@ import {
   FolderPlus,
   MessageSquare,
   MessageSquarePlus,
-  Plus,
   MessageSquareQuote,
   MoreHorizontal,
   PanelLeftClose,
@@ -458,7 +457,6 @@ export function ThreadSidebar({
               dropTarget={dropTarget}
               setDropTarget={setDropTarget}
               renderRow={renderRow}
-              onOpenChat={openChat}
             />
           ))}
           {!query && sidebarProjects.projects.length > RECENT_PROJECTS ? (
@@ -1042,7 +1040,6 @@ function SidebarProjectRow({
   dropTarget,
   setDropTarget,
   renderRow,
-  onOpenChat,
 }: {
   project: Project;
   api: SidebarProjectsApi;
@@ -1052,23 +1049,14 @@ function SidebarProjectRow({
   dropTarget: string | undefined;
   setDropTarget: (v: string | undefined) => void;
   renderRow: RenderRow;
-  /** Opens a chat in the main view (used by "+" after creating the chat). */
-  onOpenChat: (id: string) => void;
 }) {
   const t = useT();
+  const router = useRouter();
   const slug = project.slug;
-  const [startingChat, setStartingChat] = useState(false);
 
-  /** "+": new chat inside this project, opened at once (see `api.newChat`). */
-  const startProjectChat = () => {
-    if (startingChat) return;
-    setError(null);
-    setStartingChat(true);
-    api
-      .newChat(slug)
-      .then(onOpenChat)
-      .catch((err: unknown) => setError(folderErrorMessage(err, t)))
-      .finally(() => setStartingChat(false));
+  /** "+": open the project page (chats, shared chats and project settings). */
+  const openProjectPage = () => {
+    router.push(`/projects/${encodeURIComponent(slug)}`);
   };
   const data = api.content[slug];
   const open = Boolean(query) ? Boolean(data) || api.expanded.includes(slug) : api.expanded.includes(slug);
@@ -1124,16 +1112,15 @@ function SidebarProjectRow({
           >
             <FolderPlus className="h-3.5 w-3.5" aria-hidden />
           </button>
-          {/* New chat in this project, like "Nuova conversazione" for classic chats. */}
+          {/* Open the project page (chats, shared chats and settings). */}
           <button
             type="button"
-            onClick={startProjectChat}
-            disabled={startingChat}
-            className="rounded-lg p-1 text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground disabled:opacity-50"
-            title={t("projects_ws.new_chat_in_project")}
-            aria-label={`${t("projects_ws.new_chat_in_project")}: ${project.name}`}
+            onClick={openProjectPage}
+            className="rounded-lg p-1 text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground"
+            title={t("projects_ws.open_project")}
+            aria-label={`${t("projects_ws.open_project")}: ${project.name}`}
           >
-            <Plus className="h-3.5 w-3.5" aria-hidden />
+            <ArrowUpRight className="h-3.5 w-3.5" aria-hidden />
           </button>
         </div>
       </div>

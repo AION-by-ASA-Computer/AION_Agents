@@ -48,6 +48,7 @@ import { ChatWorkspace } from "@/components/chat/ChatWorkspace";
 import { useT } from "@/lib/i18n/use-t";
 import { useShellActions } from "@/lib/shell/shell-context";
 import { ProjectChatTree } from "./ProjectChatTree";
+import { ProjectPageSections } from "./ProjectPageSections";
 import { SharedChatsSection } from "./SharedChatsSection";
 import { ProjectSidePanel, type ProjectPanelTab } from "./ProjectSidePanel";
 import {
@@ -261,6 +262,12 @@ export function ProjectWorkspace({ slug }: { slug: string }) {
             }
           />
           <SharedChatsSection slug={project.slug} />
+          <ProjectPageSections
+            project={project}
+            onProjectChanged={setProject}
+            onMembersChanged={reloadProject}
+            onLeft={() => router.push("/projects")}
+          />
         </div>
       </div>
 

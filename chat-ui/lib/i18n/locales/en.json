@@ -1873,6 +1873,7 @@
     }
   },
   "collab": {
+    "project_overview": "Project overview",
     "project_tab": "Settings",
     "link_active": "Active",
     "link_inactive": "Inactive",

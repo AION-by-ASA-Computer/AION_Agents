@@ -3,13 +3,12 @@ import type { Locale } from "./i18n-store";
 export const LOCALE_OPTIONS: ReadonlyArray<{
   code: Locale;
   name: string;
-  flag: string;
 }> = [
-  { code: "it", name: "Italiano", flag: "🇮🇹" },
-  { code: "en", name: "English", flag: "🇬🇧" },
-  { code: "es", name: "Español", flag: "🇪🇸" },
-  { code: "fr", name: "Français", flag: "🇫🇷" },
-  { code: "de", name: "Deutsch", flag: "🇩🇪" },
+  { code: "it", name: "Italiano" },
+  { code: "en", name: "English" },
+  { code: "es", name: "Español" },
+  { code: "fr", name: "Français" },
+  { code: "de", name: "Deutsch" },
 ];
 
 export function localeOption(code: Locale) {

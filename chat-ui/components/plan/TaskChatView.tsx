@@ -208,7 +208,7 @@ export function TaskChatView({
             >
               <div>
                 <span className="text-xs font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400 block mb-0.5">
-                  ✓ Task completata
+                  Task completata
                 </span>
                 <span className="text-sm font-semibold text-foreground">
                   Prosegui con <code className="font-mono text-xs bg-muted/60 px-1.5 py-0.5 rounded">{nextTask.task_id}</code>
