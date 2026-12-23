@@ -98,6 +98,7 @@ export AION_REF
 #   5. Acquisisce lock data/.upgrade.lock (bash puro, nessun download Python)
 #   6. Backup file host (via container immagine corrente, con volume aion_data
 #      e bind mount sessioni: archivio cifrato + retention)
+#      Backup volume Docker aion_data (via docker run --rm alpine tar, retention 5)
 #   7. Loop hop: fetch infra files → docker pull backend:<next> →
 #      docker run --rm <new image> upgrade_runner.py →
 #      docker compose pull → up -d → health-check
@@ -778,6 +779,34 @@ print(json.dumps({
         fi
     else
         echo "[warning] Immagine ${BACKEND_IMAGE}:${CURRENT_VERSION} non in locale — backup file host saltato."
+    fi
+
+    # ------------------------------------------------------------------
+    # 6b. Backup volume Docker (aion_data → tar.gz)
+    #     Identifica il nome del volume con prefisso progetto docker compose
+    # ------------------------------------------------------------------
+    echo "--- Backup pre-upgrade: volume Docker ---"
+    VOLUME_BACKUP_FILE="data/_backups/aion_volume_$(date -u +%Y%m%d_%H%M%S).tar.gz"
+
+    if docker volume inspect "$VOLUME_NAME" >/dev/null 2>&1; then
+        if docker run --rm \
+            -v "${VOLUME_NAME}:/volume:ro" \
+            -v "$PWD/data/_backups:/backup" \
+            alpine \
+            tar -czpf "/backup/$(basename "$VOLUME_BACKUP_FILE")" \
+                --exclude=./_backups \
+                --numeric-owner -C /volume . 2>/dev/null; then
+            echo "[ok] Backup volume Docker: $VOLUME_BACKUP_FILE"
+            _progress "backup=$VOLUME_BACKUP_FILE"
+            ls -1t data/_backups/aion_volume_*.tar.gz 2>/dev/null | tail -n +6 | while IFS= read -r old; do
+                rm -f "$old"
+            done
+        else
+            echo "[error] Backup volume non riuscito — upgrade interrotto."
+            exit 1
+        fi
+    else
+        echo "[warning] Volume $VOLUME_NAME non trovato — backup volume saltato."
     fi
 
     # ------------------------------------------------------------------

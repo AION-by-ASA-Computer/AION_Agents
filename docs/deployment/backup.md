@@ -182,9 +182,10 @@ writes `.env`, `runtime.env` or sessions in clear text. The command fails
 upgrade aborts when the pre-upgrade backup fails.
 
 Retention keeps the latest `AION_BACKUP_ARCHIVE_KEEP` archives (default 5).
-`install.sh` mounts the `aion_data` volume (plus host sessions) into the backup
-container, so the encrypted archive covers the database and volume data; there
-is no separate plaintext volume tar any more. Older unencrypted
+`install.sh` also creates a raw `data/_backups/aion_volume_<ts>.tar.gz` copy of
+the `aion_data` volume (last 5 kept, `_backups` excluded): it is a local
+pre-upgrade safety net, especially for upgrades from older images whose own
+backup script could not snapshot the DB safely. Older unencrypted
 `aion_backup_*.tar.gz` archives remain restorable.
 
 :::warning Store the archive key outside the server
