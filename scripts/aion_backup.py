@@ -44,9 +44,9 @@ def _build_parser() -> argparse.ArgumentParser:
     ap.add_argument(
         "command",
         nargs="?",
-        choices=("run", "status", "snapshots"),
+        choices=("run", "status", "snapshots", "check"),
         default=None,
-        help="run (default), status or snapshots",
+        help="run (default), status, snapshots or check",
     )
     ap.add_argument(
         "--output",
@@ -62,6 +62,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
+    _load_env()
 
     if args.output is not None:
         from src.backup import engine
@@ -74,7 +75,6 @@ def main(argv: list[str] | None = None) -> int:
         print(arc)
         return 0
 
-    _load_env()
     from src.backup import engine, restic
     from src.backup.config import BackupConfig
 
@@ -97,6 +97,21 @@ def main(argv: list[str] | None = None) -> int:
             print(f"snapshots failed: {exc}", file=sys.stderr)
             return 2
         print(json.dumps(rows, indent=2, sort_keys=True))
+        return 0
+
+    if command == "check":
+        if not cfg.configured:
+            print(
+                "backup not configured: " + ", ".join(cfg.missing_fields),
+                file=sys.stderr,
+            )
+            return 2
+        try:
+            result = restic.check(cfg)
+        except Exception as exc:  # noqa: BLE001
+            print(f"check failed: {exc}", file=sys.stderr)
+            return 2
+        print(json.dumps(result, indent=2, sort_keys=True))
         return 0
 
     # run

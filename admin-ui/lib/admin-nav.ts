@@ -100,7 +100,7 @@ export const ADMIN_NAV: AdminNavGroup[] = [
     id: "platform",
     labelKey: "admin_nav.groups.platform",
     items: [
-      { id: "backups", href: "/backups", icon: ArchiveRestore, labelKey: "admin_nav.backups", areas: ["settings"] },
+      { id: "backups", href: "/backups", icon: ArchiveRestore, labelKey: "admin_nav.backups", superadminOnly: true },
       // Settings (models, memory, SMTP, file server…) is a permission of its own ("Impostazioni").
       { id: "settings", href: "/settings", icon: Settings, labelKey: "admin_nav.settings", areas: ["settings"] },
       { id: "whatsapp", href: "/whatsapp", icon: MessageCircle, labelKey: "admin_nav.whatsapp", areas: ["whatsapp"] },

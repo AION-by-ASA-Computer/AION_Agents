@@ -1,4 +1,4 @@
-"""Restore from restic snapshots or legacy ``aion_backup_*.tar.gz`` archives."""
+"""Restore from restic snapshots or legacy ``aion_backup_*.tar.gz[.enc]`` archives."""
 
 from __future__ import annotations
 
@@ -14,9 +14,13 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from . import inventory, restic
+from . import archive_crypto, inventory, restic
 from .config import BackupConfig, backups_dir, data_dir, repo_root
-from .engine import create_legacy_archive
+from .engine import (
+    BackupAlreadyRunning,
+    BackupLock,
+    create_legacy_archive,
+)
 
 logger = logging.getLogger("aion.backup.restore")
 
@@ -73,6 +77,17 @@ def _safe_destination(root: Path, logical: str) -> Path:
     return dest
 
 
+def _remove_path(path: Path) -> None:
+    if path.is_symlink() or path.is_file():
+        try:
+            path.unlink()
+        except OSError:
+            pass
+        return
+    if path.is_dir():
+        shutil.rmtree(path, ignore_errors=True)
+
+
 def _remove_wal_sidecars(db_dest: Path) -> None:
     for suffix in ("-wal", "-shm", "-journal"):
         try:
@@ -86,34 +101,18 @@ def _sibling_temp(dest: Path, tag: str) -> Path:
     return dest.parent / f".{dest.name}.restore-{tag}"
 
 
-def _is_mountpoint(path: Path) -> bool:
-    try:
-        return os.path.ismount(path)
-    except OSError:
-        return False
-
-
-def _sync_dir(src: Path, dest: Path) -> None:
-    """Mirror ``src`` into an existing directory (bind mount: cannot be renamed)."""
-    dest.mkdir(parents=True, exist_ok=True)
-    for child in list(dest.iterdir()):
-        if child.is_dir() and not child.is_symlink():
-            shutil.rmtree(child, ignore_errors=True)
-        else:
-            try:
-                child.unlink()
-            except OSError:
-                pass
-    shutil.copytree(src, dest, symlinks=False, dirs_exist_ok=True)
-
-
-def _install_file(src: Path, dest: Path, tag: str, mode: Optional[int] = None) -> None:
+def _copy_file_safe(
+    src: Path, dest: Path, tag: str, mode: Optional[int] = None
+) -> None:
+    """Copy a single file over ``dest`` without following symlinks at ``dest``."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if dest.is_dir() and not dest.is_symlink():
+        shutil.rmtree(dest, ignore_errors=True)
     tmp = _sibling_temp(dest, tag)
-    if tmp.exists():
-        if tmp.is_dir():
-            shutil.rmtree(tmp, ignore_errors=True)
-        else:
-            tmp.unlink(missing_ok=True)
+    if tmp.is_symlink() or tmp.is_file():
+        tmp.unlink(missing_ok=True)
+    elif tmp.exists():
+        shutil.rmtree(tmp, ignore_errors=True)
     shutil.copy2(src, tmp)
     if mode is not None:
         try:
@@ -123,108 +122,102 @@ def _install_file(src: Path, dest: Path, tag: str, mode: Optional[int] = None) -
     try:
         os.replace(tmp, dest)
     except OSError:
-        # Bind-mounted files (e.g. .env mounted into a container) cannot be
-        # replaced atomically: write in place as a fallback.
-        if _is_mountpoint(dest) or dest.exists():
-            shutil.copy2(src, dest)
-            try:
-                tmp.unlink(missing_ok=True)
-            except OSError:
-                pass
+        # Bind-mounted files (e.g. .env inside a container) cannot be renamed
+        # over. Never follow a destination symlink in the fallback.
+        if dest.is_symlink():
+            dest.unlink(missing_ok=True)
+        shutil.copy2(src, dest)
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def _merge_tree(src: Path, dest: Path, tag: str) -> None:
+    """Merge ``src`` into ``dest`` preserving symlinks (including broken ones).
+
+    Existing files not present in the snapshot are kept, so restoring a
+    partial backup (for example with sessions excluded) never deletes live
+    session files. Symlinks in the source are recreated as symlinks, never
+    dereferenced into copies of their targets.
+    """
+    if dest.is_symlink() or (dest.exists() and not dest.is_dir()):
+        _remove_path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    for entry in src.iterdir():
+        target = dest / entry.name
+        if entry.is_symlink():
+            if target.is_symlink() or target.exists():
+                _remove_path(target)
+            os.symlink(os.readlink(entry), target)
+        elif entry.is_dir():
+            if target.is_symlink() or (target.exists() and not target.is_dir()):
+                _remove_path(target)
+            _merge_tree(entry, target, tag)
+        elif entry.is_file():
+            _copy_file_safe(entry, target, tag)
         else:
-            raise
+            logger.warning("Skipping unsupported special file in restore: %s", entry)
+
+
+def _install_file(src: Path, dest: Path, tag: str, mode: Optional[int] = None) -> None:
+    _copy_file_safe(src, dest, tag, mode)
 
 
 def _install_dir(src: Path, dest: Path, tag: str) -> None:
-    if dest.exists() and _is_mountpoint(dest):
-        _sync_dir(src, dest)
-        return
-    tmp = _sibling_temp(dest, tag + "-new")
-    old = _sibling_temp(dest, tag + "-old")
-    if tmp.exists():
-        shutil.rmtree(tmp, ignore_errors=True)
-    if old.exists():
-        shutil.rmtree(old, ignore_errors=True)
-    shutil.copytree(src, tmp, symlinks=False)
+    _merge_tree(src, dest, tag)
+
+
+def _decrypt_archive_to_temp(archive: Path) -> tuple[Path, bool]:
+    """Return (tar_path, is_temp) decrypting .enc archives as needed."""
     try:
-        if dest.exists():
-            os.replace(dest, old)
-        try:
-            os.replace(tmp, dest)
-        except OSError:
-            if old.exists() and not dest.exists():
-                os.replace(old, dest)
-            raise
-    except OSError:
-        # Cross-device or bind-mounted destination: sync in place instead.
-        shutil.rmtree(tmp, ignore_errors=True)
-        if old.exists() and not dest.exists():
-            os.replace(old, dest)
-        _sync_dir(src, dest)
-        return
-    finally:
-        if old.exists():
-            shutil.rmtree(old, ignore_errors=True)
+        if archive_crypto.is_encrypted_file(archive):
+            password = archive_crypto.resolve_archive_password()
+            backups_dir().mkdir(parents=True, exist_ok=True)
+            fd, temp_name = tempfile.mkstemp(
+                prefix=".restore-decrypted-", suffix=".tar.gz", dir=str(backups_dir())
+            )
+            os.close(fd)
+            temp_path = Path(temp_name)
+            try:
+                archive_crypto.decrypt_file(archive, temp_path, password)
+            except Exception:
+                temp_path.unlink(missing_ok=True)
+                raise
+            return temp_path, True
+    except archive_crypto.ArchiveCryptoError as exc:
+        raise RestoreError(exc.code, exc.detail) from exc
+    return archive, False
 
 
-def _apply_entries(
-    entries: List[Dict[str, Any]],
-    source_root: Path,
-    root: Path,
-    *,
-    dry_run: bool,
-) -> Dict[str, Any]:
-    tag = time.strftime("%Y%m%d_%H%M%S")
-    summary: Dict[str, Any] = {"files": 0, "dirs": 0, "sqlite": 0, "entries": []}
-    for entry in entries:
-        kind = str(entry.get("kind") or "file")
-        logical = str(entry.get("logical") or "")
-        snapshot_path = str(entry.get("snapshot") or "")
-        if not logical or not snapshot_path:
-            raise RestoreError("invalid_manifest_entry", json.dumps(entry))
-        src = source_root / _safe_rel_path(snapshot_path)
-        dest = _safe_destination(root, logical)
-        summary["entries"].append(
-            {"logical": logical, "kind": kind, "source": snapshot_path}
-        )
-        if dry_run:
-            continue
-        if not src.exists():
-            raise RestoreError("missing_component", snapshot_path)
-        if kind == "sqlite":
-            if not src.is_file():
-                raise RestoreError("missing_component", snapshot_path)
-            _verify_sqlite_file(src)
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            _install_file(src, dest, tag)
-            _remove_wal_sidecars(dest)
-            summary["sqlite"] += 1
-            continue
-        if kind == "dir":
-            if not src.is_dir():
-                raise RestoreError("missing_component", snapshot_path)
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            _install_dir(src, dest, tag)
-            summary["dirs"] += 1
-            continue
-        if not src.is_file():
-            raise RestoreError("missing_component", snapshot_path)
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        _install_file(src, dest, tag)
-        summary["files"] += 1
-    return summary
-
-
-def _pre_restore_snapshot(root: Path, *, enabled: bool) -> Optional[str]:
+def _pre_restore_snapshot(
+    root: Path, *, enabled: bool, lock_held: bool = False
+) -> Optional[str]:
     if not enabled:
         return None
     cfg = BackupConfig.from_env()
     try:
-        arc = create_legacy_archive(backups_dir(), cfg=cfg, root=root, data=data_dir())
+        arc = create_legacy_archive(
+            backups_dir(),
+            cfg=cfg,
+            root=root,
+            data=data_dir(),
+            _lock_held=lock_held,
+            _apply_retention=False,
+        )
         return str(arc)
     except Exception as exc:  # noqa: BLE001
         logger.warning("Pre-restore safety snapshot failed: %s", exc)
-        return None
+        raise RestoreError("safety_snapshot_failed", str(exc)) from exc
+
+
+def _acquire_restore_lock() -> BackupLock:
+    lock = BackupLock()
+    try:
+        lock.acquire()
+    except BackupAlreadyRunning as exc:
+        raise RestoreError("backup_running", "a backup is currently running") from exc
+    return lock
 
 
 def restore_legacy_archive(
@@ -242,59 +235,85 @@ def restore_legacy_archive(
         raise RestoreError("backend_running", "stop AION or pass --force")
     root = (root or repo_root()).resolve()
 
-    with tarfile.open(archive, "r:gz") as tf:
-        members = tf.getmembers()
-        for m in members:
-            if not (m.isfile() or m.isdir()):
-                raise RestoreError("unsupported_member", f"{m.name} (type {m.type})")
-            if m.name.startswith("/") or m.name.startswith("\\"):
-                raise RestoreError("unsafe_path", m.name)
-            _safe_rel_path(m.name)
+    if not dry_run:
+        lock = _acquire_restore_lock()
+    else:
+        lock = None
 
-        if dry_run:
-            return {
-                "archive": str(archive),
-                "dry_run": True,
-                "members": [m.name for m in members],
-            }
-
-        safety = _pre_restore_snapshot(root, enabled=safety_snapshot)
-        tmp_root = Path(tempfile.mkdtemp(prefix=".restore-", dir=str(backups_dir())))
+    decrypted_path: Optional[Path] = None
+    try:
         try:
-            tf.extractall(tmp_root, members=members, filter="data")
-            summary: Dict[str, Any] = {
-                "archive": str(archive),
-                "safety_snapshot": safety,
-            }
-            files = dirs = sqlite_n = 0
-            tag = time.strftime("%Y%m%d_%H%M%S")
-            for m in sorted(members, key=lambda x: (not x.isdir(), x.name)):
-                rel = _safe_rel_path(m.name)
-                if rel.as_posix() == inventory.MANIFEST_NAME:
-                    continue
-                src = tmp_root / rel
-                if not src.exists():
-                    continue
-                dest = _safe_destination(root, rel.as_posix())
-                if m.isdir():
-                    dest.mkdir(parents=True, exist_ok=True)
-                    dirs += 1
-                    continue
-                is_sqlite = rel.suffix.lower() in (".db", ".sqlite", ".sqlite3")
-                if is_sqlite:
-                    _verify_sqlite_file(src)
-                    dest.parent.mkdir(parents=True, exist_ok=True)
-                    _install_file(src, dest, tag, m.mode)
-                    _remove_wal_sidecars(dest)
-                    sqlite_n += 1
-                else:
-                    dest.parent.mkdir(parents=True, exist_ok=True)
-                    _install_file(src, dest, tag, m.mode)
-                    files += 1
-            summary.update({"files": files, "dirs": dirs, "sqlite": sqlite_n})
-            return summary
-        finally:
-            shutil.rmtree(tmp_root, ignore_errors=True)
+            tar_path, is_temp = _decrypt_archive_to_temp(archive)
+        except RestoreError:
+            raise
+        if is_temp:
+            decrypted_path = tar_path
+
+        with tarfile.open(tar_path, "r:gz") as tf:
+            members = tf.getmembers()
+            for m in members:
+                if not (m.isfile() or m.isdir()):
+                    raise RestoreError(
+                        "unsupported_member", f"{m.name} (type {m.type})"
+                    )
+                if m.name.startswith("/") or m.name.startswith("\\"):
+                    raise RestoreError("unsafe_path", m.name)
+                _safe_rel_path(m.name)
+
+            if dry_run:
+                return {
+                    "archive": str(archive),
+                    "dry_run": True,
+                    "members": [m.name for m in members],
+                }
+
+            safety = _pre_restore_snapshot(
+                root, enabled=safety_snapshot, lock_held=True
+            )
+            tmp_root = Path(
+                tempfile.mkdtemp(prefix=".restore-", dir=str(backups_dir()))
+            )
+            try:
+                tf.extractall(tmp_root, members=members, filter="data")
+                summary: Dict[str, Any] = {
+                    "archive": str(archive),
+                    "safety_snapshot": safety,
+                }
+                files = dirs = sqlite_n = 0
+                tag = time.strftime("%Y%m%d_%H%M%S")
+                for m in sorted(members, key=lambda x: (not x.isdir(), x.name)):
+                    rel = _safe_rel_path(m.name)
+                    if rel.as_posix() == inventory.MANIFEST_NAME:
+                        continue
+                    src = tmp_root / rel
+                    if not src.exists() and not src.is_symlink():
+                        continue
+                    dest = _safe_destination(root, rel.as_posix())
+                    if m.isdir():
+                        dest.mkdir(parents=True, exist_ok=True)
+                        dirs += 1
+                        continue
+                    is_sqlite = rel.suffix.lower() in (".db", ".sqlite", ".sqlite3")
+                    if is_sqlite:
+                        _verify_sqlite_file(src)
+                        _install_file(src, dest, tag, m.mode)
+                        _remove_wal_sidecars(dest)
+                        sqlite_n += 1
+                    else:
+                        _install_file(src, dest, tag, m.mode)
+                        files += 1
+                summary.update({"files": files, "dirs": dirs, "sqlite": sqlite_n})
+                return summary
+            finally:
+                shutil.rmtree(tmp_root, ignore_errors=True)
+    finally:
+        if decrypted_path is not None:
+            try:
+                decrypted_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+        if lock is not None:
+            lock.release()
 
 
 def restore_restic_snapshot(
@@ -336,11 +355,14 @@ def restore_restic_snapshot(
             ],
         }
 
-    safety = _pre_restore_snapshot(root, enabled=safety_snapshot)
-    tmp_restore = Path(
-        tempfile.mkdtemp(prefix=".restic-restore-", dir=str(backups_dir()))
-    )
+    lock = _acquire_restore_lock()
+    tmp_restore: Optional[Path] = None
     try:
+        safety = _pre_restore_snapshot(root, enabled=safety_snapshot, lock_held=True)
+        restic.unlock(cfg)
+        tmp_restore = Path(
+            tempfile.mkdtemp(prefix=".restic-restore-", dir=str(backups_dir()))
+        )
         restic.restore_snapshot(cfg, snapshot, tmp_restore)
         summary = _apply_entries(entries, tmp_restore, root, dry_run=False)
         summary.update(
@@ -352,4 +374,61 @@ def restore_restic_snapshot(
         )
         return summary
     finally:
-        shutil.rmtree(tmp_restore, ignore_errors=True)
+        if tmp_restore is not None:
+            shutil.rmtree(tmp_restore, ignore_errors=True)
+        lock.release()
+
+
+def _apply_entries(
+    entries: List[Dict[str, Any]],
+    source_root: Path,
+    root: Path,
+    *,
+    dry_run: bool,
+) -> Dict[str, Any]:
+    tag = time.strftime("%Y%m%d_%H%M%S")
+    summary: Dict[str, Any] = {"files": 0, "dirs": 0, "sqlite": 0, "entries": []}
+    for entry in entries:
+        kind = str(entry.get("kind") or "file")
+        logical = str(entry.get("logical") or "")
+        snapshot_path = str(entry.get("snapshot") or "")
+        if not logical or not snapshot_path:
+            raise RestoreError("invalid_manifest_entry", json.dumps(entry))
+        src = source_root / _safe_rel_path(snapshot_path)
+        dest = _safe_destination(root, logical)
+        summary["entries"].append(
+            {"logical": logical, "kind": kind, "source": snapshot_path}
+        )
+        if dry_run:
+            continue
+        if not src.exists() and not src.is_symlink():
+            raise RestoreError("missing_component", snapshot_path)
+        if kind == "sqlite":
+            if not src.is_file():
+                raise RestoreError("missing_component", snapshot_path)
+            _verify_sqlite_file(src)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            _install_file(src, dest, tag)
+            _remove_wal_sidecars(dest)
+            summary["sqlite"] += 1
+            continue
+        if kind == "dir":
+            if not src.is_dir():
+                raise RestoreError("missing_component", snapshot_path)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            _install_dir(src, dest, tag)
+            summary["dirs"] += 1
+            continue
+        if src.is_symlink():
+            if dest.is_symlink() or dest.exists():
+                _remove_path(dest)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            os.symlink(os.readlink(src), dest)
+            summary["files"] += 1
+            continue
+        if not src.is_file():
+            raise RestoreError("missing_component", snapshot_path)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        _install_file(src, dest, tag)
+        summary["files"] += 1
+    return summary

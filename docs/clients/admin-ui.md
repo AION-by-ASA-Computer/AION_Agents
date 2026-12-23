@@ -325,7 +325,7 @@ Probe requires a successful connection test before advancing LLM/embedding/OCR (
 
 ### 15. Backups
 
-**Path:** `/backups` (permission: **Settings**)
+**Path:** `/backups` (super-admin only)
 
 Encrypted incremental backups with restic: destination (local folder or
 S3-compatible bucket), repository password, schedule (5-field cron + timezone),

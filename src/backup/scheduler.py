@@ -54,11 +54,16 @@ def reload_backup_schedule() -> Optional[str]:
             )
         return None
 
-    from src.runtime.cron_expression import parse_cron_fields, validate_cron_expression
+    from src.runtime.cron_expression import (
+        expand_cron_dow,
+        parse_cron_fields,
+        validate_cron_expression,
+    )
 
     try:
         validate_cron_expression(cfg.schedule_cron, cfg.timezone)
         fields = parse_cron_fields(cfg.schedule_cron)
+        aps_day_of_week = expand_cron_dow(fields["day_of_week"])
     except ValueError as exc:
         logger.warning("Invalid backup schedule: %s", exc)
         _remove_job()
@@ -75,7 +80,7 @@ def reload_backup_schedule() -> Optional[str]:
             hour=fields["hour"],
             day=fields["day"],
             month=fields["month"],
-            day_of_week=fields["day_of_week"],
+            day_of_week=aps_day_of_week,
         )
         _scheduler.add_job(
             _scheduled_run,

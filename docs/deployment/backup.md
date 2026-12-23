@@ -17,8 +17,9 @@ image update to get the feature.
 
 This page is for administrators and operators. It covers what is protected,
 how to enable backups from the admin UI, the command-line equivalents, and how
-to restore — including the legacy `aion_backup_*.tar.gz` archives still
-produced before updates.
+to restore — including the encrypted `aion_backup_*.tar.gz.enc` archives
+produced before updates (older unencrypted `*.tar.gz` archives are still
+readable).
 
 ## What is backed up
 
@@ -32,7 +33,7 @@ snapshot.
 |---|---|---|
 | Unified database | `/app/data/aion.db` inside the `aion_data` volume — resolved from `AION_DB_URL` | Users, chats, messages, credentials (encrypted), audit chain, settings, projects, LTM/Mnemos notes. Consistent SQLite snapshot. |
 | Secondary databases | `data/chat_memory.db`, `data/agent_dbs/**/*.db`, `data/mem0/history.db`, legacy Chroma SQLite files | Included when present, always via SQLite snapshot. |
-| Session and project files | `data/sessions/`, `data/projects/` (host bind mount for `data/sessions`) | User uploads and workspaces. `derived/` extraction folders are excluded (regenerable). Can be turned off per installation (`Aion → Backup → Include session and project files`) for smaller backups. |
+| Session and project files | `data/sessions/`, `data/projects/` (host bind mount for `data/sessions`) | User uploads, workspaces and `derived/` extracted text (kept so restored documents remain searchable without reprocessing). Can be turned off per installation (`Aion → Backup → Include session and project files`) for smaller backups; restore merges and never deletes existing files. |
 | Profile state and memories | `data/profiles/` (`MEMORY.md`, `USER.md`), `data/skills/generated/`, `data/plugins/` | Not rebuildable. |
 | Projects and research artefacts | `data/projects/*/context/` (documents, `SOUL.md`), `data/deep_research/`, `data/plan_execution/` | Project documents are owner-uploaded and not rebuildable. |
 | Runtime configuration | `config/`, `config_proprietary/` (when present), `mcp_servers/custom/` (custom uploaded MCP servers), `.env`, `data/runtime.env` | Runtime customizations and secrets. `.env` holds `AION_CREDENTIAL_ENCRYPTION_KEY`: without it restored credentials cannot be decrypted. |
@@ -42,8 +43,7 @@ snapshot.
 restic repository/legacy archives themselves), `data/cache/`, `data/models/`,
 `data/chroma_embedding_cache/`, `data/diagnostics/` (LLM call audits),
 `data/eval_runs/`, `data/logs/`, `data/profiling/`, `data/updater/`,
-`data/users/*/mcp_home`, `__pycache__`, `.DS_Store`, and the derived folders
-under `session`/`project` trees. **Redis** (queues, approval waits) and
+`data/users/*/mcp_home`, `__pycache__`, `.DS_Store`. **Redis** (queues, approval waits) and
 **Caddy** TLS state are not backed up: Redis holds transient state and Caddy
 renews certificates automatically.
 
@@ -58,7 +58,9 @@ backed up.
 
 ## Enable backups from the admin UI
 
-Open **Admin → Backup** (requires the *Settings* permission or super-admin).
+Open **Admin → Backup** (super-admin only: the backup configuration can read
+the whole database and `.env` and upload them to a bucket, so it is not
+delegable to the *Settings* permission).
 The page shows the last run, the next scheduled run, the repository, the
 snapshot list and the configuration form.
 
@@ -69,14 +71,18 @@ snapshot list and the configuration form.
      MinIO/Wasabi/Backblaze/Hetzner/etc. enter the service URL, e.g.
      `https://s3.eu-central-1.wasabisys.com`. The bucket is created on first
      run if the credentials allow it; otherwise create it beforehand.
-   - **Local directory**: a path inside the server (default
-     `data/_backups/restic`). Convenient for tests or when an external process
-     syncs the folder elsewhere, but the repository lives on the same machine
-     (or the same volume): it is not a disaster-recovery copy.
+   - **Local directory**: a path **inside `data/_backups`** (default
+     `data/_backups/restic`; any other path is rejected). Convenient for tests
+     or when an external process syncs the folder elsewhere, but the repository
+     lives on the same machine (or the same volume): it is not a
+     disaster-recovery copy.
 2. **Set the repository password** (at least 8 characters, stored in
-   `data/runtime.env` masked in the UI after saving). The password encrypts
-   every snapshot. **Store it outside the server** (password manager, vault):
-   if it is lost, no snapshot can be restored.
+   `data/runtime.env` with `0600` permissions, masked in the UI after saving).
+   The password encrypts every snapshot. **Store it outside the server**
+   (password manager, vault): if it is lost, no snapshot can be restored.
+   Changing it later on the same repository performs a restic key rotation
+   (`restic key passwd`), so existing snapshots remain readable; if rotation
+   fails the save is rejected and the old password stays active.
 3. Optionally enable **automatic backups** and set the cron expression (five
    fields, default daily at 02:00 UTC), timezone (IANA, e.g. `Europe/Rome`) and
    retention (**7 daily, 4 weekly, 12 monthly** by default).
@@ -97,13 +103,23 @@ table below); values edited in the admin UI are stored as overrides in
   API and writes the manifest; `restic backup` uploads only new chunks (content
   defined chunking, deduplicated, compressed and encrypted with AES-256).
 - **Retention**: after a successful snapshot, restic applies the configured
-  retention (`forget --prune --keep-daily/weekly/monthly`) to snapshots tagged
-  `aion-backup`. If pruning fails, the snapshot is kept and the run records a
+  retention (`forget --prune --group-by host,tags --keep-daily/weekly/monthly`)
+  to snapshots tagged `aion-backup`. Grouping by host and tag (not by paths)
+  ensures old snapshots are still pruned when the set of backed-up folders
+  changes. If pruning fails, the snapshot is kept and the run records a
   non-fatal `prune_error`.
-- **Safety**: a lock file prevents overlapping runs (manual + scheduled). The
-  status of the last runs is stored in `data/_backups/status.json` (history of
-  the last 20 runs, no secrets). A run interrupted by a container restart is
-  marked as an error on the next start.
+- **Integrity & failures**: each run clears stale restic locks (`restic unlock`),
+  treats restic exit code 3 (snapshot created, some files unreadable) as a
+  successful snapshot with a warning, and runs a lightweight `restic check`
+  afterwards (disable with `AION_BACKUP_CHECK_AFTER=0`; a failure is recorded as
+  a non-fatal `check_error`). Backup, forget, restore and check are bounded by
+  `AION_BACKUP_TIMEOUT_SEC` (default 6 hours).
+- **Safety**: an OS advisory lock (`flock`) under `data/_backups/.lock` prevents
+  overlapping runs (manual + scheduled, also across containers sharing the
+  volume) and is released automatically if the process crashes; it does not
+  depend on PIDs. The status of the last runs is stored in
+  `data/_backups/status.json` (history of the last 20 runs, no secrets). A run
+  interrupted by a container restart is marked as an error on the next start.
 - **Encryption**: restic repositories are always encrypted; `.env` and the
   database (with its encrypted credentials and audit chain) are inside the
   encrypted repository. Protect the repository like the database itself, and
@@ -123,6 +139,9 @@ docker compose exec -T backend python scripts/aion_backup.py run
 # Last run status and snapshot list (JSON)
 docker compose exec -T backend python scripts/aion_backup.py --status
 docker compose exec -T backend python scripts/aion_backup.py --snapshots
+
+# Repository integrity check
+python scripts/aion_backup.py check
 ```
 
 Outside Docker (development or native install) run the same commands with
@@ -151,27 +170,35 @@ The file lock makes the CLI safe to combine with the admin button.
 
 ```bash
 docker compose exec backend python scripts/aion_backup.py --output /app/data/_backups
-# or (image without mounted scripts)
-docker run --rm -v "$PWD/.env:/app/.env:ro" -v "$PWD/config:/app/config:ro" \
-  -v "$PWD/mcp_servers:/app/mcp_servers:ro" -v "$PWD/data:/app/data:rw" \
-  --entrypoint python3 ghcr.io/aion-by-asa-computer/aion-backend:latest \
-  scripts/aion_backup.py --output /app/data/_backups
 ```
 
-This produces `data/_backups/aion_backup_<UTC timestamp>.tar.gz` plus a
+This produces `data/_backups/aion_backup_<UTC timestamp>.tar.gz.enc` plus a
 `.manifest.json` sidecar using the same consistent SQLite snapshots and
-inventory (no restic or password required). It is a point-in-time portable
-copy for upgrades and manual rollback; scheduled/encrypted/offsite backups use
-the restic repository described above.
+inventory. The archive is **encrypted with AES-256-GCM** (streaming, key
+derived with PBKDF2 from `AION_BACKUP_ARCHIVE_PASSWORD`, falling back to
+`AION_BACKUP_REPO_PASSWORD` or `AION_CREDENTIAL_ENCRYPTION_KEY`), so it never
+writes `.env`, `runtime.env` or sessions in clear text. The command fails
+(non-zero) if the primary database configured in `AION_DB_URL` is missing; the
+upgrade aborts when the pre-upgrade backup fails.
+
+Retention keeps the latest `AION_BACKUP_ARCHIVE_KEEP` archives (default 5).
+The pre-upgrade volume tar excludes `data/_backups` so the local restic
+repository is not archived inside itself. Older unencrypted
+`aion_backup_*.tar.gz` archives remain restorable.
 
 ## Restore
 
 Restore always verifies the snapshot manifest, validates SQLite snapshots
 (`PRAGMA quick_check`), takes a **safety snapshot** of the current data into
-`data/_backups/` first, replaces components atomically, and removes stale
-`-wal`/`-shm` files next to restored databases. **Stop the backend before
-restoring**; the script refuses when port 8001 is listening unless `--force` is
-passed.
+`data/_backups/` first (if that safety snapshot fails, the restore aborts
+without touching data), acquires the backup lock so no backup runs concurrently
+and removes stale `-wal`/`-shm` files next to restored databases. Restore
+**merges** files into existing folders instead of replacing them: files created
+after the snapshot are kept and a partial backup (without sessions) never
+deletes live session files. Symlinks — including broken ones — are restored as
+symlinks and never dereferenced into copies of their targets. **Stop the
+backend before restoring**; the script refuses when port 8001 is listening
+unless `--force` is explicitly passed (not needed when the backend is stopped).
 
 1. List snapshots:
 
@@ -198,7 +225,7 @@ passed.
      -v "$PWD/.env:/app/.env" \
      --entrypoint python3 \
      ghcr.io/aion-by-asa-computer/aion-backend:latest \
-     scripts/aion_restore.py --snapshot latest --force
+     scripts/aion_restore.py --snapshot latest
    ```
 
    Check the volume name with `docker volume ls | grep aion_data` if the
@@ -219,8 +246,12 @@ passed.
 A legacy tar.gz archive is restored the same way:
 
 ```bash
-python scripts/aion_restore.py /path/to/aion_backup_20260101_020000.tar.gz --force
+python scripts/aion_restore.py /path/to/aion_backup_20260101_020000.tar.gz.enc
 ```
+
+Use the same encryption key that created the archive (from `.env` or
+`AION_BACKUP_ARCHIVE_PASSWORD`); a wrong key fails with
+`archive_decrypt_failed` before any file is changed.
 
 `--dry-run` lists members/entries without touching data. Paths that escape the
 installation root are rejected. With a custom `AION_DATA_DIR` outside the
@@ -264,12 +295,18 @@ the database:
 | `AION_BACKUP_S3_REGION` | `us-east-1` | AWS region / signing region. |
 | `AION_BACKUP_S3_ACCESS_KEY_ID` / `_SECRET_ACCESS_KEY` | empty | Credentials for the bucket (secret masked in the UI). |
 | `AION_BACKUP_REPO_PASSWORD` | empty | restic repository password; required to run backups/restores. |
-| `AION_BACKUP_RESTIC_BIN` | `restic` | Path/name of the restic binary. |
+| `AION_BACKUP_RESTIC_BIN` | `restic` | Path/name of the restic binary (env only, never editable from the web panel). |
+| `AION_BACKUP_ARCHIVE_PASSWORD` | empty | Password for encrypted portable pre-upgrade archives (falls back to repo password, then `AION_CREDENTIAL_ENCRYPTION_KEY`). |
+| `AION_BACKUP_ARCHIVE_KEEP` | `5` | Number of portable pre-upgrade archives kept. |
+| `AION_BACKUP_TIMEOUT_SEC` | `21600` | Timeout for backup/forget/restore/check operations. |
+| `AION_BACKUP_CHECK_AFTER` | `1` | Run `restic check` after each successful backup. |
 
-Admin API endpoints (all require the *Settings* permission and are audited as
-`backup.*` events): `GET /admin/backups` (status + masked config),
+Admin API endpoints are **super-admin only** (like self-update) and audited as
+`backup.*` events, including destination bucket/endpoint/path and schedule
+(never secrets): `GET /admin/backups` (status + masked config),
 `PUT /admin/backups/config`, `POST /admin/backups/run`,
-`GET /admin/backups/snapshots`.
+`GET /admin/backups/snapshots`. `AION_BACKUP_*` variables cannot be changed
+through the generic `/admin/settings` endpoint.
 
 ## Troubleshooting
 
@@ -282,6 +319,12 @@ Admin API endpoints (all require the *Settings* permission and are audited as
 | S3 `AccessDenied` / `NoSuchBucket` | Credentials/bucket/endpoint or region are wrong; the key needs list/read/write/delete on the prefix; create the bucket or grant create permission. |
 | `invalid_schedule` | Cron expression must have 5 fields and the timezone must be a valid IANA name. |
 | Restore refused: *backend running* | Stop the backend container (or pass `--force` only if you know the risk). |
+| `invalid_local_path` | Local repository path must be inside `data/_backups` (use S3 for offsite). |
+| `primary_database_missing` | `AION_DB_URL` points to a missing SQLite file; backup/upgrade fails instead of silently omitting the DB. |
+| `archive_decrypt_failed` / `archive_encryption_key_missing` | Pre-upgrade archive encrypted with a different/missing key; use the key from the `.env` of that installation or set `AION_BACKUP_ARCHIVE_PASSWORD`. |
+| `restic_password_change_failed` | Password rotation on the existing repository failed (check old password/connectivity); the old password remains active. |
+| `backup_running` | A backup or restore holds the lock; wait for it to finish. |
+| `check_error` / `prune_error` in the run status | Snapshot created, but post-backup check or retention prune failed; inspect the repository (`python scripts/aion_backup.py check`). `restic_partial_read` means restic exit code 3 (some files unreadable, snapshot still valid). |
 | Scheduler badge shows no next run | Backups are disabled or the configuration is incomplete; save the form again and check the status card. |
 | Database not included | `AION_DB_URL` is not SQLite; protect the external database separately. |
-| Legacy backup path | Old `aion_backup_*.tar.gz` archives remain restorable and are still used automatically before upgrades. |
+| Legacy backup path | Old unencrypted `aion_backup_*.tar.gz` archives remain restorable; new pre-upgrade archives are `aion_backup_*.tar.gz.enc` (encrypted) with retention. |

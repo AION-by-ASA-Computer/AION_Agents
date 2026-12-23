@@ -1,8 +1,9 @@
 """Admin API: automated backups (``/admin/backups``).
 
-Backups are disabled by default: an administrator enables them here. The
-repository is a restic repository (local directory or S3-compatible bucket),
-encrypted with ``AION_BACKUP_REPO_PASSWORD``. Docs: ``docs/deployment/backup.md``.
+Backups are disabled by default: a super-admin enables them here. The
+repository is a restic repository (local directory under ``data/_backups`` or
+an S3-compatible bucket), encrypted with ``AION_BACKUP_REPO_PASSWORD``.
+Docs: ``docs/deployment/backup.md``.
 """
 
 from __future__ import annotations
@@ -69,9 +70,9 @@ def _active_config() -> BackupConfig:
     return BackupConfig.from_mapping(_current_env())
 
 
-def _status_payload(cfg: Optional[BackupConfig] = None) -> Dict[str, Any]:
+async def _status_payload(cfg: Optional[BackupConfig] = None) -> Dict[str, Any]:
     cfg = cfg or _active_config()
-    ok, version = restic.available(cfg)
+    ok, version = await asyncio.to_thread(restic.available, cfg)
     return {
         "config": cfg.public_dict(),
         "restic": {"available": ok, "version": version},
@@ -80,11 +81,31 @@ def _status_payload(cfg: Optional[BackupConfig] = None) -> Dict[str, Any]:
     }
 
 
+def _destination_audit_fields(cfg: BackupConfig) -> Dict[str, Any]:
+    return {
+        "destination": cfg.destination,
+        "repository": cfg.restic_repository(),
+        "local_path": cfg.local_path,
+        "s3_endpoint_url": cfg.s3_endpoint_url,
+        "s3_bucket": cfg.s3_bucket,
+        "s3_prefix": cfg.s3_prefix,
+        "s3_region": cfg.s3_region,
+        "schedule_cron": cfg.schedule_cron,
+        "timezone": cfg.timezone,
+        "include_sessions": cfg.include_sessions,
+        "retention": {
+            "daily": cfg.keep_daily,
+            "weekly": cfg.keep_weekly,
+            "monthly": cfg.keep_monthly,
+        },
+    }
+
+
 @router.get("")
 async def get_backups(
     auth: ChatAuthIdentity = Depends(require_admin_role),
 ) -> Dict[str, Any]:
-    return _status_payload()
+    return await _status_payload()
 
 
 @router.put("/config")
@@ -101,6 +122,31 @@ async def put_backup_config(
     if error:
         raise HTTPException(400, detail={"code": error})
 
+    # Rotate the restic repository key when the password changes on an
+    # existing repository; otherwise the old snapshots become unreadable.
+    if (
+        candidate.repo_password
+        and current.configured
+        and current.repo_password
+        and candidate.repo_password != current.repo_password
+        and candidate.restic_repository() == current.restic_repository()
+    ):
+        try:
+            exists = await asyncio.to_thread(restic.repo_exists, current)
+        except restic.ResticError as exc:
+            raise HTTPException(
+                409, detail={"code": exc.code, "message": exc.detail}
+            ) from exc
+        if exists:
+            try:
+                await asyncio.to_thread(
+                    restic.change_password, current, candidate.repo_password
+                )
+            except restic.ResticError as exc:
+                raise HTTPException(
+                    409, detail={"code": exc.code, "message": exc.detail}
+                ) from exc
+
     merged = {**existing, **updates}
     base = load_base_env(repo_root=repo_root())
     for key, value in base.items():
@@ -113,27 +159,23 @@ async def put_backup_config(
     changed_keys = {
         k: v for k, v in updates.items() if (existing.get(k) or "") != (v or "")
     }
+    audit = _destination_audit_fields(candidate)
+    audit["enabled"] = candidate.enabled
+    audit["secret_fields_changed"] = sorted(
+        k
+        for k in changed_keys
+        if k in ("AION_BACKUP_REPO_PASSWORD", "AION_BACKUP_S3_SECRET_ACCESS_KEY")
+    )
     await record_admin_action(
         tenant_id=_tenant_id(),
         actor=auth.identifier,
         operation="backup.settings.update",
         resource_type="backup_config",
         resource_id=_tenant_id(),
-        payload={
-            "enabled": candidate.enabled,
-            "destination": candidate.destination,
-            "schedule_cron": candidate.schedule_cron,
-            "include_sessions": candidate.include_sessions,
-            "secret_fields_changed": sorted(
-                k
-                for k in changed_keys
-                if k
-                in ("AION_BACKUP_REPO_PASSWORD", "AION_BACKUP_S3_SECRET_ACCESS_KEY")
-            ),
-        },
+        payload=audit,
     )
     logger.info("Backup configuration updated by %s", auth.identifier)
-    return _status_payload(candidate)
+    return await _status_payload(candidate)
 
 
 @router.post("/run", status_code=202)
@@ -159,13 +201,15 @@ async def run_backup_now(
             logger.warning("Manual backup failed unexpectedly: %s", exc)
 
     asyncio.create_task(_runner(), name="aion-backup-manual")
+    audit = _destination_audit_fields(cfg)
+    audit["triggered_by"] = auth.identifier
     await record_admin_action(
         tenant_id=_tenant_id(),
         actor=auth.identifier,
         operation="backup.run",
         resource_type="backup",
         resource_id=_tenant_id(),
-        payload={"triggered_by": auth.identifier},
+        payload=audit,
     )
     logger.info("Manual backup requested by %s", auth.identifier)
     return {"accepted": True, "status": engine.load_status()}
@@ -179,7 +223,7 @@ async def list_backup_snapshots(
     if not cfg.configured:
         return {"snapshots": [], "configured": False, "next_run": None}
     try:
-        rows = restic.list_snapshots(cfg, allow_missing=True)
+        rows = await asyncio.to_thread(restic.list_snapshots, cfg, allow_missing=True)
     except restic.ResticError as exc:
         raise HTTPException(
             502, detail={"code": exc.code, "message": exc.detail}

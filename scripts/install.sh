@@ -737,24 +737,43 @@ print(json.dumps({
     _progress phase=backup
     mkdir -p data/_backups
     BACKUP_OK=0
+    COMPOSE_PROJECT=$(docker compose -f docker-compose.ghcr.yml config --format json 2>/dev/null \
+        | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('name','aion-agent'))" \
+        2>/dev/null || echo "aion-agent")
+    VOLUME_NAME="${COMPOSE_PROJECT}_aion_data"
 
     if docker image inspect "${BACKEND_IMAGE}:${CURRENT_VERSION}" >/dev/null 2>&1; then
         BACKUP_EXTRA_MOUNTS=()
         [ -d "$PWD/mcp_servers" ] && BACKUP_EXTRA_MOUNTS+=(-v "$PWD/mcp_servers:/app/mcp_servers:ro")
         [ -d "$PWD/config_proprietary" ] && BACKUP_EXTRA_MOUNTS+=(-v "$PWD/config_proprietary:/app/config_proprietary:ro")
-        BACKUP_OUT=$(docker run --rm \
+        BACKUP_DATA_MOUNTS=()
+        if docker volume inspect "$VOLUME_NAME" >/dev/null 2>&1; then
+            # Volume for DB/projects + host bind mounts as in the GHCR stack.
+            BACKUP_DATA_MOUNTS+=(-v "${VOLUME_NAME}:/app/data:rw")
+            [ -d "$PWD/data/sessions" ] && BACKUP_DATA_MOUNTS+=(-v "$PWD/data/sessions:/app/data/sessions:rw")
+            BACKUP_DATA_MOUNTS+=(-v "$PWD/data/_backups:/app/data/_backups:rw")
+        else
+            BACKUP_DATA_MOUNTS+=(-v "$PWD/data:/app/data:rw")
+        fi
+        set +e
+        BACKUP_CMD_OUTPUT=$(docker run --rm \
             -v "$PWD/.env:/app/.env:ro" \
             -v "$PWD/config:/app/config:ro" \
             ${BACKUP_EXTRA_MOUNTS[@]+"${BACKUP_EXTRA_MOUNTS[@]}"} \
-            -v "$PWD/data:/app/data:rw" \
+            ${BACKUP_DATA_MOUNTS[@]+"${BACKUP_DATA_MOUNTS[@]}"} \
             --entrypoint python3 \
             "${BACKEND_IMAGE}:${CURRENT_VERSION}" \
-            scripts/aion_backup.py --output /app/data/_backups 2>/dev/null || true)
-        if [ -n "$BACKUP_OUT" ]; then
+            scripts/aion_backup.py --output /app/data/_backups 2>&1)
+        BACKUP_RC=$?
+        set -e
+        BACKUP_OUT=$(printf '%s\n' "$BACKUP_CMD_OUTPUT" | tail -n 1)
+        if [ "$BACKUP_RC" -eq 0 ] && [ -n "$BACKUP_OUT" ]; then
             echo "[ok] Backup file host: $BACKUP_OUT"
             BACKUP_OK=1
         else
-            echo "[warning] Backup file host non riuscito — si continua ugualmente."
+            echo "[error] Backup file host non riuscito (exit $BACKUP_RC) — upgrade interrotto."
+            echo "$BACKUP_CMD_OUTPUT" | tail -n 20
+            exit 1
         fi
     else
         echo "[warning] Immagine ${BACKEND_IMAGE}:${CURRENT_VERSION} non in locale — backup file host saltato."
@@ -765,10 +784,6 @@ print(json.dumps({
     #     Identifica il nome del volume con prefisso progetto docker compose
     # ------------------------------------------------------------------
     echo "--- Backup pre-upgrade: volume Docker ---"
-    COMPOSE_PROJECT=$(docker compose -f docker-compose.ghcr.yml config --format json 2>/dev/null \
-        | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('name','aion-agent'))" \
-        2>/dev/null || echo "aion-agent")
-    VOLUME_NAME="${COMPOSE_PROJECT}_aion_data"
     VOLUME_BACKUP_FILE="data/_backups/aion_volume_$(date -u +%Y%m%d_%H%M%S).tar.gz"
 
     if docker volume inspect "$VOLUME_NAME" >/dev/null 2>&1; then
@@ -777,11 +792,16 @@ print(json.dumps({
             -v "$PWD/data/_backups:/backup" \
             alpine \
             tar -czpf "/backup/$(basename "$VOLUME_BACKUP_FILE")" \
+                --exclude=./_backups \
                 --numeric-owner -C /volume . 2>/dev/null; then
             echo "[ok] Backup volume Docker: $VOLUME_BACKUP_FILE"
             _progress "backup=$VOLUME_BACKUP_FILE"
+            ls -1t data/_backups/aion_volume_*.tar.gz 2>/dev/null | tail -n +6 | while IFS= read -r old; do
+                rm -f "$old"
+            done
         else
-            echo "[warning] Backup volume non riuscito — si continua ugualmente."
+            echo "[error] Backup volume non riuscito — upgrade interrotto."
+            exit 1
         fi
     else
         echo "[warning] Volume $VOLUME_NAME non trovato — backup volume saltato."

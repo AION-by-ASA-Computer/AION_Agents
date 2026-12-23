@@ -27,6 +27,10 @@ KEY_S3_ACCESS_KEY_ID = "AION_BACKUP_S3_ACCESS_KEY_ID"
 KEY_S3_SECRET_ACCESS_KEY = "AION_BACKUP_S3_SECRET_ACCESS_KEY"
 KEY_REPO_PASSWORD = "AION_BACKUP_REPO_PASSWORD"
 KEY_RESTIC_BIN = "AION_BACKUP_RESTIC_BIN"
+KEY_ARCHIVE_PASSWORD = "AION_BACKUP_ARCHIVE_PASSWORD"
+KEY_ARCHIVE_KEEP = "AION_BACKUP_ARCHIVE_KEEP"
+KEY_TIMEOUT_SEC = "AION_BACKUP_TIMEOUT_SEC"
+KEY_CHECK_AFTER = "AION_BACKUP_CHECK_AFTER"
 
 ALL_KEYS = (
     KEY_ENABLED,
@@ -46,6 +50,10 @@ ALL_KEYS = (
     KEY_S3_SECRET_ACCESS_KEY,
     KEY_REPO_PASSWORD,
     KEY_RESTIC_BIN,
+    KEY_ARCHIVE_PASSWORD,
+    KEY_ARCHIVE_KEEP,
+    KEY_TIMEOUT_SEC,
+    KEY_CHECK_AFTER,
 )
 
 SECRET_KEYS = frozenset({KEY_S3_SECRET_ACCESS_KEY, KEY_REPO_PASSWORD})
@@ -171,8 +179,8 @@ class BackupConfig:
             ).strip(),
             s3_secret_access_key=str(
                 g(KEY_S3_SECRET_ACCESS_KEY, DEFAULTS["s3_secret_access_key"])
-            ).strip(),
-            repo_password=str(g(KEY_REPO_PASSWORD, DEFAULTS["repo_password"])).strip(),
+            ),
+            repo_password=str(g(KEY_REPO_PASSWORD, DEFAULTS["repo_password"])),
             restic_bin=(
                 str(g(KEY_RESTIC_BIN, DEFAULTS["restic_bin"])).strip() or "restic"
             ),
@@ -276,15 +284,15 @@ def env_updates_from_payload(
     secret = current.s3_secret_access_key
     if payload.get("clear_s3_secret_access_key"):
         secret = ""
-    elif secret_in is not None and str(secret_in).strip() != "":
-        secret = str(secret_in).strip()
+    elif secret_in is not None and str(secret_in) != "":
+        secret = str(secret_in)
 
     password_in = payload.get("repo_password")
     password = current.repo_password
     if payload.get("clear_repo_password"):
         password = ""
-    elif password_in is not None and str(password_in).strip() != "":
-        password = str(password_in).strip()
+    elif password_in is not None and str(password_in) != "":
+        password = str(password_in)
 
     updates = {
         KEY_ENABLED: b(payload.get("enabled", current.enabled)),
@@ -318,12 +326,32 @@ def env_updates_from_payload(
     return updates
 
 
+def local_repo_path_allowed(cfg: BackupConfig) -> bool:
+    """Local repositories must live under ``<data>/_backups`` (never in sessions)."""
+    try:
+        root = backups_dir().resolve()
+        path = cfg.local_repo_path().resolve()
+    except OSError:
+        return False
+    try:
+        rel = path.relative_to(root)
+    except ValueError:
+        return False
+    return bool(rel.parts)
+
+
 def validate_config(cfg: BackupConfig) -> Optional[str]:
     """Return an error code for an invalid config, or None when valid."""
-    from src.runtime.cron_expression import validate_cron_expression
+    from src.runtime.cron_expression import (
+        expand_cron_dow,
+        parse_cron_fields,
+        validate_cron_expression,
+    )
 
     try:
         validate_cron_expression(cfg.schedule_cron, cfg.timezone)
+        fields = parse_cron_fields(cfg.schedule_cron)
+        expand_cron_dow(fields["day_of_week"])
     except ValueError:
         return "invalid_schedule"
     for value in (cfg.keep_daily, cfg.keep_weekly, cfg.keep_monthly):
@@ -333,6 +361,8 @@ def validate_config(cfg: BackupConfig) -> Optional[str]:
         return "invalid_destination"
     if cfg.destination == "s3" and not cfg.s3_bucket:
         return "s3_bucket_required"
+    if cfg.destination == "local" and not local_repo_path_allowed(cfg):
+        return "invalid_local_path"
     if cfg.s3_bucket and (
         any(c.isspace() for c in cfg.s3_bucket) or "/" in cfg.s3_bucket
     ):

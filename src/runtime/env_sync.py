@@ -34,6 +34,65 @@ def get_data_dir() -> Path:
     return data_path
 
 
+def _unquote_env_value(raw: str) -> str:
+    raw = raw.strip()
+    if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in ('"', "'"):
+        quote = raw[0]
+        inner = raw[1:-1]
+        if quote == "'":
+            return inner
+        out: list[str] = []
+        i = 0
+        escapes = {"n": "\n", "r": "\r", "t": "\t", "\\": "\\", '"': '"'}
+        while i < len(inner):
+            ch = inner[i]
+            if ch == "\\" and i + 1 < len(inner):
+                nxt = inner[i + 1]
+                if nxt in escapes:
+                    out.append(escapes[nxt])
+                    i += 2
+                    continue
+            out.append(ch)
+            i += 1
+        return "".join(out)
+    return raw
+
+
+def _format_env_value(value: str) -> str:
+    text = "" if value is None else str(value)
+    if text == "":
+        return ""
+    if not any(ch in text for ch in " \t\r\n#\"'\\"):
+        return text
+    escaped = (
+        text.replace("\\", "\\\\")
+        .replace('"', '\\"')
+        .replace("\n", "\\n")
+        .replace("\r", "\\r")
+        .replace("\t", "\\t")
+    )
+    return f'"{escaped}"'
+
+
+def _write_private_text(path: Path, content: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.tmp.{os.getpid()}")
+    try:
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(content)
+        try:
+            os.chmod(tmp, 0o600)
+        except OSError:
+            pass
+        os.replace(tmp, path)
+    finally:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
 def parse_env_file(path: Path) -> Dict[str, str]:
     out: Dict[str, str] = {}
     if not path.is_file():
@@ -47,17 +106,15 @@ def parse_env_file(path: Path) -> Dict[str, str]:
                 continue
             k, _, v = line.partition("=")
             key = k.strip()
-            val = v.strip().strip('"').strip("'")
-            out[key] = val
+            out[key] = _unquote_env_value(v)
     except OSError as exc:
         logger.error("Failed to parse env file %s: %s", path, exc)
     return out
 
 
 def write_env_file(path: Path, env: Mapping[str, str]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    lines = [f"{k}={v}" for k, v in sorted(env.items())]
-    path.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
+    lines = [f"{k}={_format_env_value(v)}" for k, v in sorted(env.items())]
+    _write_private_text(path, "\n".join(lines) + ("\n" if lines else ""))
 
 
 def _utc_now() -> str:
@@ -76,10 +133,7 @@ def _load_meta(path: Path) -> Dict[str, Any]:
 
 
 def _save_meta(path: Path, meta: Mapping[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps(dict(meta), indent=2, sort_keys=True) + "\n", encoding="utf-8"
-    )
+    _write_private_text(path, json.dumps(dict(meta), indent=2, sort_keys=True) + "\n")
 
 
 def load_base_env(*, repo_root: Path | None = None) -> Dict[str, str]:

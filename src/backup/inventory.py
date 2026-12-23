@@ -259,7 +259,7 @@ def build_plan(
                 Component(logical=_logical_for_source(p, root), source=p, kind="file")
             )
 
-    excludes = ["derived", "mcp_home", ".DS_Store", "__pycache__", "*.pyc"]
+    excludes = ["mcp_home", ".DS_Store", "__pycache__", "*.pyc"]
     if not cfg.include_sessions:
         excludes.append("sessions")
 
@@ -410,7 +410,7 @@ def materialize_manifest(
 
 def iter_tar_excluded(rel_parts: Iterable[str], excludes: Sequence[str]) -> bool:
     """Whether a path (split in components) must be skipped in the legacy tar."""
-    base_excludes = {"derived", "mcp_home", ".DS_Store", "__pycache__"}
+    base_excludes = {"mcp_home", ".DS_Store", "__pycache__"}
     for part in rel_parts:
         if part in base_excludes:
             return True

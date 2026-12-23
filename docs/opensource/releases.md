@@ -121,7 +121,7 @@ curl -fsSL https://raw.githubusercontent.com/AION-by-ASA-Computer/AION_Agent/mai
 
 The command automatically performs:
 
-- **Backup** — creates an archive `data/_backups/aion_backup_<ts>.tar.gz` before touching any file.
+- **Backup** — creates an encrypted archive `data/_backups/aion_backup_<ts>.tar.gz.enc` (plus manifest, retention keeps the latest 5) before touching any file; the upgrade aborts if the backup fails.
 - **Sequential hops** — walks through every intermediate version in order (never a direct jump). Going from `1.4.0` to `1.6.0`, the path is `1.4.0 → 1.5.0 → 1.6.0`.
 - **Lock** — prevents concurrent runs (`data/.upgrade.lock`).
 - **Selective `.env` update** — only changes `AION_VERSION`; all customizations stay intact.

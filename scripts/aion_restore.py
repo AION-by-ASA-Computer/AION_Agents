@@ -45,6 +45,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
+    _load_env()
 
     if args.archive is not None and args.snapshot is not None:
         print("use either an archive path or --snapshot", file=sys.stderr)
@@ -64,7 +65,6 @@ def main(argv: list[str] | None = None) -> int:
                 args.archive, dry_run=args.dry_run, force=args.force
             )
         else:
-            _load_env()
             result = restore_restic_snapshot(
                 args.snapshot, dry_run=args.dry_run, force=args.force
             )

@@ -9,7 +9,7 @@ import { useT } from "@/lib/i18n/use-t";
 import { getLocale } from "@/lib/i18n/i18n-store";
 import { PageToast, type ToastState } from "@/components/PageToast";
 import { outlineBtn, solidBtn } from "@/components/ui/classes";
-import { useCanWrite } from "@/lib/auth/admin-access";
+import { useIsSuperadmin } from "@/lib/auth/admin-access";
 import {
   Field,
   FieldGrid,
@@ -58,6 +58,7 @@ type Run = {
   error?: string;
   detail?: string;
   prune_error?: string;
+  check_error?: string;
   warnings?: string[];
 };
 
@@ -144,7 +145,7 @@ function formatWhen(value: string | undefined | null, locale: string): string {
 export default function BackupsPage() {
   const t = useT();
   const locale = getLocale();
-  const canWrite = useCanWrite("settings");
+  const canWrite = useIsSuperadmin();
   const [payload, setPayload] = useState<StatusPayload | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [snapshots, setSnapshots] = useState<Snapshot[]>([]);
@@ -446,6 +447,12 @@ export default function BackupsPage() {
                   <>
                     <dt className="text-muted-foreground">{t(`${m}.status.prune`)}</dt>
                     <dd className="text-right text-warning">{last.prune_error}</dd>
+                  </>
+                )}
+                {last?.check_error && (
+                  <>
+                    <dt className="text-muted-foreground">{t(`${m}.status.check`)}</dt>
+                    <dd className="text-right text-warning">{last.check_error}</dd>
                   </>
                 )}
                 {config?.restic_repository && (

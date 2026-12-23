@@ -1,27 +1,40 @@
-"""Backup orchestration: lock, status, restic backup and legacy tar export."""
+"""Backup orchestration: flock lock, status, restic backup and encrypted legacy archives."""
 
 from __future__ import annotations
 
 import dataclasses
+import io
 import json
 import logging
 import os
+import re
 import shutil
 import tarfile
-import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from . import inventory, restic
-from .config import BackupConfig, backups_dir, data_dir
+try:  # POSIX
+    import fcntl
+except ImportError:  # pragma: no cover - Windows
+    fcntl = None  # type: ignore[assignment]
+
+from . import archive_crypto, inventory, restic
+from .config import (
+    BackupConfig,
+    backups_dir,
+    data_dir,
+    local_repo_path_allowed,
+)
 
 logger = logging.getLogger("aion.backup.engine")
 
 STATUS_FILE = "status.json"
 LOCK_FILE = ".lock"
 HISTORY_LIMIT = 20
+DEFAULT_ARCHIVE_KEEP = 5
+_ARCHIVE_RE = re.compile(r"^aion_backup_\d{8}_\d{6}\.tar\.gz(?:\.enc)?$")
 
 
 class BackupError(RuntimeError):
@@ -63,81 +76,91 @@ def _ensure_backup_dir() -> Path:
     return d
 
 
-def _pid_alive(pid: int) -> bool:
-    if pid <= 0:
-        return False
+def _lock_fd(fd: int, *, blocking: bool) -> None:
+    """Acquire an OS-level advisory lock on ``fd`` (flock on POSIX)."""
+    if fcntl is not None:
+        flags = fcntl.LOCK_EX | (0 if blocking else fcntl.LOCK_NB)
+        fcntl.flock(fd, flags)
+        return
     try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    except OSError:
-        return True
-    return True
+        import msvcrt  # type: ignore[import-not-found]
+    except ImportError as exc:  # pragma: no cover
+        raise OSError("No file locking primitive available") from exc
+    if os.fstat(fd).st_size == 0:
+        os.write(fd, b" ")
+    os.lseek(fd, 0, os.SEEK_SET)
+    mode = msvcrt.LK_LOCK if blocking else msvcrt.LK_NBLCK
+    msvcrt.locking(fd, mode, 1)  # type: ignore[attr-defined]
+
+
+def _unlock_fd(fd: int) -> None:
+    if fcntl is not None:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        return
+    try:
+        import msvcrt  # type: ignore[import-not-found]
+
+        os.lseek(fd, 0, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+    except Exception:  # pragma: no cover
+        pass
 
 
 class BackupLock:
-    """Portable advisory lock file under data/_backups (survives process crash detection)."""
+    """Advisory OS lock under data/_backups (flock; released automatically on crash).
 
-    def __init__(self, *, stale_after_sec: int = 24 * 3600) -> None:
+    Works across containers sharing the data volume and does not rely on PIDs,
+    which can be reused after a container restart.
+    """
+
+    def __init__(self) -> None:
         self.path = lock_path()
-        self.stale_after_sec = stale_after_sec
         self.acquired = False
-        self._payload: Dict[str, Any] = {}
-
-    def _is_stale(self) -> bool:
-        try:
-            raw = self.path.read_text(encoding="utf-8")
-            payload = json.loads(raw) if raw.strip() else {}
-        except (OSError, ValueError):
-            payload = {}
-        try:
-            age = time.time() - self.path.stat().st_mtime
-        except OSError:
-            return True
-        pid = payload.get("pid")
-        if isinstance(pid, int) and pid > 0 and not _pid_alive(pid):
-            return True
-        return age > self.stale_after_sec
+        self._fd: Optional[int] = None
 
     def acquire(self) -> None:
         _ensure_backup_dir()
-        payload = {
-            "pid": os.getpid(),
-            "started_at": _utc_now(),
-            "token": os.urandom(8).hex(),
-        }
-        for _ in range(2):
+        fd = os.open(self.path, os.O_CREAT | os.O_RDWR, 0o600)
+        try:
             try:
-                fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-            except FileExistsError:
-                if self._is_stale():
-                    try:
-                        self.path.unlink()
-                    except OSError:
-                        pass
-                    continue
-                raise BackupAlreadyRunning("backup lock is held by another process")
-            else:
-                with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                    json.dump(payload, fh)
-                self.acquired = True
-                self._payload = payload
-                return
-        raise BackupAlreadyRunning("backup lock is held by another process")
+                os.chmod(self.path, 0o600)
+            except OSError:
+                pass
+            _lock_fd(fd, blocking=False)
+        except OSError as exc:
+            os.close(fd)
+            raise BackupAlreadyRunning(
+                "backup lock is held by another process"
+            ) from exc
+        try:
+            payload = json.dumps(
+                {
+                    "pid": os.getpid(),
+                    "started_at": _utc_now(),
+                    "token": os.urandom(8).hex(),
+                }
+            ).encode("utf-8")
+            os.lseek(fd, 0, os.SEEK_SET)
+            os.ftruncate(fd, 0)
+            os.write(fd, payload)
+        except OSError:
+            pass
+        self._fd = fd
+        self.acquired = True
 
     def release(self) -> None:
-        if not self.acquired:
+        fd = self._fd
+        self._fd = None
+        self.acquired = False
+        if fd is None:
             return
         try:
-            raw = self.path.read_text(encoding="utf-8")
-            payload = json.loads(raw) if raw.strip() else {}
-            if payload.get("token") == self._payload.get("token"):
-                self.path.unlink(missing_ok=True)
-        except (OSError, ValueError):
-            pass
-        self.acquired = False
+            _unlock_fd(fd)
+        finally:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
 
     def __enter__(self) -> "BackupLock":
         self.acquire()
@@ -148,12 +171,24 @@ class BackupLock:
 
 
 def backup_running() -> bool:
-    lock = BackupLock()
-    if not lock.path.exists():
+    if not lock_path().exists():
         return False
-    if lock._is_stale():  # noqa: SLF001 - shared stale-lock probe
+    try:
+        fd = os.open(lock_path(), os.O_RDWR)
+    except OSError:
         return False
-    return True
+    try:
+        try:
+            _lock_fd(fd, blocking=False)
+        except OSError:
+            return True
+        _unlock_fd(fd)
+        return False
+    finally:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
 
 
 def load_status() -> Dict[str, Any]:
@@ -215,9 +250,7 @@ def _record_run(
 def reset_stale_running_status() -> None:
     """Called at scheduler start: a 'running' state with no lock is a crash."""
     status = load_status()
-    if status.get("interrupted") or (
-        status.get("state") == "running" and not backup_running()
-    ):
+    if status.get("interrupted"):
         current = status.get("current_run") or {}
         run = {
             "status": "error",
@@ -227,6 +260,16 @@ def reset_stale_running_status() -> None:
             "finished_at": _utc_now(),
         }
         _record_run(run, status)
+
+
+def _check_plan_fatal(plan: inventory.BackupPlan) -> None:
+    if "data_dir_missing" in plan.warnings:
+        raise BackupError("data_dir_missing", str(plan.data_dir))
+    if "primary_database_missing" in plan.warnings:
+        raise BackupError(
+            "primary_database_missing",
+            "AION_DB_URL points to a missing SQLite database file",
+        )
 
 
 def run_backup(
@@ -239,6 +282,8 @@ def run_backup(
     cfg = cfg or BackupConfig.from_env()
     if not cfg.configured:
         raise BackupNotConfigured(", ".join(cfg.missing_fields))
+    if cfg.destination == "local" and not local_repo_path_allowed(cfg):
+        raise BackupError("invalid_local_path", str(cfg.local_repo_path()))
 
     lock = BackupLock()
     lock.acquire()
@@ -264,7 +309,9 @@ def run_backup(
             raise BackupError("restic_not_installed", "restic binary not found")
         already_init = restic.repo_exists(cfg)
         restic.ensure_repo(cfg)
+        restic.unlock(cfg)
         plan = inventory.build_plan(cfg, root=root, data=data)
+        _check_plan_fatal(plan)
         manifest = inventory.materialize_manifest(plan, cfg, triggered_by=triggered_by)
         result = restic.backup_snapshot(
             cfg,
@@ -286,6 +333,18 @@ def run_backup(
             prune_error = exc.code
             logger.warning("Backup retention/prune failed: %s %s", exc.code, exc.detail)
 
+        check_error: Optional[str] = None
+        if restic.check_after_enabled():
+            try:
+                restic.check(cfg)
+            except restic.ResticError as exc:
+                check_error = exc.code
+                logger.warning("Backup check failed: %s %s", exc.code, exc.detail)
+
+        warnings = list(manifest.get("warnings") or [])
+        if result.get("warning"):
+            warnings.append("restic_partial_read")
+
         finished_at = _utc_now()
         run = {
             "status": "success",
@@ -300,9 +359,12 @@ def run_backup(
             "restic_version": restic_version,
             "repo_initialized_now": not already_init,
             "components": [e["logical"] for e in manifest.get("entries", [])],
-            "warnings": manifest.get("warnings", []),
+            "warnings": warnings,
+            "backup_exit_code": result.get("exit_code"),
+            "backup_warning": result.get("warning"),
             "prune_error": prune_error,
             "prune_groups": retained,
+            "check_error": check_error,
             "destination": cfg.destination,
             "retention": {
                 "daily": cfg.keep_daily,
@@ -363,17 +425,52 @@ def run_backup(
         lock.release()
 
 
+def _archive_keep() -> int:
+    raw = os.getenv("AION_BACKUP_ARCHIVE_KEEP", str(DEFAULT_ARCHIVE_KEEP)).strip()
+    try:
+        return max(1, min(100, int(raw)))
+    except ValueError:
+        return DEFAULT_ARCHIVE_KEEP
+
+
+def _prune_legacy_archives(out_dir: Path, keep: int) -> List[str]:
+    candidates = (
+        [p for p in out_dir.iterdir() if p.is_file() and _ARCHIVE_RE.match(p.name)]
+        if out_dir.is_dir()
+        else []
+    )
+    candidates.sort(key=lambda p: (p.stat().st_mtime, p.name), reverse=True)
+    removed: List[str] = []
+    for old in candidates[keep:]:
+        try:
+            old.unlink()
+            removed.append(old.name)
+        except OSError:
+            continue
+        m = re.match(r"^(aion_backup_\d{8}_\d{6})\.tar\.gz(?:\.enc)?$", old.name)
+        if m:
+            sidecar = out_dir / f"{m.group(1)}.manifest.json"
+            try:
+                sidecar.unlink(missing_ok=True)
+            except OSError:
+                pass
+    return removed
+
+
 def create_legacy_archive(
     output_dir: Optional[Path] = None,
     *,
     cfg: Optional[BackupConfig] = None,
     root: Optional[Path] = None,
     data: Optional[Path] = None,
+    _lock_held: bool = False,
+    _apply_retention: bool = True,
 ) -> Path:
-    """Portable tar.gz snapshot used by install/upgrade (``--output`` CLI).
+    """Encrypted portable snapshot used by install/upgrade (``--output`` CLI).
 
-    Keeps the historical ``aion_backup_<ts>.tar.gz`` contract for install.sh and
-    upgrade_core.py. Uses the same consistent SQLite snapshot inventory.
+    Produces ``aion_backup_<ts>.tar.gz.enc`` (AES-256-GCM, see
+    ``archive_crypto``) plus a plaintext manifest sidecar, with automatic
+    retention (``AION_BACKUP_ARCHIVE_KEEP``, default 5).
     """
     cfg = dataclasses.replace(cfg or BackupConfig.from_env(), include_sessions=True)
     out_dir = (output_dir or backups_dir()).resolve()
@@ -383,22 +480,27 @@ def create_legacy_archive(
     except OSError:
         pass
     ts = time.strftime("%Y%m%d_%H%M%S")
-    arc = out_dir / f"aion_backup_{ts}.tar.gz"
+    arc = out_dir / f"aion_backup_{ts}.tar.gz.enc"
     sidecar = out_dir / f"aion_backup_{ts}.manifest.json"
-    partial = out_dir / f".aion_backup_{ts}.tar.gz.partial"
+    tar_partial = out_dir / f".aion_backup_{ts}.tar.gz.partial"
+    enc_partial = out_dir / f".aion_backup_{ts}.tar.gz.enc.partial"
 
+    password = archive_crypto.resolve_archive_password()
     lock = BackupLock()
-    lock.acquire()
+    if not _lock_held:
+        lock.acquire()
     plan = inventory.build_plan(cfg, root=root, data=data)
     try:
+        _check_plan_fatal(plan)
         manifest = inventory.materialize_manifest(
             plan, cfg, triggered_by="legacy_archive"
         )
         manifest["ts"] = ts
         manifest["components"] = [e["logical"] for e in manifest.get("entries", [])]
+        manifest["encryption"] = "aes-256-gcm"
 
         db_by_logical = {db.logical: db for db in plan.databases}
-        with tarfile.open(partial, "w:gz") as tf:
+        with tarfile.open(tar_partial, "w:gz") as tf:
             for entry in manifest["entries"]:
                 logical = str(entry["logical"])
                 arcname = logical.lstrip("/")
@@ -435,11 +537,14 @@ def create_legacy_archive(
             info = tarfile.TarInfo(name=inventory.MANIFEST_NAME)
             info.size = len(manifest_bytes)
             info.mode = 0o600
-            import io
-
             tf.addfile(info, io.BytesIO(manifest_bytes))
-        os.chmod(partial, 0o600)
-        os.replace(partial, arc)
+
+        archive_crypto.encrypt_file(tar_partial, enc_partial, password)
+        try:
+            os.chmod(enc_partial, 0o600)
+        except OSError:
+            pass
+        os.replace(enc_partial, arc)
         sidecar.write_text(
             json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8"
         )
@@ -447,11 +552,20 @@ def create_legacy_archive(
             os.chmod(sidecar, 0o600)
         except OSError:
             pass
+        if _apply_retention:
+            try:
+                _prune_legacy_archives(out_dir, _archive_keep())
+            except OSError:
+                logger.warning(
+                    "Could not apply legacy archive retention in %s", out_dir
+                )
         return arc
     finally:
-        try:
-            partial.unlink(missing_ok=True)
-        except OSError:
-            pass
+        for p in (tar_partial, enc_partial):
+            try:
+                p.unlink(missing_ok=True)
+            except OSError:
+                pass
         inventory.cleanup_staging(plan)
-        lock.release()
+        if not _lock_held:
+            lock.release()
