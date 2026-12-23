@@ -244,7 +244,7 @@ def installed(name: str) -> bool:
     model = MODELS.get(name)
     if model is None:
         return False
-    root = models_dir() / name
+    root = models_dir() / model.name
     return all((root / path).is_file() for path, _ in _files(model))
 
 
@@ -256,11 +256,12 @@ def _usable(model: Model, voice: str) -> bool:
 
 def voice_path(name: str, voice: str) -> Optional[Path]:
     """Where the state of ``voice`` for model ``name`` lives; None for a pair
-    that does not exist. Both names are catalogue keys, never free text."""
+    that does not exist. The path is built from the catalogue's own names, never
+    from the text received, so a request cannot reach another file."""
     model = MODELS.get(name)
     if model is None or not _usable(model, voice):
         return None
-    return models_dir() / name / _voice_file(model, voice)
+    return models_dir() / model.name / _voice_file(model, VOICES[voice].name)
 
 
 def voice_installed(name: str, voice: str) -> bool:
