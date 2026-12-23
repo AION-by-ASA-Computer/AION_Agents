@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { AppShell } from "@/components/layout/AppShell";
 import { ThreadSidebar } from "@/components/layout/ThreadSidebar";
 import { VersionTag } from "@/components/layout/VersionTag";
+import { WhatsNewModal } from "@/components/layout/WhatsNewModal";
 import {
   ShellProvider,
   parseTuningsTabFromQuery,
@@ -108,6 +109,7 @@ export function MainShell({ children }: { children: ReactNode }) {
         <TuningsDeepLink />
       </Suspense>
       <RuntimeSettingsLoader />
+      <WhatsNewModal />
       <MainShellInner>{children}</MainShellInner>
     </ShellProvider>
   );

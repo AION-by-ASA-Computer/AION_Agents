@@ -157,6 +157,8 @@ COPY alembic.ini       ./
 #   version.json                     -> _read_version() in upgrade_core.py / sync_config.py
 #   requirements-sandbox-skills.txt  -> _ensure_skill_packages() during reconcile
 COPY version.json      ./
+#   releases/                        -> notes of the installed version (in-app modal)
+COPY releases/         ./releases/
 COPY requirements-sandbox-skills.txt ./
 COPY docker/backend-entrypoint.sh /usr/local/bin/aion-backend-entrypoint.sh
 

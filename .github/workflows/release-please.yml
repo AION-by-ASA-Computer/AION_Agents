@@ -32,6 +32,69 @@ jobs:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
+  # Turns releases/next/ into releases/X.Y.Z(.en).md on the open release PR, so the notes are
+  # reviewed together with the version bump. Fragments are always taken from main, which makes
+  # the job idempotent when release-please rewrites (or does not rewrite) its branch.
+  release-notes:
+    name: Assemble release notes
+    needs: release-please
+    if: ${{ needs.release-please.outputs.release_created != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          submodules: false
+          # PAT so that the pushed commit triggers the required checks on the release PR
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+
+      - name: Commit the notes on the release branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          branch="$(gh pr list --state open --base main --label 'autorelease: pending' \
+            --json headRefName --jq '.[0].headRefName // empty')"
+          if [ -z "$branch" ]; then
+            echo "No open release PR."
+            exit 0
+          fi
+          git checkout "$branch"
+          version="$(jq -r .version version.json)"
+          git checkout origin/main -- releases/next
+          python3 scripts/release_notes.py assemble "$version"
+          git add -A releases
+          if git diff --cached --quiet; then
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "docs: release notes $version"
+          git push origin "$branch"
+
+  # Creates the DRAFT news of the release in the AION Control Plane; publishing it and
+  # sending the newsletter stay manual (cpadmin).
+  news-draft:
+    name: Create news draft
+    needs: release-please
+    if: ${{ needs.release-please.outputs.release_created == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.release-please.outputs.tag_name }}
+          submodules: false
+          persist-credentials: false
+
+      - name: Send release notes to the Control Plane
+        env:
+          NEWS_CI_TOKEN: ${{ secrets.NEWS_CI_TOKEN }}
+          TAG: ${{ needs.release-please.outputs.tag_name }}
+        run: python3 scripts/release_notes.py send "${TAG#v}"
+
   openapi-asset:
     name: Attach openapi.json
     needs: release-please
