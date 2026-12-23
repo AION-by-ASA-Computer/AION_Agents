@@ -1,8 +1,9 @@
 """Storage of received device events (``device_events``).
 
-Reactions to events are not built yet: events are kept so the agent tool
-``device_events`` can answer "what happened". Rows expire after the tenant's
-retention period and are never written to the audit chain.
+Events are kept so the agent tool ``device_events`` can answer "what
+happened", and so the trigger engine (``src/devices/triggers/``) can decide
+each one once. Rows expire after the tenant's retention period and are never
+written to the audit chain.
 """
 
 from __future__ import annotations

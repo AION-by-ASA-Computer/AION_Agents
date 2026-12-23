@@ -97,3 +97,15 @@ Every tool call and subscription names a child with `target`. Every tool call ca
 Events arrive as `notifications/events/event` with `eventId`, `name`, `timestamp`, `cursor`, `data.target` and the subscription id in `_meta`. They must be transitions, not repeated states. Duplicates (same node, target, name and `eventId`) are ignored. AION saves the `cursor` of `active`, `heartbeat` and event notifications and sends it with the next subscription, so buffered events are replayed; a `null` cursor starts from now.
 
 Binary audio frames are not consumed yet, and `audio.open` is not called.
+
+## Fields for triggers (draft.10)
+
+- A child may declare `detects`: up to 8 models, `{"model", "title", "kind": "object"|"pose"|"gesture"|"sound",
+  "labels", "custom"}`, at most 200 labels matching `[a-z0-9_]{1,40}`. Titles are untrusted text. Invalid entries are
+  ignored. `available: [{"kind", "reason": "model_not_installed"}]` says what a model would add.
+- `events/stream` of `vision.object_detected` carries `labels` and, when all rules agree, `model`: the union of what the
+  [triggers](triggers.md) on that device ask. Without such a rule the event is not subscribed. Changed arguments close
+  the stream and open it again from the saved cursor.
+- Events read by triggers: `vision.motion` `{state}`, `vision.person_entered`/`_left` `{count, confidence}`,
+  `vision.object_detected` `{label, confidence, model}`, `vision.pose` `{state, phase}`, `vision.gesture` `{label}`,
+  `audio.sound_detected` `{label}`, `sensor.threshold` `{sensor, state}`, `input.button` `{gesture}`.

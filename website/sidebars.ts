@@ -165,6 +165,7 @@ const sidebars: SidebarsConfig = {
             'devices/protocol',
             'devices/talk',
             'devices/speech-engines',
+            'devices/triggers',
           ],
     },
     {
