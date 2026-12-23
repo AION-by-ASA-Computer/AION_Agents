@@ -12,6 +12,9 @@ People need the chat features `devices` **and** `schedules`, the use of the agen
 
 ## What can start it
 
+A rule lists one to six events (`events: [{kind, params}]`, each kind once): any of them starts it. `described` stands
+alone, because it already chooses what it looks after.
+
 | Id | Port | Starts when | Parameters |
 |---|---|---|---|
 | `motion_started`, `motion_ended` | camera | movement starts or ends | - |
@@ -29,6 +32,9 @@ The catalogue (`GET /v1/me/device-triggers/catalogue?agent=&port=`) gives each o
 `ready`, `needs_approval`, `needs_station`, `needs_vision_model`, `needs_node`, `needs_node_model` or `not_supported`, with a reason
 and the action that would fix it. On one's own device, creating the rule can allow the event it needs, after the person
 says so (`grant_events`). On a company device only an admin allows events.
+
+A phone reports what a node recognises only while its page is open in station mode. Once seen, those events stay
+selectable while the phone is away (`resting: true`); before that they say `needs_station`.
 
 Detectors run on the device or its node. AION receives facts such as "a person arrived", never video. `pose`,
 `sound_detected` and `described` are **not a certified alarm or rescue system**.
@@ -57,13 +63,38 @@ one of an event a rule wants to check.
 `described`, and the optional `check_text` of any camera rule, take **one** photo and ask the vision model a yes/no
 question. The picture that came with the event is used when there is one, so a person who has already left is still
 there to see. The device must allow photos without asking (station consent), because nobody is there to answer. Only a `yes`
-starts `described`. An optional check stops the run on `no` and lets it run, saying so, when the model cannot tell. At
-most one check every 10 seconds and 60 an hour per rule. The photo expires like every capture and is never sent by
+starts `described`. An optional check stops the run on `no` and lets it run, saying so, when the model cannot tell. The photo expires like every capture and is never sent by
 Telegram or email.
+
+**Keep looking** (`keep_looking`) repeats the question while the movement or the person is still there: one second after
+an unclear answer, otherwise every 3 seconds in the first minute, every 10 until five minutes, then every 30, within 300
+checks an hour per rule. Only a `yes` starts the agent. While the scene lasts, the rule may start again after each
+minimum interval. Repeated looks share one history row, with their number.
 
 With "after movement", `described` needs a movement that lasts about a second and a half on a phone. For something quicker,
 such as an object that falls and lies still, use `object_detected` with a model that knows it: one changed picture is enough
 for the node to look.
+
+## Interval and speed
+
+`cooldown_sec` (5 seconds to 24 hours, default 60) is the minimum time between one start and the next. What happens
+meanwhile is joined to the next start. It is a plain time: whether to repeat a warning is the agent's decision,
+following the instructions. For that, each run tells the agent how long ago it last started, what it answered, how long
+somebody has been in view, and whether the view was empty in between. AION does not recognise who a person is.
+
+`reasoning` (`off`, `low`, `medium`, `high`, or empty for the agent's own level) sets how much the agent thinks before
+it answers. `off` suits spoken warnings.
+
+## Creating with AI
+
+`POST /v1/me/automations/draft` turns a sentence into a draft of an event or time automation, or changes the one passed
+in `current`. It saves nothing: chat-ui opens the draft on its summary, and the person saves it.
+
+Agents can do the same in a chat with the built-in MCP server `automations` (`type: in_process`, tools
+`automation_options`, `save_event_automation` and `manage_event_automation`). Add it to the agent like any other server.
+It works with the rights of the person in the chat, and it changes something only while that person is there:
+scheduled, triggered and API turns get `needs_person`. An event the device may not report yet is allowed only after the
+person agrees. Time automations keep their own scheduling tools.
 
 ## What the agent may do
 
@@ -91,8 +122,8 @@ Every event that reaches an enabled rule leaves a row (`GET /v1/me/device-trigge
 | `running`, `ran`, `failed` | the turn started |
 | `filtered` | parameters do not match, `waiting` / `person_left` for `person_stays`, or `own_action` |
 | `out_of_hours` | outside the rule's days and hours |
-| `cooldown` | too soon after the previous run (default 60 s, at least 10) |
-| `quota` | more than the rule's runs per hour (default 6, at most 60) or 60 for the organization |
+| `cooldown` | too soon after the previous start (see the minimum interval) |
+| `quota` | more than the rule's runs per hour (default 30, at most 120) or 300 for the organization |
 | `merged` | arrived during a run: one following run covers them all |
 | `stale` | older than 2 minutes, for example replayed after a reconnection |
 | `check_no`, `check_failed` | the picture check said no, or could not tell |
@@ -103,7 +134,7 @@ Events within 10 seconds of an action of the rule's own turn on that device are 
 
 The event time is the device's, unless its clock differs from the server's by more than 30 seconds; an event that
 arrives more than 2 minutes after its time is always old. After a restart, recent undecided events are handled once,
-waits are rebuilt from the stored events, and runs that were cut are marked `failed`.
+waits are rebuilt from the stored events (a repeated look is not: it begins again with the next event), and runs that were cut are marked `failed`.
 
 ## Admins
 
