@@ -932,9 +932,7 @@ async def create_conversation(
                     if default_visibility == "project"
                     else None
                 ),
-                shared_by_user_id=(
-                    uid if default_visibility == "project" else None
-                ),
+                shared_by_user_id=(uid if default_visibility == "project" else None),
                 metadata_json=json.dumps({}),
                 tags_json=json.dumps([]),
             )

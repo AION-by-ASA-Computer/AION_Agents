@@ -169,9 +169,7 @@ async def _assert_plan_actor(
     tenant = (os.getenv("AION_DEFAULT_TENANT_ID") or "default").strip() or "default"
     from src.access.conversations import get_conversation_access
 
-    _row, access = await get_conversation_access(
-        session_id, caller, tenant_id=tenant
-    )
+    _row, access = await get_conversation_access(session_id, caller, tenant_id=tenant)
     if access.is_owner:
         return
     record = await odb.fetch_plan_record(plan_id)
@@ -326,9 +324,7 @@ async def approve_plan(
     x_aion_user_id: Optional[str] = Header(None, alias="X-AION-User-Id"),
 ):
     caller = await _assert_session_owner(body.session_id, auth, x_aion_user_id)
-    await _assert_plan_actor(
-        plan_id, body.session_id, auth, caller, x_aion_user_id
-    )
+    await _assert_plan_actor(plan_id, body.session_id, auth, caller, x_aion_user_id)
     logger.info(
         "approve_plan START plan_id=%s session=%s approve_only=%s",
         plan_id,

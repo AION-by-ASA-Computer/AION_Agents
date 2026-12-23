@@ -268,7 +268,9 @@ class ConversationEventHub:
         }
         return self.presence_list(conversation_id)
 
-    def leave_presence(self, conversation_id: str, connection_id: str) -> List[Dict[str, Any]]:
+    def leave_presence(
+        self, conversation_id: str, connection_id: str
+    ) -> List[Dict[str, Any]]:
         room = self._presence.get(conversation_id)
         if room is not None:
             room.pop(connection_id, None)
@@ -283,7 +285,9 @@ class ConversationEventHub:
 
     def public_presence(self, conversation_id: str) -> Dict[str, int]:
         room = self._presence.get(conversation_id) or {}
-        return {"anonymous_viewers": sum(1 for v in room.values() if v.get("anonymous"))}
+        return {
+            "anonymous_viewers": sum(1 for v in room.values() if v.get("anonymous"))
+        }
 
     def drop_presence(self, conversation_id: str) -> None:
         self._presence.pop(conversation_id, None)
@@ -307,7 +311,9 @@ class ConversationEventHub:
 conversation_events = ConversationEventHub()
 
 
-def sync_presence_event(conversation_id: str, participants: List[Dict[str, Any]]) -> None:
+def sync_presence_event(
+    conversation_id: str, participants: List[Dict[str, Any]]
+) -> None:
     """Publish a presence snapshot (authenticated viewers only, no emails)."""
     public = [
         {

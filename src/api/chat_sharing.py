@@ -108,7 +108,9 @@ def _share_secret() -> bytes:
 
 def _sign_share_id(share_id: str) -> str:
     return hmac.new(
-        _share_secret(), ("aion-share-link:v1:" + share_id).encode("utf-8"), hashlib.sha256
+        _share_secret(),
+        ("aion-share-link:v1:" + share_id).encode("utf-8"),
+        hashlib.sha256,
     ).hexdigest()
 
 
@@ -478,12 +480,7 @@ async def _public_snapshot(conv: Conversation) -> Dict[str, Any]:
     active_out = None
     if active:
         chunks = [
-            c
-            for c in (
-                _public_chunk(x)
-                for x in (active.get("chunks") or [])
-            )
-            if c
+            c for c in (_public_chunk(x) for x in (active.get("chunks") or [])) if c
         ]
         active_out = {
             "assistant_message_id": active.get("assistant_message_id"),
@@ -588,9 +585,8 @@ def _rate_limit(key: str, *, limit: int, window_sec: float = 60.0) -> None:
 
 
 def _client_key(request: Request, token: str) -> str:
-    host = (
-        request.headers.get("x-forwarded-for", "").split(",")[0].strip()
-        or (request.client.host if request.client else "unknown")
+    host = request.headers.get("x-forwarded-for", "").split(",")[0].strip() or (
+        request.client.host if request.client else "unknown"
     )
     return f"{host}:{hashlib.sha256(token[:80].encode()).hexdigest()[:16]}"
 
@@ -598,9 +594,7 @@ def _client_key(request: Request, token: str) -> str:
 @public_router.get("/{token}")
 async def get_public_share(token: str, request: Request):
     """Public read-only snapshot of a shared chat (no auth, sanitized)."""
-    _rate_limit(
-        _client_key(request, token), limit=120, window_sec=60.0
-    )
+    _rate_limit(_client_key(request, token), limit=120, window_sec=60.0)
     row, conv = await _load_public_share(token)
     if row is None or conv is None:
         raise HTTPException(404, detail={"code": "share_not_found"})
@@ -651,9 +645,7 @@ async def public_share_events(
                 for p in presence_list
                 if not p.get("anonymous")
             ],
-            "anonymous_viewers": sum(
-                1 for p in presence_list if p.get("anonymous")
-            ),
+            "anonymous_viewers": sum(1 for p in presence_list if p.get("anonymous")),
         },
     )
 

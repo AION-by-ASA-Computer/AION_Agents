@@ -1150,7 +1150,11 @@ async def get_conversation_chat_ui(
                     "role": (
                         "superadmin"
                         if principal.is_superadmin
-                        else ("owner" if is_project_owner else ("admin" if is_admin else "member"))
+                        else (
+                            "owner"
+                            if is_project_owner
+                            else ("admin" if is_admin else "member")
+                        )
                     ),
                     "can_manage": can_manage,
                     "can_own": await projects_service.can_own(principal, project_row),
@@ -1163,12 +1167,16 @@ async def get_conversation_chat_ui(
         from src.data.models import User
 
         owner_row = (
-            await session.execute(
-                select(User).where(
-                    User.tenant_id == tenant, User.identifier == r.user_id
+            (
+                await session.execute(
+                    select(User).where(
+                        User.tenant_id == tenant, User.identifier == r.user_id
+                    )
                 )
             )
-        ).scalars().first()
+            .scalars()
+            .first()
+        )
         if owner_row is not None:
             owner_display = owner_row.display_name or owner_row.identifier or r.user_id
         return {
@@ -1238,9 +1246,7 @@ async def update_conversation_metadata_chat_ui(
             if not access.can_read:
                 raise HTTPException(404, "Not found")
             if not access.is_owner:
-                raise HTTPException(
-                    403, detail={"code": "conversation_owner_only"}
-                )
+                raise HTTPException(403, detail={"code": "conversation_owner_only"})
 
             updated = False
             if body.metadata is not None:

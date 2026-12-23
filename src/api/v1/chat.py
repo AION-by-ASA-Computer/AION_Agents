@@ -722,9 +722,7 @@ async def chat_stop(
         and run.started_by_user_id != uid
         and not access.is_owner
     ):
-        raise HTTPException(
-            status_code=403, detail={"code": "turn_stop_forbidden"}
-        )
+        raise HTTPException(status_code=403, detail={"code": "turn_stop_forbidden"})
     if run is not None and not run.is_done:
         run.stopped = True
         await conversation_events.publish(
@@ -793,11 +791,11 @@ async def chat_stream(
     if existing_row is not None and not access.can_read:
         raise HTTPException(status_code=404, detail="Conversation not found")
     if existing_row is not None and not access.can_send_turn:
-        raise HTTPException(
-            status_code=403, detail={"code": "conversation_read_only"}
-        )
+        raise HTTPException(status_code=403, detail={"code": "conversation_read_only"})
     if existing_row is not None and not access.is_owner:
-        body.profile = await enforce_auth_profile_access(auth, existing_row.profile_slug)
+        body.profile = await enforce_auth_profile_access(
+            auth, existing_row.profile_slug
+        )
 
     conversation_owner_mismatch = False
     if os.getenv("AION_UNIFIED_DB", "1").lower() in ("1", "true", "yes"):
@@ -1130,7 +1128,9 @@ async def chat_sync(
     if existing_row is not None and not access.can_send_turn:
         raise HTTPException(status_code=403, detail={"code": "conversation_read_only"})
     if existing_row is not None and not access.is_owner:
-        body.profile = await enforce_auth_profile_access(auth, existing_row.profile_slug)
+        body.profile = await enforce_auth_profile_access(
+            auth, existing_row.profile_slug
+        )
     conversation_owner_mismatch = False
     if os.getenv("AION_UNIFIED_DB", "1").lower() in ("1", "true", "yes"):
         try:

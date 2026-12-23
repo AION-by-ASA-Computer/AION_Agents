@@ -226,7 +226,9 @@ def downgrade() -> None:
         _drop_columns("projects", ["default_chat_visibility"])
     if "conversations" in tables:
         try:
-            op.drop_index("ix_conversations_project_visibility", table_name="conversations")
+            op.drop_index(
+                "ix_conversations_project_visibility", table_name="conversations"
+            )
         except Exception:
             pass
         _drop_columns(

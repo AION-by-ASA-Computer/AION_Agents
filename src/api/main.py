@@ -733,7 +733,9 @@ async def chat_stop_compat(
         ):
             from fastapi import HTTPException as _HTTPException
 
-            raise _HTTPException(status_code=403, detail={"code": "turn_stop_forbidden"})
+            raise _HTTPException(
+                status_code=403, detail={"code": "turn_stop_forbidden"}
+            )
         if run is not None and not run.is_done:
             run.stopped = True
     except ImportError:
@@ -922,7 +924,9 @@ async def chat(
     if existing_row is not None and not access.can_send_turn:
         raise HTTPException(status_code=403, detail={"code": "conversation_read_only"})
     if existing_row is not None and not access.is_owner:
-        request.profile = await enforce_auth_profile_access(auth, existing_row.profile_slug)
+        request.profile = await enforce_auth_profile_access(
+            auth, existing_row.profile_slug
+        )
     conversation_owner_mismatch = False
     if os.getenv("AION_UNIFIED_DB", "1").lower() in ("1", "true", "yes"):
         try:

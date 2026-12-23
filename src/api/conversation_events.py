@@ -133,9 +133,7 @@ async def conversation_events_sse(
                 for p in participants
                 if not p.get("anonymous")
             ],
-            "anonymous_viewers": sum(
-                1 for p in participants if p.get("anonymous")
-            ),
+            "anonymous_viewers": sum(1 for p in participants if p.get("anonymous")),
         },
     )
 
@@ -201,9 +199,9 @@ async def conversation_events_sse(
                 # emit hundreds of events and must not query the DB each time.
                 now = time.monotonic()
                 ev_type = str(event.get("type") or "")
-                if (
-                    now - last_access_check >= 2.0
-                    or ev_type in ("conversation_updated", "conversation_unshared")
+                if now - last_access_check >= 2.0 or ev_type in (
+                    "conversation_updated",
+                    "conversation_unshared",
                 ):
                     last_access_check = now
                     if not await _still_readable(conv_id, user_id):

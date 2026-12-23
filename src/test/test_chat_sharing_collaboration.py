@@ -67,7 +67,9 @@ async def _env(monkeypatch, tmp_path):
     await _group("profile-users", [ANNA, BRUNO], allow=["aion_std"], rt="profile")
 
 
-async def _add_message(conversation_id: str, role: str, content: str, user_id: str, mid: str):
+async def _add_message(
+    conversation_id: str, role: str, content: str, user_id: str, mid: str
+):
     from src.data.history_bridge import UnifiedHistoryBridge
 
     await UnifiedHistoryBridge().upsert_message_content(
@@ -145,7 +147,10 @@ async def test_project_visibility_members_and_shared_list(monkeypatch, tmp_path)
         assert detail["capabilities"]["can_manage_chat"] is False
         assert detail["project"]["slug"] == "alfa"
         assert detail["project"]["can_manage"] is False
-        assert detail["owner"]["display_name"] == "anna" or detail["owner"]["user_id"] == "anna"
+        assert (
+            detail["owner"]["display_name"] == "anna"
+            or detail["owner"]["user_id"] == "anna"
+        )
         assert isinstance(detail["event_seq"], int)
 
         r = await c.get(f"/chat-ui/conversations/{cid}/messages", headers=bruno)
@@ -181,9 +186,7 @@ async def test_project_visibility_members_and_shared_list(monkeypatch, tmp_path)
         ).status_code == 403
 
         # Removing the member revokes access immediately.
-        r = await c.delete(
-            "/v1/projects/alfa/members/row-bruno", headers=anna
-        )
+        r = await c.delete("/v1/projects/alfa/members/row-bruno", headers=anna)
         assert r.status_code == 200, r.text
         assert (
             await c.get(f"/chat-ui/conversations/{cid}", headers=bruno)
@@ -314,7 +317,11 @@ async def test_public_share_link_sanitized_and_revocable(monkeypatch, tmp_path):
         )
         assert r.status_code == 201, r.text
         created = r.json()
-        assert created["active"] and created["token"] and created["path"].startswith("/share/")
+        assert (
+            created["active"]
+            and created["token"]
+            and created["path"].startswith("/share/")
+        )
         assert created["expires_at"]
         token = created["token"]
 
@@ -375,8 +382,12 @@ async def test_realtime_hub_replay_resync_and_presence(monkeypatch, tmp_path):
     sub, replay, resync = hub.subscribe("conv1")
     assert replay == [] and resync is False
     hub.publish_sync("conv1", "turn_started", {"turn_id": "t1"}, actor="anna")
-    hub.publish_sync("conv1", "chunk", {"chunk": {"type": "token", "content": "hi"}}, actor="anna")
-    hub.set_active_turn("conv1", {"turn_id": "t1", "assistant_message_id": "a1"}, chunks=[])
+    hub.publish_sync(
+        "conv1", "chunk", {"chunk": {"type": "token", "content": "hi"}}, actor="anna"
+    )
+    hub.set_active_turn(
+        "conv1", {"turn_id": "t1", "assistant_message_id": "a1"}, chunks=[]
+    )
     sub2, replay2, resync2 = hub.subscribe("conv1", after=0)
     assert resync2 is False and len(replay2) == 2
     assert [e["type"] for e in replay2] == ["turn_started", "chunk"]
@@ -415,9 +426,14 @@ async def test_realtime_hub_replay_resync_and_presence(monkeypatch, tmp_path):
     # Project-wide presence rooms can be attached to the same subscriber queue.
     room_sub, _r, _rs = hub.subscribe("chat-a")
     hub.listen_room(room_sub, "project:1")
-    hub.publish_room_event("project:1", "project_presence", {"participants": [{"user_id": "anna"}]})
+    hub.publish_room_event(
+        "project:1", "project_presence", {"participants": [{"user_id": "anna"}]}
+    )
     queued = room_sub.queue.get_nowait()
-    assert queued["type"] == "project_presence" and queued["participants"][0]["user_id"] == "anna"
+    assert (
+        queued["type"] == "project_presence"
+        and queued["participants"][0]["user_id"] == "anna"
+    )
     hub.unlisten_room(room_sub, "project:1")
     hub.unsubscribe(room_sub)
     hub.clear_conversation("conv1")
@@ -439,7 +455,9 @@ async def test_shared_chat_turn_concurrency_and_broadcast(monkeypatch, tmp_path)
         transport=httpx.ASGITransport(app=_app()), base_url="http://t"
     ) as c:
         await c.post("/v1/projects", json={"name": "Delta"}, headers=anna)
-        await c.post("/v1/projects/delta/members", json={"user_id": BRUNO}, headers=anna)
+        await c.post(
+            "/v1/projects/delta/members", json={"user_id": BRUNO}, headers=anna
+        )
         cid = str(uuid.uuid4())
         await c.post(
             "/v1/projects/delta/conversations",
@@ -489,7 +507,11 @@ async def test_shared_chat_turn_concurrency_and_broadcast(monkeypatch, tmp_path)
         first_task = asyncio.create_task(
             c.post(
                 "/v1/chat/stream",
-                json={"conversation_id": cid, "message": "domanda", "profile": "aion_std"},
+                json={
+                    "conversation_id": cid,
+                    "message": "domanda",
+                    "profile": "aion_std",
+                },
                 headers=anna,
                 timeout=10.0,
             )
@@ -535,10 +557,19 @@ def test_public_event_filter_drops_tools_names_and_reasoning():
     internal event payloads; only safe text chunks and reloads."""
     from src.api.chat_sharing import _public_event
 
-    assert _public_event(
-        {"type": "chunk", "chunk": {"type": "tool_event", "event": {"name": "gmail"}}}
-    ) is None
-    assert _public_event({"type": "chunk", "chunk": {"type": "reasoning", "content": "x"}}) is None
+    assert (
+        _public_event(
+            {
+                "type": "chunk",
+                "chunk": {"type": "tool_event", "event": {"name": "gmail"}},
+            }
+        )
+        is None
+    )
+    assert (
+        _public_event({"type": "chunk", "chunk": {"type": "reasoning", "content": "x"}})
+        is None
+    )
     token_ev = _public_event(
         {"type": "chunk", "chunk": {"type": "token", "content": "ciao"}}
     )
@@ -580,7 +611,9 @@ async def test_classic_chat_cannot_be_shared_to_project(monkeypatch, tmp_path):
         )
         assert r.status_code == 409
         assert r.json()["detail"]["code"] == "not_a_project_chat"
-        r = await c.post(f"/chat-ui/conversations/{cid}/share-link", json={}, headers=anna)
+        r = await c.post(
+            f"/chat-ui/conversations/{cid}/share-link", json={}, headers=anna
+        )
         assert r.status_code == 201, r.text
         token = r.json()["token"]
         assert (await c.get(f"/v1/public/shares/{token}")).status_code == 200

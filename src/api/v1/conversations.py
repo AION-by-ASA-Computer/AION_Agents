@@ -59,9 +59,7 @@ def _require_unified():
 async def _access_for(row, ctx):
     """Access of the API-key/chat principal on ``row`` (central rule)."""
     caller = api_key_context_principal(ctx)
-    return await resolve_conversation_access(
-        row, caller, tenant_id=ctx.tenant_id
-    )
+    return await resolve_conversation_access(row, caller, tenant_id=ctx.tenant_id)
 
 
 @router.post("/conversations", response_model=ConversationCreated)

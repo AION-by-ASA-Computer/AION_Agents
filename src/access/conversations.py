@@ -173,7 +173,9 @@ def public_access(project_id: Optional[int] = None) -> ConversationAccess:
 def _tenant(tenant_id: Optional[str]) -> str:
     import os
 
-    return (tenant_id or os.getenv("AION_DEFAULT_TENANT_ID") or "default").strip() or "default"
+    return (
+        tenant_id or os.getenv("AION_DEFAULT_TENANT_ID") or "default"
+    ).strip() or "default"
 
 
 async def project_member_allowed(caller: str, project_id: int, tenant_id: str) -> bool:
@@ -239,9 +241,8 @@ async def resolve_conversation_access(
     if caller_key == owner_key:
         return owner_access(project_id)
     # Side threads and sub-agent transcripts stay private to their creator.
-    if (
-        getattr(conversation, "parent_conversation_id", None)
-        or getattr(conversation, "spawned_by_conversation_id", None)
+    if getattr(conversation, "parent_conversation_id", None) or getattr(
+        conversation, "spawned_by_conversation_id", None
     ):
         return NO_ACCESS
     if (
@@ -277,13 +278,15 @@ async def get_conversation_access(
     return row, access
 
 
-def is_owner(conversation: Any, caller: Optional[str], *, tenant_id: Optional[str] = None) -> bool:
+def is_owner(
+    conversation: Any, caller: Optional[str], *, tenant_id: Optional[str] = None
+) -> bool:
     """Pure owner check (no DB), same identity rule as the access module."""
     if conversation is None or not (caller or "").strip():
         return False
     tenant = _tenant(tenant_id)
     if (getattr(conversation, "tenant_id", None) or "default") != tenant:
         return False
-    return sanitize_user_id(getattr(conversation, "user_id", "") or "") == sanitize_user_id(
-        caller
-    )
+    return sanitize_user_id(
+        getattr(conversation, "user_id", "") or ""
+    ) == sanitize_user_id(caller)

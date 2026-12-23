@@ -711,7 +711,9 @@ class ConversationShareLink(Base):
         nullable=False,
         index=True,
     )
-    tenant_id: Mapped[str] = mapped_column(String(64), nullable=False, default="default")
+    tenant_id: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="default"
+    )
     created_by_user_id: Mapped[str] = mapped_column(String(256), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
@@ -727,7 +729,9 @@ class ConversationShareLink(Base):
     )
 
     __table_args__ = (
-        Index("ix_conversation_share_links_conv_created", "conversation_id", "created_at"),
+        Index(
+            "ix_conversation_share_links_conv_created", "conversation_id", "created_at"
+        ),
     )
 
 
