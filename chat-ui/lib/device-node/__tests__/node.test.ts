@@ -396,16 +396,32 @@ describe("phone node", () => {
       const identity = (await store.getIdentity())!;
       assert.deepEqual([identity.apiBase, identity.nodeId], [`${gateway.apiBase}/node`, nodeId]);
 
-      assert.ok((await open()).result);
+      // The capability is offered only while pictures may flow; each stream has its own id.
+      const offers = async () => "com.aion-asa/frames" in (await manifest()).children[0].capabilities;
+      assert.equal(await offers(), true);
+      const opened = (await open()).result as { streamId: number };
       await until(() => gateway.pictures > 0);
       assert.equal(node.getState().video, "sending");
+      const ticket = (await gateway.request("com.aion-asa/media.ticket")).result as { ticket: string };
+      assert.match(ticket.ticket, /^adlt_/);
+
+      // Stop says so to AION Node, takes the offer back and refuses a new stream.
+      gateway.received.length = 0;
       node.setVideoStopped(true);
+      const closed = await gateway.waitFor((m) => m.method === "com.aion-asa/frames.closed");
+      assert.equal(closed.params!.streamId, opened.streamId);
+      await gateway.waitFor(changed);
       assert.equal(node.getState().video, "stopped");
+      assert.equal(await offers(), false);
+      assert.equal(errorCode(await open()), "user_declined");
       await node.setPaused(true);
       assert.equal(node.getState().video, "off");
+      assert.equal(errorCode(await open()), "privacy_mode");
       await node.setPaused(false);
       node.setVideoStopped(false);
-      await gateway.request("com.aion-asa/frames.close", { target: "camera-back" });
+      const again = (await open()).result as { streamId: number };
+      assert.notEqual(again.streamId, opened.streamId);
+      await gateway.request("com.aion-asa/frames.close", { target: "camera-back", streamId: again.streamId });
       assert.equal(node.getState().video, "off");
 
       // Back to a direct connection when AION Node is taken away.

@@ -12,7 +12,16 @@ import { RecognitionError } from "./recognition.ts";
 import { runBurst } from "./burst.ts";
 import { backoffMs, NodeConnection, type LinkStatus } from "./connection.ts";
 import { EventHub } from "./events.ts";
-import { jpegFrame, MAX_JPEG_FRAME_BYTES, STILL_FPS, type FramesRequest } from "./frames.ts";
+import {
+  FRAMES_CAPABILITY,
+  FRAMES_CLOSED,
+  jpegFrame,
+  MAX_FPS,
+  MAX_FRAME_WIDTH,
+  MAX_JPEG_FRAME_BYTES,
+  STILL_FPS,
+  type FramesRequest,
+} from "./frames.ts";
 import {
   fetchSound,
   GatewayError,
@@ -97,7 +106,7 @@ export type NodeState = {
   /** Stream of the station camera, for the live preview. */
   preview: unknown;
   motion: boolean;
-  /** Pictures going to AION Node: being sent, or stopped by the person while it asks. */
+  /** Pictures going to AION Node: being sent, or stopped by the person. */
   video: "off" | "sending" | "stopped";
 };
 
@@ -153,10 +162,10 @@ export class PhoneNode implements DeviceHost {
   private holds = 0;
   private cameraRetry: ReturnType<typeof setTimeout> | null = null;
   private detector: Detector | null = null;
-  /** What AION Node asked for, while its connection lasts. */
-  private wanted: FramesRequest | null = null;
+  /** The pictures AION Node is receiving now. */
+  private stream: (FramesRequest & { id: number; openedAt: number; sequence: number }) | null = null;
   private pictureTimer: ReturnType<typeof setTimeout> | null = null;
-  private pictureSequence = 0;
+  private lastStreamId = 0;
   /** Aborted by pause and by leaving the foreground; reason is the `AdlError` to report. */
   private operations = new Set<AbortController>();
   private settle: ((answer: { choice?: string; accepted: boolean }) => void) | null = null;
@@ -252,7 +261,12 @@ export class PhoneNode implements DeviceHost {
         stableId: "builtin",
         state: this.childState(id),
         ...(this.unattended(id) ? { unattended: true as const } : {}),
-        capabilities: { ...this.capabilities(id), "device.status": {} },
+        capabilities: {
+          ...this.capabilities(id),
+          "device.status": {},
+          // Offered only while pictures may flow: AION Node asks for no others.
+          ...(this.maySend(id) ? { [FRAMES_CAPABILITY]: { maxWidth: MAX_FRAME_WIDTH, maxFps: MAX_FPS } } : {}),
+        },
         // What the camera can report, whatever the mode: the owner grants events in
         // advance and keeps them across mode changes. They are only ever sent while
         // Station mode watches with this camera.
@@ -294,6 +308,9 @@ export class PhoneNode implements DeviceHost {
 
   /** Recomputes the children and tells the Gateway if the manifest changed. */
   private changed() {
+    // Said before the capability goes, so that AION Node stops asking at once.
+    if (this.stream && !this.maySend(this.stream.target as ChildId)) this.stopStream(true);
+    this.refreshVideo();
     this.update({
       supported: this.supported(),
       children: this.declared().map((id) => ({ id, state: this.childState(id), denied: this.denied.has(id) })),
@@ -302,7 +319,6 @@ export class PhoneNode implements DeviceHost {
     if (fingerprint === this.manifestFingerprint) return;
     const first = this.manifestFingerprint === "";
     this.manifestFingerprint = fingerprint;
-    this.refreshVideo();
     if (first) return;
     const revision = this.state.settings.revision + 1;
     this.saveSettings({ revision });
@@ -463,7 +479,10 @@ export class PhoneNode implements DeviceHost {
   }
 
   /** Keeps the new address of a phone that moved to or from AION Node. */
-  private moved = (identity: Identity) => this.deps.store.setIdentity(identity);
+  private moved = async (identity: Identity) => {
+    await this.deps.store.setIdentity(identity);
+    this.changed();
+  };
 
   /** Goes live. Must be called from a tap (speech unlock, wake lock). */
   async start(): Promise<void> {
@@ -499,6 +518,7 @@ export class PhoneNode implements DeviceHost {
   }
 
   stopLive(): void {
+    this.closeFrames();
     this.abortOperations(new AdlError("offline"));
     this.update({ started: false });
     this.stopStation();
@@ -538,66 +558,88 @@ export class PhoneNode implements DeviceHost {
 
   // --- pictures for AION Node ------------------------------------------------
 
-  frames(request: FramesRequest | null): void {
-    if (request) {
-      // Only AION Node runs models: a direct connection never gets the video.
-      if (!this.identity?.directBase) throw new AdlError("permission_denied", "frames are only for AION Node");
-      if (!(CHILD_IDS as readonly string[]).includes(request.target) || !isCamera(request.target as ChildId)) {
-        throw new AdlError("unknown_target");
-      }
-    }
-    this.wanted = request;
+  /**
+   * Whether pictures of this camera may go to AION Node: on its path only (a
+   * direct connection never gets the video), station mode watching with this
+   * camera, in front, not paused and not stopped by the person.
+   */
+  private maySend(id: ChildId): boolean {
+    const { paused, mode, stationCamera, enabled, videoStopped } = this.state.settings;
+    return (
+      !!this.identity?.directBase && this.visible && !paused && !videoStopped && mode === "station" && id === stationCamera && !!enabled[id]
+    );
+  }
+
+  openFrames(request: FramesRequest): number {
+    if (!this.identity?.directBase) throw new AdlError("permission_denied", "pictures are only for AION Node");
+    const target = request.target as ChildId;
+    if (!CHILD_IDS.includes(target) || !isCamera(target)) throw new AdlError("unknown_target");
+    if (this.state.settings.paused) throw new AdlError("privacy_mode");
+    if (!this.visible) throw new AdlError("not_in_foreground");
+    if (this.state.settings.videoStopped) throw new AdlError("user_declined");
+    if (!this.maySend(target)) throw new AdlError("capability_busy");
+    this.stopStream(false);
+    const stream = { ...request, id: ++this.lastStreamId, openedAt: Date.now(), sequence: 0 };
+    this.stream = stream;
     this.refreshVideo();
+    // The first picture follows the answer that names the stream.
+    this.pictureTimer = setTimeout(() => void this.sendPicture(stream), 0);
+    return stream.id;
+  }
+
+  closeFrames(streamId?: number): void {
+    if (streamId !== undefined && this.stream?.id !== streamId) return;
+    this.stopStream(false);
+  }
+
+  /** `announce`: the phone stopped by itself and AION Node has to know. */
+  private stopStream(announce: boolean): void {
     if (this.pictureTimer) clearTimeout(this.pictureTimer);
     this.pictureTimer = null;
-    if (request) void this.sendPicture(request);
+    if (!this.stream) return;
+    if (announce) this.connection?.send({ jsonrpc: "2.0", method: FRAMES_CLOSED, params: { streamId: this.stream.id } });
+    this.stream = null;
+    this.refreshVideo();
+  }
+
+  async mediaTicket(): Promise<string> {
+    if (!this.identity?.directBase || !this.connection) throw new AdlError("permission_denied");
+    return this.connection.getTicket();
   }
 
   /** The person's Stop (and resume) of the video. */
   setVideoStopped(videoStopped: boolean): void {
     this.saveSettings({ videoStopped });
-    this.refreshVideo();
-  }
-
-  /** Station mode watching with the asked camera, not paused, not stopped by the person. */
-  private maySend(request: FramesRequest): boolean {
-    return (
-      this.wanted === request &&
-      this.watching() &&
-      !this.state.settings.videoStopped &&
-      !!this.camera &&
-      this.state.settings.stationCamera === request.target
-    );
+    this.changed();
   }
 
   private refreshVideo(): void {
-    const request = this.wanted;
-    // "Stopped" is shown only while the person's Stop is all that keeps the video from going.
-    const { videoStopped } = this.state.settings;
-    const video = !request || !this.watching() ? "off" : videoStopped ? "stopped" : this.maySend(request) ? "sending" : "off";
+    const { videoStopped, mode, paused } = this.state.settings;
+    // "Stopped" offers the way back, so it shows only where resuming would send again.
+    const stopped = videoStopped && mode === "station" && !paused && !!this.identity?.directBase;
+    const video = this.stream ? "sending" : stopped ? "stopped" : "off";
     if (video !== this.state.video) this.update({ video });
   }
 
   /** One picture, then the next one later: never two at once, so nothing queues. */
-  private async sendPicture(request: FramesRequest): Promise<void> {
+  private async sendPicture(stream: NonNullable<PhoneNode["stream"]>): Promise<void> {
     const startedAt = Date.now();
-    this.refreshVideo();
     const camera = this.camera;
-    if (camera && this.maySend(request)) {
+    if (camera && this.state.settings.stationCamera === stream.target) {
       try {
-        const { blob } = await camera.still(request.maxWidth);
+        const { blob } = await camera.still(stream.maxWidth);
         const jpeg = new Uint8Array(await blob.arrayBuffer());
         // Pause, Stop or a mode change may have come while the picture was taken.
-        if (this.maySend(request) && jpeg.length + 16 <= MAX_JPEG_FRAME_BYTES) {
-          this.connection?.sendPicture(jpegFrame(jpeg, this.pictureSequence++, Date.now()));
+        if (this.stream === stream && jpeg.length + 16 <= MAX_JPEG_FRAME_BYTES) {
+          this.connection?.sendPicture(jpegFrame(jpeg, stream.id, stream.sequence++, Date.now() - stream.openedAt));
         }
       } catch {
         // The camera is changing hands: the next one will do.
       }
     }
-    if (this.wanted !== request) return;
-    const fps = this.state.motion ? request.fps : STILL_FPS;
-    this.pictureTimer = setTimeout(() => void this.sendPicture(request), Math.max(0, 1000 / fps - (Date.now() - startedAt)));
+    if (this.stream !== stream) return;
+    const fps = this.state.motion ? stream.fps : STILL_FPS;
+    this.pictureTimer = setTimeout(() => void this.sendPicture(stream), Math.max(0, 1000 / fps - (Date.now() - startedAt)));
   }
 
   setUnattended(part: "camera" | "mic", on: boolean): void {
@@ -751,7 +793,6 @@ export class PhoneNode implements DeviceHost {
     this.camera?.stop();
     this.camera = null;
     this.update({ preview: null, motion: false });
-    this.refreshVideo();
   }
 
   private cameraLost(camera: CameraHandle, target: CameraId) {

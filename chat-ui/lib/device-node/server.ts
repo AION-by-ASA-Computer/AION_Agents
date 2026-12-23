@@ -18,7 +18,7 @@ import {
   type JsonRpcMessage,
   type Manifest,
 } from "./protocol.ts";
-import { FRAMES_CLOSE, FRAMES_OPEN, framesRequest, type FramesRequest } from "./frames.ts";
+import { FRAMES_CLOSE, FRAMES_OPEN, framesRequest, MEDIA_TICKET, type FramesRequest } from "./frames.ts";
 import type { EventHub, StreamArgs } from "./events.ts";
 
 export type Consent = "granted" | "ask";
@@ -29,8 +29,12 @@ export interface DeviceHost {
   getManifest(): Manifest;
   /** Throws `AdlError` for refusals the Gateway must understand. */
   callTool(name: string, target: string, args: Record<string, unknown>, context: ToolContext): Promise<ToolOutput>;
-  /** AION Node wants pictures (`null`: no more). Throws `AdlError` when it may not ask. */
-  frames(request: FramesRequest | null): void;
+  /** AION Node wants pictures: returns the new stream's id. Throws `AdlError` when it may not. */
+  openFrames(request: FramesRequest): number;
+  /** Ends the stream with this id, or any stream; nothing is announced. */
+  closeFrames(streamId?: number): void;
+  /** The phone's own ticket, for AION Node to upload an event's picture with. */
+  mediaTicket(): Promise<string>;
 }
 
 /** A tool argument out of range: answered as JSON-RPC "invalid params". */
@@ -104,7 +108,7 @@ export class NodeServer {
     for (const controller of this.calls.values()) controller.abort(new AdlError("offline"));
     this.calls.clear();
     this.hub.reset();
-    this.host.frames(null);
+    this.host.closeFrames();
   }
 
   async handle(message: JsonRpcMessage, send: Send): Promise<void> {
@@ -113,18 +117,6 @@ export class NodeServer {
     if (method === "notifications/cancelled") {
       const requestId = params.requestId as JsonRpcId;
       if (!this.hub.unsubscribe(requestId)) this.calls.get(requestId)?.abort(new AdlError("timeout", "cancelled"));
-      return;
-    }
-    if (method === FRAMES_OPEN || method === FRAMES_CLOSE) {
-      try {
-        this.host.frames(method === FRAMES_OPEN ? framesRequest(params) : null);
-      } catch (error) {
-        if (id !== undefined && error instanceof AdlError) {
-          send({ jsonrpc: "2.0", id, error: { code: rpcCodeFor(error.adlCode), message: error.message, data: { adlCode: error.adlCode } } });
-        }
-        return;
-      }
-      if (id !== undefined) send({ jsonrpc: "2.0", id, result: { resultType: "complete" } });
       return;
     }
     if (id === undefined) return;
@@ -146,6 +138,13 @@ export class NodeServer {
           return reply({ events: this.listEvents() });
         case "events/stream":
           return await this.stream(id, params, send, fail);
+        case FRAMES_OPEN:
+          return reply({ streamId: this.host.openFrames(framesRequest(params)) });
+        case FRAMES_CLOSE:
+          this.host.closeFrames(Number(params.streamId));
+          return reply({});
+        case MEDIA_TICKET:
+          return reply({ ticket: await this.host.mediaTicket() });
         default:
           return fail(RPC_METHOD_NOT_FOUND, `unknown method ${method}`);
       }

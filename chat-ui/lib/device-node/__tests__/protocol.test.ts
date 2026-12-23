@@ -88,9 +88,11 @@ test("motion comes from the difference between pictures", () => {
 // The relay cannot ask for more than the phone ever sends, and a picture has its own size limit.
 test("camera pictures for AION Node", () => {
   assert.deepEqual(framesRequest({ target: "camera-back", fps: 30, maxWidth: 4000 }), { target: "camera-back", fps: 5, maxWidth: 640 });
-  const frame = jpegFrame(new Uint8Array(200_000), 7, 1);
+  const frame = jpegFrame(new Uint8Array(200_000), 3, 7, 1400);
   assert.equal(decodeFrame(frame).type, FRAME_TYPE_JPEG);
-  assert.throws(() => jpegFrame(new Uint8Array(256 * 1024), 0, 0));
+  // The bytes the Node's own test vector expects.
+  assert.equal(toHex(jpegFrame(fromHex("ffd8ffd9"), 3, 7, 1400)), "01030000000000030000000700000578ffd8ffd9");
+  assert.throws(() => jpegFrame(new Uint8Array(256 * 1024), 1, 0, 0));
 });
 
 test("events replay after the cursor", async () => {

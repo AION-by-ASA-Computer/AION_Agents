@@ -65,11 +65,16 @@ A phone answered `409` with `detail.code` `use_node` on the session endpoints
 moves its base to `/node` on the same origin, with the same key. `use_direct`, or
 a `404` there, moves it back.
 
-On the `/node` path only, the relay opens camera pictures with
-`com.aion-asa/frames.open {target, fps, maxWidth}` and ends them with
-`com.aion-asa/frames.close`. Each picture is a binary frame: the 16-byte header
-of audio frames, type `3`, stream `0`, a sequence number, then the JPEG, at most
-256 KiB in all. A phone connected directly refuses with `permission_denied`.
+On the `/node` path only, while the phone may send, the camera it watches with
+declares `"com.aion-asa/frames": {"maxWidth": 640, "maxFps": 5}`. The relay opens
+pictures with `com.aion-asa/frames.open {target, fps, maxWidth}`, answered with a
+`streamId`, and ends them with `com.aion-asa/frames.close {target, streamId}`.
+Each picture is a binary frame: the 16-byte header of audio frames, type `3`, the
+stream id, a sequence from 0, milliseconds since the stream opened, then one
+JPEG, at most 256 KiB in all. A phone that stops by itself sends the notification
+`com.aion-asa/frames.closed {streamId}`. The relay also asks
+`com.aion-asa/media.ticket` for the phone's ticket, to upload the picture that
+caused an event. A phone connected directly refuses both with `permission_denied`.
 
 ## Manifest
 
