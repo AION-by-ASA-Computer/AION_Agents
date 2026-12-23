@@ -3,17 +3,21 @@
 /**
  * Settings → Audio, second half: which voice reads answers aloud on devices.
  *
- * "device" (default) leaves it to the phone or speaker; "remote" uses an
- * OpenAI-compatible `POST {base}/audio/speech` on a server the company chooses.
+ * "off" (default) leaves it to the phone or speaker; "local" is the integrated
+ * voice on this server, one model per language downloaded from here (size and
+ * licence shown first); "remote" uses an OpenAI-compatible
+ * `POST {base}/audio/speech` on a server the company chooses. The integrated and
+ * the remote voice also give chat messages their "Listen" button.
  * Unlike the rest of the page it saves itself (`/admin/tts/settings`), because
  * the key is write-only: it is never read back, only replaced or removed.
  */
 
 import { useCallback, useEffect, useState } from "react";
-import { Loader2, Save, Volume2 } from "lucide-react";
+import { Download, Loader2, Save, Volume2 } from "lucide-react";
 import { filterModelsForKind, modelIdsFromProbe, runModelProbe } from "@/lib/llm-probe";
 import { apiFetch } from "@/lib/api/headers";
 import { apiBase } from "@/lib/api";
+import { groupVoices, languageName as nameOfLanguage, voiceName } from "@/lib/voices";
 import { inputCls, outlineBtn, solidBtn } from "@/components/ui/classes";
 import { ChoiceList, Field, FieldGrid, Group, ModelField, Note, ProbeBar, SecretInput, SectionHead, TextInput, useSettingsReadOnly } from "./ui";
 import { useProbe } from "./useProbe";
@@ -21,9 +25,46 @@ import { K, type Notify, type T } from "./types";
 
 const m = `${K}.tts`;
 
-type Mode = "device" | "remote";
+// Poll interval while a model download runs in the backend.
+const POLL_MS = 2500;
+
+type Mode = "off" | "local" | "remote";
+type LocalModel = {
+  name: string;
+  language: string;
+  tier: "fast" | "quality";
+  voice: string;
+  installed: boolean;
+  size_bytes: number;
+  voices_installed: string[];
+  /** Installed, or downloadable when tried or saved. */
+  voices_offered: string[];
+  /** Seconds of sound per second of work; null until the model has spoken. */
+  speed: number | null;
+};
+type LocalVoice = {
+  name: string;
+  language: string;
+  license: string;
+  source: string;
+  gender: "" | "f" | "m";
+  synthetic: boolean;
+  size_fast: number | null;
+  size_quality: number | null;
+};
+type LocalStatus = {
+  library_available: boolean;
+  license: string;
+  attribution: string;
+  source_url: string;
+  models: LocalModel[];
+  voices: LocalVoice[];
+  download: { model: string | null; state: "idle" | "running" | "done" | "error"; error: string | null; progress: number | null };
+};
 type Saved = {
   mode: Mode;
+  local_model: string;
+  local_voice: string;
   base_url: string;
   has_key: boolean;
   model: string;
@@ -36,6 +77,8 @@ type Saved = {
 /** Numbers are edited as text; `api_key` null means "keep the saved one". */
 type Form = {
   mode: Mode;
+  local_model: string;
+  local_voice: string;
   base_url: string;
   api_key: string | null;
   model: string;
@@ -48,6 +91,8 @@ type Form = {
 
 const toForm = (s: Saved): Form => ({
   mode: s.mode,
+  local_model: s.local_model,
+  local_voice: s.local_voice,
   base_url: s.base_url,
   api_key: null,
   model: s.model,
@@ -74,6 +119,24 @@ export function TtsSection({ t, notify }: { t: T; notify: Notify }) {
   const [busy, setBusy] = useState<"" | "save" | "try">("");
   const [soundUrl, setSoundUrl] = useState("");
   const [problem, setProblem] = useState("");
+  const [local, setLocal] = useState<LocalStatus | null>(null);
+
+  const loadModels = useCallback(async () => {
+    const res = await apiFetch(`${apiBase()}/admin/tts/local-models`).catch(() => null);
+    if (res?.ok) setLocal(await res.json());
+  }, []);
+  const showModels = form?.mode === "local";
+  const downloading = local?.download.state === "running";
+
+  // Fetched only when shown, then polled while a download runs.
+  useEffect(() => {
+    if (!showModels) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch on show
+    void loadModels();
+    if (!downloading) return;
+    const id = setInterval(() => void loadModels(), POLL_MS);
+    return () => clearInterval(id);
+  }, [showModels, downloading, loadModels]);
 
   const accept = useCallback((s: Saved) => {
     setSaved(s);
@@ -107,7 +170,7 @@ export function TtsSection({ t, notify }: { t: T; notify: Notify }) {
   const explain = async (res: Response) => {
     const detail = (await res.json().catch(() => null))?.detail;
     const code = typeof detail?.code === "string" ? detail.code : "";
-    const known = ["no_voice_engine", "unauthorized", "rejected", "timeout", "unreachable", "bad_audio", "too_large", "too_long", "address_required"];
+    const known = ["library_missing", "model_missing", "voice_download_failed", "voice_missing", "busy", "failed", "no_voice_engine", "unauthorized", "rejected", "timeout", "unreachable", "bad_audio", "too_large", "too_long", "address_required"];
     const text = known.includes(code) ? t(`${m}.errors.${code}`) : t(`${m}.errors.other`);
     return detail?.message ? `${text} (${detail.message})` : text;
   };
@@ -143,7 +206,7 @@ export function TtsSection({ t, notify }: { t: T; notify: Notify }) {
   };
 
   const tryVoice = async () => {
-    if (!validUrl()) return setProblem(t(`${m}.errors.address_required`));
+    if (form.mode === "remote" && !validUrl()) return setProblem(t(`${m}.errors.address_required`));
     setBusy("try");
     setProblem("");
     setSoundUrl("");
@@ -151,6 +214,8 @@ export function TtsSection({ t, notify }: { t: T; notify: Notify }) {
       const res = await post("test", "POST", { ...toBody(form), text: t(`${m}.sample`) });
       if (res.ok) setSoundUrl(URL.createObjectURL(await res.blob()));
       else setProblem(await explain(res));
+      // Trying fetches the voice and measures the speed: show both.
+      if (form.mode === "local") await loadModels();
     } catch {
       setProblem(t(`${m}.errors.other`));
     } finally {
@@ -176,6 +241,37 @@ export function TtsSection({ t, notify }: { t: T; notify: Notify }) {
 
   const removing = form.api_key === "";
 
+  const startDownload = async () => {
+    const res = await post(`local-models/${encodeURIComponent(form.local_model)}/download`, "POST", {}).catch(() => null);
+    if (res?.ok) setLocal(await res.json());
+    else notify(t(res?.status === 409 ? `${m}.download_busy` : `${m}.download_failed`), "error");
+  };
+
+  const chosen = local?.models.find((x) => x.name === form.local_model);
+  const downloadingThis = downloading && local?.download.model === form.local_model;
+  const megabytes = (bytes: number) => Math.round(bytes / 1_000_000);
+  const languageName = (code: string) => nameOfLanguage(t, code);
+  const offered = local?.voices.filter((v) => chosen?.voices_offered.includes(v.name)) ?? [];
+  const groups = groupVoices(offered, chosen?.language ?? "");
+  // A saved voice whose file is gone stays visible, so that it can be changed.
+  const missing = form.local_voice !== "" && !!chosen && !chosen.voices_offered.includes(form.local_voice);
+  const voiceOption = (v: LocalVoice) => (
+    <option key={v.name} value={v.name}>
+      {[voiceName(v.name), v.gender && t(`${m}.gender.${v.gender}`), v.language !== chosen?.language && languageName(v.language)].filter(Boolean).join(" · ")}
+    </option>
+  );
+  const voice = local?.voices.find((v) => v.name === (form.local_voice || chosen?.voice));
+
+  const trial = !readOnly && (
+    <div className="flex flex-wrap items-center gap-3 md:col-span-2">
+      <button type="button" className={outlineBtn} disabled={busy !== ""} onClick={() => void tryVoice()}>
+        {busy === "try" ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <Volume2 className="h-3.5 w-3.5" aria-hidden />}
+        {t(`${m}.try`)}
+      </button>
+      {soundUrl && <audio controls autoPlay src={soundUrl} />}
+    </div>
+  );
+
   return (
     <div className="mt-10 flex flex-col gap-5 border-t border-border pt-8">
       <SectionHead title={t(`${m}.title`)} description={t(`${m}.description`)} />
@@ -187,10 +283,85 @@ export function TtsSection({ t, notify }: { t: T; notify: Notify }) {
           label={t(`${m}.mode`)}
           options={[
             { value: "remote", title: t(`${m}.remote`), description: t(`${m}.remote_hint`) },
-            { value: "device", title: t(`${m}.device`), description: t(`${m}.device_hint`) },
+            { value: "local", title: t(`${m}.local`), description: t(`${m}.local_hint`) },
+            { value: "off", title: t(`${m}.off`), description: t(`${m}.off_hint`) },
           ]}
         />
       </Group>
+
+      {form.mode === "local" && local && (
+        <Group title={t(`${m}.local_model`)} description={t(`${m}.local_model_hint`)}>
+          <ChoiceList<string>
+            value={form.local_model}
+            onChange={(local_model) => {
+              // A voice the other model cannot use does not follow to it.
+              const offeredThere = local.models.find((x) => x.name === local_model)?.voices_offered ?? [];
+              change({ local_model, local_voice: offeredThere.includes(form.local_voice) ? form.local_voice : "" });
+            }}
+            label={t(`${m}.local_model`)}
+            options={local.models.map((x) => ({
+              value: x.name,
+              title: `${languageName(x.language)} · ${t(`${m}.tiers.${x.tier}`)}`,
+              description: `${t(`${m}.model_info`, { voice: voiceName(x.voice), size: megabytes(x.size_bytes) })}${x.tier === "quality" ? ` · ${t(`${m}.slower`)}` : ""}`,
+              extra: (
+                <span className={`text-[11px] font-medium ${x.installed ? "text-success" : "text-muted-foreground"}`}>
+                  {t(x.installed ? `${m}.installed` : `${m}.to_download`)}
+                </span>
+              ),
+            }))}
+          />
+          <div className="flex flex-col gap-3 border-t border-border px-5 py-4">
+            {chosen && (
+              <label className="block text-sm font-medium">
+                {t(`${m}.voice`)}
+                <select className={`${inputCls} mt-1.5`} value={form.local_voice} disabled={readOnly} onChange={(e) => change({ local_voice: e.target.value })}>
+                  <option value="">{t(`${m}.voice_default`, { voice: voiceName(chosen.voice) })}</option>
+                  {missing && <option value={form.local_voice}>{voiceName(form.local_voice)}</option>}
+                  <optgroup label={t(`${m}.voices_of`, { language: languageName(chosen.language) })}>{groups.own.map(voiceOption)}</optgroup>
+                  <optgroup label={t(`${m}.voices_foreign`)}>{groups.foreign.map(voiceOption)}</optgroup>
+                </select>
+                {missing && <span className="mt-1 block text-xs font-normal text-warning">{t(`${m}.errors.voice_missing`)}</span>}
+                {voice && !missing && (
+                  <span className="mt-1 block text-xs font-normal leading-relaxed text-muted-foreground">
+                    {voice.synthetic && `${t(`${m}.voices.${voice.name}`)} `}
+                    {voice.language !== chosen.language && `${t(`${m}.accent`, { language: languageName(voice.language) })} `}
+                    {t(`${m}.voice_origin`, { source: voice.source, license: voice.license })}{" "}
+                    {chosen.voices_installed.includes(voice.name)
+                      ? t(`${m}.installed`)
+                      : t(`${m}.voice_fetch`, { size: megabytes((chosen.tier === "quality" ? voice.size_quality : voice.size_fast) ?? 0) })}
+                  </span>
+                )}
+              </label>
+            )}
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              {t(`${m}.license`, { license: local.license, attribution: local.attribution })}{" "}
+              <a className="underline" href={local.source_url} target="_blank" rel="noreferrer">
+                {t(`${m}.source`)}
+              </a>
+            </p>
+            {!local.library_available && <Note tone="warn">{t(`${m}.errors.library_missing`)}</Note>}
+            {!readOnly && chosen && !chosen.installed && (
+              <div>
+                <button type="button" className={outlineBtn} disabled={downloading} onClick={() => void startDownload()}>
+                  {downloadingThis ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <Download className="h-3.5 w-3.5" aria-hidden />}
+                  {downloadingThis
+                    ? t(`${m}.downloading`, { percent: Math.round((local.download.progress ?? 0) * 100) })
+                    : t(`${m}.download`, { size: megabytes(chosen.size_bytes) })}
+                </button>
+              </div>
+            )}
+            {local.download.state === "error" && local.download.model === form.local_model && (
+              <Note tone="warn">{t(`${m}.download_error`, { error: local.download.error || "" })}</Note>
+            )}
+            {chosen?.installed && local.library_available && trial}
+            {chosen?.speed != null && (
+              <Note tone={chosen.speed < 1 ? "warn" : undefined}>
+                {t(`${m}.${chosen.speed < 1 ? "speed_slow" : "speed_measured"}`, { speed: chosen.speed })}
+              </Note>
+            )}
+          </div>
+        </Group>
+      )}
 
       {form.mode === "remote" && (
         <Group title={t(`${m}.endpoint`)}>
@@ -271,15 +442,7 @@ export function TtsSection({ t, notify }: { t: T; notify: Notify }) {
             <Field label={t(`${m}.timeout`)}>
               <TextInput type="number" inputMode="numeric" value={form.timeout} onChange={(timeout) => change({ timeout })} placeholder="30" />
             </Field>
-            {!readOnly && (
-              <div className="flex flex-wrap items-center gap-3 md:col-span-2">
-                <button type="button" className={outlineBtn} disabled={busy !== ""} onClick={() => void tryVoice()}>
-                  {busy === "try" ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <Volume2 className="h-3.5 w-3.5" aria-hidden />}
-                  {t(`${m}.try`)}
-                </button>
-                {soundUrl && <audio controls autoPlay src={soundUrl} />}
-              </div>
-            )}
+            {trial}
           </FieldGrid>
         </Group>
       )}

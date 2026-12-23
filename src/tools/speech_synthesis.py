@@ -1,10 +1,12 @@
-"""Text to speech on a server chosen by the administrator.
+"""Text to speech: integrated on this server, or on a server the company chooses.
 
-One engine interface, implemented for an OpenAI-compatible
-``POST {base}/audio/speech``. Used by the device voice (``src/devices/speech.py``)
-and by the "Try the voice" button (``src/api/admin_tts.py``). There is no local
-engine and no default service: with no server configured, devices use their own
-voice. The text is never logged, and the key never leaves this process.
+One engine interface with two implementations: Pocket TTS on the CPU
+(``src/tools/local_tts.py``) and an OpenAI-compatible
+``POST {base}/audio/speech``. Used by the device voice (``src/devices/speech.py``),
+the "Listen" button of chat messages (``src/speech_messages.py``) and the "Try
+the voice" button (``src/api/admin_tts.py``). It is off by default: devices then
+use their own voice. The text is never logged, and the key never leaves this
+process.
 
 Settings are the ``AION_TTS_*`` variables, saved by admin-ui like the
 transcription ones (``AION_STT_*``). See ``docs/configuration/text-to-speech.md``.
@@ -27,9 +29,14 @@ from typing import Any, Dict, List, Optional, Protocol, Sequence, Tuple
 
 import httpx
 
+from src.tools import local_tts
+
 logger = logging.getLogger("aion.speech")
 
-MODE_DEVICE = "device"
+MODE_OFF = "off"
+# Former name of "off": saved values and older callers still use it.
+MODE_DEVICE = MODE_OFF
+MODE_LOCAL = "local"
 MODE_REMOTE = "remote"
 WAV = "audio/wav"
 MP3 = "audio/mpeg"
@@ -67,7 +74,10 @@ class Settings:
     """What the administrator chose; ``speed``/``language``/``instructions``
     are sent only when set, because many servers accept only some parameters."""
 
-    mode: str = MODE_DEVICE
+    mode: str = MODE_OFF
+    local_model: str = local_tts.DEFAULT_MODEL
+    # Integrated voice; "" is the model's default. ``voice`` is the remote one.
+    local_voice: str = ""
     base_url: str = ""
     api_key: str = ""
     model: str = ""
@@ -78,8 +88,19 @@ class Settings:
     timeout: float = DEFAULT_TIMEOUT_SEC
 
     @property
-    def remote(self) -> bool:
+    def ready(self) -> bool:
+        """True when these settings can produce sound right now."""
+        if self.mode == MODE_LOCAL:
+            return local_tts.library_available() and local_tts.installed(
+                self.local_model
+            )
         return self.mode == MODE_REMOTE and bool(self.base_url)
+
+    @property
+    def remote(self) -> bool:
+        """True when AION makes the sound (integrated or voice server), not the
+        device. The name predates the integrated voice."""
+        return self.ready
 
 
 @dataclass(frozen=True)
@@ -103,8 +124,13 @@ def load_settings() -> Settings:
     def env(name: str) -> str:
         return os.environ.get(f"AION_TTS_{name}", "").strip()
 
+    mode = env("MODE")
+    model = env("LOCAL_MODEL")
+    voice = env("LOCAL_VOICE")
     return Settings(
-        mode=MODE_REMOTE if env("MODE") == MODE_REMOTE else MODE_DEVICE,
+        mode=mode if mode in (MODE_LOCAL, MODE_REMOTE) else MODE_OFF,
+        local_model=model if model in local_tts.MODELS else local_tts.DEFAULT_MODEL,
+        local_voice=voice if voice in local_tts.VOICES else "",
         base_url=normalize_base_url(env("BASE_URL")),
         api_key=env("API_KEY"),
         model=env("MODEL"),
@@ -310,6 +336,77 @@ class OpenAiSpeechEngine:
         return check_sound(bytes(data), formats)
 
 
+class LocalSpeechEngine:
+    """The integrated voice. It produces WAV only; ``speed``, ``voice`` and
+    ``instructions`` belong to remote servers and are ignored."""
+
+    def __init__(self, settings: Settings) -> None:
+        self.settings = settings
+
+    async def synthesize(
+        self, text: str, formats: Sequence[str], language: str = ""
+    ) -> Sound:
+        if WAV not in formats:
+            raise SpeechError("bad_audio", "The integrated voice produces WAV only")
+        configured = self.settings.local_model
+        name = local_tts.model_for(language, configured)
+        voice = local_tts.voice_for(name, configured, self.settings.local_voice)
+        try:
+            data = await local_tts.speak(name, voice, text, MAX_SOUND_SECONDS)
+        except local_tts.LocalTtsError as exc:
+            raise SpeechError(exc.code, exc.detail)
+        return check_sound(data, formats)
+
+
+def engine_for(settings: Settings) -> SpeechEngine:
+    """The engine of ``settings``, without the cache (used by the "Try" buttons)."""
+    if settings.mode == MODE_LOCAL:
+        return LocalSpeechEngine(settings)
+    return OpenAiSpeechEngine(settings)
+
+
+@dataclass(frozen=True)
+class IntegratedTts:
+    """What Settings -> Audio offers as "Integrated TTS"."""
+
+    ready: bool
+    name: str
+    # "" | "off" | "library_missing" | "model_missing" | "address_missing"
+    reason: str
+
+
+def integrated_status() -> IntegratedTts:
+    """Cheap and synchronous: whether the integrated voice can be used, and its
+    display name. Used by the device settings and by chat."""
+    s = load_settings()
+    if s.mode == MODE_LOCAL:
+        chosen = ", ".join(p for p in (s.local_model, s.local_voice) if p)
+        name = f"{local_tts.ENGINE_NAME} ({chosen})"
+        if not local_tts.library_available():
+            return IntegratedTts(False, name, "library_missing")
+        if not local_tts.installed(s.local_model):
+            return IntegratedTts(False, name, "model_missing")
+        return IntegratedTts(True, name, "")
+    if s.mode == MODE_REMOTE:
+        name = " / ".join(part for part in (s.model, s.voice) if part) or "TTS"
+        if not s.base_url:
+            return IntegratedTts(False, name, "address_missing")
+        return IntegratedTts(True, name, "")
+    return IntegratedTts(False, "", "off")
+
+
+def integrated_info() -> Dict[str, Any]:
+    """``integrated_status`` as the device settings show it. ``source``: "server"
+    for the local model, "service" for a voice server."""
+    mode = load_settings().mode
+    status = integrated_status()
+    return {
+        "available": status.ready,
+        "name": status.name if status.ready else "",
+        "source": "service" if mode == MODE_REMOTE else "server",
+    }
+
+
 # -- synthesis with cache, one at a time per user ----------------------------
 
 _cache: "OrderedDict[str, Tuple[float, Sound]]" = OrderedDict()
@@ -348,8 +445,8 @@ async def synthesize(
     language: str = "",
     settings: Optional[Settings] = None,
 ) -> Sound:
-    """``text`` with a voice server, for ``user``: the default one, or the one
-    in ``settings`` (the engine a speaker chose).
+    """``text`` for ``user`` with the voice of Settings -> Audio, or the one in
+    ``settings`` (the engine a speaker chose).
 
     Raises ``SpeechError``. Cancelling the caller drops the request.
     """
@@ -357,7 +454,10 @@ async def synthesize(
     # Readiness reports the health of the default only.
     default = settings is None
     settings = settings or load_settings()
-    if not settings.remote:
+    if settings.mode == MODE_LOCAL:
+        # The language picks the model, so it must be part of the cache key.
+        language = language or settings.language
+    elif not settings.remote:
         raise SpeechError("not_configured")
     key = _cache_key(settings, text, formats, language)
     async with _locks.setdefault(user, asyncio.Lock()):
@@ -366,9 +466,7 @@ async def synthesize(
             _cache.move_to_end(key)
             return found[1]
         try:
-            sound = await OpenAiSpeechEngine(settings).synthesize(
-                text, formats, language
-            )
+            sound = await engine_for(settings).synthesize(text, formats, language)
         except SpeechError as exc:
             if default:
                 _last_error = exc.code

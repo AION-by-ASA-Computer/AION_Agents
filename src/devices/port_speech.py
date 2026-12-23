@@ -4,7 +4,8 @@ The one place that answers it, for ``device_listen``, talk, the port tests and
 readiness. Administrators set it on the port (``device_ports.speech``); two
 agents may use the same phone with different engines.
 
-* ``integrated``: what Settings → Audio says;
+* ``integrated``: what Settings → Audio says; a speaker port may name its own
+  voice of the integrated text to speech;
 * ``device``: the device's own recognition / voice;
 * ``remote``: a speech service whose address and key are stored on the port
   (global agents only: people never enter an address or a key).
@@ -17,13 +18,14 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Dict, Mapping, Optional, Tuple
 
 from src.data.models import Device, DevicePort
 from src.devices import registry
 from src.devices.errors import DeviceError
 from src.runtime.credential_store import decrypt_value, encrypt_value
+from src.tools import local_tts
 from src.tools import speech_synthesis as tts
 
 INTEGRATED = "integrated"
@@ -103,7 +105,12 @@ def draft(kind: str, stored: Optional[str], values: Mapping[str, Any]) -> Speech
     if kind not in DEFAULT_MODE or mode not in MODES:
         raise DeviceError(UNAVAILABLE, 422, "This engine is not available here")
     if mode != REMOTE:
-        return Speech(mode)
+        voice = str(values.get("voice") or "").strip()
+        if mode != INTEGRATED or kind != SPEAKER or not voice:
+            return Speech(mode)
+        if voice not in local_tts.VOICES:
+            raise DeviceError("speech_voice_unknown", 422, "Unknown voice")
+        return Speech(mode, voice=voice)
     previous = _load(kind, stored)
     address = tts.normalize_base_url(
         str(values.get("base_url") or "").strip().rstrip("/")
@@ -134,6 +141,8 @@ def dump(speech: Speech) -> str:
     if speech.mode == REMOTE:
         for name in (*_REMOTE_FIELDS, "api_key_encrypted"):
             data[name] = getattr(speech, name)
+    elif speech.voice:
+        data["voice"] = speech.voice
     return json.dumps(data, sort_keys=True)
 
 
@@ -165,7 +174,7 @@ def choice_for(definition: Optional[DevicePort], child: Device) -> Choice:
     if speech.mode == REMOTE:
         return Choice(REMOTE, speech)
     if speech.mode == INTEGRATED:
-        return INTEGRATED_CHOICE
+        return Choice(INTEGRATED, speech) if speech.voice else INTEGRATED_CHOICE
     if OWN_CAPABILITY[kind] in registry.effective_capabilities(child):
         return Choice(DEVICE)
     # A speaker that only plays sounds cannot speak by itself: it gets the
@@ -242,10 +251,64 @@ def voice(definition: Optional[DevicePort], child: Device):
         return tts_settings(choice.speech), False
     if choice.source == DEVICE:
         return tts.Settings(), False
-    return tts.load_settings(), True
+    return integrated_settings(choice.speech)
+
+
+def integrated_settings(speech: Optional[Speech]) -> Tuple[tts.Settings, bool]:
+    """``(settings, is_default)``: Settings → Audio, with the port's own voice
+    when it names one and the integrated text to speech is in use."""
+    settings = tts.load_settings()
+    if speech and speech.voice and settings.mode == tts.MODE_LOCAL:
+        return replace(settings, local_voice=speech.voice), False
+    return settings, True
+
+
+async def fetch_voice(speech: Speech) -> None:
+    """Get the file of the port's voice (administrators: on save and on Try)."""
+    settings, is_default = integrated_settings(speech)
+    if speech.mode != INTEGRATED or is_default:
+        return
+    try:
+        await local_tts.ensure_voice(settings.local_model, settings.local_voice)
+    except local_tts.LocalTtsError as exc:
+        if exc.code == "voice_missing":
+            raise DeviceError("speech_voice_not_installed", 422, exc.detail)
+        raise DeviceError("speech_voice_download_failed", 502, exc.detail)
+
+
+def require_voice_installed(speech: Speech) -> None:
+    """People pick only among voices already on the server: they download nothing."""
+    settings, is_default = integrated_settings(speech)
+    if speech.mode == INTEGRATED and not is_default:
+        if not local_tts.voice_installed(settings.local_model, speech.voice):
+            raise DeviceError(
+                "speech_voice_not_installed", 422, "This voice is not on the server"
+            )
 
 
 # -- the integrated engines, as the forms name them --------------------------
+
+
+def _voices() -> Dict[str, Any]:
+    """The voices a speaker port can name, when the integrated text to speech
+    speaks. ``installed``: already on the server for the configured model."""
+    settings = tts.load_settings()
+    if settings.mode != tts.MODE_LOCAL:
+        return {}
+    model = settings.local_model
+    return {
+        "default_voice": settings.local_voice or local_tts.MODELS[model].voice,
+        "language": local_tts.MODELS[model].code,
+        "voices": [
+            {
+                "name": v.name,
+                "language": v.code,
+                "installed": local_tts.voice_installed(model, v.name),
+            }
+            for v in local_tts.VOICES.values()
+            if local_tts.voice_offered(model, v.name)
+        ],
+    }
 
 
 def integrated_info(kind: str) -> Dict[str, Any]:
@@ -270,7 +333,7 @@ def integrated_info(kind: str) -> Dict[str, Any]:
         }
     provided = getattr(tts, "integrated_info", None)
     if provided is not None:
-        return provided()
+        return {**provided(), **_voices()}
     settings = tts.load_settings()
     name = " ".join(p for p in (settings.model, settings.voice) if p)
     return {

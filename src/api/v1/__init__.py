@@ -14,6 +14,7 @@ from . import (
     project_workspace_memory,
     query_memory,
     runtime_settings,
+    speech,
     steps,
     user_memory,
     llm_providers,
@@ -64,6 +65,7 @@ api_v1_router.include_router(me_profiles.router, prefix=me_profiles.AGENTS_PREFI
 api_v1_router.include_router(agent_documents.router)
 api_v1_router.include_router(whatsapp.router)
 api_v1_router.include_router(voice.router)
+api_v1_router.include_router(speech.router)
 api_v1_router.include_router(me_telegram.router)
 # Public Telegram webhook (webhook delivery mode): authenticated by the bot secret.
 api_v1_router.include_router(telegram_webhook.router)

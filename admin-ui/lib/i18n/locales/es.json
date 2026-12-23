@@ -2854,8 +2854,6 @@
       "mode": "Motor de voz",
       "remote": "Servidor de voz",
       "remote_hint": "Un servicio de voz de tu empresa en un endpoint compatible con OpenAI. El texto de la respuesta se le envía.",
-      "device": "Voz del dispositivo",
-      "device_hint": "El teléfono o el altavoz lee el texto por sí mismo. Nada que configurar; la calidad depende del dispositivo.",
       "endpoint": "Endpoint",
       "url": "URL del servicio",
       "url_hint": "Dirección base; la aplicación envía el texto a /audio/speech.",
@@ -2891,7 +2889,60 @@
         "too_long": "El audio es demasiado largo.",
         "not_configured": "No hay ningún servidor de voz configurado.",
         "address_required": "Escribe la URL del servicio, que empiece por http:// o https://.",
-        "other": "No se pudo generar la voz."
+        "other": "No se pudo generar la voz.",
+        "library_missing": "Esta instalación no incluye la biblioteca de la voz integrada.",
+        "model_missing": "Descarga primero el modelo.",
+        "busy": "La voz está ocupada, inténtalo en un momento.",
+        "failed": "La voz integrada no pudo producir el audio.",
+        "voice_download_failed": "No se ha podido descargar la voz.",
+        "voice_missing": "El archivo de esta voz no está en el servidor para este modelo: se usa la voz predeterminada del modelo. Elige otra."
+      },
+      "local": "Voz integrada",
+      "local_hint": "Funciona en el procesador de este servidor. El texto no sale de tu empresa.",
+      "off": "Desactivada",
+      "off_hint": "Los teléfonos y altavoces usan su propia voz; los mensajes del chat no tienen botón Escuchar.",
+      "local_model": "Idioma y modelo",
+      "local_model_hint": "Se usa cuando no se pide un idioma. Los demás idiomas descargados se usan cuando se pide uno.",
+      "model_info": "Voz {{voice}} · {{size}} MB",
+      "installed": "En el servidor",
+      "to_download": "Por descargar",
+      "license": "Licencia del modelo: {{license}}. {{attribution}}. Está prohibido usarlo para suplantar a personas sin consentimiento o para engañar.",
+      "source": "Página del modelo",
+      "download": "Descargar ({{size}} MB)",
+      "downloading": "Descargando… {{percent}} %",
+      "download_busy": "Ya hay otra descarga en curso.",
+      "download_failed": "No se pudo iniciar la descarga.",
+      "download_error": "La descarga falló: {{error}}",
+      "languages": {
+        "italian": "Italiano",
+        "english": "Inglés",
+        "french": "Francés",
+        "german": "Alemán",
+        "spanish": "Español"
+      },
+      "tiers": {
+        "fast": "Rápido",
+        "quality": "Alta calidad"
+      },
+      "slower": "más lento: necesita un servidor más rápido",
+      "voice_default": "La del modelo ({{voice}})",
+      "accent": "Voz en {{language}}: puede tener acento.",
+      "voice_origin": "Origen: {{source}} ({{license}}).",
+      "voice_fetch": "{{size}} MB, se descarga al probarla o guardarla.",
+      "speed_measured": "Última velocidad medida: {{speed}} segundos de audio por segundo.",
+      "speed_slow": "Más lento que el tiempo real ({{speed}} segundos de audio por segundo): las respuestas se oirán con pausas. Elige un modelo rápido.",
+      "voices_of": "Voces en {{language}}",
+      "voices_foreign": "Voces extranjeras (pueden tener acento)",
+      "gender": {
+        "f": "mujer",
+        "m": "hombre"
+      },
+      "voices": {
+        "aion_giulia": "Voz sintética: mujer de unos 30 años, cálida y cordial.",
+        "aion_elena": "Voz sintética: mujer de unos 45 años, profesional y tranquilizadora.",
+        "aion_sofia": "Voz sintética: mujer de unos 23 años, vivaz.",
+        "aion_marco": "Voz sintética: hombre de unos 35 años, cálido y natural.",
+        "aion_lorenzo": "Voz sintética: hombre de unos 50 años, grave, de narrador."
       }
     }
   },
@@ -4400,7 +4451,10 @@
       "speech_address_required": "Introduce la dirección del servidor.",
       "speech_engine_on_device": "Este funciona en el dispositivo: pruébalo allí.",
       "invalid_recording": "Eso no es una grabación.",
-      "media_too_large": "La grabación es demasiado grande."
+      "media_too_large": "La grabación es demasiado grande.",
+      "speech_voice_unknown": "Esta voz no existe.",
+      "speech_voice_not_installed": "Esta voz aún no está en el servidor. Pídela a un administrador.",
+      "speech_voice_download_failed": "No se ha podido descargar la voz."
     },
     "code_label": "Número en el dispositivo",
     "kind": {
@@ -4491,7 +4545,9 @@
       "open_settings": "Abrir Ajustes → Audio",
       "remote_hint_microphone": "Un servicio de voz en un endpoint compatible con OpenAI: las grabaciones se envían allí.",
       "remote_hint_speaker": "Un servicio de voz en un endpoint compatible con OpenAI: el texto de la respuesta se envía allí.",
-      "if_supported": "Funciona si el dispositivo de la persona lo admite."
+      "if_supported": "Funciona si el dispositivo de la persona lo admite.",
+      "voice_settings": "Como en Ajustes ({{voice}})",
+      "voice_hint": "Solo para este agente. Una voz de otro idioma puede tener acento."
     }
   }
 }

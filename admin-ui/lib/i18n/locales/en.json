@@ -2854,8 +2854,6 @@
       "mode": "Voice engine",
       "remote": "Voice server",
       "remote_hint": "A speech service of your company on an OpenAI-compatible endpoint. The text of the answer is sent to it.",
-      "device": "Voice of the device",
-      "device_hint": "The phone or speaker reads the text itself. Nothing to set up; the quality depends on the device.",
       "endpoint": "Endpoint",
       "url": "Service URL",
       "url_hint": "Base address; the app sends text to /audio/speech on it.",
@@ -2891,7 +2889,60 @@
         "too_long": "The audio is too long.",
         "not_configured": "No voice server is set.",
         "address_required": "Enter the service URL, starting with http:// or https://.",
-        "other": "The voice could not be produced."
+        "other": "The voice could not be produced.",
+        "library_missing": "This installation does not include the integrated voice library.",
+        "model_missing": "Download the model first.",
+        "busy": "The voice is busy, try again shortly.",
+        "failed": "The integrated voice could not produce the sound.",
+        "voice_download_failed": "The voice could not be downloaded.",
+        "voice_missing": "This voice's file is not on this server for this model: the model's default voice is used. Choose another voice."
+      },
+      "local": "Integrated voice",
+      "local_hint": "Runs on this server's processor. The text never leaves your company.",
+      "off": "Off",
+      "off_hint": "Phones and speakers use their own voice; chat messages have no Listen button.",
+      "local_model": "Language and model",
+      "local_model_hint": "Used when no language is asked for. Other downloaded languages are used when one is.",
+      "model_info": "Voice {{voice}} · {{size}} MB",
+      "installed": "On the server",
+      "to_download": "To download",
+      "license": "Model licence: {{license}}. {{attribution}}. Using it to impersonate people without consent or to deceive is forbidden.",
+      "source": "Model page",
+      "download": "Download ({{size}} MB)",
+      "downloading": "Downloading… {{percent}}%",
+      "download_busy": "Another download is running.",
+      "download_failed": "The download could not start.",
+      "download_error": "Download failed: {{error}}",
+      "languages": {
+        "italian": "Italian",
+        "english": "English",
+        "french": "French",
+        "german": "German",
+        "spanish": "Spanish"
+      },
+      "tiers": {
+        "fast": "Fast",
+        "quality": "High quality"
+      },
+      "slower": "slower: needs a faster server",
+      "voice_default": "Model default ({{voice}})",
+      "accent": "{{language}} voice: may have an accent.",
+      "voice_origin": "Source: {{source}} ({{license}}).",
+      "voice_fetch": "{{size}} MB, downloaded when you try or save it.",
+      "speed_measured": "Last measured speed: {{speed}} seconds of sound per second.",
+      "speed_slow": "Slower than real time ({{speed}} seconds of sound per second): answers will be heard with pauses. Choose a fast model.",
+      "voices_of": "Voices in {{language}}",
+      "voices_foreign": "Foreign voices (may have an accent)",
+      "gender": {
+        "f": "female",
+        "m": "male"
+      },
+      "voices": {
+        "aion_giulia": "Synthetic voice: woman, about 30, warm and friendly.",
+        "aion_elena": "Synthetic voice: woman, about 45, professional and reassuring.",
+        "aion_sofia": "Synthetic voice: woman, about 23, lively.",
+        "aion_marco": "Synthetic voice: man, about 35, warm and natural.",
+        "aion_lorenzo": "Synthetic voice: man, about 50, deep, a narrator."
       }
     }
   },
@@ -4400,7 +4451,10 @@
       "speech_address_required": "Enter the server address.",
       "speech_engine_on_device": "This one runs on the device: try it there.",
       "invalid_recording": "That is not a recording.",
-      "media_too_large": "The recording is too large."
+      "media_too_large": "The recording is too large.",
+      "speech_voice_unknown": "This voice does not exist.",
+      "speech_voice_not_installed": "This voice is not on the server yet. Ask an administrator.",
+      "speech_voice_download_failed": "The voice could not be downloaded."
     },
     "code_label": "Number on the device",
     "kind": {
@@ -4491,7 +4545,9 @@
       "open_settings": "Open Settings → Audio",
       "remote_hint_microphone": "A speech service on an OpenAI-compatible endpoint: recordings are sent to it.",
       "remote_hint_speaker": "A speech service on an OpenAI-compatible endpoint: the text of the answer is sent to it.",
-      "if_supported": "Works if the person's device supports it."
+      "if_supported": "Works if the person's device supports it.",
+      "voice_settings": "Same as Settings ({{voice}})",
+      "voice_hint": "Only for this agent. A voice of another language may have an accent."
     }
   }
 }
