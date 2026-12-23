@@ -58,6 +58,9 @@ RESOURCE_MCP_SERVER = "mcp_server"
 RESOURCE_NATIVE_TOOL_GROUP = "native_tool_group"
 RESOURCE_ADMIN_SECTION = "admin_section"
 RESOURCE_CHAT_FEATURE = "chat_feature"
+# One company (shared) device, by ``devices.id``. Personal devices are not
+# ruled: only their owner uses them (``src/devices/access.py``).
+RESOURCE_DEVICE = "device"
 
 # chat-ui functions governed by ``chat_feature`` rules (Phase 6). The admin
 # panel counterparts of the last four are the ``admin_section`` permissions
@@ -76,6 +79,9 @@ FEATURE_PROJECTS = "projects"
 # (``src/api/auth/api_key.py``). Replaces ``users.can_create_api_keys``
 # (migration z4w5c6u054). No admin-panel counterpart.
 FEATURE_API_KEYS = "api_keys"
+# Pair personal devices and let agents use them (``docs/devices/``). Paired with
+# the ``devices`` admin permission.
+FEATURE_DEVICES = "devices"
 CHAT_FEATURES = (
     FEATURE_PRIVATE_PROFILES,
     FEATURE_SCHEDULES,
@@ -83,6 +89,7 @@ CHAT_FEATURES = (
     FEATURE_TELEGRAM,
     FEATURE_PROJECTS,
     FEATURE_API_KEYS,
+    FEATURE_DEVICES,
 )
 
 # "use" resources governed by group rules (besides profiles).
@@ -92,6 +99,7 @@ _RULE_GOVERNED = frozenset(
         RESOURCE_MCP_SERVER,
         RESOURCE_NATIVE_TOOL_GROUP,
         RESOURCE_CHAT_FEATURE,
+        RESOURCE_DEVICE,
     }
 )
 

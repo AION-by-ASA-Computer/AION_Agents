@@ -38,6 +38,10 @@ def emit_tool_error(session_id: str, name: str, call_id: str, error: str) -> Non
 
 def emit_native_tool_event(session_id: str, payload: Dict[str, Any]) -> None:
     """Schedula put_event sul loop del contesto agente (thread-safe come MCP)."""
+    from src.runtime.tool_cancel import turn_cancelled
+
+    if turn_cancelled():  # a late event would show up in the session's next turn
+        return
     ctx = get_context()
     loop = ctx.get("loop")
     if loop is not None:

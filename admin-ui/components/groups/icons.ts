@@ -27,6 +27,7 @@ import {
   Settings2,
   Sparkles,
   UserRound,
+  Cpu,
   Users,
   UsersRound,
   Wrench,
@@ -38,7 +39,7 @@ import type { ResourceType, RuleState } from "./shared";
 export const STATE_ICON: Record<RuleState, LucideIcon> = { deny: Ban, none: Minus, allow: Check };
 
 /** Icon of each tab of the editor (`TABS` ids). */
-export const TAB_ICON: Record<string, LucideIcon> = { profile: Bot, skill: Sparkles, mcp: Server, authz: KeyRound };
+export const TAB_ICON: Record<string, LucideIcon> = { profile: Bot, skill: Sparkles, mcp: Server, device: Cpu, authz: KeyRound };
 
 /** Icon of the objects of each resource type in the list tabs. */
 export const TYPE_ICON: Record<ResourceType, LucideIcon> = {
@@ -46,6 +47,7 @@ export const TYPE_ICON: Record<ResourceType, LucideIcon> = {
   skill: Sparkles,
   mcp_server: Server,
   native_tool_group: Wrench,
+  device: Cpu,
   admin_section: LayoutDashboard,
   chat_feature: MessagesSquare,
 };
@@ -61,6 +63,7 @@ export const ROW_ICON: Record<string, LucideIcon> = {
   profiles: Bot,
   skills: Sparkles,
   mcp: Server,
+  devices: Cpu,
   schedules: Clock,
   whatsapp: MessageCircle,
   telegram: Send,

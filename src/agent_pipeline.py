@@ -1502,7 +1502,8 @@ class AgentPipeline:
             # read-only transcript like a normal user message.
             user_role = (
                 "user"
-                if _msg_src in ("user_input", "scheduled_trigger", "subagent")
+                if _msg_src
+                in ("user_input", "scheduled_trigger", "subagent", "device_voice")
                 else "internal"
             )
             _merged_meta = {}
@@ -1890,6 +1891,7 @@ class AgentPipeline:
                     plan_controller=plan_controller,
                     profile_name=self.profile_name,
                     web_search_enabled=_wse,
+                    message_source=message_source,
                 )
                 set_turn_runtime(
                     session_id=self.session_id,
@@ -2006,6 +2008,7 @@ class AgentPipeline:
                     plan_controller=plan_controller,
                     profile_name=self.profile_name,
                     web_search_enabled=_wse,
+                    message_source=message_source,
                 )
                 set_turn_runtime(
                     session_id=self.session_id,

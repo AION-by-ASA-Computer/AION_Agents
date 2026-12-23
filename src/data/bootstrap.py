@@ -77,6 +77,20 @@ BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END""",
 
 async def _patch_sqlite_columns(engine: AsyncEngine, conn) -> None:
     """Aggiunge colonne mancanti su DB creati prima di un aggiornamento ORM (create_all non altera)."""
+    # Device settings columns (g1c2b3e060): create_all() does not ALTER a table
+    # it created earlier.
+    if await _sqlite_table_exists(conn, "device_settings"):
+        from src.data.models import DEFAULT_PERSONAL_KINDS_JSON
+
+        await _sqlite_add_column_if_missing(
+            conn,
+            "device_settings",
+            "personal_kinds",
+            f"personal_kinds TEXT NOT NULL DEFAULT '{DEFAULT_PERSONAL_KINDS_JSON}'",
+        )
+        await _sqlite_add_column_if_missing(
+            conn, "device_settings", "vision_check", "vision_check TEXT"
+        )
     if engine.dialect.name != "sqlite":
         return
 

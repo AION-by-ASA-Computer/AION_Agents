@@ -68,6 +68,7 @@ EDITABLE_RESOURCE_TYPES = (
     "native_tool_group",
     "admin_section",
     "chat_feature",
+    "device",
 )
 
 _SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")

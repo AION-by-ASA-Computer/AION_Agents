@@ -62,6 +62,13 @@ def _patched_convert_chunk(chunk, previous_chunks, component_info=None):
 
 openai_module._convert_chat_completion_chunk_to_streaming_chunk = _patched_convert_chunk
 
+# --- TOOL CANCELLATION PATCH ---
+# A cancelled turn must not join the tool threads on the event loop.
+from src.runtime.tool_cancel import install as _install_tool_cancel
+from src.runtime.tool_cancel import turn_cancelled
+
+_install_tool_cancel()
+
 # --- JSON RECOVERY PATCH ---
 # Replaces the `json` module reference inside haystack.components.generators.utils
 # with a private SimpleNamespace proxy whose `loads` includes automatic repair for
@@ -319,6 +326,11 @@ def _aion_mcp_tool_run(
             event_type="tool_error" if is_error else "tool_end",
         )
         "error" if is_error else "ok"
+
+        # A tool that finishes after its turn was cancelled: emitting or
+        # compacting now would leak into the session's next turn.
+        if turn_cancelled():
+            return processed
 
         # SSE/UI first — mid-turn compaction can block on the agent thread when sync enabled.
         if is_error:
@@ -1332,6 +1344,37 @@ async def get_agent(
     except Exception as exc:  # noqa: BLE001 - documents must never break a chat
         logger.warning("agent documents of %s not loaded: %s", profile.slug, exc)
     set_memory_forget_allowed(session_id, user_id, forget_allowed)
+    # device_look falls back to the agent's own model for vision.
+    from .devices.turn import set_session_provider
+
+    set_session_provider(session_id, llm_provider_name)
+
+    # Device tools follow the agent's ports (src/devices/ports.py): none
+    # without a port, all of them with one. The hash joins the cache key.
+    from .devices import ports as _device_ports
+    from .devices.settings import tenant_id as _device_tenant
+
+    try:
+        port_defs = await _device_ports.list_definitions(
+            _device_tenant(), profile_slug=profile.slug
+        )
+    except Exception as exc:  # noqa: BLE001 - devices must never break a chat
+        logger.warning("device ports of %s not loaded: %s", profile.slug, exc)
+        port_defs = []
+    # "Both cameras" is this person's choice and changes the tool schemas.
+    device_both = False
+    if port_defs:
+        from .devices import bindings as _device_bindings
+
+        try:
+            device_both = await _device_bindings.offers_views(
+                _device_tenant(), profile.slug, port_defs, user_id
+            )
+        except Exception as exc:  # noqa: BLE001 - tools work without ``view``
+            logger.warning("device camera choice unavailable: %s", exc)
+    profile = _device_ports.with_device_tools(
+        profile, port_defs, both_views=device_both
+    )
 
     from src.runtime.user_language import load_user_ui_language
 
@@ -1392,6 +1435,7 @@ async def get_agent(
         f"\0{user_lang or ''}\0{resolved_agent_mode}\0{llm_provider_name or ''}"
         f"\0fg:{int(forget_allowed)}\0prj:{workspace_slug or ''}:{project_prompt_sig}"
         f"\0adocs:{agent_docs_sig}"
+        f"\0ports:{_device_ports.signature(port_defs)}:{int(device_both)}"
     )
     build_waiter: Optional[asyncio.Future] = None
     build_leader = False

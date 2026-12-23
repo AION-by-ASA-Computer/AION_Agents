@@ -57,6 +57,15 @@ def _layer_inject(
     return f"{body}\n\n{augmented}"
 
 
+_DEVICE_VOICE_INSTRUCTION = (
+    "### SPOKEN REQUEST\n"
+    "The user's message was spoken into their phone and transcribed "
+    "automatically, so it may contain recognition errors; ask if something "
+    "essential looks wrong. Your answer is read aloud: reply briefly, in plain "
+    "sentences, without markdown, lists, tables, code or links."
+)
+
+
 # ---------------------------------------------------------------------------
 # Data container
 # ---------------------------------------------------------------------------
@@ -351,6 +360,16 @@ async def build_turn_context(
             _prompt_inject_layers,
             "compact_mode_instruction",
             compact_instruction,
+            augmented_user,
+        )
+
+    # Spoken request: told to the model only, so that the stored user message
+    # stays what the person said.
+    if _msg_src == "device_voice":
+        augmented_user = _layer_inject(
+            _prompt_inject_layers,
+            "device_voice",
+            _DEVICE_VOICE_INSTRUCTION,
             augmented_user,
         )
 

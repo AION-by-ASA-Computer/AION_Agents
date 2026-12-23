@@ -38,7 +38,8 @@
     "no_access_title": "No tienes acceso a esta sección",
     "no_access_body": "Pide a un administrador el permiso para esta sección del panel.",
     "read_only": "Solo lectura: puedes consultar esta sección pero no modificarla.",
-    "audit": "Registro de actividad"
+    "audit": "Registro de actividad",
+    "devices": "Dispositivos"
   },
   "admin_dashboard": {
     "title": "Resumen",
@@ -311,7 +312,8 @@
       "delete": "Eliminar agente",
       "discard_draft": "Descartar borrador",
       "tab_llm": "Modelos LLM",
-      "tab_documents": "Documentos"
+      "tab_documents": "Documentos",
+      "tab_devices": "Dispositivos"
     },
     "ai": {
       "toggle": "Refinar con IA",
@@ -2845,6 +2847,52 @@
       "cpus": "CPU",
       "pids": "Procesos máximos",
       "v_positive": "{{key}} debe ser un número entero positivo."
+    },
+    "tts": {
+      "title": "De texto a voz",
+      "description": "Qué voz lee las respuestas del agente en teléfonos y altavoces.",
+      "mode": "Motor de voz",
+      "remote": "Servidor de voz",
+      "remote_hint": "Un servicio de voz de tu empresa en un endpoint compatible con OpenAI. El texto de la respuesta se le envía.",
+      "device": "Voz del dispositivo",
+      "device_hint": "El teléfono o el altavoz lee el texto por sí mismo. Nada que configurar; la calidad depende del dispositivo.",
+      "endpoint": "Endpoint",
+      "url": "URL del servicio",
+      "url_hint": "Dirección base; la aplicación envía el texto a /audio/speech.",
+      "token": "Clave API",
+      "key_saved": "Hay una clave guardada. Escribe una nueva para sustituirla.",
+      "key_removed": "La clave guardada se eliminará al guardar.",
+      "key_optional": "Déjala vacía si el servicio no la pide.",
+      "remove_key": "Eliminar la clave guardada",
+      "test": "Probar la conexión",
+      "test_ok": "Conectado en {{ms}} ms · {{count}} modelos encontrados",
+      "model": "Modelo de voz",
+      "voice": "Voz",
+      "voice_hint": "El nombre de voz que espera tu servicio.",
+      "voice_listed": "Elige una voz del servicio o escribe un nombre.",
+      "speed": "Velocidad",
+      "language": "Idioma",
+      "optional": "Opcional: déjalo vacío si dudas.",
+      "instructions": "Instrucciones de estilo",
+      "instructions_hint": "Opcionales. Solo algunos servicios las aceptan.",
+      "timeout": "Tiempo máximo (s)",
+      "try": "Probar la voz",
+      "sample": "Hola, esta es la voz que leerá las respuestas.",
+      "save": "Guardar ajustes de voz",
+      "saved": "Ajustes de voz guardados.",
+      "errors": {
+        "no_voice_engine": "Este servicio no tiene motor de voz.",
+        "unauthorized": "El servicio rechazó la clave.",
+        "rejected": "El servicio rechazó la petición.",
+        "timeout": "El servicio no respondió a tiempo.",
+        "unreachable": "No se puede conectar con el servicio.",
+        "bad_audio": "El servicio no devolvió un audio reproducible.",
+        "too_large": "El audio es demasiado grande.",
+        "too_long": "El audio es demasiado largo.",
+        "not_configured": "No hay ningún servidor de voz configurado.",
+        "address_required": "Escribe la URL del servicio, que empiece por http:// o https://.",
+        "other": "No se pudo generar la voz."
+      }
     }
   },
   "admin_feedback": {
@@ -3605,6 +3653,10 @@
       "chat_feature": {
         "tab": "Autorizaciones",
         "title": "Chat"
+      },
+      "device": {
+        "tab": "Dispositivos",
+        "title": "Dispositivos de empresa"
       }
     },
     "access": {
@@ -3773,6 +3825,11 @@
       "api_keys": {
         "name": "Claves API",
         "chat": "Crear claves API personales desde los ajustes del chat."
+      },
+      "devices": {
+        "name": "Dispositivos",
+        "admin": "Página Dispositivos: empareja, aprueba y revoca dispositivos y los conecta a los agentes.",
+        "chat": "Empareja sus dispositivos y permite que los agentes los usen."
       }
     },
     "default_badge": "Predeterminado",
@@ -4158,6 +4215,283 @@
     "op_families": {
       "data_bridge": "Puente de datos",
       "admin": "Panel de administración"
+    }
+  },
+  "admin_devices": {
+    "title": "Dispositivos",
+    "subtitle": "Cámaras, micrófonos, altavoces y sensores que los agentes pueden usar. Cada uno se conecta mediante un nodo, un programa que se ejecuta a su lado.",
+    "pair": "Emparejar un nodo de empresa",
+    "loading": "Cargando",
+    "cancel": "Cancelar",
+    "close": "Cerrar",
+    "online": "En línea",
+    "offline": "Sin conexión",
+    "last_seen": "visto el {{when}}",
+    "personal": "Dispositivo personal de {{owner}}",
+    "personal_hint": "Privado de su propietario ({{count}} dispositivos). Solo puede revocarlo.",
+    "approve": "Aprobar",
+    "approve_hint": "Escriba el número de seis cifras que muestra el dispositivo.",
+    "nothing_granted": "Sin permisos",
+    "state": {
+      "pending": "Pendiente de aprobación",
+      "approved": "Aprobado",
+      "disabled": "Desactivado",
+      "revoked": "Revocado"
+    },
+    "settings": {
+      "title": "Ajustes",
+      "hint": "Los dispositivos permanecen apagados hasta que los active.",
+      "enabled": "Activados",
+      "force_disabled": "Apagados por el servidor (AION_DEVICES_FORCE_DISABLE).",
+      "public_api_url": "URL pública de la API",
+      "public_api_url_hint": "Dirección a la que se conectan los nodos. Fuera de localhost se requiere HTTPS.",
+      "vision": "Modelo de visión",
+      "vision_default": "El modelo del agente",
+      "vision_hint": "Modelo que responde preguntas sobre imágenes. Debe admitir imágenes.",
+      "media_retention_hours": "Conservar capturas (horas)",
+      "events_retention_days": "Conservar eventos (días)",
+      "max_devices_per_user": "Nodos personales por usuario",
+      "save": "Guardar",
+      "personal_kinds": "Los usuarios pueden conectar los suyos:",
+      "personal_kinds_hint": "Solo en los puertos para usuarios, en los agentes que pueden usar.",
+      "personal_kinds_none": "Los dispositivos personales están prohibidos: sin emparejar, conectar ni usar."
+    },
+    "empty": {
+      "title": "Aún no hay dispositivos",
+      "body": "Active la función y empareje un nodo con un enlace de un solo uso."
+    },
+    "child": {
+      "approve": "Aprobar",
+      "edit": "Editar",
+      "disable": "Desactivar",
+      "title": "Permisos de {{name}}",
+      "name": "Nombre",
+      "location": "Ubicación",
+      "capabilities": "Lo que pueden hacer los agentes",
+      "events": "Eventos a recoger",
+      "save": "Guardar",
+      "can_watch": "También puede observar unos segundos: permite camera.burst."
+    },
+    "consent": {
+      "label": "Consentimiento antes de capturar",
+      "station": "Sin preguntar (puesto señalizado)",
+      "session": "Preguntar una vez por chat",
+      "ask": "Preguntar cada vez",
+      "never": "No capturar nunca"
+    },
+    "code": {
+      "title": "Enlace de emparejamiento",
+      "body": "Abra este enlace en el dispositivo o páselo al programa del nodo. Sirve una sola vez y solo se muestra ahora.",
+      "expires": "Válido hasta el {{when}}",
+      "copy": "Copiar enlace",
+      "copied": "Copiado",
+      "done": "Listo"
+    },
+    "revoke": {
+      "title": "¿Revocar este nodo?",
+      "body": "Se desconecta de inmediato y sus dispositivos se quitan de todos los agentes. Para volver a usarlo habrá que emparejarlo de nuevo.",
+      "cta": "Revocar"
+    },
+    "ports": {
+      "hint": "Cada puerto es algo que el agente puede hacer con un dispositivo. Sin puertos no tiene herramientas de dispositivo.",
+      "name": "Nombre que usa el agente",
+      "device": "Dispositivo",
+      "device_policy": "El del dispositivo",
+      "remove": "Quitar {{port}}",
+      "save_first": "Los dispositivos pertenecen a un agente guardado. Guárdalo primero.",
+      "question": "¿Qué debe poder hacer este agente?",
+      "ability": {
+        "camera": "Ver",
+        "microphone": "Escuchar",
+        "speaker": "Hablar",
+        "display": "Mostrar",
+        "sensor": "Leer sensores"
+      },
+      "default_name": {
+        "camera": "ojos",
+        "microphone": "oídos",
+        "speaker": "voz",
+        "display": "pantalla",
+        "sensor": "sentidos"
+      },
+      "name_taken": "Ya existe un puerto con ese nombre",
+      "who": "¿Quién conecta el dispositivo?",
+      "by": {
+        "company": "Dispositivo de la empresa",
+        "company_hint": "Lo eliges tú, igual para todos.",
+        "user": "El de cada usuario",
+        "user_hint": "Cada uno conecta su teléfono u ordenador desde el chat."
+      },
+      "later": "Elegir más tarde",
+      "add_and_pair": "Añadir y emparejar",
+      "required": "El agente lo necesita",
+      "required_short": "obligatorio",
+      "consent_min": "Consentimiento mínimo",
+      "description": "Nota, la leen los usuarios y el agente (opcional)",
+      "save": "Guardar",
+      "edit": "Editar {{port}}",
+      "nothing": "nada conectado",
+      "users_connected": "usuarios conectados: {{count}}",
+      "status": {
+        "ready": "Listo",
+        "not_connected": "Sin conectar",
+        "offline": "Dispositivo sin conexión",
+        "requirements_missing": "Falta algo"
+      },
+      "save_agent": "Guardar el agente",
+      "test": "Probar",
+      "test_picture": "Foto de la prueba",
+      "no_transcript": "No se oyó nada.",
+      "test_ok": {
+        "camera": "Foto tomada.",
+        "microphone": "Grabación realizada.",
+        "speaker": "Se pronunció una frase de prueba.",
+        "display": "Hay una frase de prueba en pantalla.",
+        "sensor": "Lectura recibida."
+      },
+      "picture_black": "La imagen está negra: el objetivo puede estar tapado o el lugar está oscuro.",
+      "server_voice": "Pronunciado con el servidor de voz.",
+      "voice_fallback": "Pronunciado con la voz del dispositivo. {{reason}}",
+      "which_camera": "Qué cámara",
+      "which_camera_hint": "Sirve para proponer la cámara correcta al conectar un teléfono.",
+      "facing": {
+        "any": "Sin preferencia",
+        "front": "Frontal",
+        "back": "Trasera"
+      },
+      "same_device": "Otro puerto usa el mismo dispositivo."
+    },
+    "toast": {
+      "saved": "Ajustes guardados",
+      "approved": "Nodo aprobado",
+      "child_approved": "Permisos guardados",
+      "child_disabled": "Dispositivo desactivado",
+      "revoked": "Nodo revocado"
+    },
+    "errors": {
+      "load_failed": "No se pudieron cargar los dispositivos",
+      "devices_disabled": "Los dispositivos no están activados",
+      "public_url_not_configured": "Defina primero la URL pública de la API",
+      "invalid_public_url": "La URL pública de la API debe usar https",
+      "unknown_llm_provider": "Modelo desconocido",
+      "node_not_approved": "Apruebe primero el nodo",
+      "device_not_found": "Dispositivo no encontrado",
+      "device_not_approved": "Apruebe primero el dispositivo",
+      "invalid_port_name": "Nombre de puerto no válido",
+      "wrong_confirmation_code": "El número no coincide con el del dispositivo",
+      "too_many_attempts": "Demasiados intentos: el nodo se ha revocado, emparéjelo de nuevo",
+      "not_pending": "El nodo ya no espera aprobación",
+      "port_not_found": "Puerto no encontrado",
+      "port_kind_mismatch": "El dispositivo es de otro tipo",
+      "port_not_for_company": "Cada usuario conecta este puerto",
+      "description_too_long": "La nota es demasiado larga",
+      "device_not_connected": "No hay nada conectado",
+      "device_offline": "El dispositivo está sin conexión",
+      "permission_denied": "La captura está desactivada en este dispositivo",
+      "user_declined": "Rechazado en el dispositivo",
+      "unsupported": "Este dispositivo no tiene permiso para eso",
+      "media_upload_failed": "La captura no llegó",
+      "devices_not_configured": "Activa primero los dispositivos",
+      "transcription_unavailable": "La transcripción no está preparada, así que no se grabó nada. Usa la acción de Requisitos.",
+      "transcription_failed": "Se grabó, pero la transcripción falló. Revisa el registro del servidor.",
+      "speech_engine_not_available": "Este motor no está disponible para este dispositivo.",
+      "speech_engine_unsupported": "Este dispositivo ya no puede reconocer la voz por sí mismo. Elige otro motor.",
+      "speech_needs_agent_admin": "Solo quien administra este agente puede cambiar su motor de voz.",
+      "speech_address_required": "Introduce la dirección del servidor.",
+      "speech_engine_on_device": "Este funciona en el dispositivo: pruébalo allí.",
+      "invalid_recording": "Eso no es una grabación.",
+      "media_too_large": "La grabación es demasiado grande."
+    },
+    "code_label": "Número en el dispositivo",
+    "kind": {
+      "camera": "Cámara",
+      "microphone": "Micrófono",
+      "speaker": "Altavoz",
+      "display": "Pantalla",
+      "sensor": "Sensor"
+    },
+    "checks": {
+      "title": "Requisitos",
+      "ask_admin": "Pídelo a un administrador con acceso",
+      "downloading": "Descargando el modelo",
+      "download_failed": "La descarga falló. Revisa el registro del servidor.",
+      "status": {
+        "ok": "Correcto",
+        "missing": "Falta",
+        "warning": "Revisar",
+        "unknown": "Sin verificar"
+      },
+      "id": {
+        "feature_enabled": "Dispositivos activados",
+        "public_url": "Dirección pública para dispositivos",
+        "public_url_reachable": "La dirección responde",
+        "vision_model": "Modelo que lee imágenes",
+        "stt_engine": "Motor de transcripción",
+        "stt_model": "Modelo de transcripción",
+        "vision_compare": "El modelo compara varias imágenes",
+        "speech": "Voz para altavoces"
+      },
+      "detail": {
+        "disabled_by_server": "Desactivado por el servidor.",
+        "local_only": "Solo funciona en este equipo, no desde un teléfono.",
+        "unreachable_from_server": "El servidor no la alcanza. Compruébalo desde un dispositivo.",
+        "not_tested": "Aún no probado con una imagen.",
+        "cannot_read_pictures": "No pudo leer la imagen de prueba.",
+        "remote": "Servicio de transcripción externo.",
+        "local": "Se ejecuta en este servidor.",
+        "cannot_compare_pictures": "No puede comparar varias imágenes, así que los agentes no pueden observar.",
+        "device_voice": "Los dispositivos usan su propia voz.",
+        "server_voice": "Se usa el servidor de voz.",
+        "server_voice_failed": "El último intento con el servidor de voz falló; se usa la voz del dispositivo.",
+        "no_address": "El servidor de voz no tiene dirección.",
+        "chosen": "Los puertos de este agente usan sus propios motores."
+      },
+      "action": {
+        "enable_feature": "Activar",
+        "set_public_url": "Configurar la dirección",
+        "test_vision": "Probar ahora",
+        "choose_vision_model": "Elegir modelo",
+        "download_stt_model": "Descargar ({{size}} MB)",
+        "configure_stt": "Abrir ajustes de audio",
+        "configure_tts": "Configurar la voz"
+      }
+    },
+    "speech": {
+      "url": "Dirección del servidor",
+      "key": "Clave de acceso",
+      "key_saved": "Hay una clave guardada. Escribe para sustituirla.",
+      "key_optional": "Solo si el servidor la pide.",
+      "remove_key": "Quitar la clave",
+      "probe": "Probar la conexión",
+      "probe_ok": "Servidor alcanzado, {{count}} modelos",
+      "model": "Modelo",
+      "voice": "Voz",
+      "speed": "Velocidad",
+      "language": "Idioma",
+      "timeout": "Tiempo máximo (segundos)",
+      "try_voice": "Probar: escuchar una frase",
+      "record": "Probar: di una frase",
+      "stop": "Detener",
+      "heard": "Entendido: {{text}}",
+      "nothing_heard": "No se ha entendido ninguna palabra.",
+      "failed": "La prueba no ha funcionado.",
+      "mic_denied": "El navegador no ha dado acceso al micrófono.",
+      "device_hint_microphone": "El dispositivo convierte él mismo la voz en texto y a AION no llega ninguna grabación. Un teléfono o navegador puede enviar la voz a su fabricante (por ejemplo Apple o Google).",
+      "device_hint_speaker": "El dispositivo lee el texto con su propia voz.",
+      "title_microphone": "Reconocimiento de voz",
+      "title_speaker": "Voz",
+      "integrated_microphone": "STT integrado",
+      "integrated_speaker": "TTS integrado",
+      "device_microphone": "STT del dispositivo",
+      "device_speaker": "TTS del dispositivo",
+      "remote_microphone": "STT remoto",
+      "remote_speaker": "TTS remoto",
+      "integrated_named": "Como en Ajustes → Audio: {{name}}",
+      "not_configured": "Aún sin configurar.",
+      "open_settings": "Abrir Ajustes → Audio",
+      "remote_hint_microphone": "Un servicio de voz en un endpoint compatible con OpenAI: las grabaciones se envían allí.",
+      "remote_hint_speaker": "Un servicio de voz en un endpoint compatible con OpenAI: el texto de la respuesta se envía allí.",
+      "if_supported": "Funciona si el dispositivo de la persona lo admite."
     }
   }
 }

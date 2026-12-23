@@ -80,6 +80,7 @@ from .admin_diagnostics import router as diagnostics_router
 from .admin_sso import router as admin_sso_router
 from .admin_whatsapp import router as admin_whatsapp_router
 from .admin_stt import router as admin_stt_router
+from .admin_tts import router as admin_tts_router
 from .admin_extensions import router as admin_extensions_router
 from .admin_service_accounts import router as admin_service_accounts_router
 from .admin_apps import router as admin_apps_router
@@ -331,6 +332,7 @@ router.include_router(diagnostics_router)
 router.include_router(admin_sso_router)
 router.include_router(admin_whatsapp_router)
 router.include_router(admin_stt_router)
+router.include_router(admin_tts_router)
 # /admin/service-accounts: non-human accounts used by integrations via API keys.
 router.include_router(admin_service_accounts_router)
 router.include_router(admin_apps_router)
@@ -1002,6 +1004,11 @@ async def delete_profile(
     if not profile_manager.delete_profile(name):
         raise HTTPException(status_code=404, detail="Agent not found")
     await manage.forget(manage.RT_PROFILE, slug)
+    # A new agent reusing the slug must not inherit device ports.
+    from src.devices import ports as device_ports
+    from src.devices import settings as device_settings
+
+    await device_ports.delete_agent(device_settings.tenant_id(), slug)
     return {"status": "success"}
 
 
@@ -1561,7 +1568,14 @@ async def get_registry(auth: ChatAuthIdentity = Depends(require_admin_role)):
 async def get_native_tools():
     from ..runtime.native_tools.registry_io import load_merged_native_tool_registry
 
-    return load_merged_native_tool_registry()
+    from src.devices.ports import TOOL_GROUP
+
+    registry = dict(load_merged_native_tool_registry() or {})
+    # Device tools follow the agent's ports: there is nothing to tick.
+    registry["bundles"] = {
+        k: v for k, v in (registry.get("bundles") or {}).items() if k != TOOL_GROUP
+    }
+    return registry
 
 
 @router.get("/mcp/connector-catalog")
