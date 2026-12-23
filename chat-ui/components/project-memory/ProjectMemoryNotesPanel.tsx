@@ -18,7 +18,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Loader2, Pencil, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
+import { Loader2, Pencil, Plus, RefreshCw, Search, Star, Trash2, X } from "lucide-react";
 import {
   createProjectNote,
   deleteProjectNote,
@@ -454,7 +454,7 @@ export function ProjectMemoryNotesPanel({
                       : "bg-muted/40 text-muted-foreground/40"
                   )}
                 >
-                  ★
+                  <Star size={12} aria-hidden className="mx-auto" />
                 </button>
               ))}
             </div>
@@ -535,8 +535,10 @@ export function ProjectMemoryNotesPanel({
                         #{note.seq}
                       </span>
                       {note.importance ? (
-                        <span className="text-[10px] text-amber-500 font-semibold tracking-tight">
-                          {"★".repeat(note.importance)}
+                        <span className="inline-flex items-center gap-0.5 text-amber-500" aria-label={`Importanza ${note.importance}`}>
+                          {Array.from({ length: note.importance }).map((_, i) => (
+                            <Star key={i} size={10} className="fill-amber-400 text-amber-500" aria-hidden />
+                          ))}
                         </span>
                       ) : null}
                     </div>

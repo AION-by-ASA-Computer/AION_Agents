@@ -44,7 +44,10 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
       pathname === "/set-password" ||
       pathname?.startsWith("/set-password/") ||
       pathname === "/forgot-password" ||
-      pathname?.startsWith("/forgot-password/");
+      pathname?.startsWith("/forgot-password/") ||
+      // Public read-only shared chat (no login; token capability in the URL).
+      pathname === "/share" ||
+      pathname?.startsWith("/share/");
     if (skip) {
       setState("ok");
       return;

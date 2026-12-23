@@ -277,6 +277,7 @@ class UnifiedHistoryBridge:
         reasoning: Optional[str] = None,
         timeline_json: Optional[str] = None,
         metadata_json: Optional[str] = None,
+        author_user_id: Optional[str] = None,
     ) -> None:
         row.role = role
         incoming = (content or "").strip()
@@ -302,6 +303,8 @@ class UnifiedHistoryBridge:
                 row.timeline_json = timeline_json
         if metadata_json is not None:
             row.metadata_json = metadata_json
+        if author_user_id is not None and not (row.author_user_id or "").strip():
+            row.author_user_id = author_user_id
 
     async def add_message(
         self,
@@ -317,6 +320,7 @@ class UnifiedHistoryBridge:
         message_id: Optional[str] = None,
         timeline_json: Optional[str] = None,
         metadata_json: Optional[str] = None,
+        author_user_id: Optional[str] = None,
     ) -> None:
         role = normalize_message_role(role)
         mid = (message_id or "").strip() or new_uuid7_str()
@@ -333,6 +337,7 @@ class UnifiedHistoryBridge:
                 reasoning=reasoning,
                 timeline_json=timeline_json,
                 metadata_json=metadata_json,
+                author_user_id=author_user_id,
             )
             return
 
@@ -346,13 +351,13 @@ class UnifiedHistoryBridge:
                 INSERT INTO messages (
                     id, conversation_id, tenant_id, seq, role, content,
                     tool_name, tool_call_id, profile_name, reasoning, timeline_json, metadata_json, created_at,
-                    promoted_to_ltm
+                    promoted_to_ltm, author_user_id
                 )
                 VALUES (
                     :id, :cid, :tid,
                     (SELECT COALESCE(MAX(seq), 0) + 1 FROM messages WHERE conversation_id = :cid),
                     :role, :content, :tname, :tcid, :pname, :reasoning, :timeline_json, :metadata_json, CURRENT_TIMESTAMP,
-                    0
+                    0, :author
                 )
             """)
 
@@ -368,6 +373,7 @@ class UnifiedHistoryBridge:
                 "reasoning": reasoning,
                 "timeline_json": timeline_json,
                 "metadata_json": metadata_json,
+                "author": author_user_id or user_id,
             }
 
             await session.execute(sql, params)
@@ -479,6 +485,7 @@ class UnifiedHistoryBridge:
         reasoning: Optional[str] = None,
         timeline_json: Optional[str] = None,
         metadata_json: Optional[str] = None,
+        author_user_id: Optional[str] = None,
     ) -> bool:
         """Insert or update message body (for live streaming / background turn recovery). Returns True if inserted."""
         role = normalize_message_role(role)
@@ -510,6 +517,7 @@ class UnifiedHistoryBridge:
                     reasoning=reasoning,
                     timeline_json=timeline_json,
                     metadata_json=metadata_json,
+                    author_user_id=author_user_id or user_id,
                 )
                 conversation.updated_at = now
                 session.add(row)
@@ -539,13 +547,13 @@ class UnifiedHistoryBridge:
                 INSERT INTO messages (
                     id, conversation_id, tenant_id, seq, role, content,
                     tool_name, tool_call_id, profile_name, reasoning, timeline_json, metadata_json, created_at,
-                    promoted_to_ltm
+                    promoted_to_ltm, author_user_id
                 )
                 VALUES (
                     :id, :cid, :tid,
                     (SELECT COALESCE(MAX(seq), 0) + 1 FROM messages WHERE conversation_id = :cid),
                     :role, :content, :tname, :tcid, :pname, :reasoning, :timeline_json, :metadata_json, CURRENT_TIMESTAMP,
-                    0
+                    0, :author
                 )
             """)
             params = {
@@ -560,6 +568,7 @@ class UnifiedHistoryBridge:
                 "reasoning": reasoning,
                 "timeline_json": timeline_json,
                 "metadata_json": metadata_json,
+                "author": author_user_id or user_id,
             }
             try:
                 await session.execute(sql, params)

@@ -24,7 +24,7 @@
  */
 
 import { useEffect, useState } from "react";
-import { Brain, CalendarClock, FileText, Pencil, ScrollText, Users, X } from "lucide-react";
+import { Brain, CalendarClock, FileText, Pencil, ScrollText, Settings2, Users, X } from "lucide-react";
 
 import { ProjectMemoryNotesPanel } from "@/components/project-memory/ProjectMemoryNotesPanel";
 import { getSoul, type Project } from "@/lib/api/projects";
@@ -36,17 +36,25 @@ import { AutomationsSection } from "./AutomationsSection";
 import { DocumentsSection } from "./DocumentsSection";
 import { MembersSection } from "./MembersSection";
 import { secondaryBtn } from "./project-ui";
+import { ProjectSettingsPanel } from "./ProjectSettingsPanel";
 import { SoulEditorDialog } from "./SoulEditorDialog";
 import { SoulMarkdown } from "./SoulMarkdown";
 
-/** Tabs of the panel, in display order. */
-export type ProjectPanelTab = "docs" | "instructions" | "memory" | "members" | "automations";
+/** Tabs of the panel, in display order. Members and settings stay adjacent. */
+export type ProjectPanelTab =
+  | "docs"
+  | "instructions"
+  | "memory"
+  | "members"
+  | "settings"
+  | "automations";
 
 const TABS: { id: ProjectPanelTab; icon: typeof FileText; labelKey: string }[] = [
   { id: "docs", icon: FileText, labelKey: "projects_ws.tab_docs" },
   { id: "instructions", icon: ScrollText, labelKey: "projects_ws.tab_instructions" },
   { id: "memory", icon: Brain, labelKey: "projects_ws.tab_memory" },
   { id: "members", icon: Users, labelKey: "projects_ws.tab_members" },
+  { id: "settings", icon: Settings2, labelKey: "projects_ws.settings" },
   { id: "automations", icon: CalendarClock, labelKey: "projects_ws.tab_automations" },
 ];
 
@@ -54,7 +62,7 @@ const TABS: { id: ProjectPanelTab; icon: typeof FileText; labelKey: string }[] =
  * "Istruzioni" tab: SOUL.md of the project rendered as Markdown. The owner
  * (`project.can_manage`) gets "Modifica" (full editor dialog); members read.
  */
-function ProjectInstructions({ project }: { project: Project }) {
+export function ProjectInstructions({ project }: { project: Project }) {
   const t = useT();
   const userId = useStoredUserId();
   const token = useStoredToken();
@@ -124,6 +132,7 @@ export function ProjectSidePanel({
   onTabChange,
   onClose,
   onMembersChanged,
+  onProjectChanged,
   onLeft,
 }: {
   project: Project;
@@ -133,6 +142,8 @@ export function ProjectSidePanel({
   onClose: () => void;
   /** After an invite / removal: refreshes the header member count. */
   onMembersChanged: () => void;
+  /** After a settings save: replace the project shown by the page. */
+  onProjectChanged: (project: Project) => void;
   /** After the caller left the project: back to the project list. */
   onLeft: () => void;
 }) {
@@ -142,8 +153,15 @@ export function ProjectSidePanel({
   const { hasFeature } = useCurrentUser();
   // Automations need the `schedules` chat feature (same gate as the sidebar page).
   const canSchedule = hasFeature("schedules");
-  const tabs = canSchedule ? TABS : TABS.filter((x) => x.id !== "automations");
-  const activeTab: ProjectPanelTab = !canSchedule && tab === "automations" ? "docs" : tab;
+  const visibleTabs = TABS.filter(
+    (x) =>
+      (x.id !== "automations" || canSchedule) &&
+      (x.id !== "settings" || project.can_manage),
+  );
+  const tabs = visibleTabs;
+  const activeTab: ProjectPanelTab = tabs.some((x) => x.id === tab)
+    ? tab
+    : (tabs[0]?.id ?? "docs");
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -164,14 +182,14 @@ export function ProjectSidePanel({
               title={t(labelKey)}
               onClick={() => onTabChange(id)}
               className={cn(
-                "@container focus-ring relative flex min-w-8 flex-1 items-center justify-center gap-1.5 rounded-xl px-2 py-1.5 text-xs font-semibold transition-all duration-200",
+                "focus-ring relative flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 py-1.5 text-xs font-semibold transition-all duration-200",
                 active
                   ? "bg-black/[0.08] font-semibold text-foreground shadow-2xs ring-1 ring-black/10 dark:bg-white/[0.12] dark:ring-white/15"
                   : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
               )}
             >
               <Icon size={14} className="shrink-0" aria-hidden />
-              <span className="hidden truncate @min-[5.5rem]:inline">{t(labelKey)}</span>
+              <span>{t(labelKey)}</span>
             </button>
           );
         })}
@@ -203,6 +221,12 @@ export function ProjectSidePanel({
               embedded
             />
           ) : null
+        ) : activeTab === "settings" ? (
+          <ProjectSettingsPanel
+            project={project}
+            onChanged={onProjectChanged}
+            onDeleted={onLeft}
+          />
         ) : (
           <MembersSection
             project={project}

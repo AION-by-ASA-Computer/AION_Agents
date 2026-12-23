@@ -23,6 +23,12 @@ from src.api.ownership import (
     chat_user_id_scope,
     claim_conversation_for_write,
 )
+from src.access.conversations import (
+    get_conversation_access,
+    resolve_conversation_access,
+    owner_access,
+)
+from src.runtime.conversation_events import conversation_events
 from src.data.engine import get_async_session_maker
 from src.data.history_bridge import (
     fetch_message_by_id,
@@ -275,6 +281,8 @@ async def list_conversations_chat_ui(
                 "forked_from_id": r.forked_from_id,
                 "root_conversation_id": r.root_conversation_id,
                 "created_at": r.created_at.isoformat() if r.created_at else None,
+                "visibility": getattr(r, "visibility", "private") or "private",
+                "revision": int(getattr(r, "revision", 0) or 0),
             }
         )
         if len(data) >= limit:
@@ -358,8 +366,10 @@ async def list_side_threads_chat_ui(
         parent = await session.get(Conversation, conv_id)
         if not parent:
             return {"data": []}
-        if parent.tenant_id != tenant or parent.user_id != user_id:
+        access = await resolve_conversation_access(parent, user_id, tenant_id=tenant)
+        if not access.can_read:
             raise HTTPException(404, "Not found")
+        # Side threads stay private to their creator.
         q = (
             select(Conversation)
             .where(
@@ -394,13 +404,13 @@ async def create_side_thread_chat_ui(
     }
     async with get_async_session_maker()() as session:
         parent = await session.get(Conversation, conv_id)
-        if (
-            not parent
-            or parent.archived_at is not None
-            or parent.tenant_id != tenant
-            or parent.user_id != user_id
-        ):
+        if not parent or parent.archived_at is not None:
             raise HTTPException(404, "Parent conversation not found")
+        access = await resolve_conversation_access(parent, user_id, tenant_id=tenant)
+        if not access.can_read:
+            raise HTTPException(404, "Parent conversation not found")
+        if not access.can_create_side_thread:
+            raise HTTPException(403, detail={"code": "conversation_owner_only"})
         if parent.parent_conversation_id:
             raise HTTPException(409, "Side threads cannot be nested")
         msg = await fetch_message_by_id_for_conversation(
@@ -526,16 +536,25 @@ async def list_active_stream_conversations_chat_ui(
         return {"conversation_ids": []}
 
     tenant = (os.getenv("AION_DEFAULT_TENANT_ID") or "default").strip() or "default"
-    # Keep only the caller's own chats: never reveal other users' activity.
+    # Own chats plus project-shared chats the caller may read.
     async with get_async_session_maker()() as session:
-        rows = await session.execute(
-            select(Conversation.id).where(
-                Conversation.id.in_(running),
-                Conversation.tenant_id == tenant,
-                Conversation.user_id == user_id,
+        rows = (
+            (
+                await session.execute(
+                    select(Conversation).where(
+                        Conversation.id.in_(running),
+                        Conversation.tenant_id == tenant,
+                    )
+                )
             )
+            .scalars()
+            .all()
         )
-        ids = [r[0] for r in rows.all()]
+    ids = []
+    for row in rows:
+        access = await resolve_conversation_access(row, user_id, tenant_id=tenant)
+        if access.can_read:
+            ids.append(row.id)
     return {"conversation_ids": sorted(ids)}
 
 
@@ -555,7 +574,8 @@ async def get_conversation_stream_status_chat_ui(
         conv = await session.get(Conversation, conv_id)
         if not conv:
             return {"active": False}
-        if conv.tenant_id != tenant or conv.user_id != user_id:
+        access = await resolve_conversation_access(conv, user_id, tenant_id=tenant)
+        if not access.can_read:
             raise HTTPException(404, "Conversation not found")
 
     from src.runtime.redis_client import redis_get_stream_active
@@ -563,13 +583,24 @@ async def get_conversation_stream_status_chat_ui(
     meta = await redis_get_stream_active(conv_id)
     if not meta:
         return {"active": False}
-    return {
+    out = {
         "active": True,
         "assistant_message_id": meta.get("assistant_message_id"),
         "user_message_id": meta.get("user_message_id"),
         "profile_name": meta.get("profile_name"),
         "started_at": meta.get("started_at"),
     }
+    try:
+        from src.api.v1.chat import _background_runs
+
+        run = _background_runs.get(conv_id)
+        if run is not None and not run.is_done:
+            out["started_by"] = run.started_by_user_id
+            out["started_by_display_name"] = run.started_by_display_name
+            out["turn_id"] = run.turn_id
+    except Exception:
+        pass
+    return out
 
 
 def _message_metadata_dict(row: Message) -> Dict[str, Any]:
@@ -738,7 +769,8 @@ async def get_conversation_messages_chat_ui(
         if not conv:
             # Lazy chat route: /c/{uuid} exists before first POST /chat creates the row.
             return {"messages": []}
-        if conv.tenant_id != tenant or conv.user_id != user_id:
+        access = await resolve_conversation_access(conv, user_id, tenant_id=tenant)
+        if not access.can_read:
             raise HTTPException(404, "Conversation not found")
 
         branches_by_seq = await _compute_branch_info(session, conv, tenant, user_id)
@@ -803,6 +835,37 @@ async def get_conversation_messages_chat_ui(
             if ch.get("message_id"):
                 charts_by_msg.setdefault(str(ch["message_id"]), []).append(ch)
 
+        # Message authors (collaborative chats): resolve display names from
+        # users by chat identity; never expose emails or roles.
+        author_ids = {
+            str(getattr(r, "author_user_id", "") or "").strip()
+            for r in msgs
+            if str(getattr(r, "author_user_id", "") or "").strip()
+        }
+        authors: Dict[str, Dict[str, Any]] = {}
+        if author_ids:
+            from src.data.models import User
+
+            user_rows = (
+                (
+                    await session.execute(
+                        select(User).where(
+                            User.tenant_id == tenant,
+                            User.identifier.in_(author_ids),
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            for u in user_rows:
+                authors[u.identifier] = {
+                    "user_id": u.identifier,
+                    "display_name": u.display_name or u.identifier,
+                }
+            for aid in author_ids:
+                authors.setdefault(aid, {"user_id": aid, "display_name": aid})
+
         data = []
 
         for r in msgs:
@@ -860,6 +923,12 @@ async def get_conversation_messages_chat_ui(
                 "rating": r.rating,
                 "feedback_comment": r.feedback_comment,
             }
+            author_id = str(getattr(r, "author_user_id", "") or "").strip()
+            if author_id:
+                row["author"] = authors.get(
+                    author_id,
+                    {"user_id": author_id, "display_name": author_id},
+                )
             if getattr(r, "archived_at", None) is not None:
                 row["archived"] = True
                 reason = getattr(r, "archived_reason", None)
@@ -931,8 +1000,13 @@ async def export_conversation_pdf_chat_ui(
 
     async with get_async_session_maker()() as session:
         conv = await session.get(Conversation, conv_id)
-        if not conv or conv.tenant_id != tenant or conv.user_id != user_id:
+        if not conv:
             raise HTTPException(404, "Conversation not found")
+        access = await resolve_conversation_access(conv, user_id, tenant_id=tenant)
+        if not access.can_read:
+            raise HTTPException(404, "Conversation not found")
+        if not access.can_export:
+            raise HTTPException(403, detail={"code": "conversation_owner_only"})
         title, profile_slug, created_at = conv.title, conv.profile_slug, conv.created_at
 
     history = await get_conversation_messages_chat_ui(
@@ -1027,18 +1101,28 @@ async def get_conversation_chat_ui(
                 "message_count": 0,
                 "metadata": {},
                 "is_new": True,
+                "visibility": "private",
+                "is_owner": True,
+                "capabilities": owner_access().as_dict(),
+                "revision": 0,
+                "event_seq": conversation_events.current_seq(conv_id),
             }
-        if r.tenant_id != tenant or r.user_id != user_id:
+        access = await resolve_conversation_access(r, user_id, tenant_id=tenant)
+        if not access.can_read:
             raise HTTPException(404, "Not found")
         parent_title: Optional[str] = None
         if r.parent_conversation_id:
             parent = await session.get(Conversation, r.parent_conversation_id)
-            if parent is not None and parent.user_id == user_id:
-                parent_title = parent.title
+            if parent is not None:
+                parent_access = await resolve_conversation_access(
+                    parent, user_id, tenant_id=tenant
+                )
+                if parent_access.can_read:
+                    parent_title = parent.title
         # Sub-agent transcript: expose the conversation that spawned it so
         # chat-ui can show a "back to parent" link, and flag it read-only.
         spawned_by_title: Optional[str] = None
-        if r.spawned_by_conversation_id:
+        if r.spawned_by_conversation_id and access.is_owner:
             spawner = await session.get(Conversation, r.spawned_by_conversation_id)
             if spawner is not None and spawner.user_id == user_id:
                 spawned_by_title = spawner.title
@@ -1048,11 +1132,53 @@ async def get_conversation_chat_ui(
         if r.project_id is not None:
             project_row = await session.get(Project, r.project_id)
             if project_row is not None:
+                from src.access.principal import load_principal_for
+                from src.projects import service as projects_service
+
+                principal = await load_principal_for(user_id, tenant)
+                can_manage = await projects_service.can_manage(principal, project_row)
+                is_project_owner = await projects_service.is_owner(
+                    principal, project_row
+                )
+                is_admin = not is_project_owner and await projects_service.is_manager(
+                    principal, project_row
+                )
                 project_info = {
                     "id": project_row.id,
                     "slug": project_row.slug,
                     "name": project_row.name or project_row.slug,
+                    "role": (
+                        "superadmin"
+                        if principal.is_superadmin
+                        else (
+                            "owner"
+                            if is_project_owner
+                            else ("admin" if is_admin else "member")
+                        )
+                    ),
+                    "can_manage": can_manage,
+                    "can_own": await projects_service.can_own(principal, project_row),
+                    "default_chat_visibility": getattr(
+                        project_row, "default_chat_visibility", "private"
+                    )
+                    or "private",
                 }
+        owner_display = r.user_id
+        from src.data.models import User
+
+        owner_row = (
+            (
+                await session.execute(
+                    select(User).where(
+                        User.tenant_id == tenant, User.identifier == r.user_id
+                    )
+                )
+            )
+            .scalars()
+            .first()
+        )
+        if owner_row is not None:
+            owner_display = owner_row.display_name or owner_row.identifier or r.user_id
         return {
             "id": r.id,
             "user_id": r.user_id,
@@ -1075,6 +1201,15 @@ async def get_conversation_chat_ui(
             "read_only": bool(r.spawned_by_conversation_id),
             "folder_id": r.folder_id,
             "project": project_info,
+            "visibility": getattr(r, "visibility", "private") or "private",
+            "is_owner": access.is_owner,
+            "capabilities": access.as_dict(),
+            "owner": {
+                "user_id": r.user_id,
+                "display_name": owner_display,
+            },
+            "revision": int(getattr(r, "revision", 0) or 0),
+            "event_seq": conversation_events.current_seq(r.id),
         }
 
 
@@ -1107,8 +1242,11 @@ async def update_conversation_metadata_chat_ui(
     async with get_async_session_maker()() as session:
         r = await session.get(Conversation, conv_id)
         if r:
-            if r.tenant_id != tenant or r.user_id != user_id:
+            access = await resolve_conversation_access(r, user_id, tenant_id=tenant)
+            if not access.can_read:
                 raise HTTPException(404, "Not found")
+            if not access.is_owner:
+                raise HTTPException(403, detail={"code": "conversation_owner_only"})
 
             updated = False
             if body.metadata is not None:
@@ -1128,8 +1266,22 @@ async def update_conversation_metadata_chat_ui(
 
             if updated:
                 r.updated_at = datetime.now(timezone.utc)
+                r.revision = int(getattr(r, "revision", 0) or 0) + 1
                 session.add(r)
                 await session.commit()
+                await conversation_events.publish(
+                    conv_id,
+                    "conversation_updated",
+                    {
+                        "title": r.title,
+                        "profile_slug": r.profile_slug,
+                        "metadata": json.loads(r.metadata_json or "{}"),
+                        "updated_at": r.updated_at.isoformat(),
+                        "revision": r.revision,
+                    },
+                    actor=user_id,
+                    revision=r.revision,
+                )
         else:
             # Creazione al volo se non esiste (upsert)
             r = Conversation(
@@ -1168,10 +1320,16 @@ async def delete_turn_chat_ui(
     tenant = (os.getenv("AION_DEFAULT_TENANT_ID") or "default").strip() or "default"
 
     async with get_async_session_maker()() as session:
-        # Verify the conversation exists and belongs to the user
+        # Verify the conversation exists and the caller may see it; destructive
+        # turn deletion stays with the chat owner.
         r = await session.get(Conversation, conv_id)
-        if not r or r.tenant_id != tenant or r.user_id != user_id:
+        if not r:
             raise HTTPException(404, "Conversation not found")
+        access = await resolve_conversation_access(r, user_id, tenant_id=tenant)
+        if not access.can_read:
+            raise HTTPException(404, "Conversation not found")
+        if not access.can_delete:
+            raise HTTPException(403, detail={"code": "conversation_owner_only"})
 
         # Verify the message exists and belongs to the conversation
         q_msg = select(Message).where(
@@ -1222,10 +1380,19 @@ async def delete_turn_chat_ui(
         # Recalculate message count of the conversation
         r.message_count = max(0, msg_to_delete.seq - 1)
         r.updated_at = datetime.now(timezone.utc)
+        r.revision = int(getattr(r, "revision", 0) or 0) + 1
 
         session.add(r)
         await session.commit()
         message_count = r.message_count
+        deleted_revision = r.revision
+    await conversation_events.publish(
+        conv_id,
+        "message_deleted",
+        {"message_id": message_id, "revision": deleted_revision},
+        actor=user_id,
+        revision=deleted_revision,
+    )
 
     # Tool calls of the deleted turns stay in the session ledger otherwise,
     # and the next turn's tool trace shows calls the user can no longer see.
@@ -1300,12 +1467,15 @@ async def fork_conversation_chat_ui(
 
     async with get_async_session_maker()() as session:
         parent_conv = await session.get(Conversation, conv_id)
-        if (
-            not parent_conv
-            or parent_conv.tenant_id != tenant
-            or parent_conv.user_id != user_id
-        ):
+        if not parent_conv:
             raise HTTPException(404, "Conversation not found")
+        access = await resolve_conversation_access(
+            parent_conv, user_id, tenant_id=tenant
+        )
+        if not access.can_read:
+            raise HTTPException(404, "Conversation not found")
+        if not access.can_manage_messages:
+            raise HTTPException(403, detail={"code": "conversation_owner_only"})
 
         q_msg = select(Message).where(
             Message.id == body.source_message_id,
@@ -1377,6 +1547,7 @@ async def fork_conversation_chat_ui(
                 profile_name=old_m.profile_name,
                 forked_from_message_id=old_m.forked_from_message_id or old_m.id,
                 created_at=old_m.created_at,
+                author_user_id=getattr(old_m, "author_user_id", None),
             )
             session.add(cloned_m)
         await session.flush()
@@ -1467,6 +1638,7 @@ async def fork_conversation_chat_ui(
             profile_name=source_msg.profile_name,
             forked_from_message_id=source_msg.id,
             created_at=datetime.now(timezone.utc),
+            author_user_id=user_id,
         )
         session.add(new_user_msg)
         new_conv.message_count = source_msg.seq
@@ -1481,6 +1653,15 @@ async def fork_conversation_chat_ui(
         except Exception as ex:
             logger.warning("sync_parent_uploads_to_child during fork error: %s", ex)
 
+        await conversation_events.publish(
+            conv_id,
+            "fork_created",
+            {
+                "branch_conversation_id": new_conv_id,
+                "source_message_id": source_msg.id,
+            },
+            actor=user_id,
+        )
         return {
             "conversation_id": new_conv_id,
             "message_id": new_user_msg_id,
@@ -1500,7 +1681,10 @@ async def get_conversation_branches_chat_ui(
 
     async with get_async_session_maker()() as session:
         conv = await session.get(Conversation, conv_id)
-        if not conv or conv.tenant_id != tenant or conv.user_id != user_id:
+        if not conv:
+            raise HTTPException(404, "Conversation not found")
+        access = await resolve_conversation_access(conv, user_id, tenant_id=tenant)
+        if not access.can_read:
             raise HTTPException(404, "Conversation not found")
 
         branches = await _compute_branch_info(session, conv, tenant, user_id)
@@ -1570,8 +1754,13 @@ async def save_partial_message_chat_ui(
 
     async with get_async_session_maker()() as session:
         conv = await session.get(Conversation, conv_id)
-        if not conv or conv.tenant_id != tenant or conv.user_id != user_id:
+        if not conv:
             raise HTTPException(404, "Conversation not found")
+        access = await resolve_conversation_access(conv, user_id, tenant_id=tenant)
+        if not access.can_read:
+            raise HTTPException(404, "Conversation not found")
+        if not access.can_send_turn:
+            raise HTTPException(403, detail={"code": "conversation_read_only"})
 
         mid = (body.message_id or "").strip() or new_uuid7_str()
 
@@ -1603,11 +1792,22 @@ async def save_partial_message_chat_ui(
             if timeline_json and existing.timeline_json != timeline_json:
                 existing.timeline_json = timeline_json
                 changed = True
+            if not getattr(existing, "author_user_id", None):
+                existing.author_user_id = user_id
+                changed = True
             if changed:
                 conv.updated_at = datetime.now(timezone.utc)
+                conv.revision = int(getattr(conv, "revision", 0) or 0) + 1
                 session.add(existing)
                 session.add(conv)
                 await session.commit()
+                await conversation_events.publish(
+                    conv_id,
+                    "message_updated",
+                    {"message_id": mid, "revision": conv.revision},
+                    actor=user_id,
+                    revision=conv.revision,
+                )
                 return {"saved": True, "message_id": mid, "reason": "updated"}
             return {"saved": False, "message_id": mid, "reason": "already_exists"}
 
@@ -1626,6 +1826,7 @@ async def save_partial_message_chat_ui(
             reasoning=body.reasoning,
             timeline_json=timeline_json,
             seq=max_seq + 1,
+            author_user_id=user_id,
         )
         session.add(msg)
         # Title an untitled chat from its first user message.
@@ -1638,9 +1839,18 @@ async def save_partial_message_chat_ui(
 
         conv.message_count = (conv.message_count or 0) + 1
         conv.updated_at = datetime.now(timezone.utc)
+        conv.revision = int(getattr(conv, "revision", 0) or 0) + 1
         session.add(conv)
         await session.commit()
+        created_rev = conv.revision
 
+    await conversation_events.publish(
+        conv_id,
+        "message_created",
+        {"message_id": mid, "revision": created_rev},
+        actor=user_id,
+        revision=created_rev,
+    )
     return {"saved": True, "message_id": mid}
 
 
@@ -1659,15 +1869,30 @@ async def patch_message_timeline_chat_ui(
 
     async with get_async_session_maker()() as session:
         conv = await session.get(Conversation, conv_id)
-        if not conv or conv.tenant_id != tenant or conv.user_id != user_id:
+        if not conv:
             raise HTTPException(404, "Conversation not found")
+        access = await resolve_conversation_access(conv, user_id, tenant_id=tenant)
+        if not access.can_read:
+            raise HTTPException(404, "Conversation not found")
+        if not access.can_send_turn:
+            raise HTTPException(403, detail={"code": "conversation_read_only"})
         msg = await fetch_message_by_id(session, message_id)
         if not msg or msg.conversation_id != conv_id:
             raise HTTPException(404, "Message not found")
         msg.timeline_json = json.dumps(
             _strip_chart_payloads(body.timeline), ensure_ascii=False
         )
+        conv.revision = int(getattr(conv, "revision", 0) or 0) + 1
+        session.add(conv)
         await session.commit()
+        rev = conv.revision
+    await conversation_events.publish(
+        conv_id,
+        "message_updated",
+        {"message_id": message_id, "revision": rev},
+        actor=user_id,
+        revision=rev,
+    )
     return {"updated": True, "message_id": message_id}
 
 
@@ -1687,14 +1912,29 @@ async def rate_message_chat_ui(
 
     async with get_async_session_maker()() as session:
         conv = await session.get(Conversation, conv_id)
-        if not conv or conv.tenant_id != tenant or conv.user_id != user_id:
+        if not conv:
             raise HTTPException(404, "Conversation not found")
+        access = await resolve_conversation_access(conv, user_id, tenant_id=tenant)
+        if not access.can_read:
+            raise HTTPException(404, "Conversation not found")
+        if not access.can_rate:
+            raise HTTPException(403, detail={"code": "conversation_owner_only"})
         msg = await fetch_message_by_id(session, message_id)
         if not msg or msg.conversation_id != conv_id:
             raise HTTPException(404, "Message not found")
         msg.rating = body.rating
         msg.feedback_comment = body.comment
+        conv.revision = int(getattr(conv, "revision", 0) or 0) + 1
+        session.add(conv)
         await session.commit()
+        rev = conv.revision
+    await conversation_events.publish(
+        conv_id,
+        "message_rated",
+        {"message_id": message_id, "revision": rev},
+        actor=user_id,
+        revision=rev,
+    )
     return {"updated": True, "message_id": message_id}
 
 
@@ -1713,8 +1953,13 @@ async def save_partial_steps_chat_ui(
 
     async with get_async_session_maker()() as session:
         conv = await session.get(Conversation, conv_id)
-        if not conv or conv.tenant_id != tenant or conv.user_id != user_id:
+        if not conv:
             raise HTTPException(404, "Conversation not found")
+        access = await resolve_conversation_access(conv, user_id, tenant_id=tenant)
+        if not access.can_read:
+            raise HTTPException(404, "Conversation not found")
+        if not access.can_send_turn:
+            raise HTTPException(403, detail={"code": "conversation_read_only"})
 
         saved = 0
         for item in body.steps:
@@ -1759,7 +2004,16 @@ async def save_partial_steps_chat_ui(
             saved += 1
 
         if saved:
+            conv.revision = int(getattr(conv, "revision", 0) or 0) + 1
+            session.add(conv)
             await session.commit()
+            await conversation_events.publish(
+                conv_id,
+                "message_updated",
+                {"message_id": message_id, "revision": conv.revision},
+                actor=user_id,
+                revision=conv.revision,
+            )
 
     return {"saved": saved, "message_id": message_id}
 
@@ -1786,11 +2040,18 @@ async def delete_conversation_chat_ui(
 
     async with get_async_session_maker()() as session:
         r = await session.get(Conversation, conv_id)
-        if not r or r.tenant_id != tenant or r.user_id != user_id:
+        if not r:
             raise HTTPException(404, "Not found")
+        access = await resolve_conversation_access(r, user_id, tenant_id=tenant)
+        if not access.can_read:
+            raise HTTPException(404, "Not found")
+        if not access.is_owner:
+            raise HTTPException(403, detail={"code": "conversation_owner_only"})
         ids = await collect_conversation_family(session, r)
 
     result = await purge_conversations(ids, tenant_id=tenant)
+    for cid in result["conversation_ids"]:
+        conversation_events.clear_conversation(cid)
     return {"success": True, "deleted_ids": result["conversation_ids"]}
 
 

@@ -327,6 +327,24 @@ class Conversation(Base):
         nullable=True,
         index=True,
     )
+    # Per-chat sharing inside the project workspace (docs/clients/chat-sharing.md).
+    # ``private`` = owner only (the historical behaviour); ``project`` = every
+    # current and future member of ``project_id`` can read the chat and, for
+    # collaborative chats, send new turns. Only valid on project chats.
+    visibility: Mapped[str] = mapped_column(
+        String(16), default="private", server_default="private", nullable=False
+    )
+    shared_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    # Chat identity (same space as ``user_id``) that last changed visibility.
+    shared_by_user_id: Mapped[Optional[str]] = mapped_column(String(256), nullable=True)
+    # Monotonic counter bumped on every durable state change of this chat.
+    # Clients pass it to the SSE event stream to detect gaps and ask for a
+    # snapshot resync (src/runtime/conversation_events.py).
+    revision: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
 
     messages: Mapped[list["Message"]] = relationship(
         back_populates="conversation", cascade="all, delete-orphan"
@@ -371,6 +389,12 @@ class Message(Base):
         DateTime(timezone=True), nullable=True
     )
     archived_reason: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    # Chat identity that produced the message: sender for user messages, turn
+    # initiator for assistant messages (None for legacy rows / system). Used
+    # to label messages in collaborative project chats.
+    author_user_id: Mapped[Optional[str]] = mapped_column(
+        String(256), nullable=True, index=True
+    )
 
     conversation: Mapped["Conversation"] = relationship(back_populates="messages")
 
@@ -649,6 +673,11 @@ class Project(Base):
     )
     description: Mapped[Optional[str]] = mapped_column(Text)
     created_by: Mapped[Optional[str]] = mapped_column(String(256))
+    # Visibility new chats of this project are created with (owner/admin
+    # setting). Existing chats are untouched when this changes.
+    default_chat_visibility: Mapped[str] = mapped_column(
+        String(16), default="private", server_default="private", nullable=False
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
@@ -661,6 +690,49 @@ class Project(Base):
         "ProjectMember",
         back_populates="project",
         cascade="all, delete-orphan",
+    )
+
+
+class ConversationShareLink(Base):
+    """Public read-only share link of a conversation outside the platform.
+
+    The URL token is ``<id>.<HMAC-SHA256(id)>`` (see
+    ``src/api/public_shares.py``): only ``id`` is stored, the signature is
+    recomputed and checked in constant time, and no secret or token is written
+    to the DB or logs. A link can be revoked immediately or expire; rotating
+    creates a new row and revokes the previous active links of the chat.
+    """
+
+    __tablename__ = "conversation_share_links"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    conversation_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("conversations.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="default"
+    )
+    created_by_user_id: Mapped[str] = mapped_column(String(256), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    expires_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    revoked_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    include_files: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="0", nullable=False
+    )
+
+    __table_args__ = (
+        Index(
+            "ix_conversation_share_links_conv_created", "conversation_id", "created_at"
+        ),
     )
 
 

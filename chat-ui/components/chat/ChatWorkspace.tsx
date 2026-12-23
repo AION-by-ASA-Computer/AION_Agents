@@ -7,7 +7,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
-import { Loader2, Send, Square, Sparkles, Paperclip, Plus, ChevronRight, User, Check, ChevronDown, X, Wrench, Pencil, Globe, GlobeLock, Settings, Download, AlertCircle, FileText, AlertTriangle, MessageSquare, HelpCircle, Bug, Database, BookOpen, Brain, ThumbsDown, Star, Search, Cpu, Bot, Shield, MessageSquareQuote, CornerUpLeft } from "lucide-react";
+import { Loader2, Send, Square, Sparkles, Paperclip, Plus, ChevronRight, User, Check, ChevronDown, X, Wrench, Pencil, Globe, GlobeLock, Settings, Download, AlertCircle, FileText, AlertTriangle, MessageSquare, HelpCircle, Bug, Database, BookOpen, Brain, ThumbsDown, Star, Search, Cpu, Bot, Shield, MessageSquareQuote, CornerUpLeft, FolderKanban } from "lucide-react";
 import { apiBase } from "@/lib/config";
 import {
   AION_CHAT_STREAM_DEBUG_ENABLED,
@@ -108,6 +108,8 @@ import { isToolOffloadSessionPath, isUserFacingGeneratedFile } from "@/lib/sessi
 import { GeneratedFileCard } from "@/components/chat/GeneratedFileCard";
 
 import { ChatHeader } from "@/components/layout/ChatHeader";
+import { ShareControls } from "@/components/collab/ShareControls";
+import { useConversationEvents } from "@/lib/collab/use-conversation-events";
 import { ContextBudgetBar, ContextBudgetGauge } from "@/components/chat/ContextBudgetBar";
 import { useShellActions, useSidebarOpen } from "@/lib/shell/shell-context";
 import {
@@ -147,6 +149,8 @@ import { AgentFilesSection } from "@/components/dock/AgentFilesSection";
 import { PromptDebugPanel, type PromptSnapshot } from "@/components/dock/PromptDebugPanel";
 import { MemoryDockPanel } from "@/components/memory/MemoryDockPanel";
 import type { ChatProjectRef } from "@/components/layout/ChatHeader";
+import { ProjectChatDock } from "@/components/projects/ProjectChatDock";
+import { getProject, type Project } from "@/lib/api/projects";
 import { fetchProjectMemoryOverview } from "@/lib/api/project-memory";
 import {
   hasMemoryProtocolSkill,
@@ -260,6 +264,8 @@ type ChatMessage = {
   completedAt?: string;
   durationMs?: number;
   generatedFiles?: { rp: string; label: string }[];
+  /** Author of the message / turn in a collaborative project chat. */
+  author?: { user_id: string; display_name: string };
   branches?: MessageBranchInfo;
 };
 
@@ -350,6 +356,7 @@ function historyMessageFromApi(m: ChatHistoryMessage): ChatMessage {
     createdAt: m.created_at,
     completedAt: m.role === "assistant" ? m.created_at : undefined,
     branches: m.branches,
+    author: m.author,
   };
 }
 
@@ -481,6 +488,19 @@ export function ChatWorkspace({
   const [conversationId, setConversationId] = useState(initialConversationId);
   const router = useRouter();
   const [currentUserDisplayName, setCurrentUserDisplayName] = useState<string>("");
+
+  // Realtime collaboration: shared project chat events + presence.
+  const collab = useConversationEvents({
+    conversationId,
+    userId,
+    token,
+    enabled: !launcher && Boolean(conversationId),
+  });
+  const canSendTurn = collab.capabilities ? collab.capabilities.can_send_turn !== false : true;
+  const remoteBusy = Boolean(
+    collab.remoteTurn && collab.remoteTurn.userId && collab.remoteTurn.userId !== userId,
+  );
+  const composerBlocked = remoteBusy || !canSendTurn;
 
   const {
     items: pendingUploadItems,
@@ -949,6 +969,30 @@ export function ChatWorkspace({
   /** Project workspace of this chat (conversations.project_id), shown as a
    *  badge in the header with a link back to the project page. */
   const [chatProject, setChatProject] = useState<ChatProjectRef | null>(null);
+  /** Full project loaded on demand for the settings dialog opened from the header. */
+  const [projectPanel, setProjectPanel] = useState<Project | null>(null);
+  const openProjectSettings = useCallback(() => {
+    if (!chatProject || !userId) return;
+    getProject(userId, chatProject.slug, token)
+      .then((p) => {
+        setProjectPanel(p);
+        setDockTab("project");
+      })
+      .catch((err: unknown) => console.error("[ChatWorkspace] project settings load failed:", err));
+  }, [chatProject, userId, token]);
+  const refreshProjectPanel = useCallback(() => {
+    if (!chatProject || !userId) return;
+    getProject(userId, chatProject.slug, token)
+      .then((p) => {
+        setProjectPanel(p);
+        setChatProject({
+          slug: p.slug,
+          name: p.name,
+          can_manage: p.can_manage,
+        });
+      })
+      .catch((err: unknown) => console.error("[ChatWorkspace] project refresh failed:", err));
+  }, [chatProject, userId, token]);
   const [sideThreads, setSideThreads] = useState<SideThreadSummary[]>([]);
   const [sideThreadTarget, setSideThreadTarget] = useState<SideThreadTarget | null>(null);
   /**
@@ -1570,6 +1614,7 @@ export function ChatWorkspace({
     process.env.NEXT_PUBLIC_AION_PLAN_TEXT_PARSER === "1";
   /** Evita che fetchConversationHistory in ritardo sovrascriva la chat durante uno stream. */
   const streamingRef = useRef(false);
+  const lastCollabRefreshRef = useRef(0);
   /** Ignora stream-status Redis residuo subito dopo fine turno (stessa tab). */
   const streamFinishedAtRef = useRef(0);
   /** Abort in-flight SSE recovery when the client starts or stops a stream. */
@@ -1699,6 +1744,34 @@ export function ChatWorkspace({
   useEffect(() => {
     streamingRef.current = streaming;
   }, [streaming]);
+
+  // Sync title / visibility changes coming from other participants.
+  useEffect(() => {
+    const ttl = collab.details?.title;
+    if (typeof ttl === "string" && ttl && ttl !== conversationTitle) {
+      setConversationTitle(ttl);
+    }
+  }, [collab.details?.title, conversationTitle]);
+
+  // Reload the transcript when another participant changes the chat or ends a
+  // remote turn (never while the local tab is streaming its own turn).
+  useEffect(() => {
+    if (launcher || !conversationId) return;
+    if (collab.refreshTick === lastCollabRefreshRef.current) return;
+    lastCollabRefreshRef.current = collab.refreshTick;
+    if (streamingRef.current || streamRecoveryRef.current) return;
+    const cid = conversationId;
+    let cancelled = false;
+    fetchConversationHistory(cid, userId, token)
+      .then((result) => {
+        if (cancelled || activeConversationRef.current !== cid) return;
+        if (result.ok) setMessages(result.messages.map(historyMessageFromApi));
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [collab.refreshTick, conversationId, userId, token, launcher]);
 
   useEffect(() => {
     streamRecoveryRef.current = streamRecovery;
@@ -2061,8 +2134,22 @@ export function ChatWorkspace({
     list = list.filter(
       (m) => !planMsgIds.has(m.id) && !(m.metadata?.plan_task_id || "").trim(),
     );
+    // Another participant's live turn: append a temporary assistant bubble
+    // streamed from the conversation event stream; on turn end the transcript
+    // is reloaded from the persisted history and replaces it.
+    if (collab.remoteTurn && collab.remoteTurn.content) {
+      list = [
+        ...list,
+        {
+          id: collab.remoteTurn.assistantMessageId || "remote-turn",
+          role: "assistant",
+          content: collab.remoteTurn.content,
+          createdAt: new Date(collab.remoteTurn.startedAt).toISOString(),
+        },
+      ];
+    }
     return list;
-  }, [visibleMessages, taskViewProgress?.tasks]);
+  }, [visibleMessages, taskViewProgress?.tasks, collab.remoteTurn]);
 
   const taskViewLiveAssistantId = useMemo(() => {
     if (chatView.kind !== "task" || !openPlanTask || !recoveryAssistantId) return null;
@@ -2721,7 +2808,7 @@ export function ChatWorkspace({
           const partialText = (state.assistantContent ?? "").trim();
           if (partialText && activeConversationRef.current === targetConvId) {
             const partialReasoning = state.reasoning?.trim() || undefined;
-            const STOP_BADGE = `\n\n---\n*⚠️ ${t("chat.interrupted")}*`;
+            const STOP_BADGE = `\n\n---\n*${t("chat.interrupted")}*`;
             const contentToSave = partialText + STOP_BADGE;
 
             const completedSteps = turnSteps(state);
@@ -2744,7 +2831,7 @@ export function ChatWorkspace({
           return;
         }
         const msg = e instanceof Error ? e.message : String(e);
-        setMessages((m) => [...m, { id: randomUUID(), role: "assistant", content: `❌ ${msg}` }]);
+        setMessages((m) => [...m, { id: randomUUID(), role: "assistant", content: msg }]);
       } finally {
         if (streamGen !== clientStreamGenRef.current) return;
         streamingRef.current = false;
@@ -3160,6 +3247,8 @@ export function ChatWorkspace({
     setThreadOrigin(null);
     setSubagentOrigin(null);
     setChatProject(null);
+    setProjectPanel(null);
+    setDockTab((prev) => (prev === "project" ? "none" : prev));
 
     // 1. Carica prima i valori di fallback locali (localStorage)
     const storedThinking = localStorage.getItem("aion_last_thinking_enabled");
@@ -3204,7 +3293,11 @@ export function ChatWorkspace({
             });
           }
           if (details.project && typeof details.project.slug === "string") {
-            setChatProject({ slug: details.project.slug, name: String(details.project.name ?? details.project.slug) });
+            setChatProject({
+              slug: details.project.slug,
+              name: String(details.project.name ?? details.project.slug),
+              can_manage: Boolean(details.project.can_manage),
+            });
           }
           if (details.parent_conversation_id) {
             setThreadOrigin({
@@ -3795,6 +3888,7 @@ export function ChatWorkspace({
   const send = async () => {
     const t = input.trim();
     if (!t) return;
+    if (composerBlocked) return;
     if (launcher) {
       if (!launching && !sendBlockedByUploads) await launchProjectChat(t);
       return;
@@ -4066,8 +4160,9 @@ export function ChatWorkspace({
     if (pdfUrl || khubLoading || khubError) list.push("khub_file");
     if (sideThreadTarget) list.push("thread");
     if (subagentPanelInfo) list.push("subagent");
+    if (chatProject) list.push("project");
     return list;
-  }, [pdfUrl, khubLoading, khubError, showProjectMemory, sideThreadTarget, subagentPanelInfo]);
+  }, [pdfUrl, khubLoading, khubError, showProjectMemory, sideThreadTarget, subagentPanelInfo, chatProject]);
 
   const planLiveMarkdown = useMemo(() => {
     if (!turnVisual) return "";
@@ -4106,6 +4201,7 @@ export function ChatWorkspace({
       khub_file: <FileText size={13} className="shrink-0" />,
       thread: <MessageSquareQuote size={13} className="shrink-0" />,
       subagent: <Bot size={13} className="shrink-0" />,
+      project: <FolderKanban size={13} className="shrink-0" />,
     };
 
     return (
@@ -4127,7 +4223,9 @@ export function ChatWorkspace({
                 ? t("sideThread.tab")
                 : tab === "subagent"
                   ? t("chat.subagent.panel.tab")
-                  : t(`${tab}.title`);
+                  : tab === "project"
+                    ? t("collab.project_tab") || "Impostazioni"
+                    : t(`${tab}.title`);
 
             // Each tab is its own size container (`@container`): tabs share the bar
             // equally (flex-1), so when the dock is too narrow for "icon + label"
@@ -4143,7 +4241,13 @@ export function ChatWorkspace({
                     ? activeColorClass
                     : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"
                 )}
-                onClick={() => setDockTab(tab)}
+                onClick={() => {
+                  if (tab === "project" && !projectPanel) {
+                    openProjectSettings();
+                  } else {
+                    setDockTab(tab);
+                  }
+                }}
                 title={label}
                 aria-label={label}
                 aria-pressed={isActive}
@@ -4169,7 +4273,7 @@ export function ChatWorkspace({
         </div>
       </div>
     );
-  }, [tabsToRender, dockTab, closeDock, t]);
+  }, [tabsToRender, dockTab, closeDock, t, openProjectSettings, projectPanel]);
 
   const dockBody = (
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
@@ -4336,6 +4440,37 @@ export function ChatWorkspace({
           </div>
         </div>
       )}
+      {dockTab === "project" ? (
+        <div className="h-full min-h-0">
+          {projectPanel ? (
+            <ProjectChatDock
+              project={projectPanel}
+              onProjectChanged={(updated) => {
+                if (updated) {
+                  setProjectPanel(updated);
+                  setChatProject({
+                    slug: updated.slug,
+                    name: updated.name,
+                    can_manage: updated.can_manage,
+                  });
+                } else {
+                  refreshProjectPanel();
+                }
+              }}
+              onLeft={() => {
+                setProjectPanel(null);
+                setChatProject(null);
+                router.push("/projects");
+              }}
+            />
+          ) : (
+            <p className="flex items-center gap-2 p-4 text-xs text-muted-foreground">
+              <Loader2 size={14} className="animate-spin" aria-hidden />
+              {t("projects_ws.loading")}
+            </p>
+          )}
+        </div>
+      ) : null}
       {dockTab === "none" && (
         <p className="p-4 text-xs text-muted-foreground">
           {t("dock.none_hint")}
@@ -4424,7 +4559,24 @@ export function ChatWorkspace({
         usedTools={usedTools}
         skillStatuses={skillStatuses}
         project={chatProject}
-        canExport={hasMessages}
+        canExport={hasMessages && (collab.capabilities?.can_export ?? true)}
+        canEditTitle={collab.capabilities ? collab.capabilities.can_manage_chat !== false : true}
+        onProjectSettings={chatProject?.can_manage ? openProjectSettings : undefined}
+        sharingSlot={
+          !launcher && collab.details ? (
+            <ShareControls
+              conversationId={conversationId}
+              userId={userId}
+              token={token}
+              details={{ ...collab.details, project: chatProject }}
+              capabilities={collab.capabilities}
+              participants={collab.participants}
+              projectParticipants={collab.projectParticipants}
+              anonymousViewers={collab.anonymousViewers}
+              onChanged={collab.reloadDetails}
+            />
+          ) : undefined
+        }
       />,
     );
   }, [
@@ -4449,6 +4601,15 @@ export function ChatWorkspace({
     providersLoading,
     usedTools,
     skillStatuses,
+    collab.details,
+    collab.capabilities,
+    collab.participants,
+    collab.projectParticipants,
+    collab.anonymousViewers,
+    collab.reloadDetails,
+    openProjectSettings,
+    userId,
+    token,
   ]);
 
   useLayoutEffect(() => {
@@ -4528,7 +4689,7 @@ export function ChatWorkspace({
                   onClick={() => setProfileSearchQuery("")}
                   className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground text-xs p-0.5 rounded-full"
                 >
-                  ✕
+                  ×
                 </button>
               )}
             </div>
@@ -5440,7 +5601,8 @@ export function ChatWorkspace({
             disabled={
               !input.trim() ||
               sendBlockedByUploads ||
-              voiceBusy
+              voiceBusy ||
+              composerBlocked
             }
             onClick={(e) => {
               e.preventDefault();
@@ -5613,7 +5775,7 @@ export function ChatWorkspace({
               <textarea
                 ref={composerTextareaRef}
                 value={input}
-                disabled={streaming || launching}
+                disabled={streaming || launching || composerBlocked}
                 onChange={(e) => {
                   setInput(e.target.value);
                 }}
@@ -5713,6 +5875,19 @@ export function ChatWorkspace({
             "bg-[radial-gradient(ellipse_80%_60%_at_50%_38%,color-mix(in_srgb,var(--color-rose-600)_12%,transparent),color-mix(in_srgb,var(--color-rose-800)_4%,transparent)_45%,transparent_75%)] dark:bg-[radial-gradient(ellipse_80%_60%_at_50%_38%,color-mix(in_srgb,var(--color-rose-600)_18%,transparent),color-mix(in_srgb,var(--color-rose-800)_6%,transparent)_48%,transparent_80%)]",
           )}
         >
+          {collab.accessRevoked ? (
+            <div className="absolute inset-0 z-50 flex items-center justify-center bg-background/95 p-6 text-center backdrop-blur-sm" role="alert">
+              <div className="max-w-sm space-y-2">
+                <p className="text-sm font-semibold text-foreground">
+                  {t("collab.access_revoked_title") || "Non hai più accesso a questa chat"}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {t("collab.access_revoked_body") || "Il proprietario l'ha resa privata oppure non fai più parte del progetto."}
+                </p>
+              </div>
+            </div>
+          ) : null}
+
           {/* Floating non-intrusive status when session tools are warming up (in top position only for new/empty chat) */}
           {showEmptyState && sessionPrepareStatus === "warming" && !streaming ? (
             <div
@@ -5934,6 +6109,12 @@ export function ChatWorkspace({
                       onResume={handleResumePlanExecution}
                     />
                   ) : null}
+                  {remoteBusy && collab.remoteTurn ? (
+                    <div className="mb-3 flex items-center gap-2 rounded-xl border border-primary/20 bg-primary/5 px-3 py-2 text-xs text-primary">
+                      <span className="h-2 w-2 animate-pulse rounded-full bg-primary" aria-hidden />
+                      {collab.remoteTurn.displayName} {t("collab.is_replying") || "sta rispondendo…"}
+                    </div>
+                  ) : null}
                   {chatView.kind === "main" && !showEmptyState
                     ? mainFeedMessages.map((m, msgIdx) => {
                       const isLastUser = m.role === "user" && m.id === lastUserMessageId;
@@ -6076,6 +6257,11 @@ export function ChatWorkspace({
                               </div>
                             )}
 
+                            {m.role === "user" && m.author?.display_name ? (
+                              <div className="mb-1 px-1 text-[11px] font-semibold text-muted-foreground">
+                                {m.author.display_name}
+                              </div>
+                            ) : null}
                             {m.role === "user" && editingMessageId === m.id ? (
                               <div className="flex flex-col gap-3">
                                 <div className="relative flex flex-col rounded-[24px] border border-border/50 bg-card/60 p-2 shadow-sm backdrop-blur-xl focus-within:ring-1 focus-within:ring-border/80 hover:border-border/80 transition-colors">
@@ -6167,7 +6353,7 @@ export function ChatWorkspace({
                                       className="mr-0.5"
                                     />
                                   ) : null}
-                                  {!m.archived ? (
+                                  {!m.archived && (collab.capabilities?.can_manage_messages ?? true) ? (
                                     <button
                                       type="button"
                                       onClick={() => handleStartEdit(m)}
@@ -6240,7 +6426,11 @@ export function ChatWorkspace({
                                   messageId={m.id}
                                   copyText={extractAssistantCopyText(m)}
                                   rating={messageRatings[m.id] ?? null}
-                                  onRate={handleMessageRate}
+                                  onRate={
+                                    collab.capabilities && collab.capabilities.can_rate === false
+                                      ? undefined
+                                      : handleMessageRate
+                                  }
                                   onRegenerate={handleRegenerate}
                                   listen={listen}
                                   showRegenerate={
