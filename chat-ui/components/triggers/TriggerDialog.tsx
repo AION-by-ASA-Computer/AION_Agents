@@ -614,7 +614,7 @@ export function TriggerDialog({
                       )}
                       {checkable && draft.check_text?.trim()
                         ? stop(
-                            Eye,
+                            ScanSearch,
                             t("triggers.flow.check"),
                             "details",
                             <>
@@ -630,7 +630,7 @@ export function TriggerDialog({
                         <>
                           <span className="whitespace-pre-wrap">{draft.instructions}</span>
                           <span className="mt-1 block text-xs text-muted-foreground">
-                            {[t(`triggers.speed.${draft.reasoning ?? "agent"}`), draft.may_speak ? t("triggers.field.may_speak") : ""].filter(Boolean).join(" · ")}
+                            {[`${t("triggers.field.speed")}: ${t(`triggers.speed.${draft.reasoning ?? "agent"}`).toLowerCase()}`, draft.may_speak ? t("triggers.field.may_speak") : ""].filter(Boolean).join(" · ")}
                           </span>
                         </>,
                       )}

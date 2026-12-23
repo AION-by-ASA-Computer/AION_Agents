@@ -50,8 +50,12 @@ Answer ONLY with a JSON object:
 Give only the member of the chosen type. "type" is null when you must ask or cannot do it.
 
 Rules for "event":
-- Use only agents, ports and kinds listed below as available, with the exact ids. If what is needed is unavailable, \
-say what is missing in "message". Ask only when you really cannot choose; otherwise pick the sensible option.
+- Use only agents, ports and kinds listed below as available, with the exact ids. When the best kind is unavailable \
+but another one can serve, use that and prepare the draft: motion_started with "check_text" replaces person_entered, \
+object_detected and pose. Only when nothing listed can do it, "type" is null and "message" says what is missing. Ask \
+only when you really cannot choose; otherwise pick the sensible option.
+- "message" uses everyday words: "movement", "a person comes in", "the question about the picture". Never write ids, \
+kinds, field names or codes in it.
 - Several kinds may start the same automation, for example person_entered and motion_started: use both when somebody \
 may already be in view. "described" only alone.
 - "check_text" is one yes/no question about the picture, asked before the agent starts. Use it when a condition must be \
