@@ -13,6 +13,7 @@
  */
 
 import { useCallback, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { Check, Copy, ExternalLink, Globe2, Link2, Loader2, RefreshCw, Trash2, Users, X } from "lucide-react";
 
 import {
@@ -166,9 +167,15 @@ export function ShareDialog({
     }
   };
 
-  return (
+  // Portal to <body>: the share button lives in the chat header, whose
+  // backdrop-filter creates a containing block for position:fixed descendants.
+  // Without the portal the modal was positioned relative to the header and
+  // ended up outside the viewport. Render only on the client.
+  if (typeof document === "undefined") return null;
+
+  return createPortal(
     <div
-      className="fixed inset-0 z-[80] flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-[999] flex items-center justify-center overflow-y-auto bg-black/50 p-4 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-label={t("collab.share_title") || "Share chat"}
@@ -355,6 +362,7 @@ export function ShareDialog({
           )}
         </section>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
