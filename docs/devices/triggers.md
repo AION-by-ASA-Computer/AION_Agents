@@ -61,6 +61,10 @@ starts `described`. An optional check stops the run on `no` and lets it run, say
 most one check every 10 seconds and 60 an hour per rule. The photo expires like every capture and is never sent by
 Telegram or email.
 
+With "after movement", `described` needs a movement that lasts about a second and a half on a phone. For something quicker,
+such as an object that falls and lies still, use `object_detected` with a model that knows it: one changed picture is enough
+for the node to look.
+
 ## What the agent may do
 
 The turn **only observes**. The tools are cut in code, whatever the agent normally has: `device_list`, `device_look`,
