@@ -18,6 +18,7 @@ import {
   type JsonRpcMessage,
   type Manifest,
 } from "./protocol.ts";
+import { FRAMES_CLOSE, FRAMES_OPEN, framesRequest, type FramesRequest } from "./frames.ts";
 import type { EventHub, StreamArgs } from "./events.ts";
 
 export type Consent = "granted" | "ask";
@@ -28,6 +29,8 @@ export interface DeviceHost {
   getManifest(): Manifest;
   /** Throws `AdlError` for refusals the Gateway must understand. */
   callTool(name: string, target: string, args: Record<string, unknown>, context: ToolContext): Promise<ToolOutput>;
+  /** AION Node wants pictures (`null`: no more). Throws `AdlError` when it may not ask. */
+  frames(request: FramesRequest | null): void;
 }
 
 /** A tool argument out of range: answered as JSON-RPC "invalid params". */
@@ -84,8 +87,6 @@ const TOOLS: Record<string, { description: string; properties: Record<string, un
 
 const EVENT_DESCRIPTIONS: Record<string, string> = {
   "vision.motion": "Movement started or ended in front of the camera.",
-  "vision.person_entered": "A person appeared in front of the camera.",
-  "vision.person_left": "No person is visible any more.",
 };
 
 export class NodeServer {
@@ -103,6 +104,7 @@ export class NodeServer {
     for (const controller of this.calls.values()) controller.abort(new AdlError("offline"));
     this.calls.clear();
     this.hub.reset();
+    this.host.frames(null);
   }
 
   async handle(message: JsonRpcMessage, send: Send): Promise<void> {
@@ -111,6 +113,18 @@ export class NodeServer {
     if (method === "notifications/cancelled") {
       const requestId = params.requestId as JsonRpcId;
       if (!this.hub.unsubscribe(requestId)) this.calls.get(requestId)?.abort(new AdlError("timeout", "cancelled"));
+      return;
+    }
+    if (method === FRAMES_OPEN || method === FRAMES_CLOSE) {
+      try {
+        this.host.frames(method === FRAMES_OPEN ? framesRequest(params) : null);
+      } catch (error) {
+        if (id !== undefined && error instanceof AdlError) {
+          send({ jsonrpc: "2.0", id, error: { code: rpcCodeFor(error.adlCode), message: error.message, data: { adlCode: error.adlCode } } });
+        }
+        return;
+      }
+      if (id !== undefined) send({ jsonrpc: "2.0", id, result: { resultType: "complete" } });
       return;
     }
     if (id === undefined) return;

@@ -12,7 +12,10 @@ import type { CameraId, ChildId } from "./protocol.ts";
 export type Identity = {
   privateKey: CryptoKey;
   nodeId: string;
+  /** Where every call of this phone goes: AION itself, or AION Node on the same origin. */
   apiBase: string;
+  /** Set while `apiBase` is AION Node: the direct address to go back to. */
+  directBase?: string;
   nodeName: string;
   confirmationCode: string;
 };
@@ -31,6 +34,8 @@ export type Settings = {
   paused: boolean;
   /** The browser's speech recognition was seen to start here; unset = not tried yet. */
   recognition?: boolean;
+  /** The person stopped the video to AION Node; choosing Station again lifts it. */
+  videoStopped?: boolean;
   /** Manifest revision, kept so it never goes backwards. */
   revision: number;
 };

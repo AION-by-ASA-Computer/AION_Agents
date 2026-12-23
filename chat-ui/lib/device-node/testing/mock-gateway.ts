@@ -33,6 +33,11 @@ export class MockGateway {
   readonly received: JsonRpcMessage[] = [];
   readonly pairingCode = CODE;
   socket: WebSocket | null = null;
+  /** Phones go through AION Node: the direct paths answer `use_node`, `/node` relays. */
+  useNode = false;
+  socketPath = "";
+  /** Camera pictures received. */
+  pictures = 0;
   apiBase = "";
 
   /** "Talk to the agent": what `GET /v1/devices/talk` answers. */
@@ -74,10 +79,14 @@ export class MockGateway {
       const ticket = offered.find((p) => p.startsWith("adl.ticket."))?.slice("adl.ticket.".length);
       const nodeId = ticket && this.tickets.get(ticket);
       this.sockets.handleUpgrade(req, socket, head, (ws) => {
-        if (!nodeId || req.url !== "/v1/devices/connect") return ws.close(4401);
+        if (!nodeId || req.url !== `${this.useNode ? "/node" : ""}/v1/devices/connect`) return ws.close(4401);
+        this.socketPath = req.url;
         this.socket?.close(4409);
         this.socket = ws;
-        ws.on("message", (data) => this.onMessage(String(data)));
+        ws.on("message", (data, isBinary) => {
+          if (isBinary) this.pictures++;
+          else this.onMessage(String(data));
+        });
         ws.on("close", () => {
           if (this.socket === ws) this.socket = null;
         });
@@ -167,6 +176,15 @@ export class MockGateway {
       res.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(body));
     };
     const fail = (status: number, code: string) => reply(status, { detail: { code, message: code } });
+
+    // The relay of AION Node, or its absence.
+    if (req.url?.startsWith("/node/")) {
+      // No route at all: a bare 404, without the error body of AION.
+      if (!this.useNode) return void res.writeHead(404).end();
+      req.url = req.url.slice("/node".length);
+    } else if (this.useNode && req.url?.startsWith("/v1/devices/session")) {
+      return fail(409, "use_node");
+    }
 
     if (req.url === "/v1/devices/media") {
       const ticket = req.headers.authorization?.replace("Bearer ", "") ?? "";

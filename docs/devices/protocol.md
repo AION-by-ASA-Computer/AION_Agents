@@ -59,6 +59,18 @@ When a call is given up (the person pressed Stop, the client went away, a job wa
 
 After connecting, the server sends `server/discover`, `tools/list`, `events/list` and one `events/stream` per subscribed event. `events/stream` is long-lived: no response is sent while it is open. A node that ends one sends `notifications/events/terminated` and then the response; a refused subscription is answered at once with an error. When devices or tools change, the node sends `notifications/com.aion-asa/device_changed`.
 
+### Phones through AION Node
+
+A phone answered `409` with `detail.code` `use_node` on the session endpoints
+moves its base to `/node` on the same origin, with the same key. `use_direct`, or
+a `404` there, moves it back.
+
+On the `/node` path only, the relay opens camera pictures with
+`com.aion-asa/frames.open {target, fps, maxWidth}` and ends them with
+`com.aion-asa/frames.close`. Each picture is a binary frame: the 16-byte header
+of audio frames, type `3`, stream `0`, a sequence number, then the JPEG, at most
+256 KiB in all. A phone connected directly refuses with `permission_denied`.
+
 ## Manifest
 
 `server/discover` returns `capabilities.extensions["com.aion-asa/device"]`:

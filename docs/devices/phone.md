@@ -131,7 +131,7 @@ this phone** deletes it.
 | Mode | What happens |
 |---|---|
 | **Personal** | Every photo and recording asks on the phone first. No detection. |
-| **Station** | The screen stays on, the camera is previewed, and movement and people are reported. Pictures are taken without asking, unless switched off; see below. |
+| **Station** | The screen stays on, the camera is previewed, and movement is reported. Pictures are taken without asking, unless switched off; see below. |
 
 **Privacy pause** is always at the bottom of the screen. It interrupts captures
 in progress, releases the camera, stops speech and refuses new requests until
@@ -157,11 +157,24 @@ The device card on your computer says which rule applies and why.
 
 ## What stays on the phone
 
-Person detection runs in a Web Worker on the phone. Video is never streamed.
-Only a requested photo or recording, or the snapshot of a subscribed event, is
-uploaded. The detector (MediaPipe Object Detector with EfficientDet-Lite0, both
-Apache 2.0) is served by chat-ui itself and loaded only when station mode starts.
-See `chat-ui/public/vision/NOTICE.txt`, including why its version is pinned.
+The phone runs no recognition model. In Station mode it compares small pictures
+to notice movement, and reports only that. Only a requested photo or recording,
+or the snapshot of a subscribed event, is uploaded to AION.
+
+Recognising people, objects, postures or gestures needs AION Node. Without it,
+photos, watching, talking, voice and movement work as before.
+
+## Phones that go through AION Node
+
+When an administrator sets phones to use AION Node, the phone moves by itself to
+`/node` on the same address it was paired with. It keeps its key and pairing, and
+goes back to a direct connection if the Node path is withdrawn.
+
+On that path, and only there, AION Node may ask for camera pictures while the
+phone is a station and not paused: JPEG up to 640 px wide, one a second when
+nothing moves and up to five when something does, never queued. The page says
+**AION Node is analysing the video** for as long as it lasts, with **Stop** next
+to it. Stop holds until **Resume** is tapped or Station mode is chosen again.
 
 ## HTTPS is required
 

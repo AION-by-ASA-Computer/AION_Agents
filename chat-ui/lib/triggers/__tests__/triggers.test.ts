@@ -44,6 +44,7 @@ test("cards: ready first; a missing approval can be chosen only when saving gran
 
 test("a run without outcome is still going; the check's reason is read in any form", () => {
   assert.equal(running({ id: "1", outcome: null }), true);
+  assert.equal(running({ id: "1", outcome: "running" }), true);
   assert.equal(running({ id: "1", outcome: "ran" }), false);
   for (const check_answer of [{ reason: "no box" }, '{"answer":"no","reason":"no box"}', "no box"])
     assert.equal(checkReason({ id: "1", outcome: "check_no", check_answer }), "no box");

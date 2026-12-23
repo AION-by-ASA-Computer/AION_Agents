@@ -95,13 +95,49 @@ type Session = { ticket: string; expiresInSec: number };
 const opening = new WeakMap<Identity, Promise<Session>>();
 
 /** Challenge → signature → ticket. Throws `pending_approval`, `revoked`, `unknown_node`. */
-export function openSession(fetchImpl: FetchLike, identity: Identity): Promise<Session> {
+export function openSession(
+  fetchImpl: FetchLike,
+  identity: Identity,
+  /** Called when the phone changed address, so that the change can be kept. */
+  onMoved?: (identity: Identity) => unknown,
+): Promise<Session> {
   let pending = opening.get(identity);
   if (!pending) {
-    pending = signIn(fetchImpl, identity).finally(() => opening.delete(identity));
+    pending = signInAndMove(fetchImpl, identity, onMoved).finally(() => opening.delete(identity));
     opening.set(identity, pending);
   }
   return pending;
+}
+
+/** AION Node, at a fixed path of the paired origin: never an address a server writes. */
+export const nodeBase = (apiBase: string): string => checkApiBase(new URL("/node", apiBase).href);
+
+/**
+ * AION answers `use_node` to a phone that connects directly while phones are set
+ * to go through AION Node: the phone moves by itself, with the same key and
+ * pairing. It goes back when the Node path says `use_direct` or no longer exists.
+ */
+async function signInAndMove(
+  fetchImpl: FetchLike,
+  identity: Identity,
+  onMoved?: (identity: Identity) => unknown,
+): Promise<Session> {
+  try {
+    return await signIn(fetchImpl, identity);
+  } catch (error) {
+    const code = error instanceof GatewayError ? error.code : "";
+    if (code === "use_node" && !identity.directBase) {
+      identity.directBase = identity.apiBase;
+      identity.apiBase = nodeBase(identity.apiBase);
+    } else if ((code === "use_direct" || code === "http_404") && identity.directBase) {
+      identity.apiBase = identity.directBase;
+      delete identity.directBase;
+    } else {
+      throw error;
+    }
+    await onMoved?.(identity);
+    return signIn(fetchImpl, identity);
+  }
 }
 
 async function signIn(fetchImpl: FetchLike, identity: Identity): Promise<Session> {

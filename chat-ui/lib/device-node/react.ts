@@ -7,7 +7,7 @@
 
 import { useEffect, useSyncExternalStore } from "react";
 
-import { browserDetector } from "./detection/controller.ts";
+import { motionDetector } from "./detection/controller.ts";
 import { browserMedia } from "./browser-media.ts";
 import { PhoneNode, type NodeState } from "./runtime.ts";
 import { IdbNodeStore } from "./store.ts";
@@ -38,7 +38,7 @@ export function getPhoneNode(): PhoneNode {
   const node = new PhoneNode({
     store: new IdbNodeStore(),
     media: browserMedia,
-    detectorFactory: browserDetector,
+    detectorFactory: motionDetector,
     fetchImpl: (url, init) => fetch(url, init),
     software: { name: "aion-phone", version: process.env.NEXT_PUBLIC_AION_VERSION || "0" },
     platform: platform(),

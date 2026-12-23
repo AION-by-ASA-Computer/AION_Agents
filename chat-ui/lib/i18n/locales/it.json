@@ -1956,13 +1956,10 @@
       "camera": "Osserva con",
       "watching": "Fotocamera accesa: sta osservando",
       "off": "Non sta osservando",
-      "person": "Persona rilevata",
       "motion": "Movimento",
-      "loading": "Caricamento del rilevamento persone…",
-      "failed": "Il rilevamento persone non è partito. Le foto funzionano comunque.",
       "no_wakelock": "Questo browser non può tenere acceso lo schermo. Disattiva il blocco automatico.",
       "enable": "Attiva qui sotto questa fotocamera per iniziare a osservare.",
-      "privacy": "Il video resta su questo telefono. Vengono inviate solo le foto richieste e quelle degli eventi.",
+      "privacy": "Il video resta su questo telefono, tranne quando la pagina dice che AION Node lo sta analizzando. Il movimento viene confrontato qui.",
       "other": "Se l'agente chiede l'altra fotocamera, la sorveglianza si ferma per un momento.",
       "unattended": "Senza chiedere",
       "pictures": "Scatta foto senza chiedere",
@@ -1970,7 +1967,11 @@
       "listen": "Ascolta senza chiedere",
       "listen_hint": "L'agente può registrare senza domande.",
       "unattended_note": "Il telefono mostra sempre quando scatta o registra. La privacy ferma tutto. Un agente o le tue impostazioni possono comunque richiedere una conferma.",
-      "notice": "In modalità Stazione questo telefono scatta foto senza chiedere. Puoi disattivarlo più sotto."
+      "notice": "In modalità Stazione questo telefono scatta foto senza chiedere. Puoi disattivarlo più sotto.",
+      "video_sending": "Il video viene analizzato da AION Node",
+      "video_stopped": "Video non inviato ad AION Node",
+      "video_stop": "Ferma",
+      "video_resume": "Riprendi"
     },
     "capture": {
       "question": "Registrazione della tua domanda",
@@ -2313,7 +2314,8 @@
       "needs_station": "Il dispositivo chiede conferma prima di ogni foto: attiva la modalità stazione",
       "needs_vision_model": "Serve un modello che vede le immagini: chiedilo all'amministratore",
       "needs_node_model": "Modello non installato sul Node",
-      "not_supported": "Questo dispositivo non lo fa"
+      "not_supported": "Questo dispositivo non lo fa",
+      "needs_node": "Serve AION Node: il riconoscimento gira lì, non nel telefono. Chiedilo all'amministratore"
     },
     "label": {
       "fallen": "caduta",

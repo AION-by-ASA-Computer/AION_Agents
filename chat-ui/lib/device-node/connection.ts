@@ -47,6 +47,7 @@ type Options = {
   server: NodeServer;
   onStatus: (status: LinkStatus) => void;
   WebSocketImpl?: typeof WebSocket;
+  onMoved?: (identity: Identity) => unknown;
 };
 
 export class NodeConnection {
@@ -94,10 +95,15 @@ export class NodeConnection {
     if (this.socket?.readyState === 1) this.socket.send(JSON.stringify(message));
   }
 
+  /** Sends a camera picture; dropped, never queued, while the network still holds the one before. */
+  sendPicture(bytes: Uint8Array<ArrayBuffer>): void {
+    if (this.socket?.readyState === 1 && !this.socket.bufferedAmount) this.socket.send(bytes);
+  }
+
   /** A ticket with at least a minute left, also used for media uploads. */
   async getTicket(): Promise<string> {
     if (this.ticket && this.ticket.expiresAt - Date.now() > 60_000) return this.ticket.value;
-    this.ticketRequest ??= openSession(this.options.fetchImpl, this.options.identity)
+    this.ticketRequest ??= openSession(this.options.fetchImpl, this.options.identity, this.options.onMoved)
       .then((session) => {
         this.ticket = { value: session.ticket, expiresAt: Date.now() + session.expiresInSec * 1000 };
         return session.ticket;

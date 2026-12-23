@@ -1956,13 +1956,10 @@
       "camera": "Beobachtet mit",
       "watching": "Kamera an: Beobachtung läuft",
       "off": "Keine Beobachtung",
-      "person": "Person erkannt",
       "motion": "Bewegung",
-      "loading": "Personenerkennung wird geladen…",
-      "failed": "Die Personenerkennung konnte nicht gestartet werden. Fotos funktionieren weiterhin.",
       "no_wakelock": "Dieser Browser kann den Bildschirm nicht eingeschaltet lassen. Deaktivieren Sie die automatische Sperre.",
       "enable": "Schalten Sie diese Kamera unten ein, um die Beobachtung zu starten.",
-      "privacy": "Das Video bleibt auf diesem Telefon. Gesendet werden nur angeforderte Fotos und Ereignisbilder.",
+      "privacy": "Das Video bleibt auf diesem Telefon, außer solange die Seite meldet, dass AION Node es analysiert. Bewegung wird hier verglichen.",
       "other": "Fragt der Agent nach der anderen Kamera, pausiert die Überwachung kurz.",
       "unattended": "Ohne Nachfrage",
       "pictures": "Fotos ohne Nachfrage aufnehmen",
@@ -1970,7 +1967,11 @@
       "listen": "Ohne Nachfrage zuhören",
       "listen_hint": "Der Agent kann ohne Rückfrage aufnehmen.",
       "unattended_note": "Das Telefon zeigt immer an, wenn es fotografiert oder aufnimmt. Privatsphäre stoppt alles. Ein Agent oder deine Einstellungen können trotzdem eine Bestätigung verlangen.",
-      "notice": "Im Stationsmodus nimmt dieses Telefon Fotos ohne Nachfrage auf. Unten kannst du das ausschalten."
+      "notice": "Im Stationsmodus nimmt dieses Telefon Fotos ohne Nachfrage auf. Unten kannst du das ausschalten.",
+      "video_sending": "AION Node analysiert das Video",
+      "video_stopped": "Video wird nicht an AION Node gesendet",
+      "video_stop": "Stoppen",
+      "video_resume": "Fortsetzen"
     },
     "capture": {
       "question": "Ihre Frage wird aufgenommen",
@@ -2313,7 +2314,8 @@
       "needs_station": "Das Gerät fragt vor jedem Foto: Stationsmodus aktivieren",
       "needs_vision_model": "Benötigt ein Modell, das Bilder versteht: Fragen Sie Ihren Administrator",
       "needs_node_model": "Modell auf dem Node nicht installiert",
-      "not_supported": "Dieses Gerät kann das nicht"
+      "not_supported": "Dieses Gerät kann das nicht",
+      "needs_node": "Benötigt AION Node: Die Erkennung läuft dort, nicht im Telefon. Fragen Sie Ihren Administrator"
     },
     "label": {
       "fallen": "gestürzt",

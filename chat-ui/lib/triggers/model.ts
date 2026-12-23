@@ -34,7 +34,8 @@ export function sortCatalogue(items: CatalogueItem[]): CatalogueItem[] {
 export function defaultParams(kind: TriggerKind): TriggerParams {
   if (kind === "person_stays") return { minutes: 5 };
   if (kind === "device_offline") return { minutes: 10 };
-  if (kind === "described") return { text: "", after: "person_entered" };
+  // Looking after movement works on every camera; after a person needs detection (AION Node).
+  if (kind === "described") return { text: "", after: "motion_started" };
   if (kind === "object_detected" || kind === "gesture" || kind === "sound_detected") return { labels: [] };
   if (kind === "pose") return { states: ["fallen"] };
   if (kind === "sensor_threshold") return { state: "above" };
@@ -126,7 +127,8 @@ export function toDraft(trigger: Trigger): Draft {
 }
 
 /** The run that says how the trigger is doing: still going, or the newest one. */
-export const running = (run: TriggerRun | null | undefined): boolean => !!run && !run.outcome && !run.finished_at;
+export const running = (run: TriggerRun | null | undefined): boolean =>
+  !!run && (run.outcome === "running" || (!run.outcome && !run.finished_at));
 
 /** Why the picture check decided as it did, when the backend says. */
 export function checkReason(run: TriggerRun): string {

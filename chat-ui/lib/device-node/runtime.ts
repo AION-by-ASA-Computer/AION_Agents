@@ -12,6 +12,7 @@ import { RecognitionError } from "./recognition.ts";
 import { runBurst } from "./burst.ts";
 import { backoffMs, NodeConnection, type LinkStatus } from "./connection.ts";
 import { EventHub } from "./events.ts";
+import { jpegFrame, MAX_JPEG_FRAME_BYTES, STILL_FPS, type FramesRequest } from "./frames.ts";
 import {
   fetchSound,
   GatewayError,
@@ -23,7 +24,7 @@ import {
   uploadMedia,
   type FetchLike,
 } from "./http.ts";
-import type { CameraHandle, Detector, DetectorFactory, DetectorStatus, Facing, MediaBackend } from "./media.ts";
+import type { CameraHandle, Detector, DetectorFactory, Facing, MediaBackend } from "./media.ts";
 import {
   AdlError,
   ADL_VERSION,
@@ -95,9 +96,9 @@ export type NodeState = {
   photoNotice: boolean;
   /** Stream of the station camera, for the live preview. */
   preview: unknown;
-  detector: "off" | DetectorStatus;
-  person: boolean;
   motion: boolean;
+  /** Pictures going to AION Node: being sent, or stopped by the person while it asks. */
+  video: "off" | "sending" | "stopped";
 };
 
 export type NodeDependencies = {
@@ -152,6 +153,10 @@ export class PhoneNode implements DeviceHost {
   private holds = 0;
   private cameraRetry: ReturnType<typeof setTimeout> | null = null;
   private detector: Detector | null = null;
+  /** What AION Node asked for, while its connection lasts. */
+  private wanted: FramesRequest | null = null;
+  private pictureTimer: ReturnType<typeof setTimeout> | null = null;
+  private pictureSequence = 0;
   /** Aborted by pause and by leaving the foreground; reason is the `AdlError` to report. */
   private operations = new Set<AbortController>();
   private settle: ((answer: { choice?: string; accepted: boolean }) => void) | null = null;
@@ -183,9 +188,8 @@ export class PhoneNode implements DeviceHost {
       capture: null,
       photoNotice: false,
       preview: null,
-      detector: "off",
-      person: false,
       motion: false,
+      video: "off",
     };
   }
 
@@ -252,7 +256,8 @@ export class PhoneNode implements DeviceHost {
         // What the camera can report, whatever the mode: the owner grants events in
         // advance and keeps them across mode changes. They are only ever sent while
         // Station mode watches with this camera.
-        events: isCamera(id) ? ["vision.motion", "vision.person_entered", "vision.person_left"] : [],
+        // Motion only: what needs a model is added by AION Node on the way through.
+        events: isCamera(id) ? ["vision.motion"] : [],
       })),
     };
   }
@@ -297,6 +302,7 @@ export class PhoneNode implements DeviceHost {
     if (fingerprint === this.manifestFingerprint) return;
     const first = this.manifestFingerprint === "";
     this.manifestFingerprint = fingerprint;
+    this.refreshVideo();
     if (first) return;
     const revision = this.state.settings.revision + 1;
     this.saveSettings({ revision });
@@ -425,7 +431,7 @@ export class PhoneNode implements DeviceHost {
   async checkApproval(): Promise<"approved" | "pending" | "revoked" | "unreachable"> {
     if (!this.identity) return "revoked";
     try {
-      await openSession(this.deps.fetchImpl, this.identity);
+      await openSession(this.deps.fetchImpl, this.identity, this.moved);
       return "approved";
     } catch (error) {
       const code = error instanceof GatewayError ? error.code : "";
@@ -456,6 +462,9 @@ export class PhoneNode implements DeviceHost {
     this.deps.media.unlockSpeech();
   }
 
+  /** Keeps the new address of a phone that moved to or from AION Node. */
+  private moved = (identity: Identity) => this.deps.store.setIdentity(identity);
+
   /** Goes live. Must be called from a tap (speech unlock, wake lock). */
   async start(): Promise<void> {
     if (!this.identity || this.state.started) return;
@@ -468,6 +477,7 @@ export class PhoneNode implements DeviceHost {
       fetchImpl: this.deps.fetchImpl,
       WebSocketImpl: this.deps.WebSocketImpl,
       server: this.server,
+      onMoved: this.moved,
       onStatus: (link) => this.linkChanged(link),
     });
     this.connection.start();
@@ -511,7 +521,7 @@ export class PhoneNode implements DeviceHost {
 
   async setMode(mode: Settings["mode"]): Promise<void> {
     // Choosing Station shows what it allows, with its switches, right below.
-    this.saveSettings({ mode, ...(mode === "station" ? { stationNotice: true } : {}) });
+    this.saveSettings({ mode, ...(mode === "station" ? { stationNotice: true, videoStopped: false } : {}) });
     this.changed();
     await this.syncStation();
   }
@@ -524,6 +534,70 @@ export class PhoneNode implements DeviceHost {
     if (this.state.settings.mode !== "station" || this.state.settings.stationNotice) return;
     this.saveSettings({ stationNotice: true });
     this.changed();
+  }
+
+  // --- pictures for AION Node ------------------------------------------------
+
+  frames(request: FramesRequest | null): void {
+    if (request) {
+      // Only AION Node runs models: a direct connection never gets the video.
+      if (!this.identity?.directBase) throw new AdlError("permission_denied", "frames are only for AION Node");
+      if (!(CHILD_IDS as readonly string[]).includes(request.target) || !isCamera(request.target as ChildId)) {
+        throw new AdlError("unknown_target");
+      }
+    }
+    this.wanted = request;
+    this.refreshVideo();
+    if (this.pictureTimer) clearTimeout(this.pictureTimer);
+    this.pictureTimer = null;
+    if (request) void this.sendPicture(request);
+  }
+
+  /** The person's Stop (and resume) of the video. */
+  setVideoStopped(videoStopped: boolean): void {
+    this.saveSettings({ videoStopped });
+    this.refreshVideo();
+  }
+
+  /** Station mode watching with the asked camera, not paused, not stopped by the person. */
+  private maySend(request: FramesRequest): boolean {
+    return (
+      this.wanted === request &&
+      this.watching() &&
+      !this.state.settings.videoStopped &&
+      !!this.camera &&
+      this.state.settings.stationCamera === request.target
+    );
+  }
+
+  private refreshVideo(): void {
+    const request = this.wanted;
+    // "Stopped" is shown only while the person's Stop is all that keeps the video from going.
+    const { videoStopped } = this.state.settings;
+    const video = !request || !this.watching() ? "off" : videoStopped ? "stopped" : this.maySend(request) ? "sending" : "off";
+    if (video !== this.state.video) this.update({ video });
+  }
+
+  /** One picture, then the next one later: never two at once, so nothing queues. */
+  private async sendPicture(request: FramesRequest): Promise<void> {
+    const startedAt = Date.now();
+    this.refreshVideo();
+    const camera = this.camera;
+    if (camera && this.maySend(request)) {
+      try {
+        const { blob } = await camera.still(request.maxWidth);
+        const jpeg = new Uint8Array(await blob.arrayBuffer());
+        // Pause, Stop or a mode change may have come while the picture was taken.
+        if (this.maySend(request) && jpeg.length + 16 <= MAX_JPEG_FRAME_BYTES) {
+          this.connection?.sendPicture(jpegFrame(jpeg, this.pictureSequence++, Date.now()));
+        }
+      } catch {
+        // The camera is changing hands: the next one will do.
+      }
+    }
+    if (this.wanted !== request) return;
+    const fps = this.state.motion ? request.fps : STILL_FPS;
+    this.pictureTimer = setTimeout(() => void this.sendPicture(request), Math.max(0, 1000 / fps - (Date.now() - startedAt)));
   }
 
   setUnattended(part: "camera" | "mic", on: boolean): void {
@@ -607,8 +681,7 @@ export class PhoneNode implements DeviceHost {
       // there is not reported as having entered again.
       this.detector ??= this.deps.detectorFactory(this.stationFrames(camera), {
         onEvent: (name, data) => this.queueEvent(target, name, data),
-        onStatus: (detector) => this.update({ detector }),
-        onPresence: (person, motion) => this.update({ person, motion }),
+        onPresence: (motion) => this.update({ motion }),
       });
     } catch {
       this.lost.add(target);
@@ -629,7 +702,7 @@ export class PhoneNode implements DeviceHost {
       snapshot: async (maxWidth) => current().snapshot(maxWidth),
       ready: async () => current().ready(),
       still: async (maxSide) => current().still(maxSide),
-      frame: async (width) => current().frame(width),
+      pixels: async () => current().pixels(),
       onLost: () => {},
       stop: () => {},
     };
@@ -677,7 +750,8 @@ export class PhoneNode implements DeviceHost {
     this.detector = null;
     this.camera?.stop();
     this.camera = null;
-    this.update({ preview: null, detector: "off", person: false, motion: false });
+    this.update({ preview: null, motion: false });
+    this.refreshVideo();
   }
 
   private cameraLost(camera: CameraHandle, target: CameraId) {
@@ -772,7 +846,7 @@ export class PhoneNode implements DeviceHost {
       } else {
         // Not started yet: the agents can be listed before the Node goes live.
         if (!this.talkTicket || this.talkTicket.expiresAt - Date.now() < 60_000) {
-          const session = await openSession(this.deps.fetchImpl, this.identity);
+          const session = await openSession(this.deps.fetchImpl, this.identity, this.moved);
           this.talkTicket = { value: session.ticket, expiresAt: Date.now() + session.expiresInSec * 1000 };
         }
         ticket = this.talkTicket.value;

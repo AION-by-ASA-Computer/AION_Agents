@@ -117,6 +117,8 @@ export function TriggerDialog({
   const offered = catalogue.port === chosenPort ? catalogue.data : null;
   const items = offered?.items ?? null;
   const chosen = items?.find((i) => i.id === draft.kind);
+  // "A thing you describe" also needs the event that says when to look.
+  const lookAfter = draft.kind === "described" ? items?.find((i) => i.id === draft.params.after) : undefined;
   const labels = chosen?.labels;
   /** Why the picture check cannot be used on this port, if it cannot. */
   const noCheck = offered?.check && offered.check.availability !== "ready" ? text.unavailable(offered.check) : null;
@@ -141,7 +143,7 @@ export function TriggerDialog({
     setProblem(null);
     try {
       // The form said that saving allows the device to report the event.
-      const input = { ...toInput(draft), ...(grantsOnSave(chosen) && { grant_events: true }) };
+      const input = { ...toInput(draft), ...((grantsOnSave(chosen) || grantsOnSave(lookAfter)) && { grant_events: true }) };
       const result = trigger ? await api.update(trigger.id, input) : await api.create(input);
       if (!andTry) return onClose();
       setSaved(result);
@@ -313,7 +315,7 @@ export function TriggerDialog({
                     <Field label={t("triggers.field.after")}>
                       <select className={inputCls} value={draft.params.after} onChange={(e) => setParams({ after: e.target.value as Draft["params"]["after"] })}>
                         {(["person_entered", "motion_started", "motion_ended"] as const).map((after) => (
-                          <option key={after} value={after}>
+                          <option key={after} value={after} disabled={items?.some((i) => i.id === after && !choosable(i))}>
                             {t(`triggers.kind.${after}.name`)}
                           </option>
                         ))}

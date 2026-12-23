@@ -30,6 +30,7 @@ export type Availability =
   | "needs_station"
   | "needs_vision_model"
   | "needs_node_model"
+  | "needs_node"
   | "not_supported";
 
 /** What stands between a port and something it could do. */
@@ -94,6 +95,7 @@ export type TriggerInput = {
 };
 
 export type RunOutcome =
+  | "running"
   | "ran"
   | "filtered"
   | "out_of_hours"
@@ -108,7 +110,7 @@ export type RunOutcome =
 
 export type TriggerRun = {
   id: string;
-  /** Empty while the run is still going. */
+  /** `running` (with no `finished_at`) while it goes on. */
   outcome: RunOutcome | null;
   reason?: string | null;
   merged_count?: number;
