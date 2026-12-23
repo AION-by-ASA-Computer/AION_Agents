@@ -1,8 +1,8 @@
 "use client";
 
-import { FileDown, FolderKanban, PanelLeft, PanelRight } from "lucide-react";
+import { FileDown, FolderKanban, PanelLeft, PanelRight, Settings2 } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useState, useRef, useEffect } from "react";
+import { useCallback, useState, useRef, useEffect, type ReactNode } from "react";
 import { ExportChatDialog } from "@/components/chat/ExportChatDialog";
 import { CapabilitiesChip, type UsedTool } from "@/components/layout/CapabilitiesChip";
 import type { SkillStatus } from "@/components/chat/ChatWorkspace";
@@ -13,7 +13,12 @@ import type { DockTab } from "@/lib/layout/dock-tab";
 export type AgentMode = "normal" | "plan" | "ask" | "debug" | "deep_research";
 
 /** Project workspace a chat belongs to (`GET /chat-ui/conversations/{id}` → `project`). */
-export type ChatProjectRef = { slug: string; name: string };
+export type ChatProjectRef = {
+  slug: string;
+  name: string;
+  /** Owner/admin/super-admin may open the project settings from the chat. */
+  can_manage?: boolean;
+};
 
 export function ChatHeader({
   conversationId,
@@ -27,6 +32,9 @@ export function ChatHeader({
   skillStatuses,
   project,
   canExport = false,
+  canEditTitle = true,
+  sharingSlot,
+  onProjectSettings,
 }: {
   conversationId?: string;
   profiles?: unknown[];
@@ -53,6 +61,12 @@ export function ChatHeader({
   project?: ChatProjectRef | null;
   /** The chat has messages: shows the "Export as PDF" button. */
   canExport?: boolean;
+  /** False for collaborators on a shared chat (owner-only metadata). */
+  canEditTitle?: boolean;
+  /** Sharing / presence controls injected by ChatWorkspace (owner share button, badges). */
+  sharingSlot?: ReactNode;
+  /** Opens the project settings dialog from a project chat header. */
+  onProjectSettings?: () => void;
 }) {
   const [isEditing, setIsEditing] = useState(false);
   /** "Export as PDF" dialog (button next to the right panel toggle). */
@@ -97,8 +111,8 @@ export function ChatHeader({
   }, [handleSave, title]);
 
   const handleDoubleClick = useCallback(() => {
-    setIsEditing(true);
-  }, []);
+    if (canEditTitle) setIsEditing(true);
+  }, [canEditTitle]);
 
   return (
     <header
@@ -125,14 +139,27 @@ export function ChatHeader({
           )}
 
           {project ? (
-            <Link
-              href={`/projects/${encodeURIComponent(project.slug)}`}
-              title={t("projects_ws.open_project")}
-              className="focus-ring inline-flex max-w-[10rem] shrink-0 items-center gap-1 rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary transition hover:bg-primary/15 sm:max-w-[14rem]"
-            >
-              <FolderKanban size={12} className="shrink-0" aria-hidden />
-              <span className="truncate">{project.name}</span>
-            </Link>
+            <span className="inline-flex min-w-0 shrink items-center gap-0.5 rounded-full border border-primary/20 bg-primary/10 pr-1 pl-0.5 text-primary">
+              <Link
+                href={`/projects/${encodeURIComponent(project.slug)}`}
+                title={t("projects_ws.open_project")}
+                className="focus-ring inline-flex max-w-[10rem] items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] font-semibold transition hover:bg-primary/15 sm:max-w-[14rem]"
+              >
+                <FolderKanban size={12} className="shrink-0" aria-hidden />
+                <span className="truncate">{project.name}</span>
+              </Link>
+              {project.can_manage && onProjectSettings ? (
+                <button
+                  type="button"
+                  onClick={onProjectSettings}
+                  title={t("projects_ws.settings")}
+                  aria-label={`${t("projects_ws.settings")}: ${project.name}`}
+                  className="focus-ring shrink-0 rounded-full p-1 text-primary/80 transition hover:bg-primary/15 hover:text-primary"
+                >
+                  <Settings2 size={12} aria-hidden />
+                </button>
+              ) : null}
+            </span>
           ) : null}
           {isEditing ? (
             <input
@@ -148,7 +175,10 @@ export function ChatHeader({
           ) : (
             <div
               onDoubleClick={handleDoubleClick}
-              className="group flex items-center gap-1.5 min-w-0 cursor-pointer px-1.5 py-0.5 rounded-full hover:bg-muted/40 transition-colors"
+              className={cn(
+                "group flex items-center gap-1.5 min-w-0 px-1.5 py-0.5 rounded-full transition-colors",
+                canEditTitle && "cursor-pointer hover:bg-muted/40",
+              )}
               title={t("header.edit_title")}
             >
               <span className="truncate text-xs sm:text-sm font-semibold text-foreground select-none max-w-[12rem] sm:max-w-[18rem]">
@@ -163,6 +193,7 @@ export function ChatHeader({
           as two different actions. The export pill carries a short label
           (hidden on narrow screens, where the icon + tooltip remain). */}
       <div className="flex items-center gap-2 sm:justify-end">
+        {sharingSlot}
         {conversationId && canExport ? (
           <button
             type="button"

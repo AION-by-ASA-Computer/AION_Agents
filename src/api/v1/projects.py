@@ -27,6 +27,7 @@ import logging
 import os
 import re
 import uuid
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
@@ -67,6 +68,8 @@ class ProjectCreate(BaseModel):
 class ProjectPatch(BaseModel):
     name: Optional[str] = Field(default=None, min_length=1, max_length=256)
     description: Optional[str] = Field(default=None, max_length=4000)
+    # Default visibility of new chats of this project (owner/admin setting).
+    default_chat_visibility: Optional[Literal["private", "project"]] = None
 
 
 class SoulBody(BaseModel):
@@ -197,6 +200,10 @@ async def _project_out(project: Project, principal: Principal) -> Dict[str, Any]
         "members_count": members,
         "has_soul": bool(read_soul(project.slug).strip()),
         "documents_count": (await documents.usage(project.id))[0],
+        "default_chat_visibility": getattr(
+            project, "default_chat_visibility", "private"
+        )
+        or "private",
         "created_at": project.created_at,
         "updated_at": project.updated_at,
     }
@@ -369,9 +376,15 @@ async def patch_project(
     """Rename / describe (owner). The slug never changes."""
     principal = await _principal(auth)
     project = await _manage(slug, principal)
-    updated = await service.update_project(
-        project.id, name=body.name, description=body.description
-    )
+    try:
+        updated = await service.update_project(
+            project.id,
+            name=body.name,
+            description=body.description,
+            default_chat_visibility=body.default_chat_visibility,
+        )
+    except service.ProjectError as exc:
+        raise _error(exc) from exc
     return await _project_out(updated, principal)
 
 
@@ -752,6 +765,100 @@ async def list_conversations(
                 "forked_from_id": c.forked_from_id,
                 "source": meta.get("source"),
                 "cron_job_name": meta.get("cron_job_name"),
+                "visibility": getattr(c, "visibility", "private") or "private",
+                "shared_at": c.shared_at,
+                "revision": int(getattr(c, "revision", 0) or 0),
+                "is_owner": True,
+            }
+        )
+    return out
+
+
+@router.get("/{slug}/shared-conversations")
+async def list_shared_conversations(
+    slug: str,
+    limit: int = Query(default=100, ge=1, le=500),
+    auth: ChatAuthIdentity = Depends(require_chat_feature(FEATURE)),
+) -> List[Dict[str, Any]]:
+    """Chats shared with every participant of the project.
+
+    All members see the same list (the owner's own shared chats included, with
+    ``is_owner: true``); chats stay private until their owner sets
+    ``visibility=project``. The owner can still manage the chat from here;
+    other members can open and collaborate (see ``src/access/conversations.py``).
+    """
+    principal = await _principal(auth)
+    project = await _enter(slug, principal)
+    uid = effective_user_id(auth)
+    async with get_async_session_maker()() as session:
+        rows = (
+            (
+                await session.execute(
+                    select(Conversation)
+                    .where(
+                        Conversation.project_id == project.id,
+                        Conversation.visibility == "project",
+                        Conversation.archived_at.is_(None),
+                        Conversation.parent_conversation_id.is_(None),
+                        Conversation.spawned_by_conversation_id.is_(None),
+                    )
+                    .order_by(Conversation.updated_at.desc())
+                    .limit(limit)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        # Display data of the owners (never emails/identifiers in the list).
+        owner_identifiers = {c.user_id for c in rows}
+        users_by_identifier: Dict[str, Any] = {}
+        if owner_identifiers:
+            from src.data.models import User
+
+            for u in (
+                (
+                    await session.execute(
+                        select(User).where(
+                            User.tenant_id == project.tenant_id,
+                            User.identifier.in_(owner_identifiers),
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            ):
+                users_by_identifier[u.identifier] = u
+
+    out: List[Dict[str, Any]] = []
+    for c in rows:
+        owner = users_by_identifier.get(c.user_id)
+        try:
+            meta = json.loads(c.metadata_json or "{}")
+        except (TypeError, ValueError):
+            meta = {}
+        if not isinstance(meta, dict):
+            meta = {}
+        out.append(
+            {
+                "id": c.id,
+                "title": c.title,
+                "profile_slug": c.profile_slug,
+                "message_count": c.message_count,
+                "created_at": c.created_at,
+                "updated_at": c.updated_at,
+                "project_id": c.project_id,
+                "visibility": "project",
+                "is_owner": c.user_id == uid,
+                "owner": {
+                    "display_name": (
+                        (getattr(owner, "display_name", None) or c.user_id)
+                        if owner
+                        else c.user_id
+                    ),
+                },
+                "source": meta.get("source"),
+                "revision": int(getattr(c, "revision", 0) or 0),
+                "shared_at": c.shared_at,
             }
         )
     return out
@@ -805,6 +912,11 @@ async def create_conversation(
                     "profile_slug": existing.profile_slug,
                 }
             raise HTTPException(409, detail="conversation_exists")
+    default_visibility = (
+        getattr(project, "default_chat_visibility", "private") or "private"
+    )
+    if default_visibility not in ("private", "project"):
+        default_visibility = "private"
     async with get_async_session_maker()() as session:
         session.add(
             Conversation(
@@ -814,6 +926,13 @@ async def create_conversation(
                 profile_slug=profile,
                 title=body.title,
                 project_id=project.id,
+                visibility=default_visibility,
+                shared_at=(
+                    datetime.now(timezone.utc)
+                    if default_visibility == "project"
+                    else None
+                ),
+                shared_by_user_id=(uid if default_visibility == "project" else None),
                 metadata_json=json.dumps({}),
                 tags_json=json.dumps([]),
             )
@@ -821,7 +940,12 @@ async def create_conversation(
         await session.commit()
     bind_session_project(cid, project.slug)
     ensure_session_dirs(cid)
-    return {"id": cid, "project_slug": project.slug, "profile_slug": profile}
+    return {
+        "id": cid,
+        "project_slug": project.slug,
+        "profile_slug": profile,
+        "visibility": default_visibility,
+    }
 
 
 # --- folders of the caller's chats in the project ------------------------------------

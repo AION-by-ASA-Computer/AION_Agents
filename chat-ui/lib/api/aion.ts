@@ -518,6 +518,14 @@ export type ConversationSummary = {
   root_conversation_id?: string | null;
   /** Creation time: branches are listed in fork order under their parent. */
   created_at?: string | null;
+  /** Sharing inside a project: private (owner only) or project (all members). */
+  visibility?: "private" | "project";
+  /** Monotonic revision of the chat state (realtime resync). */
+  revision?: number;
+  /** True when the caller owns a shared project chat shown in the shared list. */
+  is_owner?: boolean;
+  /** Owner display info for shared chats of other members. */
+  owner?: { display_name?: string | null };
 };
 
 /** TextQuoteSelector-style anchor of a side thread inside its source assistant message. */
@@ -768,6 +776,8 @@ export type ChatHistoryMessage = {
   archived?: boolean;
   archived_reason?: string | null;
   branches?: MessageBranchInfo;
+  /** Author of the message / turn (collaborative project chats). */
+  author?: { user_id: string; display_name: string };
 };
 
 export async function forkConversation(
@@ -1543,4 +1553,155 @@ export async function transcribeVoice(
   }
   const j = (await r.json()) as { text?: string };
   return (j.text || "").trim();
+}
+
+
+// ---------------------------------------------------------------------------
+// Chat sharing (visibility in project + public read-only link)
+// ---------------------------------------------------------------------------
+
+export type ConversationCapabilities = {
+  role: "owner" | "project_member" | "public" | "none";
+  is_owner: boolean;
+  can_read: boolean;
+  can_send_turn: boolean;
+  can_stop_turn: boolean;
+  can_manage_chat: boolean;
+  can_share: boolean;
+  can_delete: boolean;
+  can_manage_messages: boolean;
+  can_read_files: boolean;
+  can_write_files: boolean;
+  can_create_side_thread: boolean;
+  can_export: boolean;
+  can_rate: boolean;
+};
+
+export type ConversationSharingDetails = {
+  profile_slug?: string | null;
+  title?: string | null;
+  project?: {
+    slug: string;
+    name: string;
+    role?: string;
+    can_manage?: boolean;
+    can_own?: boolean;
+    default_chat_visibility?: "private" | "project";
+  } | null;
+  visibility?: "private" | "project";
+  is_owner?: boolean;
+  capabilities?: ConversationCapabilities;
+  owner?: { user_id?: string; display_name?: string | null };
+  revision?: number;
+  event_seq?: number;
+};
+
+export type ShareLinkStatus = {
+  active: boolean;
+  share_id?: string;
+  token?: string;
+  path?: string;
+  url?: string;
+  created_at?: string | null;
+  expires_at?: string | null;
+  include_files?: boolean;
+};
+
+async function sharingError(r: Response): Promise<Error> {
+  let code = `http_${r.status}`;
+  try {
+    const j = (await r.json()) as { detail?: unknown };
+    if (typeof j.detail === "string") code = j.detail;
+    else if (j.detail && typeof j.detail === "object" && typeof (j.detail as { code?: unknown }).code === "string") {
+      code = (j.detail as { code: string }).code;
+    }
+  } catch {
+    /* keep status code */
+  }
+  return new Error(code);
+}
+
+/** Owner changes a project chat's visibility (`private` | `project`). */
+export async function setConversationVisibility(
+  conversationId: string,
+  visibility: "private" | "project",
+  userId: string,
+  token?: string | null,
+): Promise<{ id: string; visibility: string; revision: number }> {
+  const r = await fetch(`${apiBase()}/chat-ui/conversations/${encodeURIComponent(conversationId)}/visibility`, {
+    method: "PATCH",
+    headers: jsonHeaders(userId, token),
+    body: JSON.stringify({ visibility }),
+  });
+  if (!r.ok) throw await sharingError(r);
+  return r.json();
+}
+
+export async function getConversationShareLink(
+  conversationId: string,
+  userId: string,
+  token?: string | null,
+): Promise<ShareLinkStatus> {
+  const r = await fetch(`${apiBase()}/chat-ui/conversations/${encodeURIComponent(conversationId)}/share-link`, {
+    headers: baseUserHeaders(userId, token),
+  });
+  if (!r.ok) throw await sharingError(r);
+  return r.json();
+}
+
+export async function createConversationShareLink(
+  conversationId: string,
+  expiresInDays: number | null,
+  userId: string,
+  token?: string | null,
+): Promise<ShareLinkStatus> {
+  const r = await fetch(`${apiBase()}/chat-ui/conversations/${encodeURIComponent(conversationId)}/share-link`, {
+    method: "POST",
+    headers: jsonHeaders(userId, token),
+    body: JSON.stringify(expiresInDays ? { expires_in_days: expiresInDays } : {}),
+  });
+  if (!r.ok) throw await sharingError(r);
+  return r.json();
+}
+
+export async function revokeConversationShareLink(
+  conversationId: string,
+  userId: string,
+  token?: string | null,
+): Promise<{ ok: boolean; revoked: number }> {
+  const r = await fetch(`${apiBase()}/chat-ui/conversations/${encodeURIComponent(conversationId)}/share-link`, {
+    method: "DELETE",
+    headers: baseUserHeaders(userId, token),
+  });
+  if (!r.ok) throw await sharingError(r);
+  return r.json();
+}
+
+/** Public read-only snapshot of a shared chat (no auth). */
+export type PublicShareMessage = {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  created_at?: string | null;
+};
+
+export type PublicShareSnapshot = {
+  conversation: { title?: string | null; updated_at?: string | null; project_name?: string | null };
+  messages: PublicShareMessage[];
+  revision: number;
+  event_seq: number;
+  active_turn?: { assistant_message_id?: string | null; started_at?: number | null } | null;
+};
+
+export async function fetchPublicShare(token: string, signal?: AbortSignal): Promise<PublicShareSnapshot> {
+  const r = await fetch(`${apiBase()}/v1/public/shares/${encodeURIComponent(token)}`, {
+    headers: { Accept: "application/json" },
+    cache: "no-store",
+    signal,
+  });
+  if (!r.ok) {
+    const err = await sharingError(r);
+    throw err;
+  }
+  return r.json();
 }

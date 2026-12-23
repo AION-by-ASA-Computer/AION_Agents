@@ -220,7 +220,7 @@ export function QueryMemoryPanel({
                 aria-label={t("project_memory.clear_search")}
                 className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground text-xs p-0.5 rounded-full cursor-pointer"
               >
-                ✕
+                ×
               </button>
             )}
           </div>

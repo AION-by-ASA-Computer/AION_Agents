@@ -13,4 +13,6 @@ export type DockTab =
   /** Side thread (child conversation opened from a highlighted passage). */
   | "thread"
   /** Read-only transcript of a sub-agent run (opened from its SubagentCard). */
-  | "subagent";
+  | "subagent"
+  /** Project settings + members panel (opened from the project badge gear). */
+  | "project";

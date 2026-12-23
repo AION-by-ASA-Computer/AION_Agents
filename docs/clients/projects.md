@@ -15,6 +15,34 @@ follow the project instructions and share the project memory, while the
 conversations themselves stay private to each member. This page explains how
 projects work for users and how they are built, for developers.
 
+## Project settings and members
+
+Project settings are not a modal: clicking the gear in the project page
+header (or the gear next to the project badge in any project chat) opens the
+right sidebar. Owner and admins find the **Impostazioni** panel there (name,
+description, default visibility of new chats; the owner also has the danger
+zone to delete the project) next to the **Membri** tab, so managing members
+is one click away. Members without the permission see only the read-only tabs
+and can leave the project from **Membri**.
+
+Below the project chats the page shows a compact summary with the number of
+chats, documents and members; the action next to each count opens the matching
+right-panel tab (or focuses the composer for a new chat). Project settings
+stay in the right sidebar, opened by the single settings button (managers
+only).
+
+## Shared chats and collaboration
+
+Each chat of a project starts **private** (or with the project's configured
+default visibility). Its owner can change it to **Condivisa nel progetto**
+from the **Condividi** button in the chat header: every participant of the
+project sees it in the **Chat condivise** section, receives live updates and
+can send new turns in the same chat (one active turn at a time). The owner can
+also create a **public read-only link** outside the platform. The project
+owner/admins set the default visibility of new chats in the project settings.
+See [Shared chats and collaboration](./chat-sharing.md) for permissions,
+realtime events and the public-link security model.
+
 ## Who can use projects
 
 Projects need the **Progetti** permission, in the **Chat** column of the
@@ -26,13 +54,14 @@ answers `403 feature_not_allowed`.
 
 | Action | Owner | Admin | Member |
 |---|---|---|---|
-| See the project, its instructions and members | ✅ | ✅ | ✅ |
-| Open chats in the project | ✅ | ✅ | ✅ |
-| See other members' chats | ❌ | ❌ | ❌ |
-| Edit name, description, instructions and documents | ✅ | ✅ | ❌ |
-| Invite and remove members, make them admin or member | ✅ | ✅ | ❌ |
-| Leave the project | ❌ (transfer it first) | ✅ | ✅ |
-| Transfer the ownership, delete the project | ✅ | ❌ | ❌ |
+| See the project, its instructions and members | Yes | Yes | Yes |
+| Open chats in the project | Yes | Yes | Yes |
+| See other members' chats | only if shared (`visibility=project`) | only if shared | only if shared |
+| Share own chat with the project / change visibility | Yes | Yes (own chats) | Yes (own chats) |
+| Edit name, description, instructions and documents | Yes | Yes | No |
+| Invite and remove members, make them admin or member | Yes | Yes | No |
+| Leave the project | No (transfer it first) | Yes | Yes |
+| Transfer the ownership, delete the project | Yes | No | No |
 
 A project has one owner and any number of admins. The owner's role never
 changes from the members list: transferring the ownership makes another user
@@ -193,11 +222,11 @@ change have neither.
 
 | Action on project notes | Owner and admins | Member |
 |---|---|---|
-| Read and search | ✅ | ✅ |
-| Correct a note (the corrected text replaces the old note) | ✅ | ✅ |
-| Add a note by hand | ✅ | ❌ (`403 project_memory_owner_only`) |
-| Delete a note | ✅ | ❌ (`403 project_memory_owner_only`) |
-| Ask the agent to forget a note (`memory_forget`) | ✅ | ❌ |
+| Read and search | Yes | Yes |
+| Correct a note (the corrected text replaces the old note) | Yes | Yes |
+| Add a note by hand | Yes | No (`403 project_memory_owner_only`) |
+| Delete a note | Yes | No (`403 project_memory_owner_only`) |
+| Ask the agent to forget a note (`memory_forget`) | Yes | No |
 
 Super-admins count as owners. The agent writes project notes on its own in
 the chats of every member.

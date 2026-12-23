@@ -28,6 +28,7 @@ import {
   deleteProjectFolder,
   listProjectConversations,
   listProjectFolders,
+  listSharedProjectConversations,
   listProjects,
   moveProjectConversation,
   PROJECTS_CHANGED_EVENT,
@@ -121,6 +122,8 @@ export type SidebarProjectContent = {
   folders: ChatFolder[];
   /** The caller's chats of the project, shaped like sidebar rows. */
   chats: ConversationSummary[];
+  /** Chats shared with every member of the project (`visibility=project`). */
+  sharedChats: ConversationSummary[];
 };
 
 /** Most recent first; projects never used fall back to their own update time. */
@@ -161,7 +164,10 @@ export function useSidebarProjects({
   // another tab while it was hidden).
   useEffect(() => {
     if (!enabled) return;
-    const bump = () => setListVersion((v) => v + 1);
+    const bump = () => {
+      setListVersion((v) => v + 1);
+      setVersion((v) => v + 1);
+    };
     const onVisible = () => {
       if (document.visibilityState === "visible") bump();
     };
@@ -196,9 +202,10 @@ export function useSidebarProjects({
     if (!enabled || !userId || expanded.length === 0) return;
     const ac = new AbortController();
     const loadOne = async (slug: string) => {
-      const [folders, convs] = await Promise.all([
+      const [folders, convs, shared] = await Promise.all([
         listProjectFolders(userId, slug, token, ac.signal),
         listProjectConversations(userId, slug, token),
+        listSharedProjectConversations(userId, slug, token).catch(() => []),
       ]);
       // Chats never written to are skipped: they have no title yet (the
       // backend titles a chat from its first message) and only come from a
@@ -208,6 +215,7 @@ export function useSidebarProjects({
       return {
         folders,
         chats: toSidebarChats(convs).filter((c) => !isScheduledChat(c)),
+        sharedChats: toSharedSidebarChats(shared),
       } satisfies SidebarProjectContent;
     };
     void Promise.allSettled(expanded.map(loadOne)).then((results) => {
@@ -409,6 +417,26 @@ function toSidebarChats(convs: Awaited<ReturnType<typeof listProjectConversation
     }));
 }
 
+/** Shared chats of a project, shaped like sidebar rows (read-only list). */
+function toSharedSidebarChats(
+  convs: Awaited<ReturnType<typeof listSharedProjectConversations>>,
+): ConversationSummary[] {
+  return convs
+    .filter((c) => c.message_count > 0)
+    .map((c) => ({
+      id: c.id,
+      title: c.title,
+      profile_slug: c.profile_slug ?? "",
+      message_count: c.message_count,
+      updated_at: c.updated_at,
+      folder_id: null,
+      created_at: c.created_at ?? null,
+      visibility: "project",
+      is_owner: Boolean(c.is_owner),
+      owner: c.owner ?? undefined,
+    }));
+}
+
 /**
  * Chats + folders of one project for the project page
  * (`components/projects/ProjectChatTree.tsx`), with the same operations as
@@ -444,10 +472,15 @@ export function useProjectChatTree({
     Promise.all([
       listProjectFolders(userId, slug, token, ac.signal),
       listProjectConversations(userId, slug, token),
+      listSharedProjectConversations(userId, slug, token).catch(() => []),
     ])
-      .then(([folders, convs]) => {
+      .then(([folders, convs, shared]) => {
         if (ac.signal.aborted) return;
-        setContent({ folders, chats: toSidebarChats(convs) });
+        setContent({
+          folders,
+          chats: toSidebarChats(convs),
+          sharedChats: toSharedSidebarChats(shared),
+        });
         setError(null);
       })
       .catch((err: unknown) => {

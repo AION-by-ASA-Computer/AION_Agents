@@ -629,8 +629,14 @@ async def update_project(
     *,
     name: Optional[str] = None,
     description: Optional[str] = None,
+    default_chat_visibility: Optional[str] = None,
 ) -> Project:
-    """Rename / describe a project. The slug never changes."""
+    """Rename / describe a project and set the default visibility of new chats.
+
+    The slug never changes. ``default_chat_visibility`` accepts ``private`` or
+    ``project`` and applies only to chats created afterwards; the API validates
+    the caller (owner/admin) and the value before calling this helper.
+    """
     async with get_async_session_maker()() as session:
         row = await session.get(Project, project_id)
         if row is None:
@@ -639,6 +645,10 @@ async def update_project(
             row.name = name.strip()
         if description is not None:
             row.description = description.strip() or None
+        if default_chat_visibility is not None:
+            if default_chat_visibility not in ("private", "project"):
+                raise ProjectError("invalid_visibility")
+            row.default_chat_visibility = default_chat_visibility
         row.updated_at = _now()
         await session.commit()
         await session.refresh(row)
