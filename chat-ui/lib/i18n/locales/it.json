@@ -1569,6 +1569,12 @@
     "meta_profile": "Agente"
   },
   "projects_ws": {
+    "settings_requires_permission": "Solo il proprietario e gli admin del progetto possono modificare queste impostazioni.",
+    "settings_panel_hint": "Dettagli del progetto e comportamento delle nuove chat. I membri si gestiscono dalla scheda accanto.",
+    "settings_details": "Dettagli",
+    "settings_chats": "Nuove chat",
+    "saved": "Salvato",
+
     "docs": "Documenti",
     "docs_empty": "Nessun documento. Il proprietario può caricarne per dare contesto a tutte le chat del progetto.",
     "docs_empty_owner": "Carica documenti di contesto: ogni chat del progetto potrà leggerli.",
@@ -1867,6 +1873,8 @@
     }
   },
   "collab": {
+    "link_active": "Attivo",
+    "link_inactive": "Non attivo",
     "present_now": "Presenti ora",
     "anonymous_viewers": "ospiti dal link pubblico",
     "access_revoked_title": "Non hai più accesso a questa chat",

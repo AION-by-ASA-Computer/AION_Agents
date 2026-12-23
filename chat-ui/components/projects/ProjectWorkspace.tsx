@@ -5,8 +5,9 @@
  * phase 2), in the neutral AION look of the other shell sections.
  *
  * - Header (`ShellSectionHeader`): back to the project list, project monogram,
- *   name and "N membri · Proprietario"; "Impostazioni" (gear, owner only →
- *   `ProjectSettingsDialog`).
+ *   name and "N membri · Proprietario"; "Impostazioni" (gear, owner/admin →
+ *   opens the right panel on the inline `ProjectSettingsPanel`, next to the
+ *   Members tab — no modal).
  * - Top: the real chat composer (`ChatWorkspace` in launcher mode: profile,
  *   files, modes, voice). The project chat is created with the composer's id
  *   (`POST /v1/projects/<slug>/conversations` with `id`) before the first
@@ -48,7 +49,6 @@ import { useT } from "@/lib/i18n/use-t";
 import { useShellActions } from "@/lib/shell/shell-context";
 import { ProjectChatTree } from "./ProjectChatTree";
 import { SharedChatsSection } from "./SharedChatsSection";
-import { ProjectSettingsDialog } from "./ProjectSettingsDialog";
 import { ProjectSidePanel, type ProjectPanelTab } from "./ProjectSidePanel";
 import {
   iconBtn,
@@ -67,7 +67,6 @@ export function ProjectWorkspace({ slug }: { slug: string }) {
   const [project, setProject] = useState<Project | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   // Right panel (documents, memory, automations, members…): closed by
   // default so the page opens on the composer and the chats; the user opens
   // it from the header toggle when needed.
@@ -122,7 +121,10 @@ export function ProjectWorkspace({ slug }: { slug: string }) {
             className={iconBtn}
             title={t("projects_ws.settings")}
             aria-label={t("projects_ws.settings")}
-            onClick={() => setSettingsOpen(true)}
+            onClick={() => {
+              setPanelTab("settings");
+              setPanelOpen(true);
+            }}
           >
             <Settings2 className="h-4 w-4" aria-hidden />
           </button>
@@ -183,6 +185,7 @@ export function ProjectWorkspace({ slug }: { slug: string }) {
           onTabChange={setPanelTab}
           onClose={() => setPanelOpen(false)}
           onMembersChanged={reloadProject}
+          onProjectChanged={setProject}
           onLeft={() => router.push("/projects")}
         />
       ) : null,
@@ -261,14 +264,6 @@ export function ProjectWorkspace({ slug }: { slug: string }) {
         </div>
       </div>
 
-      {settingsOpen ? (
-        <ProjectSettingsDialog
-          project={project}
-          onClose={() => setSettingsOpen(false)}
-          onChanged={setProject}
-          onDeleted={() => router.push("/projects")}
-        />
-      ) : null}
     </div>
   );
 }

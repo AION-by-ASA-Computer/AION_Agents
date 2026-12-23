@@ -7,7 +7,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
-import { Loader2, Send, Square, Sparkles, Paperclip, Plus, ChevronRight, User, Check, ChevronDown, X, Wrench, Pencil, Globe, GlobeLock, Settings, Download, AlertCircle, FileText, AlertTriangle, MessageSquare, HelpCircle, Bug, Database, BookOpen, Brain, ThumbsDown, Star, Search, Cpu, Bot, Shield, MessageSquareQuote, CornerUpLeft } from "lucide-react";
+import { Loader2, Send, Square, Sparkles, Paperclip, Plus, ChevronRight, User, Check, ChevronDown, X, Wrench, Pencil, Globe, GlobeLock, Settings, Download, AlertCircle, FileText, AlertTriangle, MessageSquare, HelpCircle, Bug, Database, BookOpen, Brain, ThumbsDown, Star, Search, Cpu, Bot, Shield, MessageSquareQuote, CornerUpLeft, FolderKanban } from "lucide-react";
 import { apiBase } from "@/lib/config";
 import {
   AION_CHAT_STREAM_DEBUG_ENABLED,
@@ -148,7 +148,7 @@ import { AgentFilesSection } from "@/components/dock/AgentFilesSection";
 import { PromptDebugPanel, type PromptSnapshot } from "@/components/dock/PromptDebugPanel";
 import { MemoryDockPanel } from "@/components/memory/MemoryDockPanel";
 import type { ChatProjectRef } from "@/components/layout/ChatHeader";
-import { ProjectSettingsDialog } from "@/components/projects/ProjectSettingsDialog";
+import { ProjectChatDock } from "@/components/projects/ProjectChatDock";
 import { getProject, type Project } from "@/lib/api/projects";
 import { fetchProjectMemoryOverview } from "@/lib/api/project-memory";
 import {
@@ -968,12 +968,28 @@ export function ChatWorkspace({
    *  badge in the header with a link back to the project page. */
   const [chatProject, setChatProject] = useState<ChatProjectRef | null>(null);
   /** Full project loaded on demand for the settings dialog opened from the header. */
-  const [projectSettings, setProjectSettings] = useState<Project | null>(null);
+  const [projectPanel, setProjectPanel] = useState<Project | null>(null);
   const openProjectSettings = useCallback(() => {
     if (!chatProject || !userId) return;
     getProject(userId, chatProject.slug, token)
-      .then((p) => setProjectSettings(p))
+      .then((p) => {
+        setProjectPanel(p);
+        setDockTab("project");
+      })
       .catch((err: unknown) => console.error("[ChatWorkspace] project settings load failed:", err));
+  }, [chatProject, userId, token]);
+  const refreshProjectPanel = useCallback(() => {
+    if (!chatProject || !userId) return;
+    getProject(userId, chatProject.slug, token)
+      .then((p) => {
+        setProjectPanel(p);
+        setChatProject({
+          slug: p.slug,
+          name: p.name,
+          can_manage: p.can_manage,
+        });
+      })
+      .catch((err: unknown) => console.error("[ChatWorkspace] project refresh failed:", err));
   }, [chatProject, userId, token]);
   const [sideThreads, setSideThreads] = useState<SideThreadSummary[]>([]);
   const [sideThreadTarget, setSideThreadTarget] = useState<SideThreadTarget | null>(null);
@@ -3228,6 +3244,8 @@ export function ChatWorkspace({
     setThreadOrigin(null);
     setSubagentOrigin(null);
     setChatProject(null);
+    setProjectPanel(null);
+    setDockTab((prev) => (prev === "project" ? "none" : prev));
 
     // 1. Carica prima i valori di fallback locali (localStorage)
     const storedThinking = localStorage.getItem("aion_last_thinking_enabled");
@@ -4139,8 +4157,9 @@ export function ChatWorkspace({
     if (pdfUrl || khubLoading || khubError) list.push("khub_file");
     if (sideThreadTarget) list.push("thread");
     if (subagentPanelInfo) list.push("subagent");
+    if (projectPanel) list.push("project");
     return list;
-  }, [pdfUrl, khubLoading, khubError, showProjectMemory, sideThreadTarget, subagentPanelInfo]);
+  }, [pdfUrl, khubLoading, khubError, showProjectMemory, sideThreadTarget, subagentPanelInfo, projectPanel]);
 
   const planLiveMarkdown = useMemo(() => {
     if (!turnVisual) return "";
@@ -4179,6 +4198,7 @@ export function ChatWorkspace({
       khub_file: <FileText size={13} className="shrink-0" />,
       thread: <MessageSquareQuote size={13} className="shrink-0" />,
       subagent: <Bot size={13} className="shrink-0" />,
+      project: <FolderKanban size={13} className="shrink-0" />,
     };
 
     return (
@@ -4200,7 +4220,9 @@ export function ChatWorkspace({
                 ? t("sideThread.tab")
                 : tab === "subagent"
                   ? t("chat.subagent.panel.tab")
-                  : t(`${tab}.title`);
+                  : tab === "project"
+                    ? t("projects_ws.settings")
+                    : t(`${tab}.title`);
 
             // Each tab is its own size container (`@container`): tabs share the bar
             // equally (flex-1), so when the dock is too narrow for "icon + label"
@@ -4409,6 +4431,30 @@ export function ChatWorkspace({
           </div>
         </div>
       )}
+      {dockTab === "project" && projectPanel ? (
+        <div className="h-full min-h-0">
+          <ProjectChatDock
+            project={projectPanel}
+            onProjectChanged={(updated) => {
+              if (updated) {
+                setProjectPanel(updated);
+                setChatProject({
+                  slug: updated.slug,
+                  name: updated.name,
+                  can_manage: updated.can_manage,
+                });
+              } else {
+                refreshProjectPanel();
+              }
+            }}
+            onLeft={() => {
+              setProjectPanel(null);
+              setChatProject(null);
+              router.push("/projects");
+            }}
+          />
+        </div>
+      ) : null}
       {dockTab === "none" && (
         <p className="p-4 text-xs text-muted-foreground">
           {t("dock.none_hint")}
@@ -6706,24 +6752,6 @@ export function ChatWorkspace({
       )}
       {textSelection ? (
         <SelectionThreadPopover selection={textSelection} onOpen={openSideThreadFromSelection} />
-      ) : null}
-      {projectSettings ? (
-        <ProjectSettingsDialog
-          project={projectSettings}
-          onClose={() => setProjectSettings(null)}
-          onChanged={(updated) => {
-            setProjectSettings(updated);
-            setChatProject({
-              slug: updated.slug,
-              name: updated.name,
-              can_manage: updated.can_manage,
-            });
-          }}
-          onDeleted={() => {
-            setProjectSettings(null);
-            router.push("/projects");
-          }}
-        />
       ) : null}
     </SubagentPanelContext.Provider>
   );

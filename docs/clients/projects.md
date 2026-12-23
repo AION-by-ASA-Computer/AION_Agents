@@ -15,6 +15,16 @@ follow the project instructions and share the project memory, while the
 conversations themselves stay private to each member. This page explains how
 projects work for users and how they are built, for developers.
 
+## Project settings and members
+
+Project settings are not a modal: clicking the gear in the project page
+header (or the gear next to the project badge in any project chat) opens the
+right sidebar. Owner and admins find the **Impostazioni** panel there (name,
+description, default visibility of new chats; the owner also has the danger
+zone to delete the project) next to the **Membri** tab, so managing members
+is one click away. Members without the permission see only the read-only tabs
+and can leave the project from **Membri**.
+
 ## Shared chats and collaboration
 
 Each chat of a project starts **private** (or with the project's configured

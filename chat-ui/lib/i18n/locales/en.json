@@ -1569,6 +1569,12 @@
     "meta_profile": "Agent"
   },
   "projects_ws": {
+    "settings_requires_permission": "Only the project owner and admins can change these settings.",
+    "settings_panel_hint": "Project details and new chat defaults. Members are managed in the adjacent tab.",
+    "settings_details": "Details",
+    "settings_chats": "New chats",
+    "saved": "Saved",
+
     "docs": "Documents",
     "docs_empty": "No documents. The owner can upload some to give context to every chat of the project.",
     "docs_empty_owner": "Upload context documents: every chat of the project can read them.",
@@ -1867,6 +1873,8 @@
     }
   },
   "collab": {
+    "link_active": "Active",
+    "link_inactive": "Inactive",
     "present_now": "Present now",
     "anonymous_viewers": "public link guests",
     "access_revoked_title": "You no longer have access to this chat",
