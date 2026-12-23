@@ -343,7 +343,10 @@ async def _audit(row: DeviceTrigger, actor: str, operation: str, **extra: Any) -
 
 
 async def _changed(trigger_id: str) -> None:
-    """Align the node subscriptions with the rules."""
+    """Forget what the engine held for it and align the node subscriptions."""
+    from src.devices.triggers.engine import engine
+
+    engine.forget(trigger_id)
     await gateway.resubscribe()
 
 

@@ -21,6 +21,24 @@ ATTENDED_SOURCES = frozenset({"user_input"})
 DEVICE_VOICE = "device_voice"
 _voice_node: ContextVar[Optional[str]] = ContextVar("aion_voice_node", default=None)
 
+# ``message_source`` of a turn started by a device trigger: never attended.
+DEVICE_TRIGGER = "device_trigger"
+_may_speak: ContextVar[bool] = ContextVar("aion_trigger_may_speak", default=False)
+
+
+@contextmanager
+def trigger_turn(*, may_speak: bool) -> Iterator[None]:
+    """Run the enclosed turn with the choices of its trigger."""
+    token = _may_speak.set(may_speak)
+    try:
+        yield
+    finally:
+        _may_speak.reset(token)
+
+
+def trigger_may_speak() -> bool:
+    return _may_speak.get()
+
 
 def set_session_provider(session_id: str, provider: Optional[str]) -> None:
     while len(_providers) >= _MAX:

@@ -18,6 +18,7 @@ from src.api.device_common import device_errors
 from src.api.v1.me_devices import _actor, _user_id
 from src.devices import settings as device_settings
 from src.devices.triggers import store
+from src.devices.triggers.engine import engine
 
 router = APIRouter(prefix="/me/device-triggers", tags=["v1-me-device-triggers"])
 
@@ -167,6 +168,20 @@ async def disable_trigger(
         tenant, _user_id(auth), trigger_id, False, actor=_actor(auth)
     )
     return await store.view(row)
+
+
+@router.post("/{trigger_id}/test", status_code=202)
+@device_errors
+async def test_trigger(
+    trigger_id: str, auth: ChatAuthIdentity = Depends(require_chat_auth)
+) -> Dict[str, Any]:
+    """Run it now with a sample event. The run finishes in the background."""
+    tenant = device_settings.tenant_id()
+    await device_settings.require_enabled(tenant)
+    user_id = _user_id(auth)
+    await store.principal_of(user_id, tenant)
+    row = await store.get_own(tenant, user_id, trigger_id)
+    return {"run": store.run_view(await engine.test(row))}
 
 
 @router.get("/{trigger_id}/runs")

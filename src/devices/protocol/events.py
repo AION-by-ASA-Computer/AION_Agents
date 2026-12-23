@@ -40,12 +40,17 @@ class IncomingEvent:
     data: Dict[str, Any]
 
 
-def stream_params(name: str, target: str, cursor: Optional[str]) -> Dict[str, Any]:
+def stream_params(
+    name: str,
+    target: str,
+    cursor: Optional[str],
+    arguments: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
     """``params`` of one subscription (``_meta`` is added by the session)."""
     return {
         "name": name,
         # No ``attach``: asking for a picture with an event would be a capture.
-        "arguments": {"target": target},
+        "arguments": {**(arguments or {}), "target": target},
         "cursor": cursor,
         "maxAgeMs": MAX_AGE_MS,
     }

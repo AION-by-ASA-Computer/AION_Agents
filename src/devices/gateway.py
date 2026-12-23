@@ -74,6 +74,8 @@ class Connection:
         self.slots = asyncio.Semaphore(4)
         # subscription id -> (child row id, child key, event name)
         self.subscriptions: Dict[str, Tuple[str, str, str]] = {}
+        # Extra stream arguments in force, by subscription key.
+        self.arguments: Dict[Tuple[str, str, str], Any] = {}
         self.ready = asyncio.Event()
         self._send_lock = asyncio.Lock()
         self._sync_task: Optional[asyncio.Task] = None
@@ -100,6 +102,13 @@ class Connection:
                 await self.ws.close(code)
         except Exception as exc:  # noqa: BLE001 - already closed by the peer
             logger.debug("close of %s failed: %s", self.node_id, exc)
+
+
+def _triggers():
+    """The trigger engine, imported late: it depends on this module."""
+    from src.devices.triggers.engine import engine
+
+    return engine
 
 
 def _version() -> str:
@@ -171,6 +180,7 @@ class DeviceGateway:
             await previous.close(frames.CLOSE_REPLACED)
         await registry.touch(node.id)
         self.schedule_sync(conn)
+        _triggers().node_connected(node.id)
         try:
             await self._read(conn)
         finally:
@@ -181,6 +191,7 @@ class DeviceGateway:
             if conn._sync_task:
                 conn._sync_task.cancel()
             await registry.touch(node.id)
+            _triggers().node_disconnected(node.id)
 
     async def _read(self, conn: Connection) -> None:
         while not conn.closed:
@@ -260,7 +271,9 @@ class DeviceGateway:
         # Only what was asked for: subscribed child, name and target.
         if sub is None or event.name != sub[2] or event.data.get("target") != sub[1]:
             return
-        await events_store.record(conn.tenant, sub[0], event)
+        row_id = await events_store.record(conn.tenant, sub[0], event)
+        if row_id:
+            _triggers().notify(row_id)
         # Also after a duplicate: the node is past this position.
         await events_store.save_cursor(sub[0], sub[2], event.cursor)
 
@@ -325,20 +338,44 @@ class DeviceGateway:
                 for name in registry.granted_of(child)["events"]:
                     if name in declared:
                         wanted[(child.id, child.child_key, name)] = None
-        active = set(conn.subscriptions.values())
+        arguments = await self._stream_arguments(conn, wanted)
         for sub_id, key in list(conn.subscriptions.items()):
-            if key not in wanted:
+            if key not in wanted or conn.arguments.get(key) != arguments.get(key):
                 del conn.subscriptions[sub_id]
                 await conn.session.close_stream(sub_id)
+        active = set(conn.subscriptions.values())
         for key in wanted:
             if key in active:
                 continue
             cursor = await events_store.last_cursor(key[0], key[2])
             sub_id = conn.session.new_stream_id()
             conn.subscriptions[sub_id] = key
+            conn.arguments[key] = arguments.get(key)
             await conn.session.open_stream(
-                sub_id, events_protocol.stream_params(key[2], key[1], cursor)
+                sub_id,
+                events_protocol.stream_params(
+                    key[2], key[1], cursor, arguments.get(key)
+                ),
             )
+
+    async def _stream_arguments(
+        self, conn: Connection, wanted: Dict[Tuple[str, str, str], None]
+    ) -> Dict[Tuple[str, str, str], Dict[str, Any]]:
+        """Extra arguments per stream. Objects are only asked for when a rule
+        names them: the node runs its models for what is subscribed, so an
+        unused ``object_detected`` stream is dropped from ``wanted``."""
+        keys = [k for k in wanted if k[2] == "vision.object_detected"]
+        if not keys:
+            return {}
+        objects = await _triggers().wanted_objects(conn.tenant)
+        out = {}
+        for key in keys:
+            if key[0] not in objects:
+                del wanted[key]
+                continue
+            labels, model = objects[key[0]]
+            out[key] = {"labels": labels, **({"model": model} if model else {})}
+        return out
 
     async def _may_listen(self, node_id: str) -> bool:
         """A personal node's events are collected only while its owner may

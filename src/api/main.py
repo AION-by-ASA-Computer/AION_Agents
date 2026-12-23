@@ -538,6 +538,13 @@ async def _lifespan(app: FastAPI):
     except Exception as e:
         logger.warning("device maintenance loop: %s", e)
 
+    try:
+        from src.devices.triggers.engine import engine as _trigger_engine
+
+        await _trigger_engine.start()
+    except Exception as e:  # noqa: BLE001
+        logger.warning("device triggers: %s", e)
+
     _telegram_gateway = None
     try:
         from src.channels.telegram import start_gateway_if_enabled
@@ -575,6 +582,13 @@ async def _lifespan(app: FastAPI):
         await _device_talk.shutdown()
     except Exception as e:  # noqa: BLE001
         logger.warning("device talk shutdown: %s", e)
+    # Before the nodes are closed: a shutdown is not a node going offline.
+    try:
+        from src.devices.triggers.engine import engine as _trigger_engine
+
+        await _trigger_engine.stop()
+    except Exception as e:  # noqa: BLE001
+        logger.warning("device triggers shutdown: %s", e)
     # Nodes reconnect with backoff: tell them this is a restart, not a refusal.
     try:
         from src.devices.gateway import gateway as _device_gateway

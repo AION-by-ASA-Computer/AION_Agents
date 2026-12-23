@@ -1376,6 +1376,16 @@ async def get_agent(
         profile, port_defs, both_views=device_both
     )
 
+    # A turn started by a device trigger may only observe (triggers/allowlist).
+    from .devices.turn import DEVICE_TRIGGER, trigger_may_speak
+
+    observe_only = (message_source or "").strip() == DEVICE_TRIGGER
+    may_speak = observe_only and trigger_may_speak()
+    if observe_only:
+        from .devices.triggers.allowlist import restrict_profile
+
+        profile = restrict_profile(profile)
+
     from src.runtime.user_language import load_user_ui_language
 
     user_lang = await load_user_ui_language(user_id)
@@ -1436,6 +1446,7 @@ async def get_agent(
         f"\0fg:{int(forget_allowed)}\0prj:{workspace_slug or ''}:{project_prompt_sig}"
         f"\0adocs:{agent_docs_sig}"
         f"\0ports:{_device_ports.signature(port_defs)}:{int(device_both)}"
+        f"\0trigger:{int(observe_only)}{int(may_speak)}"
     )
     build_waiter: Optional[asyncio.Future] = None
     build_leader = False
@@ -1487,6 +1498,8 @@ async def get_agent(
             gen_kw=gen_kw,
             skill_prompt_mode=skill_prompt_mode,
             llm_provider_name=llm_provider_name,
+            observe_only=observe_only,
+            may_speak=may_speak,
             # Project section, then the agent knowledge documents list: both
             # go right after the profile's own instructions.
             project_prompt=project_prompt + agent_docs_prompt,
@@ -1522,6 +1535,8 @@ async def _finish_get_agent_build(
     llm_provider_name: Optional[str] = None,
     project_prompt: str = "",
     phases: Optional[Dict[str, Any]] = None,
+    observe_only: bool = False,
+    may_speak: bool = False,
 ) -> Tuple[Any, str]:
     """Build (or join the in-flight build of) the agent of ``get_agent``.
 
@@ -1904,7 +1919,7 @@ async def _finish_get_agent_build(
     )
 
     deferred_pool: list = []
-    if defer_tool_groups_enabled():
+    if defer_tool_groups_enabled() and not observe_only:
         tools, deferred_pool = partition_resident_tools(tools)
         # Pool scoped to this profile: the same chat session may also build
         # agents for other profiles (default warm-up), whose deferred tools
@@ -2173,6 +2188,12 @@ async def _finish_get_agent_build(
     tools = filter_tools_for_model(
         tools, provider=_policy_provider, model_id=_policy_model
     )
+
+    if observe_only:
+        from .devices.triggers.allowlist import restrict_tools
+
+        # Last step: whatever added a tool above, only these remain.
+        tools = restrict_tools(tools, may_speak=may_speak)
 
     from src.runtime.tool_error_recovery import get_default_agent_hooks
 

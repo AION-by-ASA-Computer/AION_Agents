@@ -20,27 +20,26 @@ from src.devices.protocol import events as events_protocol
 from src.devices.protocol.events import IncomingEvent
 
 
-async def record(tenant: str, device_id: str, event: IncomingEvent) -> bool:
-    """Store one event; ``False`` for a retransmission (same dedup key)."""
+async def record(tenant: str, device_id: str, event: IncomingEvent) -> Optional[int]:
+    """Store one event and return its row id; ``None`` for a retransmission."""
     async with get_async_session_maker()() as session:
-        session.add(
-            DeviceEvent(
-                tenant_id=tenant,
-                device_id=device_id,
-                name=event.name,
-                event_id=event.event_id,
-                observed_at=event.observed_at,
-                received_at=datetime.now(timezone.utc),
-                cursor=event.cursor,
-                data_json=json.dumps(event.data),
-            )
+        row = DeviceEvent(
+            tenant_id=tenant,
+            device_id=device_id,
+            name=event.name,
+            event_id=event.event_id,
+            observed_at=event.observed_at,
+            received_at=datetime.now(timezone.utc),
+            cursor=event.cursor,
+            data_json=json.dumps(event.data),
         )
+        session.add(row)
         try:
             await session.commit()
         except IntegrityError:
             await session.rollback()
-            return False
-    return True
+            return None
+    return row.id
 
 
 def _cursors(device: Device) -> Dict[str, str]:

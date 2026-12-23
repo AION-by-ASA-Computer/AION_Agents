@@ -269,6 +269,10 @@ async def invoke(
             },
             critical=True,
         )
+    # A trigger's own turn must not be started again by what it does.
+    from src.devices.triggers.engine import engine
+
+    engine.note_action(turn.session_id, port.node.id)
     try:
         result = await gateway.call(
             port.node.id,
@@ -295,6 +299,7 @@ async def invoke(
     if result.isError:
         code = str(structured.get("adlCode") or "device_error")[:64]
         raise _refusal(code, answer, f"The device reported an error: {code}")
+    engine.note_action(turn.session_id, port.node.id)
     consent.confirmed(tool, policy, turn.session_id, port.child.id)
     if not structured:
         text = "\n".join(

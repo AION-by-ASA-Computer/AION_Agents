@@ -187,7 +187,14 @@ class FakeNode:
             time.sleep(0.02)
         raise AssertionError("timed out waiting for the gateway")
 
-    def emit(self, name: str, event_id: str, target: str = "cam-1", **data) -> None:
+    def emit(
+        self,
+        name: str,
+        event_id: str,
+        target: str = "cam-1",
+        at: str = "2026-01-01T10:00:00Z",
+        **data,
+    ) -> None:
         sub = self.wait(
             lambda: next((k for k, v in self.streams.items() if v == name), None)
         )
@@ -198,13 +205,17 @@ class FakeNode:
                 "params": {
                     "eventId": event_id,
                     "name": name,
-                    "timestamp": "2026-01-01T10:00:00Z",
+                    "timestamp": at,
                     "cursor": event_id,
                     "data": {"target": target, **data},
                     "_meta": {"io.modelcontextprotocol/subscriptionId": sub},
                 },
             }
         )
+
+    def disconnect(self) -> None:
+        """Close the socket, as a node that goes away."""
+        self.ws.close()
 
     def notify(self, kind: str, sub: str, **params) -> None:
         """One ``notifications/events/<kind>`` of the stream ``sub``."""

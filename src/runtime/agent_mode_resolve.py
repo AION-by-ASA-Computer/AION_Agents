@@ -26,7 +26,13 @@ def resolve_agent_mode(
     show or approve a plan.
     """
     src = (message_source or "user_input").strip()
-    if src in ("internal_trigger", "scheduled_trigger", "subagent", "device_voice"):
+    if src in (
+        "internal_trigger",
+        "scheduled_trigger",
+        "subagent",
+        "device_voice",
+        "device_trigger",
+    ):
         return "normal"
 
     resolved = (agent_mode or "normal").strip().lower() or "normal"

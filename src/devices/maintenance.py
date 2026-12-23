@@ -15,6 +15,7 @@ from src.data.models import Device
 from src.devices import events_store, media
 from src.devices import settings as device_settings
 from src.devices.gateway import gateway
+from src.devices.triggers import store as trigger_store
 
 logger = logging.getLogger("aion.devices.maintenance")
 
@@ -27,7 +28,9 @@ async def run_once() -> None:
     now = datetime.now(timezone.utc)
     await media.delete_expired(now)
     current = await device_settings.get_settings()
-    await events_store.purge(now - timedelta(days=current.events_retention_days))
+    retained = now - timedelta(days=current.events_retention_days)
+    await events_store.purge(retained)
+    await trigger_store.purge_runs(retained)
     async with get_async_session_maker()() as session:
         stale = list(
             (
