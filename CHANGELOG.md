@@ -5,6 +5,18 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.0](https://github.com/AION-by-ASA-Computer/AION_Agents/compare/v2.1.1...v2.2.0) (2026-12-24)
+
+
+### Features
+
+* **backup:** encrypted incremental backups with restic and admin UI ([12a9147](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/12a9147ec81a4c48f51a43072746e4ab3eb9a937))
+
+
+### Documentation
+
+* **release:** add release note for automated backups ([043474d](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/043474d66e04488f4b25b4a6ba744049abd95228))
+
 ## [2.1.1](https://github.com/AION-by-ASA-Computer/AION_Agents/compare/v2.1.0...v2.1.1) (2026-12-23)
 
 
