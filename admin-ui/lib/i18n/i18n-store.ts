@@ -144,6 +144,11 @@ function interpolate(template: string, vars?: Record<string, string | number>): 
 
 /** Traduce una chiave dotted nella lingua corrente con fallback su EN e IT. */
 export function t(key: string, vars?: Record<string, string | number>): string {
+  // Keys with a numeric `count` may be split into `<key>_one` / `<key>_other`.
+  if (typeof vars?.count === "number" && getNestedValue(DICTIONARIES[currentLocale], key) === undefined) {
+    const plural = `${key}_${vars.count === 1 ? "one" : "other"}`;
+    if (getNestedValue(DICTIONARIES[currentLocale], plural) !== undefined) key = plural;
+  }
   const dict = DICTIONARIES[currentLocale];
   const value = getNestedValue(dict, key);
   if (value !== undefined) {

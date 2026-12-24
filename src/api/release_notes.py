@@ -15,6 +15,7 @@ Missing notes are never an error: the modal is skipped or shown without text.
 from __future__ import annotations
 
 import logging
+import os
 import re
 import time
 from pathlib import Path
@@ -57,6 +58,8 @@ class CurrentNotesResponse(BaseModel):
     version: str
     # None when this build ships no notes for its version (e.g. a dev checkout).
     notes: Optional[ReleaseNotes] = None
+    # False when an admin turned the chat's "What's new" modal off.
+    show_in_chat: bool = True
 
 
 class AvailableNotesResponse(BaseModel):
@@ -144,7 +147,11 @@ async def current_release_notes(
     _auth: ChatAuthIdentity = Depends(require_chat_auth),
 ) -> CurrentNotesResponse:
     version = _read_current_version()
-    return CurrentNotesResponse(version=version, notes=local_notes(version, lang))
+    # Admin -> Settings -> Chat; read per request so a save applies without restart.
+    show_in_chat = (os.environ.get("AION_CHAT_WHATS_NEW") or "1").strip() != "0"
+    return CurrentNotesResponse(
+        version=version, notes=local_notes(version, lang), show_in_chat=show_in_chat
+    )
 
 
 @router.get("/admin/release-notes/available", response_model=AvailableNotesResponse)

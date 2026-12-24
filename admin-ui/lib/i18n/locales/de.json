@@ -1480,8 +1480,8 @@
     "scenarios": {
       "title": "Szenarien",
       "summary_idle": "Noch nicht ausgeführt",
-      "summary": "{done} von {total} abgeschlossen",
-      "summary_score": "Ø Punktzahl {score}",
+      "summary": "{{done}} von {{total}} abgeschlossen",
+      "summary_score": "Ø Punktzahl {{score}}",
       "item": {
         "excel": {
           "name": "Excel-Datenanalyse",
@@ -1499,7 +1499,7 @@
       "file_input": "Eingabedatei",
       "file_output": "Ausgabedatei",
       "tools_one": "1 Tool",
-      "tools_other": "{count} Tools",
+      "tools_other": "{{count}} Tools",
       "view_result": "Ergebnis ansehen",
       "status": {
         "idle": "Ausstehend",
@@ -1530,8 +1530,8 @@
       "collapse": "Details ausblenden",
       "input": "Eingabe",
       "output": "Ausgabe",
-      "completed": "{name} abgeschlossen",
-      "completed_meta": "{seconds}s · {tools} Tools",
+      "completed": "{{name}} abgeschlossen",
+      "completed_meta": "{{seconds}}s · {{tools}} Tools",
       "copy_response": "Antwort kopieren",
       "copied": "Kopiert",
       "error_title": "Fehler bei der Ausführung",
@@ -1539,7 +1539,7 @@
     },
     "report": {
       "title_fallback": "Smoke-Test-Bericht",
-      "stats": "{words} Wörter · {lines} Zeilen · ca. {minutes} Min. Lesezeit",
+      "stats": "{{words}} Wörter · {{lines}} Zeilen · ca. {{minutes}} Min. Lesezeit",
       "mode_aria": "Ansichtsmodus",
       "mode_preview": "Vorschau",
       "mode_source": "Quelltext",
@@ -1556,7 +1556,7 @@
       "loading": "Berichte werden geladen…",
       "error": "Gespeicherte Berichte konnten nicht geladen werden.",
       "empty_title": "Noch keine Berichte gespeichert",
-      "empty_body": "Jeder Lauf schreibt seinen Bericht nach {path}",
+      "empty_body": "Jeder Lauf schreibt seinen Bericht nach {{path}}",
       "kind_suite": "Gesamte Suite",
       "kind_single": "Einzelnes Szenario",
       "open": "Öffnen"
@@ -1577,32 +1577,32 @@
       "no_output": "Keine finale Textausgabe aufgezeichnet.",
       "copy_text": "Text kopieren",
       "copied": "Kopiert",
-      "score": "{score} / {max}",
-      "grade": "Note {rating}",
+      "score": "{{score}} / {{max}}",
+      "grade": "Note {{rating}}",
       "passed": "Bestanden",
       "failed": "Nicht bestanden",
       "eval_default": "Deterministische Bewertung nach 10 Kriterien, ohne LLM-Judge-Varianz. Bestehensgrenze: 60.",
       "criteria_title": "Kriterien",
-      "criteria_count": "{passed} von {total} erfüllt",
+      "criteria_count": "{{passed}} von {{total}} erfüllt",
       "criteria_none": "Keine Kriterienaufschlüsselung für diesen Test.",
-      "points": "{points} / {max} Pkt.",
+      "points": "{{points}} / {{max}} Pkt.",
       "download": "Herunterladen",
-      "timeline_step": "Schritt {n}",
+      "timeline_step": "Schritt {{n}}",
       "timeline_reasoning": "Reasoning",
-      "timeline_tool": "Tool: {name}",
+      "timeline_tool": "Tool: {{name}}",
       "input": "Eingabe",
       "output": "Ausgabe"
     },
     "markdown": {
       "copy": "Kopieren",
       "copied": "Kopiert",
-      "image_error": "Bild {name} konnte nicht geladen werden"
+      "image_error": "Bild {{name}} konnte nicht geladen werden"
     },
     "charts": {
       "no_data": "Keine Daten für dieses Diagramm verfügbar.",
       "no_numeric": "Keine numerische Reihe erkannt.",
-      "render_error": "Diagramm kann nicht dargestellt werden: {error}",
-      "fallback_title": "Diagramm {n}"
+      "render_error": "Diagramm kann nicht dargestellt werden: {{error}}",
+      "fallback_title": "Diagramm {{n}}"
     }
   },
   "admin_system": {
@@ -1613,9 +1613,9 @@
     "error": "Der Systemstatus konnte nicht geladen werden.",
     "stale": "Aktualisierung fehlgeschlagen. Zuletzt empfangene Daten werden angezeigt.",
     "loading": "Komponenten werden geprüft…",
-    "updated_at": "Aktualisiert um {time}",
+    "updated_at": "Aktualisiert um {{time}}",
     "components": "Komponenten",
-    "auto_refresh": "Aktualisierung alle {n} s",
+    "auto_refresh": "Aktualisierung alle {{n}} s",
     "na": "N/A",
     "active": "Aktiv",
     "inactive": "Inaktiv",
@@ -1686,7 +1686,7 @@
     "status": {
       "title": "Status",
       "description": "Last backup, next run and configured repository.",
-      "restic": "restic: {version}",
+      "restic": "restic: {{version}}",
       "next_run": "Next run",
       "last_run": "Last run",
       "never": "Never",
@@ -1797,6 +1797,10 @@
       "missing_component": "Component missing in the snapshot.",
       "sqlite_invalid": "SQLite database in the snapshot is invalid.",
       "unsafe_path": "Unsafe path in the archive."
+    },
+    "config": {
+      "title": "Konfiguration",
+      "description": "Wann gesichert wird, wie viele Kopien behalten werden und wo sie liegen."
     }
   },
   "admin_users": {
@@ -2286,7 +2290,8 @@
       "smb": "Dateiserver",
       "branding": "Marke",
       "network": "Netzwerk",
-      "mcp": "MCPs"
+      "mcp": "MCPs",
+      "chat": "Chat"
     },
     "page": {
       "title": "Einstellungen",
@@ -2992,6 +2997,13 @@
       "cpus": "CPUs",
       "pids": "Maximale Prozesse",
       "v_positive": "{{key}} muss eine positive ganze Zahl sein."
+    },
+    "chat": {
+      "title": "Chat",
+      "description": "Optionen der Chat-Oberfläche für alle Benutzer.",
+      "group": "Updates",
+      "whats_new": "Benutzern die Neuerungen einer neuen Version zeigen",
+      "whats_new_hint": "Nach einem Update öffnet der Chat ein Fenster mit den Neuerungen. Wenn deaktiviert, sehen Benutzer es nicht."
     }
   },
   "admin_feedback": {
@@ -3446,6 +3458,34 @@
       "quota_changed": "Kontingent geändert",
       "user_purged": "AION-Nutzer gelöscht"
     }
+  },
+  "update_guide": {
+    "title": "AION aktualisieren",
+    "intro": "Wählen Sie, wie diese Instanz installiert wurde, und folgen Sie den Schritten auf dem Server.",
+    "installed": "Installierte Version: {{version}}",
+    "button_ready": "Diese Installation hat bereits die Schaltfläche „Jetzt aktualisieren“: kein Terminal nötig.",
+    "choose": "Art der Installation",
+    "copy": "Kopieren",
+    "docs": "Dokumentation öffnen",
+    "build_title": "Git-Klon und Build",
+    "build_hint": "docker compose up --build",
+    "ghcr_title": "Git-Klon und GHCR",
+    "ghcr_hint": "Fertige Images, manuell gestartet",
+    "installer_title": "install.sh (Legacy)",
+    "installer_hint": "Mit der Schaltfläche Jetzt aktualisieren",
+    "step_pull_code": "Holen Sie im Ordner des Klons den neuesten Code.",
+    "step_rebuild": "Bauen Sie die Images neu und starten Sie den Stack neu.",
+    "step_set_version": "Tragen Sie in .env die gewünschte Version ein (Release-Nummer ohne „v“).",
+    "step_pull_images": "Laden Sie die neuen Images herunter. Ohne diesen Schritt laufen die alten weiter.",
+    "step_restart": "Starten Sie den Stack mit den neuen Images neu.",
+    "step_button": "Klicken Sie im Admin-Bereich im Hinweis auf die neue Version auf „Jetzt aktualisieren“.",
+    "step_terminal": "Alternativ führen Sie das Skript im Installationsordner aus.",
+    "migrate_title": "Auf automatische Updates umstellen",
+    "migrate_intro": "Ein Befehl wandelt diese Installation in die von install.sh verwaltete um. Die Daten bleiben im selben Volume, es wird ein vollständiges Backup erstellt und der Stack steht nur wenige Minuten.",
+    "migrate_step_pull": "Holen Sie die neueste Version des Skripts.",
+    "migrate_step_check": "Prüfen Sie, ob alles bereit ist. Es wird nichts geändert.",
+    "migrate_step_run": "Führen Sie die Migration aus und bestätigen Sie auf Nachfrage.",
+    "migrate_after": "Danach erscheint die Schaltfläche „Jetzt aktualisieren“. Verwenden Sie ab dann in diesem Ordner nicht mehr docker compose up --build."
   },
   "update": {
     "banner": {

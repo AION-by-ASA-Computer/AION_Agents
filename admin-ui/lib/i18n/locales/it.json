@@ -1480,8 +1480,8 @@
     "scenarios": {
       "title": "Scenari",
       "summary_idle": "Non ancora eseguiti",
-      "summary": "{done} di {total} completati",
-      "summary_score": "punteggio medio {score}",
+      "summary": "{{done}} di {{total}} completati",
+      "summary_score": "punteggio medio {{score}}",
       "item": {
         "excel": {
           "name": "Analisi dati Excel",
@@ -1499,7 +1499,7 @@
       "file_input": "File in ingresso",
       "file_output": "File prodotto",
       "tools_one": "1 strumento",
-      "tools_other": "{count} strumenti",
+      "tools_other": "{{count}} strumenti",
       "view_result": "Vedi risultato",
       "status": {
         "idle": "In attesa",
@@ -1530,8 +1530,8 @@
       "collapse": "Nascondi dettagli",
       "input": "Input",
       "output": "Output",
-      "completed": "{name} completato",
-      "completed_meta": "{seconds}s · {tools} strumenti",
+      "completed": "{{name}} completato",
+      "completed_meta": "{{seconds}}s · {{tools}} strumenti",
       "copy_response": "Copia risposta",
       "copied": "Copiato",
       "error_title": "Errore durante l'esecuzione",
@@ -1539,7 +1539,7 @@
     },
     "report": {
       "title_fallback": "Report smoke test",
-      "stats": "{words} parole · {lines} righe · ~{minutes} min di lettura",
+      "stats": "{{words}} parole · {{lines}} righe · ~{{minutes}} min di lettura",
       "mode_aria": "Modalità di visualizzazione",
       "mode_preview": "Anteprima",
       "mode_source": "Sorgente",
@@ -1556,7 +1556,7 @@
       "loading": "Caricamento report…",
       "error": "Impossibile caricare i report salvati.",
       "empty_title": "Nessun report salvato",
-      "empty_body": "Ogni esecuzione scrive il proprio report in {path}",
+      "empty_body": "Ogni esecuzione scrive il proprio report in {{path}}",
       "kind_suite": "Suite completa",
       "kind_single": "Singolo scenario",
       "open": "Apri"
@@ -1577,32 +1577,32 @@
       "no_output": "Nessuna risposta testuale registrata.",
       "copy_text": "Copia testo",
       "copied": "Copiato",
-      "score": "{score} / {max}",
-      "grade": "Voto {rating}",
+      "score": "{{score}} / {{max}}",
+      "grade": "Voto {{rating}}",
       "passed": "Superato",
       "failed": "Non superato",
       "eval_default": "Valutazione deterministica su 10 criteri, senza variabilità da LLM-judge. Soglia di superamento: 60.",
       "criteria_title": "Criteri",
-      "criteria_count": "{passed} di {total} soddisfatti",
+      "criteria_count": "{{passed}} di {{total}} soddisfatti",
       "criteria_none": "Nessun dettaglio dei criteri per questo test.",
-      "points": "{points} / {max} pt",
+      "points": "{{points}} / {{max}} pt",
       "download": "Scarica",
-      "timeline_step": "Passo {n}",
+      "timeline_step": "Passo {{n}}",
       "timeline_reasoning": "Ragionamento",
-      "timeline_tool": "Strumento: {name}",
+      "timeline_tool": "Strumento: {{name}}",
       "input": "Input",
       "output": "Output"
     },
     "markdown": {
       "copy": "Copia",
       "copied": "Copiato",
-      "image_error": "Impossibile caricare l'immagine {name}"
+      "image_error": "Impossibile caricare l'immagine {{name}}"
     },
     "charts": {
       "no_data": "Nessun dato disponibile per questo grafico.",
       "no_numeric": "Nessuna serie numerica rilevata.",
-      "render_error": "Impossibile renderizzare il grafico: {error}",
-      "fallback_title": "Grafico {n}"
+      "render_error": "Impossibile renderizzare il grafico: {{error}}",
+      "fallback_title": "Grafico {{n}}"
     }
   },
   "admin_system": {
@@ -1613,9 +1613,9 @@
     "error": "Impossibile caricare lo stato del sistema.",
     "stale": "Aggiornamento non riuscito. Mostro gli ultimi dati ricevuti.",
     "loading": "Controllo dei componenti…",
-    "updated_at": "Aggiornato alle {time}",
+    "updated_at": "Aggiornato alle {{time}}",
     "components": "Componenti",
-    "auto_refresh": "Si aggiorna ogni {n}s",
+    "auto_refresh": "Si aggiorna ogni {{n}}s",
     "na": "N/A",
     "active": "Attivo",
     "inactive": "Non attivo",
@@ -1686,7 +1686,7 @@
     "status": {
       "title": "Stato",
       "description": "Ultimo backup, prossima esecuzione e repository configurato.",
-      "restic": "restic: {version}",
+      "restic": "restic: {{version}}",
       "next_run": "Prossima esecuzione",
       "last_run": "Ultima esecuzione",
       "never": "Mai",
@@ -1797,6 +1797,10 @@
       "missing_component": "Componente mancante nello snapshot.",
       "sqlite_invalid": "Database SQLite nello snapshot non valido.",
       "unsafe_path": "Percorso non sicuro nell'archivio."
+    },
+    "config": {
+      "title": "Configurazione",
+      "description": "Quando fare i backup, quanti conservarne e dove salvarli."
     }
   },
   "admin_users": {
@@ -2286,7 +2290,8 @@
       "smb": "File server",
       "branding": "Brand",
       "network": "Rete",
-      "mcp": "MCPs"
+      "mcp": "MCPs",
+      "chat": "Chat"
     },
     "page": {
       "title": "Impostazioni",
@@ -2992,6 +2997,13 @@
       "cpus": "CPU",
       "pids": "Processi massimi",
       "v_positive": "{{key}} deve essere un numero intero positivo."
+    },
+    "chat": {
+      "title": "Chat",
+      "description": "Opzioni dell'interfaccia di chat per tutti gli utenti.",
+      "group": "Aggiornamenti",
+      "whats_new": "Mostra le novità della nuova versione agli utenti",
+      "whats_new_hint": "Dopo un aggiornamento la chat apre una finestra con le novità. Se disattivi, gli utenti non la vedono."
     }
   },
   "admin_feedback": {
@@ -3446,6 +3458,34 @@
       "quota_changed": "Quota modificata",
       "user_purged": "Utente AION eliminato"
     }
+  },
+  "update_guide": {
+    "title": "Come aggiornare AION",
+    "intro": "Scegli come è stata installata questa istanza e segui i passaggi dal server.",
+    "installed": "Versione installata: {{version}}",
+    "button_ready": "Questa installazione ha già il pulsante «Aggiorna ora»: non serve il terminale.",
+    "choose": "Tipo di installazione",
+    "copy": "Copia",
+    "docs": "Apri la documentazione",
+    "build_title": "Git clone e build",
+    "build_hint": "docker compose up --build",
+    "ghcr_title": "Git clone e GHCR",
+    "ghcr_hint": "Immagini pronte, avviate a mano",
+    "installer_title": "install.sh (Legacy)",
+    "installer_hint": "Con il pulsante Aggiorna ora",
+    "step_pull_code": "Nella cartella del clone, scarica il codice aggiornato.",
+    "step_rebuild": "Ricostruisci le immagini e riavvia lo stack.",
+    "step_set_version": "Nel file .env imposta la versione da installare (il numero della release, senza «v»).",
+    "step_pull_images": "Scarica le nuove immagini. Senza questo passaggio restano quelle vecchie.",
+    "step_restart": "Riavvia lo stack con le nuove immagini.",
+    "step_button": "Nel pannello admin premi «Aggiorna ora» nell'avviso di nuova versione.",
+    "step_terminal": "In alternativa, dalla cartella di installazione esegui lo script da terminale.",
+    "migrate_title": "Passa agli aggiornamenti automatici",
+    "migrate_intro": "Un comando converte questa installazione in quella gestita da install.sh. I dati restano nello stesso volume, viene fatto un backup completo e lo stack si ferma solo per qualche minuto.",
+    "migrate_step_pull": "Scarica l'ultima versione dello script.",
+    "migrate_step_check": "Controlla che sia tutto pronto. Non modifica nulla.",
+    "migrate_step_run": "Esegui la migrazione e conferma quando richiesto.",
+    "migrate_after": "Alla fine compare il pulsante «Aggiorna ora». Da quel momento non usare più docker compose up --build in questa cartella."
   },
   "update": {
     "banner": {

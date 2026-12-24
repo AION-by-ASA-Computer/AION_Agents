@@ -6,6 +6,7 @@ cd "$ROOT"
 
 MODULES=(
   src/test/test_setup_upgrade_scripts.py
+  src/test/test_install_migrate.py
   src/test/test_api_endpoints.py
   src/test/test_session_env.py
   src/test/test_session_sandbox_escape.py

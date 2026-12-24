@@ -95,6 +95,12 @@ services:
       - ./.env:/app/.env:ro
       - ./data/sessions:/app/data/sessions
       - ./data/db_test:/app/data/db_test
+      # Installations migrated from a source build keep their project files in
+      # ./data/projects (`install.sh migrate` sets the three variables). Unset,
+      # a harmless directory is mounted on an unused path and projects stay in
+      # the aion_data volume. Read-only by default: scripts/ is what the updater
+      # executes, the backend must never be able to change it.
+      - ${AION_PROJECTS_HOST_DIR:-./scripts}:${AION_PROJECTS_MOUNT_TARGET:-/opt/aion/no-projects}:${AION_PROJECTS_MOUNT_MODE:-ro}
       - ${AION_PODMAN_SOCKET_HOST:-/run/user/1000/podman/podman.sock}:/run/podman/podman.sock
       # Writable runtime overlay (synced from the image's *_std at boot;
       # local customizations persist across upgrades).

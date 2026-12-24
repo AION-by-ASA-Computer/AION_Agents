@@ -2,6 +2,13 @@
 set -euo pipefail
 
 # --- Config Variables & Defaults ---
+# Keys the caller did NOT set: the defaults below exist only for a fresh install.
+# Compose gives the shell environment precedence over .env, so upgrade/migrate
+# must drop these defaults or they would override the installation's settings.
+_AION_DEFAULTED_KEYS=""
+for _key in AION_VERSION DOMAIN LETS_ENCRYPT_EMAIL CADDY_HTTP_PORT CADDY_HTTPS_PORT; do
+    [ -n "${!_key:-}" ] || _AION_DEFAULTED_KEYS="$_AION_DEFAULTED_KEYS $_key"
+done
 export AION_INSTALL_DIR="${AION_INSTALL_DIR:-$PWD/aion-agent}"
 export AION_VERSION="${AION_VERSION:-latest}"
 export AION_REPO="${AION_REPO:-AION-by-ASA-Computer/AION_Agent}"
@@ -23,25 +30,31 @@ AION_PLAN_ONLY=0
 # Radice del clone, risolta prima di qualsiasi cd (serve a --local).
 LOCAL_REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/.." 2>/dev/null && pwd || true)"
 
-# --- Sottocomando posizionale: upgrade ---
+# --- Sottocomando posizionale: upgrade | migrate ---
 # Invocazione: install.sh upgrade [--version X.Y.Z] [--yes]
+#              install.sh migrate [--version X.Y.Z] [--dry-run] [--yes]
 # Deve essere estratto PRIMA del parsing dei flag normali.
 SUBCOMMAND=""
-if [[ "${1:-}" == "upgrade" ]]; then
-    SUBCOMMAND="upgrade"
+if [[ "${1:-}" == "upgrade" || "${1:-}" == "migrate" ]]; then
+    SUBCOMMAND="$1"
     shift
 fi
+AION_DRY_RUN=0
 
 # --- Usage & Flags Parsing ---
 usage() {
     cat <<EOF
-Usage: $0 [upgrade] [OPTIONS]
+Usage: $0 [upgrade|migrate] [OPTIONS]
 
 Subcommands:
   upgrade            Aggiorna un'installazione GHCR esistente (eseguire nella
                      directory dove vivono .env e docker-compose.ghcr.yml)
                      Opzioni extra: --plan (stampa la catena di hop in JSON ed
                      esce), --progress-file <path> (stato JSON per l'admin-ui)
+  migrate            Passa un'installazione da git clone (build locale o
+                     docker-compose.ghcr.yml avviato a mano) a quella gestita,
+                     con il pulsante "Aggiorna ora". Eseguire nel clone.
+                     Opzione extra: --dry-run (controlla senza modificare)
 
 Options:
   --dir <path>       Install directory (default: \$PWD/aion-agent)
@@ -73,6 +86,7 @@ while [[ $# -gt 0 ]]; do
         --local) USE_LOCAL=1; shift ;;
         --yes|-y) AION_YES=1; shift ;;
         --plan) AION_PLAN_ONLY=1; shift ;;
+        --dry-run) AION_DRY_RUN=1; shift ;;
         --progress-file) AION_PROGRESS_FILE="$2"; shift 2 ;;
         --help) usage ;;
         *) echo "Unknown option: $1"; exit 1 ;;
@@ -991,8 +1005,294 @@ EOF
 }
 
 # ===========================================================================
-# DISPATCH: upgrade o install
+# FUNCTION: do_migrate — switch a git-clone installation to the managed one
 # ===========================================================================
+# For stacks started by hand, either built from source (docker-compose.yml) or
+# from GHCR images (docker-compose.ghcr.yml). Both use the same compose project
+# and the same `aion_data` volume, so the data stays where it is: the switch
+# pins AION_VERSION, adds the updater keys and restarts on the GHCR images.
+# Everything that can fail without side effects runs first; the stack is stopped
+# only after the images are downloaded and the database is known to fit them.
+# Docs: docs/deployment/migrate-compose-to-ghcr.md
+# ===========================================================================
+_mg_die() {
+    echo "[error] $*" >&2
+    exit 1
+}
+
+# `docker compose` on the GHCR file, with the target version winning over .env.
+_mg_compose() {
+    AION_VERSION="$MG_TARGET" docker compose -f docker-compose.ghcr.yml "$@"
+}
+
+# True if version $1 is newer than version $2 (X.Y.Z).
+_mg_newer() {
+    python3 -c "
+import sys
+a, b = (tuple(int(x) for x in v.split('.')) for v in sys.argv[1:3])
+sys.exit(0 if a > b else 1)
+" "$1" "$2"
+}
+
+# Printed whenever something fails after the stack was stopped.
+_mg_rollback_help() {
+    echo ""
+    echo "--- Come tornare alla situazione precedente ---"
+    echo "  1. cp $MG_BACKUP/env .env"
+    echo "  2. docker compose -f $MG_OLD_COMPOSE up -d $MG_OLD_UP_FLAG --remove-orphans"
+    echo "  Se il backend non parte per il database, ripristinare anche il volume:"
+    echo "  docker run --rm -v ${MG_VOLUME}:/volume -v $MG_BACKUP:/backup alpine \\"
+    echo "    sh -c 'find /volume -mindepth 1 -delete && tar -xzpf /backup/volume.tar.gz -C /volume'"
+}
+
+do_migrate() {
+    echo ""
+    echo "=== AION Agent — Migrazione all'installazione gestita ==="
+    echo ""
+
+    # 1. Preconditions: run from the clone, on a running stack, as a user that
+    #    can write what the updater will later write.
+    [ -f .env ] || _mg_die ".env non trovato: eseguire il comando nella cartella dell'installazione."
+    [ -f docker-compose.ghcr.yml ] || _mg_die "docker-compose.ghcr.yml non trovato: eseguire 'git pull' e riprovare."
+    grep -q "AION_PROJECTS_HOST_DIR" docker-compose.ghcr.yml \
+        || _mg_die "docker-compose.ghcr.yml è troppo vecchio: eseguire 'git pull' e riprovare."
+    mkdir -p data data/_backups 2>/dev/null || true
+    for path in .env data data/_backups; do
+        [ -w "$path" ] || _mg_die "'$path' non è scrivibile. Eseguire: sudo chown -R \$(id -u):\$(id -g) .env data/_backups && sudo chown \$(id -u):\$(id -g) data"
+    done
+
+    local backend
+    backend=$(docker compose -f docker-compose.ghcr.yml ps -q backend 2>/dev/null | head -n 1)
+    [ -n "$backend" ] || _mg_die "Il backend non è in esecuzione: avviare lo stack come al solito e riprovare."
+
+    # How the running stack was started decides the rollback command.
+    local image source
+    image=$(docker inspect -f '{{.Config.Image}}' "$backend")
+    case "$image" in
+        ghcr.io/aion-by-asa-computer/aion-backend:*)
+            source="ghcr"; MG_OLD_COMPOSE="docker-compose.ghcr.yml"; MG_OLD_UP_FLAG="" ;;
+        *)
+            source="build"; MG_OLD_COMPOSE="docker-compose.yml"; MG_OLD_UP_FLAG="--build" ;;
+    esac
+    # The managed stack reads only docker-compose.ghcr.yml: local overrides would be lost silently.
+    if [ "$source" = "build" ] && { [ -f docker-compose.override.yml ] || [ -f docker-compose.override.yaml ]; }; then
+        _mg_die "Trovato docker-compose.override.yml: l'installazione gestita non lo legge. Spostare le impostazioni nel .env, rinominare il file e riprovare."
+    fi
+
+    # The version of the code actually running, not of the files just pulled.
+    local tmp
+    tmp=$(mktemp -d)
+    docker cp "$backend:/app/version.json" "$tmp/version.json" >/dev/null 2>&1 \
+        || _mg_die "Impossibile leggere la versione in esecuzione."
+    MG_CURRENT=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['version'])" "$tmp/version.json")
+    rm -rf "$tmp"
+
+    MG_TARGET="${AION_VERSION:-}"
+    if [ -z "$MG_TARGET" ] || [ "$MG_TARGET" = "latest" ]; then
+        MG_TARGET=$(curl -fsSL --retry 3 --max-time 15 -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${AION_REPO}/releases/latest" \
+            | python3 -c "import sys,json; print(json.load(sys.stdin).get('tag_name','').lstrip('v'))") || true
+    fi
+    [[ "$MG_TARGET" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || _mg_die "Versione di destinazione non valida: '$MG_TARGET' (usare --version X.Y.Z)."
+    if _mg_newer "$MG_CURRENT" "$MG_TARGET"; then
+        _mg_die "La versione in esecuzione ($MG_CURRENT) è più recente di $MG_TARGET: il downgrade non è supportato."
+    fi
+
+    local project
+    project=$(docker compose -f docker-compose.ghcr.yml config --format json \
+        | python3 -c "import json,sys; print(json.load(sys.stdin).get('name','aion-agent'))")
+    MG_VOLUME="${project}_aion_data"
+    docker volume inspect "$MG_VOLUME" >/dev/null 2>&1 || _mg_die "Volume dati $MG_VOLUME non trovato."
+
+    echo "  Installazione attuale : $([ "$source" = "build" ] && echo "build da sorgenti" || echo "immagini GHCR avviate a mano") ($MG_CURRENT)"
+    echo "  Destinazione          : immagini GHCR $MG_TARGET con pulsante 'Aggiorna ora'"
+    echo "  Volume dati           : $MG_VOLUME (riutilizzato)"
+    # Source builds mount src/ and *_std/ from the clone: local edits do not exist in the images.
+    if [ "$source" = "build" ] && command -v git >/dev/null 2>&1; then
+        local edited
+        edited=$(git status --porcelain --untracked-files=no -- src config_std mcp_servers_std 2>/dev/null || true)
+        if [ -n "$edited" ]; then
+            echo "[warning] Modifiche locali al codice che le immagini non contengono:"
+            echo "$edited" | head -n 10
+        fi
+    fi
+
+    if [ "$AION_DRY_RUN" -eq 1 ]; then
+        echo ""
+        echo "[ok] Controlli preliminari superati. Nessuna modifica (--dry-run)."
+        echo "     Immagini e compatibilità del database vengono verificate dalla migrazione vera."
+        return 0
+    fi
+
+    # 2. Download everything while the old stack is still serving users.
+    echo "--- Download immagini $MG_TARGET ---"
+    COMPOSE_PROFILES="updater" _mg_compose pull \
+        || _mg_die "Download delle immagini $MG_TARGET fallito: nessuna modifica effettuata."
+
+    # A build from an unreleased commit may have a newer schema than the release.
+    # Read the revision from the table: `alembic current` fails when the database
+    # is already ahead of the running code.
+    local revision
+    revision=$(docker exec "$backend" python3 -c "import sqlite3; print(sqlite3.connect('file:data/aion.db?mode=ro', uri=True).execute('select version_num from alembic_version').fetchone()[0])" 2>/dev/null) || true
+    # Non-SQLite databases: ask Alembic (only a bare revision line counts).
+    [ -n "$revision" ] || revision=$(docker exec "$backend" alembic current 2>/dev/null \
+        | grep -E '^[0-9a-z]+( \([a-z]+\))*$' | head -n 1 | cut -d' ' -f1) || true
+    [ -n "$revision" ] || _mg_die "Impossibile leggere la revisione del database: nessuna modifica effettuata."
+    docker run --rm --entrypoint alembic "ghcr.io/aion-by-asa-computer/aion-backend:$MG_TARGET" \
+        show "$revision" >/dev/null 2>&1 \
+        || _mg_die "Il database (revisione $revision) è più recente della release $MG_TARGET. Attendere la release successiva: nessuna modifica effettuata."
+
+    if [ "$AION_YES" -ne 1 ]; then
+        local answer=""
+        read -r -p "Lo stack verrà fermato per qualche minuto. Continuare? [s/N] " answer </dev/tty || true
+        case "$answer" in s|S|si|sì|y|Y) ;; *) echo "Annullato: nessuna modifica."; return 0 ;; esac
+    fi
+
+    # 3. Cold backup (stack stopped, so SQLite files are consistent). It holds
+    #    secrets (.env), hence the owner-only permissions.
+    MG_BACKUP="$PWD/data/_backups/migrate_$(date -u +%Y%m%d_%H%M%S)"
+    (umask 077 && mkdir -p "$MG_BACKUP")
+    echo "--- Arresto dello stack e backup in $MG_BACKUP ---"
+    _mg_compose stop || _mg_die "Impossibile fermare lo stack."
+    local host_dirs=() dir
+    for dir in config mcp_servers data/projects; do
+        [ -d "$dir" ] && host_dirs+=("$dir")
+    done
+    if ! { cp .env "$MG_BACKUP/env" \
+        && docker run --rm -v "${MG_VOLUME}:/volume:ro" -v "$MG_BACKUP:/backup" alpine \
+            sh -c 'umask 077; tar -czpf /backup/volume.tar.gz --exclude=./_backups --numeric-owner -C /volume .' \
+        && docker run --rm -v "$PWD:/host:ro" -v "$MG_BACKUP:/backup" alpine \
+            sh -c 'umask 077; cd /host; tar -czpf /backup/host.tar.gz "$@"' sh ${host_dirs[@]+"${host_dirs[@]}"} docker-compose.ghcr.yml; }; then
+        docker compose -f docker-compose.ghcr.yml start || true
+        _mg_die "Backup fallito: stack riavviato, nessuna modifica effettuata."
+    fi
+    echo "[ok] Backup completato."
+    trap '_mg_rollback_help' EXIT
+
+    # 4. Keep the settings and files the source stack used.
+    echo "--- Configurazione ---"
+    # The source stack kept the MCP overlay in config/, the GHCR one defaults to the volume.
+    if [ -f config/mcp_registry.local.yaml ]; then
+        _env_set --if-missing AION_MCP_REGISTRY_LOCAL_PATH "/app/config/mcp_registry.local.yaml"
+    fi
+    if [ -d data/projects ] && [ -n "$(ls -A data/projects 2>/dev/null)" ]; then
+        if [ "$source" = "build" ]; then
+            # Project files live in ./data/projects: keep mounting that directory.
+            _env_set AION_PROJECTS_HOST_DIR "./data/projects"
+            _env_set AION_PROJECTS_MOUNT_TARGET "/app/data/projects"
+            _env_set AION_PROJECTS_MOUNT_MODE "rw"
+        elif [ -z "$(_env_get AION_PROJECTS_MOUNT_TARGET)" ]; then
+            # Already on GHCR images: files left by an earlier source build are
+            # copied into the volume, never overwriting newer ones.
+            docker run --rm -v "${MG_VOLUME}:/volume" -v "$PWD/data/projects:/host:ro" alpine \
+                sh -c 'mkdir -p /volume/projects && cp -an /host/. /volume/projects/'
+        fi
+    fi
+    [ -n "$(_env_get AION_SANDBOX_HOST_DATA_DIR)" ] || _env_set AION_SANDBOX_HOST_DATA_DIR "$PWD/data"
+    _ensure_updater_env
+    local profiles
+    profiles=$(_env_get COMPOSE_PROFILES)
+    case ",$profiles," in
+        *,updater,*) ;;
+        ",,") _env_set COMPOSE_PROFILES "updater" ;;
+        *) _env_set COMPOSE_PROFILES "$profiles,updater" ;;
+    esac
+    # An explicit AION_VERSION is what `install.sh upgrade` and the button start from.
+    _env_set AION_VERSION "$MG_CURRENT"
+
+    # 5. Per-version .env/config migrations, run by the target image in order.
+    local from="$MG_CURRENT" step steps
+    steps=$(docker run --rm --entrypoint sh "ghcr.io/aion-by-asa-computer/aion-backend:$MG_TARGET" \
+        -c 'ls scripts/upgrades' | python3 -c "
+import sys
+def parse(v): return tuple(int(x) for x in v.split('.'))
+cur, tgt = map(parse, sys.argv[1:3])
+found = [n[:-3] for n in sys.stdin.read().split() if n[0].isdigit() and n.endswith('.py')]
+steps = sorted((v for v in found if cur < parse(v) <= tgt), key=parse)
+if cur < tgt and sys.argv[2] not in steps:
+    steps.append(sys.argv[2])
+print(' '.join(steps))
+" "$MG_CURRENT" "$MG_TARGET")
+    mkdir -p config mcp_servers
+    for step in $steps; do
+        docker run --rm \
+            -v "$PWD/.env:/app/.env:rw" \
+            -v "$PWD/config:/app/config:rw" \
+            -v "$PWD/mcp_servers:/app/mcp_servers:rw" \
+            -v "$PWD/data:/app/data:rw" \
+            --entrypoint python3 \
+            "ghcr.io/aion-by-asa-computer/aion-backend:$MG_TARGET" \
+            scripts/upgrade_runner.py --from "$from" --to "$step" \
+            || _mg_die "Migrazione della configurazione $from → $step fallita."
+        from="$step"
+    done
+    _env_set AION_VERSION "$MG_TARGET"
+
+    # 6. Start the managed stack and wait for the backend.
+    echo "--- Avvio dello stack $MG_TARGET ---"
+    _mg_compose up -d --no-build --remove-orphans || _mg_die "Avvio dello stack fallito."
+    local i healthy=0 cid
+    for i in $(seq 1 90); do
+        cid=$(_mg_compose ps -q backend | head -n 1)
+        if [ -n "$cid" ] && [ "$(docker inspect -f '{{.State.Health.Status}}' "$cid" 2>/dev/null)" = "healthy" ]; then
+            healthy=1
+            break
+        fi
+        sleep "${AION_HEALTH_INTERVAL_SEC:-5}"
+    done
+    [ "$healthy" -eq 1 ] || _mg_die "Il backend non è diventato healthy: docker compose -f docker-compose.ghcr.yml logs backend"
+    trap - EXIT
+
+    # Sandbox image: only replaces the default locally built one, never a custom one.
+    case "$(_env_get AION_SANDBOX_CONTAINER_IMAGE)" in
+        ""|aion/sandbox:*)
+            local sandbox="${SANDBOX_IMAGE_REPO}:${MG_TARGET}"
+            if command -v podman >/dev/null 2>&1 && _podman pull "$sandbox" </dev/null; then
+                _env_set AION_SANDBOX_CONTAINER_IMAGE "$sandbox"
+                _mg_compose up -d --no-build backend
+            fi ;;
+        *) _upgrade_sandbox_image "$MG_TARGET" ;;
+    esac
+
+    cat > .aion-install.json << EOF
+{
+  "version": "$MG_TARGET",
+  "migrated_at": "$(date -u +"%Y-%m-%dT%H:%M:%SZ")",
+  "migrated_from": "$source:$MG_CURRENT",
+  "compose_file": "docker-compose.ghcr.yml",
+  "install_dir": "$PWD",
+  "repo": "$AION_REPO"
+}
+EOF
+    echo ""
+    echo "=== Migrazione completata: AION $MG_TARGET ==="
+    echo "  Backup            : $MG_BACKUP"
+    echo "  Da ora aggiornare : pulsante 'Aggiorna ora' nel pannello admin"
+    echo "  Non usare più 'docker compose up --build' in questa cartella."
+}
+
+# ===========================================================================
+# DISPATCH: upgrade, migrate o install
+# ===========================================================================
+if [[ "$SUBCOMMAND" == "upgrade" || "$SUBCOMMAND" == "migrate" ]]; then
+    # Drop the fresh-install defaults so that .env decides (see top of the file).
+    # AION_VERSION is kept: --version may have replaced the default above.
+    for _key in $_AION_DEFAULTED_KEYS; do
+        [ "$_key" = "AION_VERSION" ] || unset "$_key"
+    done
+    # A --version value picks the target but must not reach compose, which
+    # would otherwise run that tag on every intermediate step.
+    export -n AION_VERSION 2>/dev/null || true
+fi
+if [[ "$SUBCOMMAND" == "migrate" ]]; then
+    for cmd in curl python3 docker; do
+        command -v $cmd >/dev/null 2>&1 || _mg_die "Comando richiesto non trovato: $cmd"
+    done
+    docker compose version >/dev/null 2>&1 || _mg_die "docker compose v2 è richiesto."
+    docker info >/dev/null 2>&1 || _mg_die "Docker daemon non in esecuzione o non accessibile."
+    do_migrate
+    exit 0
+fi
 if [[ "$SUBCOMMAND" == "upgrade" ]]; then
     # In modalità upgrade si opera nella directory corrente (non AION_INSTALL_DIR)
     # I preflight check Docker sono comunque necessari
