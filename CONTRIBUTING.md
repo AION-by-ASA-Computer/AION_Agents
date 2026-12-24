@@ -106,6 +106,12 @@ cd admin-ui && pnpm install && pnpm build
 
 Add or update tests when you change behavior. Prefer extending `scripts/run_ci_tests.sh` for stable unit coverage.
 
+## Release notes
+
+A `feat:` or `fix:` pull request also adds a short note for users, in Italian and English,
+under `releases/next/` (format in [releases/README.md](releases/README.md)). CI checks it;
+use the `skip-changelog` label when nobody outside the team can notice the change.
+
 ## Commit messages
 
 Use [Conventional Commits](https://www.conventionalcommits.org/) — release-please uses them to bump versions and update `CHANGELOG.md`:

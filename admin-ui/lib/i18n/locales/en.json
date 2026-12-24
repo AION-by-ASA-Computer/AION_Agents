@@ -3502,6 +3502,15 @@
         "health": "Checking service health…",
         "done": "Done"
       }
+    },
+    "modal": {
+      "current_title": "What's new in AION {{version}}",
+      "available_title": "AION {{version}} is available",
+      "upgrade_heading": "For administrators",
+      "all_changes": "All changes in {{version}}",
+      "got_it": "Got it",
+      "later": "Later",
+      "close": "Close"
     }
   },
   "admin_service_accounts": {

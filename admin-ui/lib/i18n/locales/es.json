@@ -3502,6 +3502,15 @@
         "health": "Comprobando el estado de los servicios…",
         "done": "Completado"
       }
+    },
+    "modal": {
+      "current_title": "Novedades de AION {{version}}",
+      "available_title": "AION {{version}} está disponible",
+      "upgrade_heading": "Para administradores",
+      "all_changes": "Todos los cambios de la {{version}}",
+      "got_it": "Entendido",
+      "later": "Más tarde",
+      "close": "Cerrar"
     }
   },
   "admin_service_accounts": {

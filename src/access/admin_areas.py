@@ -235,7 +235,13 @@ _RULES: Tuple[
     # Pages open to every panel user: dashboard ("Panoramica") and security
     # ("Sicurezza", MCP scans included). ``profile-memory`` (USER.md of a
     # profile) checks its own caller in the endpoint.
-    (None, r"/admin/(dashboard|stats|version-check)(/.*)?", KIND_PANEL, (), None),
+    (
+        None,
+        r"/admin/(dashboard|stats|version-check|release-notes)(/.*)?",
+        KIND_PANEL,
+        (),
+        None,
+    ),
     (
         None,
         r"/admin/(profile-memory|security)(/.*)?",

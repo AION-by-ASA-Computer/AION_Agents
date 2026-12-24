@@ -11,6 +11,8 @@ on:
     paths:
       - "docs/**"
       - "website/**"
+      # release notes are rendered by the portal as the changelog
+      - "releases/**"
   # Manual run from the Actions tab (e.g. to republish without a docs change)
   workflow_dispatch:
 

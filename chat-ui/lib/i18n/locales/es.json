@@ -1684,7 +1684,6 @@
     "settings_details": "Details",
     "settings_chats": "New chats",
     "saved": "Saved",
-
     "docs": "Documentos",
     "docs_empty": "No hay documentos. El propietario puede subir algunos para dar contexto a todos los chats del proyecto.",
     "docs_empty_owner": "Sube documentos de contexto: todos los chats del proyecto podrán leerlos.",
@@ -1880,7 +1879,6 @@
     "summary_add": "Add",
     "summary_new_chat": "New chat",
     "summary_open": "Open",
-
     "project_overview": "Project overview",
     "project_tab": "Settings",
     "link_active": "Active",
@@ -1925,6 +1923,10 @@
     "visibility_project": "Shared with project",
     "visibility_project_hint": "All members can read and collaborate live.",
     "you": "You"
+  },
+  "whats_new": {
+    "title": "Novedades de AION {{version}}",
+    "all_changes": "Todos los cambios",
+    "got_it": "Entendido"
   }
-
 }
