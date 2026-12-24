@@ -8,13 +8,14 @@
  * hop plan and `self_update_supported: true`, and the banner offers an
  * "Update now" button that opens `UpdateConfirmDialog` (one click applies every
  * pending release in sequence). Without the sidecar it only links to the
- * changelog and the manual upgrade guide, as before.
+ * changelog and the in-app guide (`/update-guide`).
  *
  * The admin can dismiss it for 24h (localStorage, same pattern as
  * `aion_admin_change_pw_skipped_until`).
  */
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { ArrowUpCircle, X } from "lucide-react";
 import { apiFetch } from "@/lib/api/headers";
 import { apiBase } from "@/lib/api";
@@ -98,8 +99,6 @@ export function VersionUpdateBanner({ className }: Props) {
   // `local` (hybrid mode) has no release page: only real releases get a changelog link.
   const hasRelease = isSemver(data.latest);
   const releaseUrl = `https://github.com/AION-by-ASA-Computer/AION_Agent/releases/tag/v${data.latest}`;
-  const upgradeDocsUrl =
-    "https://raw.githubusercontent.com/AION-by-ASA-Computer/AION_Agent/main/docs/opensource/releases.md";
   const linkClass =
     "text-xs font-medium text-indigo-700 underline underline-offset-2 hover:text-indigo-900 dark:text-indigo-300 dark:hover:text-indigo-100 transition-colors";
 
@@ -149,15 +148,9 @@ export function VersionUpdateBanner({ className }: Props) {
               {t("update.banner.update_now")}
             </button>
           ) : (
-            <a
-              href={upgradeDocsUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={linkClass}
-              id="version-banner-upgrade-link"
-            >
+            <Link href="/update-guide" className={linkClass} id="version-banner-upgrade-link">
               {t("update.banner.how_to")}
-            </a>
+            </Link>
           )}
           <button
             type="button"

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AudioLines, Boxes, Brain, Cpu, Globe, Loader2, Mail, Network, Palette, RotateCcw, Save, ScanLine, Server, ShieldCheck, Timer } from "lucide-react";
+import { AudioLines, Boxes, Brain, Cpu, Globe, Loader2, Mail, MessageSquare, Network, Palette, RotateCcw, Save, ScanLine, Server, ShieldCheck, Timer } from "lucide-react";
 import { apiFetch } from "@/lib/api/headers";
 import { apiBase } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -20,6 +20,7 @@ import { RetentionSection } from "@/components/settings/RetentionSection";
 import { SmtpSection } from "@/components/settings/SmtpSection";
 import { SmbSection } from "@/components/settings/SmbSection";
 import { BrandingSection } from "@/components/settings/BrandingSection";
+import { ChatSection } from "@/components/settings/ChatSection";
 import { NetworkSection } from "@/components/settings/NetworkSection";
 import { McpSection, MCP_INT_KEYS } from "@/components/settings/McpSection";
 import { K, type Notify, type SectionCtx, type Settings } from "@/components/settings/types";
@@ -41,6 +42,7 @@ const SECTIONS = [
   { id: "smtp", icon: Mail },
   { id: "smb", icon: Server },
   { id: "branding", icon: Palette },
+  { id: "chat", icon: MessageSquare },
 ] as const;
 type SectionId = (typeof SECTIONS)[number]["id"];
 
@@ -296,6 +298,7 @@ export default function SettingsPage() {
           <div hidden={active !== "smtp"}><SmtpSection t={t} notify={notify} /></div>
           <div hidden={active !== "smb"}><SmbSection t={t} notify={notify} /></div>
           <div hidden={active !== "branding"}><BrandingSection t={t} notify={notify} /></div>
+          <div hidden={active !== "chat"}><ChatSection {...ctx} /></div>
         </div>
         </SettingsReadOnly>
       </div>

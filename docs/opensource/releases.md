@@ -113,6 +113,15 @@ curl -fsSL https://raw.githubusercontent.com/AION-by-ASA-Computer/AION_Agent/mai
 curl -fsSL https://raw.githubusercontent.com/AION-by-ASA-Computer/AION_Agent/main/scripts/install.sh | bash -s -- --version 1.0.0
 ```
 
+### Which update steps apply
+
+- **Git clone, built from source:** `git pull --ff-only`, then `docker compose up -d --build`.
+- **Git clone, GHCR compose started by hand:** `git pull --ff-only`, set `AION_VERSION` in `.env`, then `docker compose -f docker-compose.ghcr.yml pull` and `up -d`.
+- **`install.sh`:** the "Update now" button, or the upgrade command below.
+
+To move either of the first two to the third, see
+[Switch to GHCR images](../deployment/migrate-compose-to-ghcr.md).
+
 ### Upgrading an existing GHCR installation {#upgrade-di-uninstallazione-ghcr-esistente}
 
 To update an existing installation **without reinstalling**, run the

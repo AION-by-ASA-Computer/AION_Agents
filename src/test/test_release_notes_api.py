@@ -75,3 +75,11 @@ def test_available_lists_the_hops_newest_first(monkeypatch, update):
     monkeypatch.setattr(rn, "_fetch_remote", fetch)
     out = asyncio.run(rn.available_release_notes(lang="it", _auth=None))
     assert [r.version for r in out.releases] == (["2.2.0", "2.1.0"] if update else [])
+
+
+def test_chat_modal_can_be_turned_off(monkeypatch):
+    """AION_CHAT_WHATS_NEW=0 tells the chat not to show the modal; on by default."""
+    monkeypatch.delenv("AION_CHAT_WHATS_NEW", raising=False)
+    assert asyncio.run(rn.current_release_notes(lang="it", _auth=None)).show_in_chat
+    monkeypatch.setenv("AION_CHAT_WHATS_NEW", "0")
+    assert not asyncio.run(rn.current_release_notes(lang="it", _auth=None)).show_in_chat

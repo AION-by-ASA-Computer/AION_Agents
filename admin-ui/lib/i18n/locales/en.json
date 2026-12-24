@@ -1480,8 +1480,8 @@
     "scenarios": {
       "title": "Scenarios",
       "summary_idle": "Not run yet",
-      "summary": "{done} of {total} finished",
-      "summary_score": "average score {score}",
+      "summary": "{{done}} of {{total}} finished",
+      "summary_score": "average score {{score}}",
       "item": {
         "excel": {
           "name": "Excel data analysis",
@@ -1499,7 +1499,7 @@
       "file_input": "Input file",
       "file_output": "Output file",
       "tools_one": "1 tool",
-      "tools_other": "{count} tools",
+      "tools_other": "{{count}} tools",
       "view_result": "View result",
       "status": {
         "idle": "Pending",
@@ -1530,8 +1530,8 @@
       "collapse": "Hide details",
       "input": "Input",
       "output": "Output",
-      "completed": "{name} finished",
-      "completed_meta": "{seconds}s · {tools} tools",
+      "completed": "{{name}} finished",
+      "completed_meta": "{{seconds}}s · {{tools}} tools",
       "copy_response": "Copy response",
       "copied": "Copied",
       "error_title": "Error during execution",
@@ -1539,7 +1539,7 @@
     },
     "report": {
       "title_fallback": "Smoke test report",
-      "stats": "{words} words · {lines} lines · ~{minutes} min read",
+      "stats": "{{words}} words · {{lines}} lines · ~{{minutes}} min read",
       "mode_aria": "View mode",
       "mode_preview": "Preview",
       "mode_source": "Source",
@@ -1556,7 +1556,7 @@
       "loading": "Loading reports…",
       "error": "Couldn't load the saved reports.",
       "empty_title": "No reports saved yet",
-      "empty_body": "Every run writes its report to {path}",
+      "empty_body": "Every run writes its report to {{path}}",
       "kind_suite": "Full suite",
       "kind_single": "Single scenario",
       "open": "Open"
@@ -1577,32 +1577,32 @@
       "no_output": "No final text output was recorded.",
       "copy_text": "Copy text",
       "copied": "Copied",
-      "score": "{score} / {max}",
-      "grade": "Grade {rating}",
+      "score": "{{score}} / {{max}}",
+      "grade": "Grade {{rating}}",
       "passed": "Passed",
       "failed": "Failed",
       "eval_default": "Deterministic 10-criteria evaluation, with no LLM-judge variance. Pass threshold: 60.",
       "criteria_title": "Criteria",
-      "criteria_count": "{passed} of {total} satisfied",
+      "criteria_count": "{{passed}} of {{total}} satisfied",
       "criteria_none": "No criteria breakdown for this test.",
-      "points": "{points} / {max} pt",
+      "points": "{{points}} / {{max}} pt",
       "download": "Download",
-      "timeline_step": "Step {n}",
+      "timeline_step": "Step {{n}}",
       "timeline_reasoning": "Reasoning",
-      "timeline_tool": "Tool: {name}",
+      "timeline_tool": "Tool: {{name}}",
       "input": "Input",
       "output": "Output"
     },
     "markdown": {
       "copy": "Copy",
       "copied": "Copied",
-      "image_error": "Can't load image {name}"
+      "image_error": "Can't load image {{name}}"
     },
     "charts": {
       "no_data": "No data available for this chart.",
       "no_numeric": "No numeric series detected.",
-      "render_error": "Unable to render chart: {error}",
-      "fallback_title": "Chart {n}"
+      "render_error": "Unable to render chart: {{error}}",
+      "fallback_title": "Chart {{n}}"
     }
   },
   "admin_system": {
@@ -1613,9 +1613,9 @@
     "error": "System health could not be loaded.",
     "stale": "Couldn't refresh just now. Showing the last data received.",
     "loading": "Checking components…",
-    "updated_at": "Updated {time}",
+    "updated_at": "Updated {{time}}",
     "components": "Components",
-    "auto_refresh": "Refreshes every {n}s",
+    "auto_refresh": "Refreshes every {{n}}s",
     "na": "N/A",
     "active": "Active",
     "inactive": "Inactive",
@@ -1686,7 +1686,7 @@
     "status": {
       "title": "Status",
       "description": "Last backup, next run and configured repository.",
-      "restic": "restic: {version}",
+      "restic": "restic: {{version}}",
       "next_run": "Next run",
       "last_run": "Last run",
       "never": "Never",
@@ -1797,6 +1797,10 @@
       "missing_component": "Component missing in the snapshot.",
       "sqlite_invalid": "SQLite database in the snapshot is invalid.",
       "unsafe_path": "Unsafe path in the archive."
+    },
+    "config": {
+      "title": "Configuration",
+      "description": "When to back up, how many copies to keep and where to store them."
     }
   },
   "admin_users": {
@@ -2286,7 +2290,8 @@
       "smb": "File server",
       "branding": "Brand",
       "network": "Network",
-      "mcp": "MCPs"
+      "mcp": "MCPs",
+      "chat": "Chat"
     },
     "page": {
       "title": "Settings",
@@ -2992,6 +2997,13 @@
       "cpus": "CPUs",
       "pids": "Maximum processes",
       "v_positive": "{{key}} must be a positive integer."
+    },
+    "chat": {
+      "title": "Chat",
+      "description": "Chat interface options for all users.",
+      "group": "Updates",
+      "whats_new": "Show users what's new in a new version",
+      "whats_new_hint": "After an update the chat opens a window with the changes. When off, users don't see it."
     }
   },
   "admin_feedback": {
@@ -3446,6 +3458,34 @@
       "quota_changed": "Quota changed",
       "user_purged": "AION user deleted"
     }
+  },
+  "update_guide": {
+    "title": "How to update AION",
+    "intro": "Pick how this instance was installed and follow the steps on the server.",
+    "installed": "Installed version: {{version}}",
+    "button_ready": "This installation already has the “Update now” button: no terminal needed.",
+    "choose": "Installation type",
+    "copy": "Copy",
+    "docs": "Open the documentation",
+    "build_title": "Git clone and build",
+    "build_hint": "docker compose up --build",
+    "ghcr_title": "Git clone and GHCR",
+    "ghcr_hint": "Prebuilt images, started by hand",
+    "installer_title": "install.sh (Legacy)",
+    "installer_hint": "With the Update now button",
+    "step_pull_code": "In the clone folder, fetch the latest code.",
+    "step_rebuild": "Rebuild the images and restart the stack.",
+    "step_set_version": "In .env set the version to install (the release number, without “v”).",
+    "step_pull_images": "Download the new images. Without this step the old ones keep running.",
+    "step_restart": "Restart the stack on the new images.",
+    "step_button": "In the admin panel press “Update now” on the new-version notice.",
+    "step_terminal": "Alternatively, run the script from the installation folder.",
+    "migrate_title": "Switch to automatic updates",
+    "migrate_intro": "One command turns this installation into the one managed by install.sh. Data stays in the same volume, a full backup is taken and the stack stops only for a few minutes.",
+    "migrate_step_pull": "Fetch the latest version of the script.",
+    "migrate_step_check": "Check that everything is ready. Nothing is changed.",
+    "migrate_step_run": "Run the migration and confirm when asked.",
+    "migrate_after": "When it finishes the “Update now” button appears. From then on, do not use docker compose up --build in this folder."
   },
   "update": {
     "banner": {

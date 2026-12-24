@@ -14,6 +14,46 @@ for the administrator or operator who manages the server. Once on GHCR, you can
 install new releases with one command or with the "Update now" button in the
 admin UI.
 
+## Automated migration (recommended)
+
+`install.sh migrate` does the whole switch, both for a locally built stack and
+for a GHCR compose started by hand. With the stack running, from the root of the
+clone:
+
+```bash
+git pull --ff-only
+```
+
+```bash
+bash scripts/install.sh migrate --dry-run
+```
+
+```bash
+bash scripts/install.sh migrate
+```
+
+In order, it: checks permissions, versions and the data volume; downloads the
+images of the latest release while the old stack is still running; verifies
+that the release knows the database revision; asks for confirmation; stops the
+stack and takes a backup in `data/_backups/migrate_<timestamp>/` (volume,
+`.env`, `config/`, `mcp_servers/`, `data/projects/`); updates `.env`; runs the
+per-version migrations; starts the GHCR stack with the `updater` sidecar and
+waits for the backend to be healthy.
+
+- Nothing is changed if a check, the download or the backup fails.
+- If a later step fails, the command prints how to go back.
+- A source build with a `docker-compose.override.yml` is refused, because the
+  managed stack does not read overrides.
+- Project files of a source build stay in `./data/projects`
+  (`AION_PROJECTS_HOST_DIR`, `AION_PROJECTS_MOUNT_TARGET`).
+
+Afterwards update with the **Update now** button, and do not run
+`docker compose up --build` in that folder again.
+
+## Manual migration
+
+The steps below do the same by hand, for cases the command refuses.
+
 **Summary of the steps:** pick the image version (0), run pre-flight checks (1),
 back up (2), take a "before" snapshot of the data (3), update `.env` (4), start
 the new stack (5), verify (6), then make GHCR the default (7). Rollback is in
@@ -29,7 +69,9 @@ step 8.
   credentials) lives in the `aion_data` volume, with the same `AION_DB_URL` in
   both files.
 - The bind mounts `./.env`, `./config`, `./mcp_servers`, `./data/sessions`,
-  `./data/db_test` are identical.
+  `./data/db_test` are identical. `./data/projects` is mounted only by the
+  source compose: set `AION_PROJECTS_HOST_DIR=./data/projects` and
+  `AION_PROJECTS_MOUNT_TARGET=/app/data/projects` in `.env` to keep it.
 
 Only the images (the code) change. The differences you need to handle are
 covered in the steps below: MCP overlay, Alembic version/migrations, override

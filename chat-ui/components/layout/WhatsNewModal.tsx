@@ -3,7 +3,8 @@
 /**
  * "What's new" modal of the chat (mounted by MainShell): after an update, shows
  * the highlights of the installed version once per browser. Administrator-only
- * upgrade notes are left to the admin panel.
+ * upgrade notes are left to the admin panel. Admins can turn it off
+ * (admin-ui -> Settings -> Chat).
  * API: GET /release-notes/current (src/api/release_notes.py).
  */
 
@@ -32,9 +33,9 @@ export function WhatsNewModal() {
     // Notes exist in Italian and English only; other UI languages get English.
     const lang = getLocale() === "it" ? "it" : "en";
     fetch(`${apiBase()}/release-notes/current?lang=${lang}`, { headers: jsonHeaders(userId, token) })
-      .then((r) => (r.ok ? (r.json() as Promise<{ version: string; notes: Notes | null }>) : null))
+      .then((r) => (r.ok ? (r.json() as Promise<{ version: string; notes: Notes | null; show_in_chat?: boolean }>) : null))
       .then((data) => {
-        if (active && data?.notes && localStorage.getItem(SEEN_KEY) !== data.version) setNotes(data.notes);
+        if (active && data?.notes && data.show_in_chat !== false && localStorage.getItem(SEEN_KEY) !== data.version) setNotes(data.notes);
       })
       .catch(() => {
         // Offline or storage blocked: no modal.

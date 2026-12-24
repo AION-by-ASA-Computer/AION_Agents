@@ -141,6 +141,8 @@ class SettingsUpdate(BaseModel):
 # reads them from os.environ on every call, so after the in-process reload they apply
 # at once: a save that only touches these keys needs no backend restart.
 _HOT_RELOAD_PREFIX = "AION_CUSTOM_MCP_"
+# Single keys that are read per request, so they need no restart either.
+_HOT_RELOAD_KEYS = ("AION_CHAT_WHATS_NEW",)
 
 # Never editable from the web panel: it runs uploaded code without the container
 # jail, i.e. inside the backend with its secrets and database. Only whoever controls
@@ -348,7 +350,7 @@ async def update_settings(
         # Only custom MCP settings changed: already live after the reload above, no
         # restart; running custom servers restart so limits and kill switch apply.
         hot_only = bool(changed) and all(
-            k.startswith(_HOT_RELOAD_PREFIX) for k in changed
+            k.startswith(_HOT_RELOAD_PREFIX) or k in _HOT_RELOAD_KEYS for k in changed
         )
         if any(k.startswith(_HOT_RELOAD_PREFIX) for k in changed):
             asyncio.create_task(_restart_custom_mcp_workers())

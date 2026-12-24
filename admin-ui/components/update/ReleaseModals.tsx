@@ -13,6 +13,7 @@
  */
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { ArrowUpCircle, ExternalLink, Sparkles } from "lucide-react";
 import { apiBase } from "@/lib/api";
 import { apiFetch } from "@/lib/api/headers";
@@ -25,8 +26,6 @@ import { useT } from "@/lib/i18n/use-t";
 
 const SEEN_CURRENT_KEY = "aion_admin_whats_new_seen";
 const SEEN_UPDATE_KEY = "aion_admin_update_modal_seen";
-const UPGRADE_DOCS_URL =
-  "https://raw.githubusercontent.com/AION-by-ASA-Computer/AION_Agent/main/docs/opensource/releases.md";
 
 type Notes = {
   version: string;
@@ -185,9 +184,9 @@ export function ReleaseModals({ isSuperadmin }: { isSuperadmin: boolean }) {
                 {t("update.banner.update_now")}
               </button>
             ) : (
-              <a href={UPGRADE_DOCS_URL} target="_blank" rel="noopener noreferrer" className={solidBtn}>
+              <Link href="/update-guide" className={solidBtn} onClick={close}>
                 {t("update.banner.how_to")}
-              </a>
+              </Link>
             ))}
         </div>
       </div>
