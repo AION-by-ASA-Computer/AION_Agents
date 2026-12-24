@@ -107,6 +107,7 @@ jobs:
         run: |
           cd chat-ui
           pnpm install --no-frozen-lockfile
+          pnpm test
           pnpm build
 
       - name: Build Admin UI

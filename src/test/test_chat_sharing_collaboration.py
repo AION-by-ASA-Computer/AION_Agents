@@ -617,3 +617,43 @@ async def test_classic_chat_cannot_be_shared_to_project(monkeypatch, tmp_path):
         assert r.status_code == 201, r.text
         token = r.json()["token"]
         assert (await c.get(f"/v1/public/shares/{token}")).status_code == 200
+
+
+@pytest.mark.anyio
+async def test_new_chat_is_usable_before_and_after_first_message(monkeypatch, tmp_path):
+    """Contract chat-ui relies on to open a new chat.
+
+    ``/c/{uuid}`` exists before the first message creates the row: the details
+    endpoint must say ``is_new`` (while the events stream answers 404), and the
+    client must not read that 404 as revoked access. Once created, the owner can
+    read the chat and another user gets 404 on both endpoints.
+    """
+    await _env(monkeypatch, tmp_path)
+    anna, bruno = _headers(ANNA, "anna"), _headers(BRUNO, "bruno")
+    cid = str(uuid.uuid4())
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=_app()), base_url="http://t"
+    ) as c:
+        r = await c.get(f"/chat-ui/conversations/{cid}", headers=anna)
+        assert r.status_code == 200, r.text
+        assert r.json()["is_new"] is True
+        assert r.json()["capabilities"]["can_send_turn"] is True
+        r = await c.get(f"/v1/conversations/{cid}/events", headers=anna)
+        assert r.status_code == 404
+
+        await _add_message(cid, "user", "ciao", "anna", "m-new-1")
+
+        r = await c.get(f"/chat-ui/conversations/{cid}", headers=anna)
+        assert r.status_code == 200, r.text
+        assert not r.json().get("is_new")
+        # The stream of a readable chat never ends under ASGITransport, so
+        # assert the access check the events endpoint runs instead.
+        from src.access.conversations import get_conversation_access
+
+        row, access = await get_conversation_access(cid, "anna")
+        assert row is not None and access.can_read
+
+        r = await c.get(f"/chat-ui/conversations/{cid}", headers=bruno)
+        assert r.status_code == 404
+        r = await c.get(f"/v1/conversations/{cid}/events", headers=bruno)
+        assert r.status_code == 404
