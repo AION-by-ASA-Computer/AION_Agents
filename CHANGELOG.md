@@ -5,6 +5,15 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.1](https://github.com/AION-by-ASA-Computer/AION_Agents/compare/v2.1.0...v2.1.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **ci:** invio della bozza news rifiutato da Cloudflare (403 1010) ([58a0e7b](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/58a0e7b264bc30f86a13667f025125b931ff30a0))
+* **deps:** pypdf 7.2.0 e rischi OSV senza correzione accettati con scadenza ([d7e68f3](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/d7e68f3eebac580971a4b5cac3a372ec75e092c1))
+* **deps:** resolve OSV findings and name the client sending the release news draft ([858da15](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/858da15500b44e6e470d31a735f5c5d82c54cf90))
+
 ## [2.1.0](https://github.com/AION-by-ASA-Computer/AION_Agents/compare/v2.0.0...v2.1.0) (2026-12-23)
 
 
