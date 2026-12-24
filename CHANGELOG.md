@@ -5,6 +5,14 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.0](https://github.com/AION-by-ASA-Computer/AION_Agents/compare/v2.2.1...v2.3.0) (2026-12-24)
+
+
+### Features
+
+* **update:** update guide, installer migration and chat news switch ([520e643](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/520e64348e811b305c06e5ff750968a51fb8ae48))
+* **update:** update guide, installer migration and chat news switch ([609a560](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/609a56086672ca5b502da426ec7d391593c4510a))
+
 ## [2.2.1](https://github.com/AION-by-ASA-Computer/AION_Agents/compare/v2.2.0...v2.2.1) (2026-12-24)
 
 
