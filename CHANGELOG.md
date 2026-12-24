@@ -5,6 +5,14 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.1](https://github.com/AION-by-ASA-Computer/AION_Agents/compare/v2.2.0...v2.2.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **chat:** do not report a new chat as access revoked ([a00a711](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/a00a7113808cfb228e3aaa72766558c9da0ca387))
+* **chat:** new chats no longer show "access revoked" ([7430616](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/7430616a8c2bf81ce8390dee19d1ae91d414eaa2))
+
 ## [2.2.0](https://github.com/AION-by-ASA-Computer/AION_Agents/compare/v2.1.1...v2.2.0) (2026-12-24)
 
 
