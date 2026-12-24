@@ -12,7 +12,8 @@
  * - `refreshTick`: incremented when the transcript should be reloaded from
  *   REST (message mutations, remote turn end, resync, access changes);
  * - `accessRevoked`: the caller lost access (member removed, visibility
- *   private, chat deleted) — the UI must stop showing the chat.
+ *   private, chat deleted) — the UI must stop showing the chat. A chat that is
+ *   not created yet also answers 404 and is not revoked (`events-not-found.ts`).
  *
  * Reconnection uses the last seen `event_id` (`after=`); if the hub ring lost
  * history it answers `resync` and the hook bumps `refreshTick`.
@@ -20,6 +21,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { notFoundRetryDelayMs, resolveEventsNotFound } from "@/lib/collab/events-not-found";
 import { apiBase } from "@/lib/config";
 import {
   baseUserHeaders,
@@ -289,6 +291,8 @@ export function useConversationEvents({
     setConnected(false);
 
     void (async () => {
+      // Consecutive 404s of a chat that has no row yet (drives the backoff).
+      let notCreatedAttempts = 0;
       while (!stopped) {
         try {
           const after =
@@ -308,14 +312,35 @@ export function useConversationEvents({
           );
           if (!r.ok) {
             if (r.status === 404) {
-              setAccessRevoked(true);
-              return;
+              const verdict = await resolveEventsNotFound(() =>
+                fetch(`${apiBase()}/chat-ui/conversations/${encodeURIComponent(conversationId)}`, {
+                  headers: baseUserHeaders(userId, token),
+                  cache: "no-store",
+                  signal: ac.signal,
+                }),
+              );
+              if (stopped) return;
+              if (verdict === "revoked") {
+                setAccessRevoked(true);
+                return;
+              }
+              if (verdict === "not_created") {
+                // New chat: wait for the first message to create it.
+                setConnected(false);
+                await sleep(notFoundRetryDelayMs(notCreatedAttempts++));
+                continue;
+              }
             }
             setConnected(false);
             await sleep(1500);
             continue;
           }
           setConnected(true);
+          // The chat was just created: load the details skipped while it was new.
+          if (notCreatedAttempts > 0) {
+            notCreatedAttempts = 0;
+            reloadDetails();
+          }
           for await (const obj of iterateSseJson(r.body)) {
             if (stopped) break;
             handleEventRef.current(obj);
@@ -333,7 +358,7 @@ export function useConversationEvents({
       stopped = true;
       ac.abort();
     };
-  }, [conversationId, userId, token, enabled]);
+  }, [conversationId, userId, token, enabled, reloadDetails]);
 
   return {
     connected,
