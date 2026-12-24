@@ -123,8 +123,10 @@ docker-compose.redis.yml   # dev: solo Redis (stack locale uvicorn/pnpm)
   cache, `TOOL_EVENT_QUEUE`, per-session MCP stdio pools) does not survive
   fan-out. Horizontal scale requires sticky sessions on Caddy.
 - **Persistent volumes**: `aion_data` (SQLite, sessions, profiles, generated
-  skills), `caddy_data` (certs), `redis_data`. Backup with
-  `scripts/aion_backup.py` from inside the backend container.
+  skills), `caddy_data` (certs), `redis_data`. Automated encrypted backups
+  (restic, disabled by default, enabled from Admin → Backup) and restore are
+  documented in `docs/deployment/backup.md`; `scripts/aion_backup.py --output`
+  remains the portable pre-upgrade archive format.
 - **Docs URLs**: docs are mounted at the site root (`routeBasePath: '/'`,
   no landing page; `docs/index.md` is home). In Docker (`DOCUSAURUS_BASE_URL=/docs/`)
   pages are `/docs/<page>`; on Vercel (baseUrl `/`) they are `/<page>`.

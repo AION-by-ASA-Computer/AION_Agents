@@ -169,7 +169,8 @@ docker compose logs backend | grep -iE "alembic|migrat" | tail -5
 
 ## 2. Backup
 
-**2a. Logical backup** (stack running), then copied into the backup folder:
+**2a. Logical backup** (stack running), then copied into the backup folder
+(the `--output` archive is encrypted with AES-256-GCM; see [Backups](./backup.md)):
 
 ```bash
 docker compose exec backend python scripts/aion_backup.py --output /app/data/_backups

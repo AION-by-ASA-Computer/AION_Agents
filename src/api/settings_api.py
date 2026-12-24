@@ -146,6 +146,7 @@ _HOT_RELOAD_PREFIX = "AION_CUSTOM_MCP_"
 # jail, i.e. inside the backend with its secrets and database. Only whoever controls
 # the server's .env may set it (development only).
 _ENV_ONLY_KEYS = ("AION_CUSTOM_MCP_ALLOW_UNSANDBOXED",)
+_ENV_ONLY_PREFIXES = ("AION_BACKUP_", "AION_CHAT_AUTH_SECRET")
 
 
 def _changed_keys(before: Dict[str, str], after: Dict[str, str]) -> set:
@@ -181,7 +182,12 @@ async def get_settings(auth: ChatAuthIdentity = Depends(require_admin_role)):
     provider_type = _resolve_provider_type(env_dict)
     areas = await admin_caller_areas(auth)
     if areas is not None:
-        env_dict = {k: v for k, v in env_dict.items() if readable_setting(k, areas)}
+        # Backup configuration (and the restic binary path) is super-admin only.
+        env_dict = {
+            k: v
+            for k, v in env_dict.items()
+            if not k.startswith("AION_BACKUP_") and readable_setting(k, areas)
+        }
     return {
         "settings": _mask_settings_for_get(env_dict),
         "provider_type": provider_type,
@@ -325,7 +331,11 @@ async def update_settings(
                 )
 
         changed = _changed_keys(existing_env, merged)
-        blocked = sorted(k for k in changed if k in _ENV_ONLY_KEYS)
+        blocked = sorted(
+            k
+            for k in changed
+            if k in _ENV_ONLY_KEYS or k.startswith(_ENV_ONLY_PREFIXES)
+        )
         if blocked:
             raise HTTPException(
                 status_code=400,

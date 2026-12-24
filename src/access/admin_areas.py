@@ -199,6 +199,9 @@ _RULES: Tuple[
 ] = (
     # Never delegable: one-click update of the whole stack.
     (None, r"/admin/update(/.*)?", _SUPER, (), None),
+    # Backup configuration can export the database/.env to an arbitrary
+    # bucket: super-admin only (like self-update).
+    (None, r"/admin/backups(/.*)?", _SUPER, (), None),
     # Extension registry (pairing codes, service-account keys): never delegable.
     (None, r"/admin/extensions(/.*)?", _SUPER, (), None),
     # Tamper-evident activity log: reading, verifying and exporting the full
@@ -325,7 +328,7 @@ _RULES: Tuple[
     # public read used by every page is ``GET /branding``, outside /admin) ---
     (
         None,
-        r"/admin/(settings|llm-providers|stt|smtp|smb|branding|network)(/.*)?",
+        r"/admin/(settings|llm-providers|stt|smtp|smb|branding|network|backups)(/.*)?",
         KIND_AREA,
         (_ST,),
         None,

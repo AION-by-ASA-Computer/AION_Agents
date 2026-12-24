@@ -1584,13 +1584,31 @@ def _docker_upgrade(args, report: Report) -> int:
     docker_env = _docker_client_env(env_file if env_file.is_file() else None)
 
     if not args.skip_backup and not args.dry_run:
+        backup_dir = Path(args.backup_dir).expanduser()
+        if not backup_dir.is_absolute():
+            backup_dir = (ROOT / backup_dir).resolve()
+        backup_dir.mkdir(parents=True, exist_ok=True)
+        # Run inside the compose backend service: the SQLite DB lives in the
+        # named aion_data volume, not on the host. The host backup directory is
+        # mounted over /app/data/_backups so archives remain visible on the host.
         rc = _run(
-            [
-                sys.executable,
-                str(ROOT / "scripts/aion_backup.py"),
+            compose_cmd
+            + [
+                "run",
+                "--rm",
+                "--no-deps",
+                "-T",
+                "-v",
+                f"{backup_dir}:/app/data/_backups",
+                "--entrypoint",
+                "python3",
+                "backend",
+                "scripts/aion_backup.py",
                 "--output",
-                args.backup_dir,
-            ]
+                "/app/data/_backups",
+            ],
+            dry_run=args.dry_run,
+            env=docker_env,
         )
         if rc != 0:
             report.log_fail("Backup snapshot (docker mode)")

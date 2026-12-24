@@ -102,8 +102,9 @@ docker compose restart backend
 docker compose exec backend bash -c \
   'python -m pip install "playwright>=1.49.0" && python -m playwright install chromium'
 
-# Back up the persistent volumes
+# Portable pre-upgrade snapshot (restic backups are enabled from Admin → Backup)
 docker compose exec backend python scripts/aion_backup.py --output /app/data/_backups
+# See docs/deployment/backup.md for the restic repository, scheduling and restore
 ```
 
 ## Architecture
