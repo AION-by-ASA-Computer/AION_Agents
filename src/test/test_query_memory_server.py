@@ -18,7 +18,8 @@ from test_access_groups import _setup
 from test_sql_query_memory_mutate import DB_A, DB_B, _fake_embedding
 
 FOLDER = (
-    Path(__file__).resolve().parents[2] / "config_std/plugins/sql_query_memory/servers/query_memory"
+    Path(__file__).resolve().parents[2]
+    / "config_std/plugins/sql_query_memory/servers/query_memory"
 )
 SQL_TOOLS = {
     "search_known_sql",

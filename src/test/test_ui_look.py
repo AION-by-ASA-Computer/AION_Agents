@@ -104,7 +104,9 @@ def test_migration_is_idempotent(tmp_path, monkeypatch):
     from alembic.migration import MigrationContext
     from alembic.operations import Operations
 
-    mig = importlib.import_module("migrations.versions.l0o1o2k066_card_colors_and_symbols")
+    mig = importlib.import_module(
+        "migrations.versions.l0o1o2k066_card_colors_and_symbols"
+    )
     engine = sa.create_engine(f"sqlite:///{tmp_path / 'm.db'}")
     with engine.begin() as conn:
         conn.execute(sa.text("CREATE TABLE user_profiles (id VARCHAR(64) PRIMARY KEY)"))
