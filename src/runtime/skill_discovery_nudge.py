@@ -78,7 +78,7 @@ def build_skill_discovery_nudge(
         f"the specific skill you need from the profile's available list ({avail_str})"
     else:
         example_str = (
-            "reading or creating PDF/Word/Excel documents, operating on Plane, etc."
+            "reading or creating PDF/Word/Excel documents, etc."
         )
 
     if avail and not not_loaded:

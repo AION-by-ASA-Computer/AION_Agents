@@ -20,7 +20,7 @@ docker run --rm \
 
 `upgrade_runner.py` (entrypoint del container) esegue in sequenza:
 1. Sync `config_std/` → `config/` (merge non-distruttivo)
-2. Sync `mcp_servers_std/` → `mcp_servers/` (merge non-distruttivo)
+2. Sync `config_std/plugins/*/servers/` → `mcp_servers/` (merge non-distruttivo)
 3. `scripts/upgrades/<next>.py` se presente (con UpgradeContext — pieno stack Python)
 4. Aggiorna `AION_VERSION=<next>` nel `.env` montato
 
@@ -71,13 +71,13 @@ def upgrade(ctx: UpgradeContext) -> None:
 - Migrazioni di dati che richiedono codice Python (es. trasformazione del DB)
 
 La **maggior parte delle release non ha bisogno di un file qui** — `upgrade_runner.py`
-gestisce già automaticamente la sync di `config_std/` e `mcp_servers_std/`, che copre
+gestisce già automaticamente la sync di `config_std/`, che copre
 il 90% dei casi.
 
 Aggiungere il file nella stessa PR che introduce il breaking change e documentarlo
 in `CHANGELOG.md` con `BREAKING CHANGE:`.
 
-## Note su config_std/ e mcp_servers_std/
+## Note su config_std/
 
 `upgrade_runner.py` sincronizza queste directory automaticamente ad ogni hop,
 con merge non-distruttivo: copia solo i file **assenti** nella directory di

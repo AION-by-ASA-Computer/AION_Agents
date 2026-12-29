@@ -117,7 +117,9 @@ async def get_building_blocks(
     """Items the caller may put in a private profile, per kind.
 
     ``{"skills": [{id, name, description}], "mcp_servers": [...],
-    "native_tool_groups": [...]}``, already filtered by the caller's rules.
+    "native_tool_groups": [...], "plugins": [{..., skills, mcp_servers,
+    native_tool_groups}]}``,
+    already filtered by the caller's rules.
     """
     principal = await _principal(auth)
     out: Dict[str, Any] = {}
@@ -129,6 +131,17 @@ async def get_building_blocks(
         catalog = resource_catalog(rt)
         allowed = set(filter_allowed(principal, rt, [c["id"] for c in catalog]))
         out[part] = [c for c in catalog if c["id"] in allowed]
+    # What the editor shows: whole plugins, turned on and off together.
+    # Someone allowed only some parts (older rules) gets the plugin with those.
+    usable = {part: {c["id"] for c in items} for part, items in out.items()}
+    plugins = [
+        {
+            **p,
+            **{part: [i for i in p[part] if i in ids] for part, ids in usable.items()},
+        }
+        for p in resource_catalog("plugin")
+    ]
+    out["plugins"] = [p for p in plugins if any(p[part] for part in usable)]
     return out
 
 

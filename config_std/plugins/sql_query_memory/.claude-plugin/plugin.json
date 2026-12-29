@@ -1,0 +1,10 @@
+{
+  "name": "sql-query-memory",
+  "displayName": "SQL query memory",
+  "version": "1.0.0",
+  "description": "The agent saves the SQL queries that worked and reuses them. With the whole plugin on, it looks for them by itself at every question.",
+  "author": {
+    "name": "AION",
+    "url": "https://aion-asa.com"
+  }
+}

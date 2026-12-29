@@ -26,9 +26,18 @@ _SKIP_KEYS = frozenset({"_removed"})
 # Slugs removed from the product. Upgrade must delete them from local registries.
 # Marketplace servers that are not in this set are left untouched.
 # ``aion_subagents`` was replaced by the native ``delegate_to_agent`` tool
-# (profile key ``subagents``, see docs/agents/subagents.md).
+# (profile key ``subagents``, see docs/agents/subagents.md). ``promo_render`` needed
+# a browser that the Docker image never had. Retired servers that an installation
+# may still use are handled by ``retire_mcp_servers.py`` instead.
 RETIRED_MCP_SLUGS = frozenset(
-    {"mempalace", "memory", "sql_query_memory", "sqlquerymemory", "aion_subagents"}
+    {
+        "mempalace",
+        "memory",
+        "sql_query_memory",
+        "sqlquerymemory",
+        "aion_subagents",
+        "promo_render",
+    }
 )
 
 

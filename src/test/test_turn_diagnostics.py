@@ -8,7 +8,7 @@ from src.runtime.turn_diagnostics import classify_turn_outcome
 def test_empty_final_with_tools():
     out = classify_turn_outcome(
         session_id="sess",
-        profile="postgres_metadata_assistant",
+        profile="sql_assistant",
         stop_reason="completed",
         final_text="",
         full_reasoning="long " * 50,

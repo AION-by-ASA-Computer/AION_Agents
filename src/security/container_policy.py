@@ -191,7 +191,7 @@ def build_container_run_argv(
         argv.extend(["-v", policy_mount])
 
     # Live Python sources: Podman often keeps a stale sandbox image while backend bind-mounts
-    # config_std/mcp_servers_std. Overlay host src/ so session_exec/session_venv fixes apply
+    # config_std. Overlay host src/ so session_exec/session_venv fixes apply
     # without rebuilding aion/sandbox:latest on every deploy.
     src_host = resolve_host_src_mount(image)
     if src_host is not None:

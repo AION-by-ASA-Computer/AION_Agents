@@ -27,7 +27,7 @@ stay as they are. `ms365` is the Softeria server, running locally next to the AI
 | Who | What | Where |
 |-----|------|-------|
 | Admin | Register an Entra app, copy client ID and secret | Microsoft Entra admin center |
-| Admin | Open **Microsoft 365** (already installed), pick the account type, paste client ID and secret, add `ms365` to profiles | admin-ui → MCP Hub |
+| Admin | Open **Microsoft 365** (already installed), pick the account type, paste client ID and secret, add `ms365` to profiles | admin-ui → Plugin |
 | User | Click **Sign in** on Microsoft 365, then start a new chat | chat-ui → integrations |
 
 ## Why you need your own Entra app
@@ -42,7 +42,7 @@ server's BYOT, "bring your own token", method). AION also handles the refresh, b
 does not renew a token it received ready-made.
 
 The app published by Softeria does not have AION's redirect URI. You must register your own Entra
-app and paste its client ID and client secret into the MCP Hub. Without those two values, the
+app and paste its client ID and client secret into the Plugins page. Without those two values, the
 **Sign in** button in chat cannot complete the login.
 
 ## What is already set up
@@ -109,7 +109,7 @@ Microsoft 365 is **preinstalled** (`preinstalled: true` in the catalog, installe
 `ensure_preinstalled_connectors()` in `src/mcp_preinstalled.py`). It cannot be uninstalled and stays
 hidden from users until the client ID and secret are saved.
 
-In **Admin → MCP Hub**, select **Configure** on Microsoft 365. The dialog has the step-by-step Entra
+In **Admin → Plugin**, select **Configure** on Microsoft 365. The dialog has the step-by-step Entra
 guide with screenshots, and only these fields:
 
 - **Account type**: which Microsoft accounts can sign in. It must match the Entra app's supported

@@ -13,7 +13,7 @@ from src.runtime.user_language import build_ui_language_prompt_section
 from src.skill_registry import SkillRegistry
 
 _REPO = Path(__file__).resolve().parents[2]
-_SKILLS_DIR = _REPO / "config_std" / "skills"
+_SKILLS_DIR = _REPO / "config_std/plugins/aion/skills"
 
 # Heuristic: Italian prose in skill bodies (not filenames / examples).
 _ITALIAN_SKILL_MARKERS = re.compile(
@@ -90,14 +90,8 @@ def test_config_std_critical_skill_files_english_prose():
     """Curated skills referenced in prompts must not contain Italian instruction prose."""
     reg = SkillRegistry()
     reg.reload()
-    for path in sorted(_SKILLS_DIR.glob("*.md")):
-        name = path.stem
-        if name not in (
-            "core_protocol",
-            "artifact_protocol",
-            "filesystem_tools_protocol",
-        ):
-            continue
+    for name in ("core_protocol", "artifact_protocol", "filesystem_tools_protocol"):
+        path = _SKILLS_DIR / name / "SKILL.md"
         full = reg.get_skill_full(name) or path.read_text(encoding="utf-8")
         # Strip frontmatter
         body = full.split("---", 2)[-1] if full.startswith("---") else full
@@ -120,7 +114,7 @@ def test_minimal_profile_always_inlines_core_even_without_critical_list():
         name="T",
         description="",
         instructions="Base instructions.",
-        skills=["infra_audit"],
+        skills=["charts_generation"],
         critical_skills=[],
         slug="t",
     )

@@ -17,7 +17,7 @@ def R(rel: str, old: str, new: str) -> None:
 
 
 # --- session_sandbox ---
-_sb = "mcp_servers_std/session_sandbox/server.py"
+_sb = "config_std/plugins/aion/servers/session_sandbox/server.py"
 R(_sb, "AION_CHAT_SESSION_ID non impostato", "AION_CHAT_SESSION_ID not set")
 R(_sb, '"""Elenca file in uploads/', '"""List files under uploads/')
 R(_sb, "Errore: subdir deve essere uno tra:", "Error: subdir must be one of:")
@@ -154,7 +154,7 @@ R(
 R(_sb, "Errore: {err_msg}\\nSUGGERIMENTO:", "Error: {err_msg}\\nHINT:")
 
 # --- query_memory (key strings) ---
-_qm = "mcp_servers_std/query_memory/server.py"
+_qm = "config_std/plugins/sql_query_memory/servers/query_memory/server.py"
 R(
     _qm,
     "[PROMQL CACHE ONLY] Cerca nella cache di query PromQL validate.",
@@ -314,7 +314,7 @@ R(
 )
 
 # --- skills_hub ---
-_sh = "mcp_servers_std/skills_hub/server.py"
+_sh = "config_std/plugins/aion/servers/skills_hub/server.py"
 R(
     _sh,
     "Cerca skill per nome, tag o descrizione (limitata alle skill del profilo attivo se disponibile).",
@@ -410,7 +410,7 @@ R(_sh, "eliminata con successo da:", "deleted successfully from:")
 R(_sh, "eliminata tramite il registry.", "deleted via registry.")
 
 # --- ocr ---
-_ocr = "mcp_servers_std/ocr_mcp/server.py"
+_ocr = "config_std/plugins/aion/servers/ocr_mcp/server.py"
 R(_ocr, "AION_CHAT_SESSION_ID non impostato", "AION_CHAT_SESSION_ID not set")
 R(_ocr, "Errore path:", "Path error:")
 R(_ocr, "Il path non è un file.", "Path is not a file.")
@@ -1101,7 +1101,7 @@ _qm2 = [
 for old, new in _qm2:
     R(_qm, old, new)
 
-_ch = "mcp_servers_std/charts/server.py"
+_ch = "config_std/plugins/aion/servers/charts/server.py"
 R(
     _ch,
     "Crea un grafico per la sessione corrente. Consente di visualizzare i dati interattivamente in chat-ui (Recharts).",
@@ -1144,25 +1144,7 @@ R(
     "Incomplete instruction: 'data' not provided and Prometheus server not configured.",
 )
 
-_lr = "mcp_servers_std/legacy_rag/server.py"
-R(
-    _lr,
-    "Cerca informazioni nei documenti caricati",
-    "Search information in uploaded documents",
-)
-R(
-    _lr,
-    "Nessun contesto documento fornito per la ricerca.",
-    "No document context provided for search.",
-)
-R(_lr, "--- Estratto Documento ---", "--- Document Excerpt ---")
-R(
-    _lr,
-    "Nessuna corrispondenza trovata nei documenti forniti.",
-    "No match found in the provided documents.",
-)
-
-_ocr2 = "mcp_servers_std/ocr_mcp/server.py"
+_ocr2 = "config_std/plugins/aion/servers/ocr_mcp/server.py"
 R(_ocr2, "Estrae testo da un file nella sessione", "Extract text from a session file")
 R(
     _ocr2,

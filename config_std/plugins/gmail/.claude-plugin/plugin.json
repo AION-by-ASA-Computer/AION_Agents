@@ -1,0 +1,10 @@
+{
+  "name": "gmail",
+  "displayName": "Gmail",
+  "version": "1.0.0",
+  "description": "Reads, organises and writes email in each user's Gmail mailbox.",
+  "author": {
+    "name": "AION",
+    "url": "https://aion-asa.com"
+  }
+}

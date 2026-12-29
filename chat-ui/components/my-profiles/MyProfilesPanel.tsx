@@ -41,7 +41,10 @@ import {
   fetchBuildingBlocks,
   listMyProfiles,
   PROFILE_PARTS,
+  looseTools,
+  pluginsOf,
   type BuildingBlocks,
+  type PluginBlock,
   type MyProfile,
   type MyProfilesList,
 } from "@/lib/api/my-profiles";
@@ -57,16 +60,20 @@ const EMPTY_BLOCKS: BuildingBlocks = {
   skills: [],
   mcp_servers: [],
   native_tool_groups: [],
+  plugins: [],
 };
 
 /** One private profile: counts, revoked-items warning and actions. */
 function MyProfileCard({
   profile,
+  plugins,
   onEdit,
   onDuplicate,
   onDelete,
 }: {
   profile: MyProfile;
+  /** Plugins the user may use, to count those of the profile (native tools included). */
+  plugins: PluginBlock[];
   /** Omitted when the user may not edit private profiles (feature not allowed). */
   onEdit?: () => void;
   onDuplicate?: () => void;
@@ -132,15 +139,12 @@ function MyProfileCard({
         </div>
       </div>
       <div className="mt-4 flex flex-wrap gap-1.5 text-[11px] font-semibold text-muted-foreground">
-        {/* Tools = MCP servers + native tools (one notion for the user), listed first. */}
         <span className="rounded-full bg-muted px-2 py-0.5 dark:bg-zinc-800">
-          {t("myProfilesPage.count_tools", {
+          {t("myProfilesPage.count_plugins", {
             count:
-              profile.mcp_servers.length + profile.native_tool_groups.length,
+              pluginsOf(profile, plugins).length +
+              looseTools(profile.native_tool_groups, plugins).length,
           })}
-        </span>
-        <span className="rounded-full bg-muted px-2 py-0.5 dark:bg-zinc-800">
-          {t("myProfilesPage.count_skills", { count: profile.skills.length })}
         </span>
       </div>
       {revoked > 0 ? (
@@ -313,7 +317,8 @@ export function MyProfilesPanel() {
               {items.map((p) => (
                 <MyProfileCard
                   key={p.slug}
-                  profile={p}
+                  plugins={blocks.plugins}
+                profile={p}
                   onEdit={canEdit ? () => setEditing(p) : undefined}
                   onDuplicate={
                     canCreate

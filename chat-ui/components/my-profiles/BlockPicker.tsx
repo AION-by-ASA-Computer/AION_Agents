@@ -1,25 +1,33 @@
 "use client";
 
 /**
- * Switch list of the items a user may add to a private profile (skills,
- * MCP servers or native tool groups). Same look as the admin-ui profile
- * editor (`admin-ui/components/profiles/PickerList.tsx`): one row per item,
- * a switch, the id in monospace and a one-line description.
+ * Switch list of what a user may add to a private profile: plugins (skills, MCP
+ * servers and native tools together, on and off as a whole), plus the native
+ * tools that no plugin holds, as one list.
+ * Same look as the admin-ui profile editor: a switch, the name and a one-line
+ * description per row. Search text and the "attached only" filter are owned by
+ * the editor (`PickerToolbar`).
  *
- * Search text and the "attached only" filter are owned by the editor
- * (`PickerToolbar`, one per tab). The tools tab shows MCP servers and native
- * tools as one list (`MergedBlockPicker`): for the user they are both tools.
+ * Profiles store the ids of the parts, so one written before plugins existed may
+ * hold only some parts of a plugin: the row says so, and turning it on completes it.
  *
  * Items saved in the profile that the user may no longer use (an admin
  * revoked them) come from `unavailable`: they are listed first with a badge
  * and can only be switched off; the editor drops them on save anyway (the
- * backend ignores them at runtime). Controlled: the parent owns `selected`.
+ * backend ignores them at runtime). Controlled: the parent owns the lists.
  */
 
 import { useMemo } from "react";
 
 import { cn } from "@/lib/cn";
-import type { BuildingBlock } from "@/lib/api/my-profiles";
+import {
+  looseTools,
+  partsToRemove,
+  PROFILE_PARTS,
+  type BuildingBlocks,
+  type ProfilePart,
+} from "@/lib/api/my-profiles";
+import { getLocale } from "@/lib/i18n/i18n-store";
 import { useT } from "@/lib/i18n/use-t";
 
 /** Visual switch (the whole row is the button), as in the admin-ui. */
@@ -43,111 +51,129 @@ function SwitchMark({ on, muted }: { on: boolean; muted?: boolean }) {
   );
 }
 
-/** Items matching the editor's search text and "attached only" filter. */
-export function filterBlocks(
-  items: BuildingBlock[],
-  selected: string[],
-  query: string,
-  attachedOnly: boolean,
-): BuildingBlock[] {
-  const q = query.trim().toLowerCase();
-  return items.filter(
-    (i) =>
-      (!attachedOnly || selected.includes(i.id)) &&
-      (!q ||
-        [i.id, i.name, i.description].some((v) =>
-          (v || "").toLowerCase().includes(q),
-        )),
-  );
-}
+type Lists = Record<ProfilePart, string[]>;
 
-/** One kind of item fed to the picker, with its own selection (e.g. MCP servers). */
-export interface PickerSource {
-  items: BuildingBlock[];
-  selected: string[];
-  /** Ids saved in the profile that the user may no longer use. */
-  unavailable: string[];
-  onChange: (next: string[]) => void;
-}
-
-/** Switch list of a single kind of item (skills). */
-export function BlockPicker({
-  query,
-  attachedOnly,
-  ...source
-}: PickerSource & {
-  /** Search text of the tab toolbar. */
-  query: string;
-  /** "Collegate" filter of the tab toolbar. */
-  attachedOnly: boolean;
-}) {
-  return (
-    <MergedBlockPicker
-      sources={[source]}
-      query={query}
-      attachedOnly={attachedOnly}
-    />
-  );
-}
+/** One row of the picker, already bound to what it toggles. */
+type Row = {
+  key: string;
+  name: string;
+  description?: string;
+  revoked?: boolean;
+  /** Only some parts of the plugin are in the profile. */
+  partial?: boolean;
+  on: boolean;
+  toggle: () => void;
+};
 
 /**
- * Switch list over several kinds of item shown as one list. Used by the
- * "Strumenti" tab: MCP servers and native tool groups are different things
- * in the profile (and in the API), but for the user they are both "tools",
- * so they appear as a single alphabetical list; each switch still writes to
- * its own source. Revoked items of every source come first.
+ * @param lists       current selection of the draft
+ * @param unavailable ids saved in the profile that the user may no longer use
+ * @param onChange    receives only the lists that change
  */
-export function MergedBlockPicker({
-  sources,
+export function BlockPicker({
+  blocks,
+  lists,
+  unavailable,
   query,
   attachedOnly,
+  onChange,
 }: {
-  sources: PickerSource[];
+  blocks: BuildingBlocks;
+  lists: Lists;
+  unavailable: Lists;
   query: string;
   attachedOnly: boolean;
+  onChange: (patch: Partial<Lists>) => void;
 }) {
   const t = useT();
 
   const rows = useMemo(() => {
-    const revoked: Row[] = [];
-    const shown: Row[] = [];
-    sources.forEach((src, si) => {
-      const toggle = (id: string) =>
-        src.onChange(
-          src.selected.includes(id)
-            ? src.selected.filter((s) => s !== id)
-            : [...src.selected, id],
-        );
-      for (const id of src.unavailable.filter((u) => src.selected.includes(u)))
-        revoked.push({
-          key: `${si}:${id}`,
-          id,
+    const without = (list: string[], ids: string[]) =>
+      list.filter((i) => !ids.includes(i));
+    const revoked: Row[] = PROFILE_PARTS.flatMap((part) =>
+      unavailable[part]
+        .filter((id) => lists[part].includes(id))
+        .map((id) => ({
+          key: `${part}:${id}`,
+          name: id,
           description: t("myProfilesPage.revoked_hint_short"),
           revoked: true,
           on: true,
-          toggle: () => toggle(id),
-        });
-      for (const i of filterBlocks(
-        src.items,
-        src.selected,
-        query,
-        attachedOnly,
-      ))
-        shown.push({
-          key: `${si}:${i.id}`,
-          id: i.id,
-          description: i.description,
-          revoked: false,
-          on: src.selected.includes(i.id),
-          toggle: () => toggle(i.id),
-        });
-    });
-    // One alphabetical list: the user should not see where an item comes from.
-    shown.sort((x, y) => x.id.localeCompare(y.id));
-    return [...revoked, ...shown];
-  }, [sources, query, attachedOnly, t]);
+          toggle: () => onChange({ [part]: without(lists[part], [id]) }),
+        })),
+    );
 
-  if (rows.length === 0) return null;
+    const locale = getLocale();
+    const text = (texts?: Record<string, string>) =>
+      texts?.[locale] ?? texts?.en;
+    const plugins: Row[] = blocks.plugins.map((p) => {
+      const has = PROFILE_PARTS.flatMap((part) =>
+        p[part].map((id) => lists[part].includes(id)),
+      );
+      const full = has.every(Boolean);
+      const change = (list: string[], ids: string[]) =>
+        full ? without(list, ids) : [...without(list, ids), ...ids];
+      return {
+        key: `plugin:${p.id}`,
+        name: text(p.i18n?.name) ?? p.name,
+        description: text(p.i18n?.description) ?? p.description,
+        on: has.some(Boolean),
+        partial: !full && has.some(Boolean),
+        toggle: () => {
+          const parts = full ? partsToRemove(lists, p, blocks.plugins) : p;
+          onChange({
+            skills: change(lists.skills, parts.skills),
+            mcp_servers: change(lists.mcp_servers, parts.mcp_servers),
+            native_tool_groups: change(
+              lists.native_tool_groups,
+              parts.native_tool_groups,
+            ),
+          });
+        },
+      };
+    });
+    const loose = looseTools(
+      blocks.native_tool_groups.map((g) => g.id),
+      blocks.plugins,
+    );
+    const tools = blocks.native_tool_groups.filter((g) => loose.includes(g.id));
+    const native: Row[] = tools.map((g) => {
+      const on = lists.native_tool_groups.includes(g.id);
+      const rest = without(lists.native_tool_groups, [g.id]);
+      return {
+        key: `native:${g.id}`,
+        name: g.name || g.id,
+        description: g.description,
+        on,
+        toggle: () =>
+          onChange({ native_tool_groups: on ? rest : [...rest, g.id] }),
+      };
+    });
+
+    const q = query.trim().toLowerCase();
+    // One alphabetical list: the user should not see where an item comes from.
+    const shown = [...plugins, ...native]
+      .filter(
+        (r) =>
+          (!attachedOnly || r.on) &&
+          (!q ||
+            [r.name, r.description].some((v) =>
+              (v || "").toLowerCase().includes(q),
+            )),
+      )
+      .sort((x, y) => x.name.localeCompare(y.name));
+    return [...revoked, ...shown];
+  }, [blocks, lists, unavailable, query, attachedOnly, onChange, t]);
+
+  if (rows.length === 0) {
+    const nothing =
+      blocks.plugins.length + blocks.native_tool_groups.length === 0;
+    return (
+      <p className="py-10 text-center text-sm text-muted-foreground">
+        {t(nothing ? "myProfilesPage.no_plugins" : "myProfilesPage.no_match")}
+      </p>
+    );
+  }
 
   return (
     <ul className="divide-y divide-border/50 overflow-hidden rounded-2xl border border-border/70 bg-card">
@@ -155,25 +181,29 @@ export function MergedBlockPicker({
         <li key={it.key}>
           <button
             type="button"
-            role="switch"
-            aria-checked={it.on}
+            role="checkbox"
+            aria-checked={it.partial ? "mixed" : it.on}
             onClick={it.toggle}
             className="focus-ring flex w-full min-w-0 items-center gap-3.5 px-4 py-3 text-left transition-colors hover:bg-secondary/50 focus-visible:bg-secondary/50"
           >
-            <SwitchMark on={it.on} muted={it.revoked} />
+            <SwitchMark on={it.on} muted={it.revoked || it.partial} />
             <span className="min-w-0 flex-1">
               <span className="flex items-center gap-2">
                 <span
                   className={cn(
-                    "truncate font-mono text-[13px] font-medium",
+                    "truncate text-sm font-medium",
                     it.revoked && "line-through opacity-70",
                   )}
                 >
-                  {it.id}
+                  {it.name}
                 </span>
-                {it.revoked ? (
+                {it.revoked || it.partial ? (
                   <span className="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
-                    {t("myProfilesPage.revoked_badge")}
+                    {t(
+                      it.revoked
+                        ? "myProfilesPage.revoked_badge"
+                        : "myProfilesPage.partial_badge",
+                    )}
                   </span>
                 ) : null}
               </span>
@@ -192,16 +222,6 @@ export function MergedBlockPicker({
     </ul>
   );
 }
-
-/** One row of the picker, already bound to the source it toggles. */
-type Row = {
-  key: string;
-  id: string;
-  description?: string;
-  revoked: boolean;
-  on: boolean;
-  toggle: () => void;
-};
 
 /** Search field + "Tutte / Collegate" filter on top of a picker tab (as in the admin-ui). */
 export function PickerToolbar({

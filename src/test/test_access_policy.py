@@ -68,7 +68,7 @@ async def _setup(monkeypatch, tmp_path):
     g = await store.create_group(slug="sre", name="SRE")
     await store.set_members(g.id, [RESTRICTED])
     await store.set_rules(
-        g.id, {"profile": {"allow": ["coding_workspace", "infra_sre"]}}
+        g.id, {"profile": {"allow": ["coding_workspace", "orchestrator"]}}
     )
     return get_async_session_maker()
 
@@ -80,7 +80,7 @@ def test_unrestricted_principal_keeps_requested_profile():
     """Identities without a users row (anonymous / single-user mode) are not
     restricted: the requested name is returned unchanged."""
     p = Principal(user_row_id="u", exists=False)
-    assert resolve_profile_for(p, "infra_sre") == "infra_sre"
+    assert resolve_profile_for(p, "orchestrator") == "orchestrator"
     profiles = [{"slug": "a"}, {"slug": "b"}]
     assert filter_profiles(p, profiles) == profiles
 
@@ -94,10 +94,10 @@ def test_restricted_principal_fallback_and_denial():
     assert resolve_profile_for(p, "coding_workspace") == "coding_workspace"
     assert resolve_profile_for(p, "aion_std") == "coding_workspace"
     with pytest.raises(ProfileAccessDenied) as exc:
-        resolve_profile_for(p, "infra_sre")
+        resolve_profile_for(p, "orchestrator")
     assert exc.value.allowed == ["coding_workspace"]
     assert filter_profiles(
-        p, [{"slug": "infra_sre"}, {"slug": "coding_workspace"}]
+        p, [{"slug": "orchestrator"}, {"slug": "coding_workspace"}]
     ) == [{"slug": "coding_workspace"}]
 
 
@@ -151,7 +151,7 @@ def test_chat_features():
 def test_superadmin_is_never_restricted():
     """Super-admins are outside the group rules: every profile is usable."""
     p = Principal(user_row_id="a", roles=("admin",), exists=True, profile_grants=("x",))
-    assert can(p, "use", "profile", "infra_sre")
+    assert can(p, "use", "profile", "orchestrator")
 
 
 def test_effective_permissions_shape():
@@ -177,7 +177,7 @@ async def test_principal_loads_grants_roles_and_identifier(monkeypatch, tmp_path
     a user in no group can use nothing."""
     await _setup(monkeypatch, tmp_path)
     p = await load_principal(RESTRICTED)
-    assert p.exists and p.profile_grants == ("coding_workspace", "infra_sre")
+    assert p.exists and p.profile_grants == ("coding_workspace", "orchestrator")
     assert (await load_principal(ADMIN)).is_superadmin
     assert (await load_principal_for("mario_rossi")).user_row_id == RESTRICTED
     assert (await load_principal(FREE)).profile_grants == ()
@@ -241,7 +241,7 @@ async def test_require_permission_ignores_owner_roles_for_api_keys(
     admin_ctx = ChatAuthIdentity(user_row_id=ADMIN, via="chat_token", roles=["admin"])
     assert await require_admin_role(admin_ctx) is admin_ctx
 
-    dep = require_permission("profile", "use", "infra_sre")
+    dep = require_permission("profile", "use", "orchestrator")
     user_ctx = ChatAuthIdentity(user_row_id=RESTRICTED, via="chat_token")
     assert await dep(user_ctx) is user_ctx
     with pytest.raises(HTTPException) as exc:

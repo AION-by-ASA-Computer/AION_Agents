@@ -1580,7 +1580,7 @@ async def _finish_get_agent_build(
             "search_known_sql",
             "save_successful_sql",
             "list_saved_sql",
-            "mark_sql_query_successful",
+            "delete_sql_memory_entry",
         }
         has_native_sql = any(
             getattr(t, "name", None) in native_sql_names for t in tools

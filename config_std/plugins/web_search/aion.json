@@ -1,0 +1,15 @@
+{
+  "order": 1,
+  "name": {
+    "it": "Ricerca web",
+    "en": "Web search"
+  },
+  "description": {
+    "it": "Cerca sul web, legge le pagine e prepara ricerche approfondite con le fonti.",
+    "en": "Searches the web, reads pages and prepares in-depth research with its sources."
+  },
+  "native_tool_groups": [
+    "web_research",
+    "deep_research"
+  ]
+}

@@ -49,7 +49,7 @@ Rules enforced by the backend:
 
 ### The `delegation` skill is automatic
 
-The `delegation` skill (`config_std/skills/delegation.md`) is a **system skill**
+The `delegation` skill (`config_std/plugins/aion/skills/delegation/SKILL.md`) is a **system skill**
 (`SYSTEM_SKILLS` in `src/runtime/profile_schema.py`): it works under the hood.
 
 - A profile with at least one sub-agent gets it automatically, inlined in full
@@ -60,7 +60,7 @@ The `delegation` skill (`config_std/skills/delegation.md`) is a **system skill**
 - It is hidden from the admin skill API (`GET /admin/skills`, export, stats) and
   cannot be read, edited, renamed or deleted there (404 for reads, 403
   `system_skill_read_only` for writes), so an admin cannot break delegation by
-  accident. Change it in `config_std/skills/delegation.md`.
+  accident. Change it in `config_std/plugins/aion/skills/delegation/SKILL.md`.
 
 The retired `aion_subagents` MCP server is ignored if still listed in a
 profile's `mcp_servers` (a warning is logged) and removed from the local
@@ -197,7 +197,7 @@ the full number).
   server, which let the LLM pass `user_id` and lost the parent stop signal and
   the event stream. The native tool captures the session context in-process.
 - **Self-contained task.** The child does not see the parent chat. The
-  `delegation` skill (`config_std/skills/delegation.md`, attached automatically
+  `delegation` skill (`config_std/plugins/aion/skills/delegation/SKILL.md`, attached automatically
   to profiles with sub-agents) tells the parent to
   write a complete brief: goal, relevant facts, file paths, expected output.
 - **`message_source="subagent"` is internal.** It is not accepted by the public

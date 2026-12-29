@@ -113,9 +113,8 @@ def build_datasource_memory_system_prompt(profile=None) -> str:
         "- Duplicate notes (`memory_recall` first)\n\n"
         "### Tool disambiguation\n"
         "- `sql_memory_save` / `save_successful_sql` — SQL only; **do not pass `project`** (fixed by chat-ui)\n"
-        "- `sql_memory_update` / `update_sql_memory_entry` — fix saved SQL by id (`sql_memory_list_saved` for ids)\n"
+        "- `sql_memory_update` — fix saved SQL by id (`sql_memory_list_saved` for ids)\n"
         "- `sql_memory_delete` / `delete_sql_memory_entry` — remove obsolete saved SQL by id\n"
-        "- `search_known_query` / `save_successful_query` — **PromQL only** (not on this profile)\n"
         "- You **cannot** list or switch QueryMemory projects — only the active chat-ui project is available.\n"
         "See skill `datasource_memory_protocol` for notes format and examples.\n"
     )

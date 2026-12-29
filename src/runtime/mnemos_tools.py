@@ -169,7 +169,7 @@ def build_memory_recall_tool(session_id: str, user_id: str, profile=None) -> Too
         description=(
             "Search long-term Mnemos memory notes by text. Default scope=auto searches "
             "user + active project. Use scope=project for benchmark trajectory memory. "
-            "Do NOT use for raw chat history (use session_search on memory MCP)."
+            "It does not search past chat transcripts."
         ),
         function=memory_recall,
         parameters={

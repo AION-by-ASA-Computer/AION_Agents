@@ -68,7 +68,7 @@ The chat-ui shows *Compacting in progress…* on `context_compacting` SSE events
 
 `AION_AGENT_TURN_TIMEOUT=600` (10 minutes) is a conservative timeout because:
 
-1. **Complex queries with tools:** The agent may need to call many tools in sequence (Prometheus, Grafana, OCR)
+1. **Complex queries with tools:** The agent may need to call many tools in sequence (web search, files, OCR)
 2. **Complex reasoning:** The model may need to reason for several turns
 3. **LTM retrieval:** The LTM context can be large and take time to be retrieved
 
@@ -488,7 +488,7 @@ During SSE streaming, `tool_start` / `tool_end` events are queued in `pending_db
 
 ## Tool-first file delivery (OpenCode-style)
 
-File creation and edits use **registered sandbox tools**, not chat-stream XML. The skill `artifact_protocol` (single curated file in `config_std/skills/artifact_protocol.md`) replaces the former strategy-specific variants (`artifact_protocol_tool`, `_xml`, `_markdown`).
+File creation and edits use **registered sandbox tools**, not chat-stream XML. The skill `artifact_protocol` (single curated file in `config_std/plugins/aion/skills/artifact_protocol/SKILL.md`) replaces the former strategy-specific variants (`artifact_protocol_tool`, `_xml`, `_markdown`).
 
 | Tool | Use |
 |------|-----|

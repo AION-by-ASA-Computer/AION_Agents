@@ -20,7 +20,7 @@ The system uses **three levels** to balance security, versioning, and local flex
 
 **Why this design:**
 - **Security:** `.env` and `config/` (which can contain sensitive data like user password hashes) are never uploaded to Git.
-- **Easy Initialization:** `scripts/sync_config.py` (integrated in `setup-aion-env.sh`) creates the local configuration starting from the standard templates. With `--prepare-runtime`, `runtime_extras_setup` also copies the `fs_policy` templates and can install Playwright for the MCP promo (see [filesystem-policy-and-promo](./filesystem-policy-and-promo.md)).
+- **Easy Initialization:** `scripts/sync_config.py` (integrated in `setup-aion-env.sh`) creates the local configuration starting from the standard templates. With `--prepare-runtime`, `runtime_extras_setup` also copies the `fs_policy` templates (see [filesystem policy](./filesystem-policy-and-promo.md)).
 - **Conflict-free customization:** You can modify files in `config/` or add new local profiles/skills without dirtying the Git repository or having conflicts during a `git pull`.
 - **`${VAR}` Substitutions:** YAML supports `${VAR}` to insert `.env` variables into project YAML values.
 
@@ -154,12 +154,10 @@ Hard limits on the single turn to avoid LLM runaway loops:
 |-----------|---------|-------------|
 | `AION_CHAT_AUTH_TOKEN_TTL_SEC` | `604800` | chat-ui JWT token TTL (7 days) |
 | `AION_FS_POLICY_PATH` |  | Filesystem policy YAML path (empty = default in-code) |
-| `AION_PROMO_CAPTURE_ENABLED` | `1` | Enables PNG export via MCP `promo_render` |
-| `AION_PROMO_CAPTURE_TIMEOUT_MS` | (optional) | Playwright capture timeout (ms) |
 | `AION_ADMIN_UI_URL` | `http://localhost:3870` | admin-ui public URL (for Chat UI banner) |
 
-Operational guide (templates `config/fs_policy*.yaml`, Playwright, setup/upgrade flags):
-[Filesystem policy and promo PNG export](./filesystem-policy-and-promo.md).
+Operational guide (templates `config/fs_policy*.yaml`, setup/upgrade flags):
+[Filesystem policy](./filesystem-policy-and-promo.md).
 
 ---
 

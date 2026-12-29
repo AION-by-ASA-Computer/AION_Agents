@@ -1,22 +1,16 @@
 """
-Optional runtime setup: filesystem exec policy templates + promo Playwright (MCP PNG).
+Optional runtime setup: filesystem exec policy templates.
 Used by setup_core.py and upgrade_core.py.
 """
 
 from __future__ import annotations
 
 import shutil
-import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG_STD = ROOT / "config_std"
 CONFIG = ROOT / "config"
-SETUP_PROMO_SH = ROOT / "scripts" / "setup_promo_playwright.sh"
-
-_PROMO_ENV_DEFAULTS: dict[str, str] = {
-    "AION_PROMO_CAPTURE_ENABLED": "1",
-}
 
 
 def _parse_env_simple(path: Path) -> list[tuple[str, str, str]]:
@@ -107,88 +101,19 @@ def ensure_fs_policy_dev_active(env_path: Path, *, dry_run: bool, report) -> int
 
 
 
-
-
-def ensure_promo_env_keys(env_path: Path, *, dry_run: bool, report) -> int:
-    """Append promo capture defaults if missing (does not set FS policy path)."""
-    if not env_path.is_file():
-        report.log_ok("Promo env defaults: .env absent, skip")
-        return 0
-    entries = _parse_env_simple(env_path)
-    keys = {k for k, _, _ in entries if k}
-    missing = [(k, v) for k, v in _PROMO_ENV_DEFAULTS.items() if k not in keys]
-    if not missing:
-        report.log_ok("Promo env defaults: keys already present")
-        return 0
-    if dry_run:
-        report.log_ok(
-            f"Promo env defaults: would append {len(missing)} key(s) (dry-run)"
-        )
-        return 0
-    block = (
-        "\n# --- Promo render MCP (append da setup/upgrade) ---\n"
-        + "\n".join(f"{k}={v}" for k, v in missing)
-        + "\n"
-    )
-    try:
-        env_path.write_text(
-            env_path.read_text(encoding="utf-8").rstrip() + block,
-            encoding="utf-8",
-        )
-    except OSError as e:
-        report.log_fail(f"Promo env defaults: write failed: {e}")
-        return 3
-    report.log_ok(f"Promo env defaults: appended {len(missing)} key(s)")
-    return 0
-
-
-def setup_promo_playwright(*, dry_run: bool, report, skip: bool = False) -> int:
-    """Install Playwright + Chromium for promo_render (MCP Python, not session venv)."""
-    if skip:
-        report.log_ok("Promo Playwright: skipped by flag")
-        return 0
-    if not SETUP_PROMO_SH.is_file():
-        report.log_warn(f"Missing {SETUP_PROMO_SH}")
-        return 0
-    if dry_run:
-        report.log_ok("Promo Playwright: would run setup_promo_playwright.sh (dry-run)")
-        return 0
-    rc = subprocess.run(["bash", str(SETUP_PROMO_SH)], cwd=str(ROOT)).returncode
-    if rc != 0:
-        report.log_warn(
-            "Promo Playwright: setup exited non-zero (optional) — run manually: "
-            "./scripts/setup_promo_playwright.sh"
-        )
-        # Non-fatal: promo_render MCP is optional for core API/tests/CI.
-        return 0
-    report.log_ok("Promo Playwright: installed for MCP/backend Python")
-    return 0
-
-
 def run_runtime_extras(
     env_path: Path,
     *,
     dry_run: bool,
     report,
     enable_fs_policy_dev: bool = False,
-    install_playwright: bool = True,
-    skip_playwright: bool = False,
 ) -> int:
     """Full optional runtime extras chain."""
     rc = ensure_fs_policy_files(dry_run=dry_run, report=report)
     if rc != 0:
         return rc
-    rc = ensure_promo_env_keys(env_path, dry_run=dry_run, report=report)
-    if rc != 0:
-        return rc
     if enable_fs_policy_dev:
         rc = ensure_fs_policy_dev_active(env_path, dry_run=dry_run, report=report)
-        if rc != 0:
-            return rc
-    if install_playwright:
-        rc = setup_promo_playwright(
-            dry_run=dry_run, report=report, skip=skip_playwright
-        )
         if rc != 0:
             return rc
     return 0
@@ -209,7 +134,7 @@ def main() -> int:
             print(f"[FAIL] {msg}", file=sys.stderr)
 
     ap = argparse.ArgumentParser(
-        description="FS policy templates + promo Playwright setup for AION runtime",
+        description="FS policy templates setup for AION runtime",
     )
     ap.add_argument("--env-file", default=str(ROOT / ".env"))
     ap.add_argument("--dry-run", action="store_true")
@@ -218,19 +143,12 @@ def main() -> int:
         action="store_true",
         help="Activate config/fs_policy.dev.yaml as config/fs_policy.yaml + AION_FS_POLICY_PATH",
     )
-    ap.add_argument(
-        "--skip-promo-playwright",
-        action="store_true",
-        help="Skip Playwright/Chromium install",
-    )
     args = ap.parse_args()
     return run_runtime_extras(
         Path(args.env_file),
         dry_run=args.dry_run,
         report=_Report(),
         enable_fs_policy_dev=args.enable_fs_policy_dev,
-        install_playwright=not args.skip_promo_playwright,
-        skip_playwright=args.skip_promo_playwright,
     )
 
 

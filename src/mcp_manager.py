@@ -94,7 +94,6 @@ def _parse_user_pool_key(pool_key: str) -> Optional[Tuple[str, str]]:
 _DEFAULT_SESSION_SCOPED_SERVERS = frozenset(
     {
         "session_sandbox",
-        "promo_render",
         "ocr",  # registry slug in config/mcp_registry.yaml (folder: ocr_mcp/)
         "ocr_mcp",  # legacy alias
         "stt",  # registry slug (folder: stt_mcp/); writes derived/audio/ in the session
@@ -416,7 +415,11 @@ def _is_first_party_stdio(
         return False
     # Customer-built servers live under mcp_servers/custom but are never first-party:
     # they must not inherit the backend environment (src/mcp_custom/runtime.py).
-    if isinstance(config, dict) and isinstance(config.get("aion_custom"), dict):
+    if isinstance(config, dict) and (
+        isinstance(config.get("aion_custom"), dict)
+        # Plugins are third-party code too (src/plugins/runtime.py).
+        or isinstance(config.get("aion_plugin"), dict)
+    ):
         return False
     if not os.path.basename(str(command or "")).lower().startswith("python"):
         return False
@@ -784,10 +787,18 @@ class MCPStdioWorker:
             # Customer-built servers (mcp_servers/custom): kill switch, isolation
             # requirement, env rebuilt from scratch, credentials only from the
             # encrypted store. No-op for every other server. See src/mcp_custom/runtime.py.
+            # Plugin servers have their own policy (src/plugins/runtime.py).
             from .mcp_custom.runtime import CustomMcpUnavailable, prepare_custom_spawn
+            from .plugins.runtime import PluginUnavailable, prepare_plugin_spawn
+            from .plugins.servers import is_plugin_config
 
+            prepare_spawn = (
+                prepare_plugin_spawn
+                if is_plugin_config(config)
+                else prepare_custom_spawn
+            )
             try:
-                command, args, env, spawn_cwd = await prepare_custom_spawn(
+                command, args, env, spawn_cwd = await prepare_spawn(
                     self.server_name,
                     config,
                     command,
@@ -796,7 +807,7 @@ class MCPStdioWorker:
                     user_id=sanitize_user_id(uid),
                     tenant_id=tid,
                 )
-            except CustomMcpUnavailable as exc:
+            except (CustomMcpUnavailable, PluginUnavailable) as exc:
                 self._abort_spawn(exc)
                 return
 
@@ -1926,51 +1937,6 @@ class MCPManager:
                 return f"credenziali mancanti per {server_name} ({key})"
         return None
 
-    async def _pre_materialize_office_skills(
-        self, chat_session_id: str, profile_slug: str
-    ) -> None:
-        """Copy office skill scripts into the session before the first docx exec.
-
-        Started in the background by ``warm_session`` (it does not delay the
-        first turn). Errors are logged, never raised.
-        """
-        try:
-            from .agent_profile import profile_manager
-            from .tools.skill_materialize import (
-                OFFICE_SKILL_SLUGS,
-                materialize_skill_scripts,
-            )
-
-            # Profile read in a thread (YAML I/O off the event loop); a reload
-            # only when the files changed: the agent build has just loaded them.
-            def load_profile():
-                profile_manager.load_all_if_stale()
-                return profile_manager.get_profile(profile_slug)
-
-            profile = await asyncio.to_thread(load_profile)
-            if not profile or not profile.skills:
-                return
-
-            skills_to_materialize = [
-                slug for slug in OFFICE_SKILL_SLUGS if slug in profile.skills
-            ]
-
-            if skills_to_materialize:
-                # Eseguiamo la materializzazione concorrente in thread in modo non bloccante per l'event loop.
-                # L'agente attenderà il completamento della materializzazione prima di procedere.
-                tasks = [
-                    asyncio.to_thread(materialize_skill_scripts, chat_session_id, slug)
-                    for slug in skills_to_materialize
-                ]
-                await asyncio.gather(*tasks)
-        except Exception as exc:
-            logger.warning(
-                "office skill pre-materialize failed session=%s profile=%s: %s",
-                chat_session_id[:8],
-                profile_slug,
-                exc,
-            )
-
     def _profile_mcp_servers(self, profile_slug: str) -> Optional[set]:
         """Server MCP del profilo. None se il profilo non si riesce a leggere."""
         try:
@@ -2186,16 +2152,6 @@ class MCPManager:
                 chat_session_id[:8] + "...",
                 stdio_names,
             )
-        # Office skill scripts (docx / pdf / xlsx / pptx, ~120 files) are copied
-        # in the background: on Docker Desktop bind mounts the copy took ~10 s
-        # and blocked the first turn of every new chat, while the agent needs
-        # them only when it runs a script, several LLM steps later. The copy is
-        # idempotent and `skill_view` / `sandbox_materialize_skill_scripts`
-        # materialize on demand anyway, so a turn that is faster than the copy
-        # still finds the scripts.
-        _spawn_background(
-            self._pre_materialize_office_skills(chat_session_id, profile_slug)
-        )
         # TODO(multi-worker): warm MCP pool / agent cache in Redis to avoid thundering herd across workers.
 
     async def restart_worker(self, chat_session_id: str, server_name: str) -> None:
@@ -2609,10 +2565,17 @@ class MCPManager:
                 finally:
                     await self._decrement_active_server(name)
                 return
-            # Customer-built servers: same spawn policy as the pooled worker above.
+            # Customer-built and plugin servers: same policies as the pooled worker.
             from .mcp_custom.runtime import prepare_custom_spawn
+            from .plugins.runtime import prepare_plugin_spawn
+            from .plugins.servers import is_plugin_config
 
-            command, args, env, spawn_cwd = await prepare_custom_spawn(
+            prepare_spawn = (
+                prepare_plugin_spawn
+                if is_plugin_config(config)
+                else prepare_custom_spawn
+            )
+            command, args, env, spawn_cwd = await prepare_spawn(
                 name,
                 config,
                 command,

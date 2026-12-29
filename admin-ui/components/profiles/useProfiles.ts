@@ -8,6 +8,8 @@ import { matchConnectorRow } from "@/lib/mcpConnectorUi";
 import { type IntegrationPolicyRow } from "@/lib/mcpIntegrationPolicy";
 import { oauthAdminSetupPending } from "@/lib/mcpOAuthSetup";
 import { useT } from "@/lib/i18n/use-t";
+import { pluginsApi, type PluginItem } from "@/components/plugins/api";
+import { partsToRemove, starterPlugins, usage } from "@/components/plugins/logic";
 
 export type Profile = {
   name: string;
@@ -56,9 +58,6 @@ export type ProfileSummary = Profile & { manageable?: boolean };
 
 export type SkillInfo = { description: string; tags: string[] };
 
-/** Tool bundles that run in-process rather than as MCP servers. */
-export const NATIVE_TOOL_BUNDLES = ["web_research", "deep_research", "mnemos"];
-
 const LAST_KEY = "aion_last_selected_profile";
 
 /** Canonical profile key for API paths (backend resolves slug only). */
@@ -88,6 +87,9 @@ function normalize(data: Partial<Profile> & { name?: string }): Profile {
 function snapshot(p: Profile | null): string | null {
   return p ? JSON.stringify(normalize(p)) : null;
 }
+
+/** True for names with a wildcard, allowed in the YAML of an agent (`sql_*`). */
+const isPattern = (name: string) => name.includes("*");
 
 type T = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -142,6 +144,10 @@ export function useProfiles() {
   >({});
   const [integrationBySlug, setIntegrationBySlug] = useState<Record<string, IntegrationPolicyRow>>({});
   const [connectorRows, setConnectorRows] = useState<Record<string, unknown>[]>([]);
+  // Plugins the caller may see: what the editor turns on and off.
+  const [plugins, setPlugins] = useState<PluginItem[]>([]);
+  // Until the list is there the editor cannot tell which plugin an item belongs to.
+  const [pluginsState, setPluginsState] = useState<"loading" | "ready" | "error">("loading");
   // Enabled LLM providers for the "Modelli LLM" tab.
   const [llmProviders, setLlmProviders] = useState<LlmProviderOption[]>([]);
 
@@ -192,7 +198,20 @@ export function useProfiles() {
     [loadDetail, open, t],
   );
 
+  /** Loads the plugin list; also the "try again" of the Plugins tab. */
+  const loadPlugins = useCallback(async () => {
+    try {
+      setPlugins((await pluginsApi.list()).items);
+      setPluginsState("ready");
+    } catch (e) {
+      console.error("Failed to load plugins", e);
+      setPluginsState("error");
+    }
+  }, []);
+
   const fetchMetadata = useCallback(async () => {
+    // On its own: a failure here must not stop the rest of the editor.
+    void loadPlugins();
     try {
       const [skillsRes, mcpRes, nativeRes, integrationsRes, catalogRes, providersRes] = await Promise.all([
         apiFetch(`${apiBase()}/admin/skills?status=verified`),
@@ -235,7 +254,7 @@ export function useProfiles() {
     } catch (e) {
       console.error("Failed to fetch available metadata", e);
     }
-  }, []);
+  }, [loadPlugins]);
 
   useEffect(() => {
     const id = setTimeout(() => {
@@ -278,23 +297,26 @@ export function useProfiles() {
     setSelected((prev) => (prev ? { ...prev, ...(typeof patch === "function" ? patch(prev) : patch) } : prev));
   }, []);
 
-  const createBlank = useCallback(() => {
+  /** New draft with AION's basic plugins, limited to the parts the caller may add. */
+  const createBlank = useCallback((canAdd: (type: "skill" | "mcp_server" | "native_tool_group", id: string) => boolean) => {
+    const starters = starterPlugins(plugins);
+    const skills = starters.flatMap((x) => x.skills).filter((id) => canAdd("skill", id));
     open(
       {
         name: "",
         description: "Custom specialized AI agent",
         instructions: "You are an expert AI assistant dedicated to assisting the user with specialized tasks.",
-        skills: [],
-        critical_skills: [],
-        native_tool_groups: ["web_research", "mnemos"],
-        mcp_servers: [],
+        skills,
+        critical_skills: skills.filter((s) => s === "core_protocol"),
+        native_tool_groups: starters.flatMap((x) => x.native_tool_groups).filter((id) => canAdd("native_tool_group", id)),
+        mcp_servers: starters.flatMap((x) => x.mcp_servers).filter((id) => canAdd("mcp_server", id)),
         subagents: [],
         llm_provider: null,
         reasoning_level: null,
       },
       false,
     );
-  }, [open]);
+  }, [open, plugins]);
 
   const isPersisted = useMemo(
     () => !!selected && profiles.some((p) => profileSlug(p) === profileSlug(selected)) && saved !== null,
@@ -367,16 +389,30 @@ export function useProfiles() {
   /** Drops an unsaved draft without touching the server. */
   const discardDraft = useCallback(() => open(null, false), [open]);
 
+  /**
+   * Skills of an agent as single names. Patterns cannot be edited one by one,
+   * so the first change replaces them with the skills they stand for.
+   */
+  const skillNames = useCallback(
+    (p: Profile): string[] => {
+      if (!p.skills.some(isPattern)) return p.skills;
+      const known = Object.keys(skills).filter((name) => usage(p, { skills: [name], mcp_servers: [], native_tool_groups: [] }) === "on");
+      return [...new Set([...p.skills.filter((s) => !isPattern(s)), ...known])];
+    },
+    [skills],
+  );
+
   const toggleSkill = useCallback(
     (skill: string) =>
       update((p) => {
-        const on = p.skills.includes(skill);
+        const names = skillNames(p);
+        const on = names.includes(skill);
         return {
-          skills: on ? p.skills.filter((s) => s !== skill) : [...p.skills, skill],
+          skills: on ? names.filter((s) => s !== skill) : [...names, skill],
           critical_skills: on ? p.critical_skills.filter((s) => s !== skill) : p.critical_skills,
         };
       }),
-    [update],
+    [update, skillNames],
   );
 
   const toggleCritical = useCallback(
@@ -401,6 +437,32 @@ export function useProfiles() {
       }));
     },
     [selected, mcpAwaitingSetup, update, t],
+  );
+
+  /**
+   * Adds every part of a plugin to the draft, or removes them all when they are
+   * all there (except what another plugin of the agent needs). A plugin present
+   * only in part becomes complete.
+   */
+  const togglePlugin = useCallback(
+    (plugin: PluginItem) => {
+      if (!selected) return;
+      const names = skillNames(selected);
+      const off = usage({ ...selected, skills: names }, plugin) === "on";
+      if (!off && plugin.mcp_servers.some((s) => mcpAwaitingSetup(s) && !selected.mcp_servers.includes(s))) {
+        setToast({ message: t(`${k}.mcp_needs_oauth`), variant: "warning" });
+        return;
+      }
+      const parts = off ? partsToRemove({ ...selected, skills: names }, plugin, plugins) : plugin;
+      const change = (list: string[], parts: string[]) => (off ? list.filter((i) => !parts.includes(i)) : [...new Set([...list, ...parts])]);
+      update({
+        skills: change(names, parts.skills),
+        mcp_servers: change(selected.mcp_servers, parts.mcp_servers),
+        native_tool_groups: change(selected.native_tool_groups, parts.native_tool_groups),
+        ...(off ? { critical_skills: selected.critical_skills.filter((s) => !parts.skills.includes(s)) } : {}),
+      });
+    },
+    [selected, plugins, skillNames, mcpAwaitingSetup, update, t],
   );
 
   const toggleNative = useCallback(
@@ -568,6 +630,10 @@ export function useProfiles() {
     toggleSkill,
     toggleCritical,
     toggleMcp,
+    togglePlugin,
+    plugins,
+    pluginsState,
+    loadPlugins,
     toggleNative,
     toggleSubagent,
     exportOne,

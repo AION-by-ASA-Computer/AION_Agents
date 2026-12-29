@@ -1,0 +1,14 @@
+{
+  "order": 10,
+  "name": {
+    "it": "Grafana",
+    "en": "Grafana"
+  },
+  "description": {
+    "it": "Dashboard e annotazioni di Grafana.",
+    "en": "Grafana dashboards and annotations."
+  },
+  "older_mcp_servers": [
+    "grafana"
+  ]
+}

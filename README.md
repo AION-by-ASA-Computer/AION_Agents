@@ -202,7 +202,7 @@ chat-ui/          Primary Next.js chat client
 admin-ui/         Admin dashboard (Next.js)
 website/          Docusaurus docs site
 config_std/       Committed config templates (synced to config/ at setup)
-mcp_servers_std/  Committed MCP server sources
+config_std/plugins/  Skills and MCP servers shipped with AION, as plugins
 docs/             Documentation source of truth
 data/             Runtime data (gitignored; eval fixtures whitelisted)
 ```

@@ -139,6 +139,9 @@ curl -fsSL https://raw.githubusercontent.com/AION-by-ASA-Computer/AION_Agent/mai
 curl -fsSL https://raw.githubusercontent.com/AION-by-ASA-Computer/AION_Agent/main/scripts/install.sh | bash -s -- upgrade --yes
 ```
 
+To see what the new version will do to agents, skills and MCP servers, without
+updating, add `--preview` (from the first version with plugins).
+
 The command automatically performs:
 
 - **Backup** — creates an encrypted archive `data/_backups/aion_backup_<ts>.tar.gz.enc` (plus manifest, retention keeps the latest 5) before touching any file; the upgrade aborts if the backup fails.

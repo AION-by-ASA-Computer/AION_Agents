@@ -1,0 +1,11 @@
+{
+  "order": 4,
+  "name": {
+    "it": "Mappe e indirizzi",
+    "en": "Maps and addresses"
+  },
+  "description": {
+    "it": "Trova le coordinate di un indirizzo e l'indirizzo di un punto, con OpenStreetMap.",
+    "en": "Finds the coordinates of an address and the address of a point, with OpenStreetMap."
+  }
+}

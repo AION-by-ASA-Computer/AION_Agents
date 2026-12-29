@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import inspect
 import logging
+import re
 from typing import Any, Type
 
 from src.runtime.turn_compaction import set_agent_execution_context
@@ -137,8 +138,44 @@ def get_aion_agent_class() -> type:
     return _AionAgentCls
 
 
+_RAW_TAG_RE = re.compile(r"\{%-?\s*(?:end)?raw\s*-?%\}")
+_JINJA_OPEN_RE = re.compile(r"\{(?=[{%#])")
+
+
+def plain_prompt(prompt: str) -> str:
+    """Prompt as the model must read it: ``{% raw %}`` tags, once needed to stop
+    Haystack from compiling the braces in a text, are not part of the text."""
+    return _RAW_TAG_RE.sub("", prompt)
+
+
+def literal_template(prompt: str) -> str:
+    """Jinja template that renders exactly ``prompt``.
+
+    Haystack compiles the system prompt as a template, but ours is finished text
+    made of skills, SOUL, memories and document names. Any ``{{cliente}}`` in
+    them would be a variable without a value and the agent would never answer.
+    """
+    return _JINJA_OPEN_RE.sub('{{ "{" }}', prompt)
+
+
 def create_aion_agent(*args: Any, **kwargs: Any) -> Any:
-    """Factory: istanzia AionAgent con firme run/run_async valide."""
+    """Factory: istanzia AionAgent con firme run/run_async valide.
+
+    ``system_prompt`` is plain text, never a template (see ``literal_template``).
+    """
+    prompt = kwargs.get("system_prompt")
+    if prompt:
+        prompt = plain_prompt(prompt)
+        kwargs["system_prompt"] = literal_template(prompt)
+    agent = _instantiate(*args, **kwargs)
+    if prompt:
+        # Readers of the attribute (tracing, token counts) get the real text.
+        agent.system_prompt = prompt
+    return agent
+
+
+def _instantiate(*args: Any, **kwargs: Any) -> Any:
+    """Build the agent, dropping ``hooks`` where Haystack does not know them."""
     cls = get_aion_agent_class()
     init_params = inspect.signature(cls.__init__).parameters
     if "hooks" in kwargs and "hooks" not in init_params:

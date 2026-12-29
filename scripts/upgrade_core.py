@@ -83,11 +83,15 @@ def _prune_junk_profile_files(*, dry_run: bool, report: Report) -> None:
             report.log_warn(f"Could not remove directory {path.name}: {exc}")
 
 
-# Runtime MCP folders (synced from mcp_servers_std/) whose server was retired.
+# Runtime MCP folders (synced from AION's servers) whose server was retired.
 # sync_mcp_servers.py only adds/updates folders, so stale copies are removed here.
 _RETIRED_MCP_SERVER_DIRS: tuple[str, ...] = (
     # Replaced by the native delegate_to_agent tool (profile key ``subagents``).
     "aion_subagents",
+    # Removed: it needed a browser the Docker image never had.
+    "promo_render",
+    # Never started: planning tools are built into the backend.
+    "orchestration",
 )
 
 
@@ -112,6 +116,21 @@ def _prune_retired_mcp_server_dirs(*, dry_run: bool, report: Report) -> None:
             report.log_ok(f"Removed retired MCP server folder: mcp_servers/{name}")
         except OSError as exc:
             report.log_warn(f"Could not remove mcp_servers/{name}: {exc}")
+
+
+def _retire_mcp_servers(py_exec: str, dry_run: bool, report: Report) -> None:
+    """Take away the servers AION no longer ships, unless this installation uses them.
+
+    Docker installations do it at container start (backend-entrypoint.sh), where
+    the database is reachable.
+    """
+    cmd = [py_exec, str(ROOT / "scripts" / "retire_mcp_servers.py")]
+    if _run(cmd + (["--dry-run"] if dry_run else []), dry_run=dry_run) != 0:
+        report.log_warn("retire_mcp_servers exited non-zero: nothing was removed")
+    # Then the skills that stay go into plugins.
+    cmd = [py_exec, str(ROOT / "scripts" / "skills_to_plugins.py")]
+    if _run(cmd + (["--dry-run"] if dry_run else []), dry_run=dry_run) != 0:
+        report.log_warn("skills_to_plugins exited non-zero: skills stay as they are")
 
 
 def _ensure_skill_packages(
@@ -550,7 +569,7 @@ _MCP_POOL_ENV_DEFAULTS: dict[str, str] = {
     "AION_MCP_USER_POOL": "1",
     "AION_MCP_SESSION_ENV_INJECT": "0",
     "AION_MCP_SESSION_SCOPED_SERVERS": (
-        "session_sandbox,promo_render,ocr,ocr_mcp,stt,skills_hub"
+        "session_sandbox,ocr,ocr_mcp,stt,skills_hub"
     ),
     "AION_MCP_STARTUP_WARM": "1",
     "AION_MCP_STARTUP_WARM_ASYNC": "0",
@@ -1734,14 +1753,9 @@ def _docker_upgrade(args, report: Report) -> int:
         ]
         if args.enable_fs_policy_dev:
             extras_cmd.append("--enable-fs-policy-dev")
-        if args.skip_promo_playwright:
-            extras_cmd.append("--skip-promo-playwright")
         rc = _run(extras_cmd)
         if rc != 0:
-            report.log_warn(
-                "Runtime extras (fs policy / promo Playwright) — "
-                "in Docker install Chromium inside backend image or run setup_promo_playwright.sh on host"
-            )
+            report.log_warn("Runtime extras (fs policy) exited non-zero")
 
     _warmup_chroma_embeddings(sys.executable, dry_run=args.dry_run, report=report)
 
@@ -1847,7 +1861,7 @@ def main() -> int:
     ap.add_argument(
         "--skip-promo-playwright",
         action="store_true",
-        help="Skip Playwright/Chromium install for promo_render MCP",
+        help=argparse.SUPPRESS,  # no effect: accepted for older callers
     )
     ap.add_argument(
         "--skip-sandbox",
@@ -2036,6 +2050,7 @@ def main() -> int:
             py_exec, args.dry_run, report, env_file=args.env_file
         )
         _patch_sql_query_memory_config(py_exec, args.dry_run, report)
+        _retire_mcp_servers(py_exec, args.dry_run, report)
 
         extras = ROOT / "scripts/runtime_extras_setup.py"
         if extras.is_file():
@@ -2049,13 +2064,9 @@ def main() -> int:
                 extras_cmd.append("--dry-run")
             if args.enable_fs_policy_dev:
                 extras_cmd.append("--enable-fs-policy-dev")
-            if args.skip_promo_playwright:
-                extras_cmd.append("--skip-promo-playwright")
             rc = _run(extras_cmd, dry_run=args.dry_run)
             if rc != 0:
-                report.log_warn(
-                    "Runtime extras (fs policy / promo Playwright) exited non-zero"
-                )
+                report.log_warn("Runtime extras (fs policy) exited non-zero")
 
         setup_cmd = [
             py_exec,
@@ -2192,7 +2203,6 @@ def main() -> int:
         print("Next steps:")
         print("  ./scripts/dev-api.sh                       # backend FastAPI (:8001)")
         print("  cd chat-ui && pnpm dev                     # client primario (:8003)")
-        print("  ./scripts/setup_promo_playwright.sh        # promo PNG (if skipped)")
         print("  # Exec policy dev: ./scripts/upgrade-aion.sh --enable-fs-policy-dev")
         print(
             "  # (Docker)  ./scripts/upgrade-aion.sh --docker  # DOCKER_BUILDKIT=1 + uv build args"

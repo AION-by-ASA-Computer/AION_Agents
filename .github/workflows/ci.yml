@@ -39,13 +39,13 @@ jobs:
         run: |
           uv venv
           uv pip install -r requirements.txt
-          uv run python scripts/setup_core.py --non-interactive --skip-promo-playwright
+          uv run python scripts/setup_core.py --non-interactive
 
       - name: Setup and upgrade script smoke (dry-run)
         run: |
           chmod +x scripts/setup-aion-env.sh scripts/upgrade-aion.sh
-          uv run python scripts/setup_core.py --non-interactive --dry-run --skip-promo-playwright
-          uv run python scripts/upgrade_core.py --dry-run --skip-backup --skip-promo-playwright
+          uv run python scripts/setup_core.py --non-interactive --dry-run
+          uv run python scripts/upgrade_core.py --dry-run --skip-backup
           ./scripts/setup-aion-env.sh --dry-run
           ./scripts/upgrade-aion.sh --dry-run
 
@@ -197,7 +197,7 @@ jobs:
           uv venv .venv-ci
           source .venv-ci/bin/activate
           uv pip install -r requirements.txt
-          uv run python scripts/setup_core.py --non-interactive --skip-promo-playwright
+          uv run python scripts/setup_core.py --non-interactive
 
       - name: Build ${{ matrix.image }} image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7

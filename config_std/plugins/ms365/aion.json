@@ -1,0 +1,14 @@
+{
+  "order": 10,
+  "name": {
+    "it": "Microsoft 365",
+    "en": "Microsoft 365"
+  },
+  "description": {
+    "it": "Legge posta, calendario, file OneDrive e attività di ogni utente.",
+    "en": "Reads each user's mail, calendar, OneDrive files and tasks."
+  },
+  "connectors": [
+    "ms365"
+  ]
+}

@@ -17,7 +17,7 @@ type Entry = { id: string; href: string; label: string; group: string; haystack:
 // (`superadmin`: installing MCP servers is never delegated).
 const QUICK: { id: string; href: string; areas: AdminArea[]; superadmin?: boolean }[] = [
   { id: "quick_models", href: "/settings", areas: ["settings"] },
-  { id: "quick_mcp", href: "/hub", areas: ["mcp"], superadmin: true },
+  { id: "quick_mcp", href: "/plugins", areas: ["plugins", "mcp"], superadmin: true },
   { id: "quick_profiles", href: "/profiles", areas: ["profiles"] },
   { id: "quick_users", href: "/users", areas: USERS_PAGE_AREAS },
 ];

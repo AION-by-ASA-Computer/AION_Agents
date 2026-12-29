@@ -1,5 +1,12 @@
 "use client";
 
+/**
+ * State of the dialogs of the former MCP Hub, for the servers installed before plugins
+ * and the connectors that ship with AION: registry, credential policy, OAuth client,
+ * probe, tools, wizard, assistant. Used by the Plugins page (`components/plugins`),
+ * which owns the lists and the marketplace.
+ */
+
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiFetch } from "@/lib/api/headers";
 import { apiBase } from "@/lib/api";
@@ -14,9 +21,7 @@ import {
   type IntegrationPolicyRow,
 } from "@/lib/mcpIntegrationPolicy";
 import { connectorOAuthSetupHints } from "@/lib/mcpOAuthSetup";
-import { categorizeMcp, type McpCategory } from "@/lib/mcpCategories";
 import type { McpIntegrityIssue } from "@/components/McpIntegrityBanner";
-import type { McpItemRow } from "@/components/hub/ServerList";
 import type { RemoteCatalogPreset } from "@/components/RemoteMcpInstallModal";
 import type { DynamicWizardTarget } from "@/components/DynamicWizardModal";
 import type { CustomMcpConfig } from "@/components/hub/CustomMcpUploadModal";
@@ -24,8 +29,23 @@ import { oauthAdminSetupPending } from "@/lib/mcpOAuthSetup";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-export type HubTab = "installed" | "catalog";
-export type StatusFilter = "all" | "attention" | "disabled";
+/** An installed server with its policy, catalog connector and problems. */
+export interface McpItemRow {
+  name: string;
+  config: {
+    description?: string;
+    type?: string;
+    is_base?: boolean;
+    aion_connector_id?: string;
+    command?: string;
+    args?: string[];
+    url?: string;
+    env?: Record<string, string>;
+  };
+  policy?: IntegrationPolicyRow;
+  connector?: Record<string, unknown> | null;
+  issues?: McpIntegrityIssue[];
+}
 
 export type OAuthConfig = {
   provider: string;
@@ -117,14 +137,11 @@ function installedKeys(name: string, cfg: any): Set<string> {
   return keys;
 }
 
-export const STATUS_RANK: Record<ServerStatus, number> = { attention: 0, oauth: 1, disabled: 2, active: 3, system: 4 };
-
 export function useHub() {
   const t = useT();
   const isSuper = useIsSuperadmin();
   const k = "admin_hub";
 
-  const [tab, setTab] = useState<HubTab>("installed");
   const [toast, setToast] = useState<ToastState>(null);
   const [busy, setBusy] = useState(false);
 
@@ -134,25 +151,11 @@ export function useHub() {
   const [integrationBySlug, setIntegrationBySlug] = useState<Record<string, IntegrationPolicyRow>>({});
   const [integrityIssues, setIntegrityIssues] = useState<McpIntegrityIssue[]>([]);
   const [connectorRows, setConnectorRows] = useState<any[]>([]);
-  const [sandboxBackend, setSandboxBackend] = useState("subprocess");
-  const [query, setQuery] = useState("");
-  const [runtimeFilter, setRuntimeFilter] = useState("all");
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [probingSlug, setProbingSlug] = useState<string | null>(null);
 
-  // ── catalog
-  const [marketItems, setMarketItems] = useState<any[]>([]);
-  const [marketLoading, setMarketLoading] = useState(false);
-  const [marketQuery, setMarketQuery] = useState("");
-  const [marketSource, setMarketSource] = useState("all");
-  const [marketCategory, setMarketCategory] = useState<McpCategory>("all");
   const [installingId, setInstallingId] = useState<string | null>(null);
 
   // ── dialogs
-  const [githubOpen, setGithubOpen] = useState(false);
-  const [githubUrl, setGithubUrl] = useState("");
-  const [githubName, setGithubName] = useState("");
-  const [analyzingGithub, setAnalyzingGithub] = useState(false);
   const [wizardOpen, setWizardOpen] = useState(false);
   const [wizardTarget, setWizardTarget] = useState<DynamicWizardTarget | null>(null);
   const [manageToolsSlug, setManageToolsSlug] = useState<string | null>(null);
@@ -160,8 +163,6 @@ export function useHub() {
   const [remoteSeed, setRemoteSeed] = useState<{ url?: string; displayName?: string; connectorId?: string }>({});
   const [customConfig, setCustomConfig] = useState<CustomMcpConfig | null>(null);
   const [customUploadOpen, setCustomUploadOpen] = useState(false);
-  const [deleteSlug, setDeleteSlug] = useState<string | null>(null);
-  const [blockedBy, setBlockedBy] = useState<{ slug: string; profiles: string[] } | null>(null);
 
   // ── config dialog
   const [editing, setEditing] = useState<any>(null);
@@ -213,18 +214,6 @@ export function useHub() {
     }
   }, []);
 
-  const fetchSettings = useCallback(async () => {
-    try {
-      const res = await apiFetch(`${apiBase()}/admin/settings`);
-      if (!res.ok) return;
-      const data = await res.json();
-      const backend = (data.settings?.AION_SANDBOX_BACKEND || "subprocess").trim().toLowerCase();
-      setSandboxBackend(backend === "container" ? "container" : "subprocess");
-    } catch (e) {
-      console.error(e);
-    }
-  }, []);
-
   const ensureConnectorCatalog = useCallback(async () => {
     if (connectorRows.length > 0) return;
     try {
@@ -256,40 +245,15 @@ export function useHub() {
   }, [fetchRegistry, fetchIntegrations, fetchIntegrity, fetchCustomConfig]);
 
   useEffect(() => {
+    // First load; state is written only after the awaited calls.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void fetchRegistry();
-    void fetchSettings();
     void fetchIntegrations();
     void fetchIntegrity();
     void ensureConnectorCatalog();
     void fetchCustomConfig();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  const runMarketSearch = useCallback(
-    async (raw: string) => {
-      const q = raw.trim();
-      setMarketLoading(true);
-      try {
-        const res = await apiFetch(`${apiBase()}/admin/market/search?q=${encodeURIComponent(q)}`);
-        if (!res.ok) throw new Error(String(res.status));
-        const data = await res.json();
-        setMarketItems(data.filter((item: any) => item.source !== "Official Registry"));
-      } catch (e) {
-        setToast({ message: t(`${k}.toast.search_failed`, { error: errText(e) }), variant: "error" });
-      } finally {
-        setMarketLoading(false);
-      }
-    },
-    [t],
-  );
-
-  // Opening the catalog loads the featured list once, without waiting for a search.
-  useEffect(() => {
-    if (tab !== "catalog") return;
-    void ensureConnectorCatalog();
-    if (marketItems.length === 0) void runMarketSearch("");
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab]);
 
   // ───────── derived
   // Delegated users (the "mcp" permission, not super-admin) see only the servers
@@ -313,45 +277,6 @@ export function useHub() {
     [installed, integrationBySlug, connectorRows, integrityIssues, isSuper],
   );
 
-  const counts = useMemo(() => {
-    let attention = 0;
-    let disabled = 0;
-    for (const r of rows) {
-      const s = serverStatus(r);
-      if (s === "attention" || s === "oauth") attention++;
-      if (s === "disabled") disabled++;
-    }
-    return { all: rows.length, attention, disabled };
-  }, [rows]);
-
-  const visibleRows = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return rows
-      .filter((r) => {
-        const s = serverStatus(r);
-        if (statusFilter === "attention" && s !== "attention" && s !== "oauth") return false;
-        if (statusFilter === "disabled" && s !== "disabled") return false;
-        if (q) {
-          const hay = `${r.name} ${r.config.description ?? ""} ${r.policy?.display_name ?? ""} ${r.config.aion_connector_id ?? ""}`.toLowerCase();
-          if (!hay.includes(q)) return false;
-        }
-        const c = r.config;
-        switch (runtimeFilter) {
-          case "built_in":
-            return !!c.is_base;
-          case "stdio":
-            return !c.is_base && (c.type === "stdio" || !c.type);
-          case "sse":
-          case "remote-bridge":
-          case "in_process":
-            return !c.is_base && c.type === runtimeFilter;
-          default:
-            return true;
-        }
-      })
-      .sort((a, b) => STATUS_RANK[serverStatus(a)] - STATUS_RANK[serverStatus(b)] || a.name.localeCompare(b.name));
-  }, [rows, query, runtimeFilter, statusFilter]);
-
   const featured = useMemo(
     () =>
       (connectorRows as RemoteCatalogPreset[]).filter(
@@ -361,24 +286,6 @@ export function useHub() {
       ),
     [connectorRows],
   );
-
-  const featuredShown = useMemo(() => {
-    const q = marketQuery.trim().toLowerCase();
-    return featured.filter((c: any) => {
-      if (marketCategory !== "all" && marketCategory !== "official" && categorizeMcp(c) !== marketCategory) return false;
-      if (!q) return true;
-      return `${c.title ?? ""} ${c.id ?? ""} ${c.description ?? ""}`.toLowerCase().includes(q);
-    });
-  }, [featured, marketCategory, marketQuery]);
-
-  const communityShown = useMemo(() => {
-    if (marketCategory === "official") return [];
-    return marketItems.filter((item) => {
-      if (marketSource !== "all" && item.source !== marketSource) return false;
-      if (marketCategory !== "all" && categorizeMcp(item) !== marketCategory) return false;
-      return true;
-    });
-  }, [marketItems, marketSource, marketCategory]);
 
   const installedIndex = useMemo(
     () => Object.entries(installed).map(([name, cfg]) => ({ name, keys: installedKeys(name, cfg), isBase: Boolean(cfg?.is_base) })),
@@ -404,20 +311,6 @@ export function useHub() {
 
   const findInstalledCatalog = useCallback(
     (c: any) => (installedLoaded ? findInstalled([c.id, ...(Array.isArray(c.mcp_name_hints) ? c.mcp_name_hints.slice(0, 1) : [])]) : null),
-    [findInstalled, installedLoaded],
-  );
-
-  const findInstalledMarket = useCallback(
-    (item: any) =>
-      installedLoaded
-        ? findInstalled([
-          item.qualified_name,
-          item.id?.startsWith?.("smithery:") ? item.id.replace("smithery:", "") : item.id,
-          item.name,
-          item.deployment_url,
-          item.url && /^https?:\/\/.+/.test(item.url) && !/github\.com|smithery\.ai/.test(item.url) ? item.url : "",
-        ])
-        : null,
     [findInstalled, installedLoaded],
   );
 
@@ -575,6 +468,30 @@ export function useHub() {
     if (!res.ok) throw new Error(await res.text());
   };
 
+  /**
+   * Stores the organisation's OAuth client of a plugin server. Its other settings
+   * belong to the plugin (`PUT /admin/plugins/{id}/config`). True when saved.
+   */
+  const saveOauthClient = async (slug: string, oauth_config: Partial<OAuthConfig>): Promise<boolean> => {
+    setBusy(true);
+    try {
+      const res = await apiFetch(`${apiBase()}/admin/mcp-integrations/${encodeURIComponent(slug)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ oauth_config }),
+      });
+      if (!res.ok) throw new Error(String(res.status));
+      await fetchIntegrations();
+      setToast({ message: t(`${k}.toast.saved`, { name: slug }), variant: "success" });
+      return true;
+    } catch (e) {
+      setToast({ message: t(`${k}.toast.save_failed`, { error: errText(e) }), variant: "error" });
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const saveConfig = async () => {
     if (!editing) return;
     setBusy(true);
@@ -710,39 +627,6 @@ export function useHub() {
     }
   };
 
-  /** Deleting is refused while a profile still lists the server. */
-  const startDelete = async (name: string) => {
-    setBusy(true);
-    try {
-      const res = await apiFetch(`${apiBase()}/admin/profiles`);
-      if (!res.ok) throw new Error(String(res.status));
-      const profiles = await res.json();
-      const using = profiles.filter((p: any) => p.mcp_servers?.includes(name)).map((p: any) => p.name);
-      if (using.length > 0) setBlockedBy({ slug: name, profiles: using });
-      else setDeleteSlug(name);
-    } catch (e) {
-      setToast({ message: t(`${k}.toast.profiles_failed`, { error: errText(e) }), variant: "error" });
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const confirmDelete = async () => {
-    if (!deleteSlug) return;
-    setBusy(true);
-    try {
-      const res = await apiFetch(`${apiBase()}/admin/mcp/${deleteSlug}`, { method: "DELETE" });
-      if (!res.ok) throw new Error(String(res.status));
-      refreshAll();
-      setToast({ message: t(`${k}.toast.removed`, { name: deleteSlug }), variant: "success" });
-      setDeleteSlug(null);
-    } catch (e) {
-      setToast({ message: t(`${k}.toast.remove_failed`, { error: errText(e) }), variant: "error" });
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const openWizardFor = (name: string) => {
     const cfg = installed[name];
     // Custom servers (uploaded package, launched with python) have no package to
@@ -783,10 +667,11 @@ export function useHub() {
     setRemoteOpen(true);
   }, []);
 
-  const installFromCatalog = async (connectorId: string, row?: Record<string, unknown>) => {
+  /** Installs a curated connector; true when it is in, false on failure or when a dialog asks for its address. */
+  const installFromCatalog = async (connectorId: string, row?: Record<string, unknown>): Promise<boolean> => {
     if (row?.remote_url_template) {
       openRemote({ url: String(row.remote_url || ""), displayName: String(row.title || connectorId), connectorId });
-      return;
+      return false;
     }
     setInstallingId(`catalog:${connectorId}`);
     try {
@@ -810,120 +695,33 @@ export function useHub() {
         variant: "success",
       });
       void fetchRegistry();
-      setTab("installed");
+      return true;
     } catch (e) {
       setToast({ message: t(`${k}.toast.catalog_failed`, { error: errText(e) }), variant: "error" });
+      return false;
     } finally {
       setInstallingId(null);
-    }
-  };
-
-  const openWizardForMarket = (item: any, remote: boolean) => {
-    const qualified =
-      item.qualified_name || (item.id?.startsWith("smithery:") ? item.id.replace("smithery:", "") : item.id);
-    setWizardTarget({
-      id: item.id,
-      qualified_name: qualified,
-      display_name: item.name,
-      description: item.description,
-      icon_url: item.icon_url,
-      runner: remote ? "node" : item.runner || "npx",
-      package_url: remote ? item.deployment_url || item.url || item.qualified_name || item.name : item.qualified_name || item.name,
-      source: item.source,
-      url: item.url,
-      is_remote: remote,
-      deployment_url: remote ? item.deployment_url || item.url : "",
-      remote_url: remote ? item.deployment_url || item.url : "",
-      install_type: remote ? "remote" : item.install_type || "zero-install",
-    });
-    setWizardOpen(true);
-  };
-
-  const analyzeGithub = async () => {
-    const url = githubUrl.trim();
-    if (!url) return;
-    setAnalyzingGithub(true);
-    try {
-      const res = await apiFetch(`${apiBase()}/admin/market/analyze-github`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url }),
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.detail || t(`${k}.github.failed`));
-      }
-      const data = await res.json();
-      setGithubOpen(false);
-      setGithubUrl("");
-      setGithubName("");
-      setWizardTarget({
-        display_name: githubName.trim() || data.package_url || "mcp_github",
-        description: data.description,
-        runner: data.runner,
-        package_url: data.package_url,
-        command_args: data.command_args,
-        required_envs: data.required_envs,
-        cli_args: data.cli_args || [],
-        source: "GitHub",
-      });
-      setWizardOpen(true);
-    } catch (e) {
-      setToast({ message: errText(e) || t(`${k}.github.failed`), variant: "error" });
-    } finally {
-      setAnalyzingGithub(false);
     }
   };
 
   return {
     t,
     k,
-    tab,
-    setTab,
     toast,
     setToast,
     busy,
-    sandboxBackend,
     // installed
     installedLoaded,
     rows,
-    visibleRows,
-    counts,
-    query,
-    setQuery,
-    runtimeFilter,
-    setRuntimeFilter,
-    statusFilter,
-    setStatusFilter,
     probingSlug,
     probe,
     refreshAll,
     // catalog
-    marketLoading,
-    marketQuery,
-    setMarketQuery,
-    marketSource,
-    setMarketSource,
-    marketCategory,
-    setMarketCategory,
-    runMarketSearch,
     featured,
-    featuredShown,
-    communityShown,
     installingId,
     findInstalledCatalog,
-    findInstalledMarket,
     installFromCatalog,
-    openWizardForMarket,
     // dialogs
-    githubOpen,
-    setGithubOpen,
-    githubUrl,
-    setGithubUrl,
-    githubName,
-    setGithubName,
-    analyzingGithub,
-    analyzeGithub,
     wizardOpen,
     wizardTarget,
     closeWizard: () => {
@@ -936,20 +734,12 @@ export function useHub() {
     remoteOpen,
     setRemoteOpen,
     remoteSeed,
-    openRemote,
     installRemoteStart: () => setInstallingId("remote:manual"),
     installRemoteEnd: () => setInstallingId(null),
-    deleteSlug,
-    setDeleteSlug,
-    blockedBy,
-    setBlockedBy,
-    startDelete,
-    confirmDelete,
     // custom MCP
     customConfig,
     customUploadOpen,
     setCustomUploadOpen,
-    fetchCustomConfig,
     // config
     editing,
     setEditing,
@@ -963,6 +753,7 @@ export function useHub() {
     connectorRows,
     integrationBySlug,
     openConfig,
+    saveOauthClient,
     closeConfig,
     saveConfig,
     loadSharedSecret,
@@ -973,9 +764,6 @@ export function useHub() {
     adviseLoading,
     adviseResult,
     openAdvisorFor,
-    fetchRegistry,
-    fetchIntegrations,
-    fetchIntegrity,
   };
 }
 

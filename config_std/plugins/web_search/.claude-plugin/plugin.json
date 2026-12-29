@@ -1,0 +1,10 @@
+{
+  "name": "web-search",
+  "displayName": "Web search",
+  "version": "1.0.0",
+  "description": "Searches the web, reads pages and prepares in-depth research with its sources.",
+  "author": {
+    "name": "AION",
+    "url": "https://aion-asa.com"
+  }
+}

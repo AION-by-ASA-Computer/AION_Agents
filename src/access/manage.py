@@ -1,6 +1,6 @@
 """Which profiles, skills and MCP servers a delegated admin may manage (Phase 6).
 
-The admin permissions ``profiles``, ``skills`` and ``mcp``
+The admin permissions ``profiles`` and ``plugins`` (older: ``skills``, ``mcp``)
 (``src/access/admin_areas.py``) open the matching admin pages, but a user who
 is not a super-admin may only change the **manageable** items:
 
@@ -46,6 +46,7 @@ logger = logging.getLogger("aion.access.manage")
 RT_PROFILE = "profile"
 RT_SKILL = "skill"
 RT_MCP = "mcp_server"
+RT_PLUGIN = "plugin"
 
 
 def _tenant() -> str:

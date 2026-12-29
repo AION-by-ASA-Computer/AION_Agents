@@ -1,0 +1,36 @@
+{
+  "mcpServers": {
+    "session_sandbox": {
+      "command": "python",
+      "args": [
+        "-u",
+        "${CLAUDE_PLUGIN_ROOT}/servers/session_sandbox/server.py"
+      ]
+    },
+    "skills_hub": {
+      "command": "python",
+      "args": [
+        "-u",
+        "${CLAUDE_PLUGIN_ROOT}/servers/skills_hub/server.py"
+      ],
+      "env": {
+        "AION_SKILL_WRITE_ENABLED": "0",
+        "AION_SKILL_VIEW_ENFORCE_PROFILE": "1"
+      }
+    },
+    "ocr": {
+      "command": "python",
+      "args": [
+        "-u",
+        "${CLAUDE_PLUGIN_ROOT}/servers/ocr_mcp/server.py"
+      ]
+    },
+    "charts": {
+      "command": "python",
+      "args": [
+        "-u",
+        "${CLAUDE_PLUGIN_ROOT}/servers/charts/server.py"
+      ]
+    }
+  }
+}

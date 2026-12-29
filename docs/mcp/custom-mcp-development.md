@@ -9,7 +9,7 @@ description: Step-by-step guide for developers - write an MCP server in Python, 
 This guide is for the **developers** who build a custom MCP server to connect AION to a company system. At the end you will have a folder with `server.py` and `aion-mcp.yaml`, zipped and ready for an administrator to upload. You need basic Python knowledge; no knowledge of AION's code is required. How the administrator imports and manages the server is described in [Custom MCP servers](./custom-mcp-servers.md).
 
 :::tip The same guide is in the product
-In the admin panel, **MCP Hub → Upload MCP → Developer guide** shows these steps with templates you can copy or download.
+In the admin panel, **Plugin → Aggiungi → Server MCP sviluppato da voi** (*MCP server you developed*), the developer guide shows these steps with templates you can copy or download.
 :::
 
 ## What you are building
@@ -167,7 +167,7 @@ Check that the server **also starts without credentials** and lists its tools: t
 
 ## 5. Zip and hand over
 
-Zip the folder (files at the root of the zip or inside a single folder both work) and give the zip to an AION administrator, who uploads it in **MCP Hub → Upload MCP**. AION then:
+Zip the folder (files at the root of the zip or inside a single folder both work) and give the zip to an AION administrator, who uploads it in **Plugin → Aggiungi → Server MCP sviluppato da voi**. AION then:
 
 1. checks the package and the manifest, and lists variables used by the code but not declared;
 2. installs the libraries and **test-starts the server in the isolated container**, showing the tools it found or the error with the server log;

@@ -2,8 +2,8 @@
 
 /**
  * Editor of one private profile: name, description and three tabs like the
- * admin-ui profile editor (Istruzioni · Skill · Strumenti = MCP servers +
- * native tools). Only the items returned by `building-blocks` (what the
+ * admin-ui profile editor (Istruzioni · Plugin, native tools included ·
+ * Modelli LLM). Only the items returned by `building-blocks` (what the
  * user's access rules allow) can be picked; revoked items still saved in the
  * profile are shown by `BlockPicker` and dropped on save.
  *
@@ -21,6 +21,8 @@ import { Bot, Loader2, Save, Sparkles } from "lucide-react";
 import { cn } from "@/lib/cn";
 import {
   fetchLlmProviderOptions,
+  looseTools,
+  pluginsOf,
   PROFILE_PARTS,
   updateMyProfile,
   wizardRefine,
@@ -31,17 +33,12 @@ import {
   type ProfilePart,
 } from "@/lib/api/my-profiles";
 import { useT } from "@/lib/i18n/use-t";
-import {
-  BlockPicker,
-  filterBlocks,
-  MergedBlockPicker,
-  PickerToolbar,
-} from "./BlockPicker";
+import { BlockPicker, PickerToolbar } from "./BlockPicker";
 import { fieldCls, ModalShell, primaryBtn, secondaryBtn } from "./ModalShell";
 import { describeSaveError } from "./errors";
 import { MyProfileLlmSection } from "./MyProfileLlmSection";
 
-type Tab = "instructions" | "skills" | "tools" | "llm";
+type Tab = "instructions" | "plugins" | "llm";
 
 export function MyProfileEditorDialog({
   profile,
@@ -62,11 +59,9 @@ export function MyProfileEditorDialog({
 }) {
   const t = useT();
   const [tab, setTab] = useState<Tab>("instructions");
-  // Search + "attached only" filter of the skills and tools tabs (as in the admin-ui editor).
-  const [skillQuery, setSkillQuery] = useState("");
-  const [skillsAttachedOnly, setSkillsAttachedOnly] = useState(false);
-  const [toolQuery, setToolQuery] = useState("");
-  const [toolsAttachedOnly, setToolsAttachedOnly] = useState(false);
+  // Search + "attached only" filter of the plugin tab (as in the admin-ui editor).
+  const [query, setQuery] = useState("");
+  const [attachedOnly, setAttachedOnly] = useState(false);
   const [form, setForm] = useState<MyProfileInput>({
     name: profile.name,
     description: profile.description,
@@ -98,8 +93,8 @@ export function MyProfileEditorDialog({
   const [aiNotice, setAiNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const setPart = (part: ProfilePart, next: string[]) =>
-    setForm((f) => ({ ...f, [part]: next }));
+  const setParts = (patch: Partial<Record<ProfilePart, string[]>>) =>
+    setForm((f) => ({ ...f, ...patch }));
   const tooLong = form.instructions.length > maxInstructions;
   const nameMissing = !form.name.trim();
 
@@ -144,18 +139,14 @@ export function MyProfileEditorDialog({
     }
   };
 
-  // Tools (MCP servers + native tools, one count) come before skills: they matter more to users.
   const tabs: { id: Tab; label: string; count?: number }[] = [
     { id: "instructions", label: t("myProfilesPage.tab_instructions") },
     {
-      id: "tools",
-      label: t("myProfilesPage.tab_tools"),
-      count: form.mcp_servers.length + form.native_tool_groups.length,
-    },
-    {
-      id: "skills",
-      label: t("myProfilesPage.tab_skills"),
-      count: form.skills.length,
+      id: "plugins",
+      label: t("myProfilesPage.tab_plugins"),
+      count:
+        pluginsOf(form, blocks.plugins).length +
+        looseTools(form.native_tool_groups, blocks.plugins).length,
     },
     { id: "llm", label: t("myProfilesPage.tab_llm") },
   ];
@@ -330,99 +321,28 @@ export function MyProfileEditorDialog({
           </div>
         ) : null}
 
-        {tab === "skills" ? (
+        {tab === "plugins" ? (
           <div className="space-y-4">
             <PickerToolbar
-              query={skillQuery}
-              onQuery={setSkillQuery}
-              attachedOnly={skillsAttachedOnly}
-              onAttachedOnly={setSkillsAttachedOnly}
-              placeholder={t("myProfilesPage.search_skills")}
+              query={query}
+              onQuery={setQuery}
+              attachedOnly={attachedOnly}
+              onAttachedOnly={setAttachedOnly}
+              placeholder={t("myProfilesPage.search_plugins")}
             />
-            <BlockPicker
-              items={blocks.skills}
-              selected={form.skills}
-              unavailable={profile.unavailable.skills}
-              onChange={(next) => setPart("skills", next)}
-              query={skillQuery}
-              attachedOnly={skillsAttachedOnly}
-            />
-            {filterBlocks(
-              blocks.skills,
-              form.skills,
-              skillQuery,
-              skillsAttachedOnly,
-            ).length === 0 ? (
-              <p className="py-10 text-center text-sm text-muted-foreground">
-                {blocks.skills.length === 0
-                  ? t("myProfilesPage.no_skills")
-                  : t("myProfilesPage.no_match")}
-              </p>
-            ) : null}
-            <p className="px-1 text-xs text-muted-foreground">
-              {t("myProfilesPage.selected_count", {
-                count: form.skills.filter(
-                  (s) => !profile.unavailable.skills.includes(s),
-                ).length,
-              })}
-            </p>
-          </div>
-        ) : null}
-
-        {tab === "tools" ? (
-          <div className="space-y-5">
-            <PickerToolbar
-              query={toolQuery}
-              onQuery={setToolQuery}
-              attachedOnly={toolsAttachedOnly}
-              onAttachedOnly={setToolsAttachedOnly}
-              placeholder={t("myProfilesPage.search_tools")}
-            />
-            {/* MCP servers and native tools are separate in the profile but one list for the user. */}
             {blocks.mcp_servers.length > 0 ? (
               <p className="px-1 text-xs text-muted-foreground">
                 {t("myProfilesPage.section_mcp_hint")}
               </p>
             ) : null}
-            <MergedBlockPicker
-              sources={[
-                {
-                  items: blocks.mcp_servers,
-                  selected: form.mcp_servers,
-                  unavailable: profile.unavailable.mcp_servers,
-                  onChange: (next) => setPart("mcp_servers", next),
-                },
-                {
-                  items: blocks.native_tool_groups,
-                  selected: form.native_tool_groups,
-                  unavailable: profile.unavailable.native_tool_groups,
-                  onChange: (next) => setPart("native_tool_groups", next),
-                },
-              ]}
-              query={toolQuery}
-              attachedOnly={toolsAttachedOnly}
+            <BlockPicker
+              blocks={blocks}
+              lists={form}
+              unavailable={profile.unavailable}
+              query={query}
+              attachedOnly={attachedOnly}
+              onChange={setParts}
             />
-            {/* Nothing to pick at all, or nothing matching the search / filter. */}
-            {filterBlocks(
-              blocks.mcp_servers,
-              form.mcp_servers,
-              toolQuery,
-              toolsAttachedOnly,
-            ).length +
-              filterBlocks(
-                blocks.native_tool_groups,
-                form.native_tool_groups,
-                toolQuery,
-                toolsAttachedOnly,
-              ).length ===
-            0 ? (
-              <p className="py-10 text-center text-sm text-muted-foreground">
-                {blocks.native_tool_groups.length === 0 &&
-                blocks.mcp_servers.length === 0
-                  ? t("myProfilesPage.no_tools")
-                  : t("myProfilesPage.no_match")}
-              </p>
-            ) : null}
           </div>
         ) : null}
 

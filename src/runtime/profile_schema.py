@@ -88,7 +88,7 @@ class ProfileSchema(BaseModel):
 
 
 # Skill that teaches the parent agent when and how to call ``delegate_to_agent``
-# (config_std/skills/delegation.md).
+# (config_std/plugins/aion/skills/delegation/SKILL.md).
 DELEGATION_SKILL = "delegation"
 
 # "System" skills are owned by the runtime, never by admins: their presence in a
@@ -118,7 +118,8 @@ def strip_system_skills(raw: Any) -> List[str]:
 # MCP slugs that no longer exist as servers. ``aion_subagents`` was replaced by
 # the native ``delegate_to_agent`` tool driven by the ``subagents`` key; an old
 # YAML that still lists it must load without "server not found" noise.
-RETIRED_PROFILE_MCP_SERVERS = frozenset({"aion_subagents"})
+# ``promo_render`` was removed: it needed a browser the Docker image never had.
+RETIRED_PROFILE_MCP_SERVERS = frozenset({"aion_subagents", "promo_render"})
 
 
 def _drop_retired_mcp_servers(raw: Any, slug: str) -> List[str]:
@@ -127,8 +128,8 @@ def _drop_retired_mcp_servers(raw: Any, slug: str) -> List[str]:
     kept = [s for s in servers if s not in RETIRED_PROFILE_MCP_SERVERS]
     if len(kept) != len(servers):
         logger.warning(
-            "Profile %s: ignoring retired MCP server(s) %s; use the 'subagents' "
-            "key for delegation (docs/agents/subagents.md)",
+            "Profile %s: ignoring retired MCP server(s) %s (delegation: use the "
+            "'subagents' key, docs/agents/subagents.md)",
             slug,
             sorted(set(servers) - set(kept)),
         )

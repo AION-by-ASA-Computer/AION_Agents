@@ -981,7 +981,12 @@ def discover_mcp_credentials(
 
     # Customer-built servers declare their credentials in aion-mcp.yaml: no
     # heuristics, the manifest is the source of truth (src/mcp_custom/integration.py).
-    from .mcp_custom.integration import custom_credential_mode, custom_credential_schema
+    # Plugin servers too: their manifest says it all (src/plugins/servers.py).
+    from .mcp_custom.integration import (
+        custom_credential_mode,
+        custom_credential_schema,
+        declared_oauth,
+    )
 
     custom_mode = custom_credential_mode(cfg)
     if custom_mode is not None:
@@ -992,6 +997,8 @@ def discover_mcp_credentials(
             credential_mode_hint=custom_mode,
             sources=["aion-mcp.yaml"],
             has_env_auth=bool(custom_schema),
+            # Endpoints are discovered when the user connects (/oauth/start).
+            remote_auth_type="oauth2" if declared_oauth(cfg) else None,
         )
         _DISCOVERY_CACHE[cache_key] = _res
         return _res

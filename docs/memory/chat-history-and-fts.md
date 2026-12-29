@@ -1,12 +1,12 @@
 ---
 sidebar_position: 2
 title: Chat history and full-text search
-description: Where conversations are stored and how the agent searches past messages.
+description: Where conversations are stored and how the messages are indexed.
 ---
 
 # Chat history and FTS search
 
-Every message exchanged with AION is saved in a database so conversations can be reloaded, shown in the sidebar and searched. AION also builds a full-text search (FTS) index over the messages, using SQLite's FTS5 extension, so the agent itself can look up what was said in earlier conversations through the `session_search` tool. This page describes the storage layout, the search index and how to migrate between storage modes; it is for developers and administrators who manage the database.
+Every message exchanged with AION is saved in a database so conversations can be reloaded, shown in the sidebar and searched. AION also builds a full-text search (FTS) index over the messages, using SQLite's FTS5 extension. This page describes the storage layout, the search index and how to migrate between storage modes; it is for developers and administrators who manage the database.
 
 ## Database Structure (Duality) {#database-structure-duality}
 
@@ -120,24 +120,12 @@ At application startup, the server performs automatic validation and bootstrap s
 
 ---
 
-## MCP Tool `session_search`
+## Search by agents
 
-Exposed by the **`memory`** server (source: [server.py](mcp_servers/query_memory/server.py)).
-
-### Parameters
-- `query` (string, required): Term or expression to search for.
-- `limit` (integer, default 5): Maximum number of results to display.
-- `since_days` (integer, default 30): Time interval of the search.
-- `summarize` (boolean, default true):
-  - **`true`**: Passes the chat excerpts to `complete_text_sync` to generate a conversational summary response in natural language.
-  - **`false`**: Returns a raw list of turns (content, session_id and timestamp).
-
-**Usage rule for the LLM model**:
-Use `session_search` **only** when the user explicitly asks to remember conversations, agreements, or words spoken in past sessions.
-Do not use it to:
-1. Search for preferences or stable business facts (use `mempalace_search`).
-2. Search for PromQL queries (use `search_known_query`).
-3. Search for information in the current session (already in the context window).
+Agents have no tool to search past chats. The former `session_search` tool of the
+`query_memory` server was removed: that server only stores
+[SQL queries](./stm-ltm-and-query.md). What an agent should remember
+across chats is saved as [Mnemos notes](./mnemos.md).
 
 ---
 

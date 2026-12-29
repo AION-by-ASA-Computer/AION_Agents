@@ -1,0 +1,27 @@
+{
+  "order": 0,
+  "name": {
+    "it": "AION",
+    "en": "AION"
+  },
+  "description": {
+    "it": "Tutto il necessario per lavorare in chat: file, documenti Office e PDF, grafici, memoria e automazioni.",
+    "en": "Everything needed to work in the chat: files, Office and PDF documents, charts, memory and automations."
+  },
+  "native_tool_groups": [
+    "mnemos"
+  ],
+  "always_on": [
+    "cron",
+    "orchestration"
+  ],
+  "internal_skills": [
+    "artifact_protocol_markdown",
+    "artifact_protocol_tool",
+    "artifact_protocol_xml",
+    "ltm_digest_compression",
+    "ltm_extraction",
+    "ltm_note_extraction",
+    "delegation"
+  ]
+}

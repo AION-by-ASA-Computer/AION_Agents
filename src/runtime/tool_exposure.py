@@ -66,12 +66,12 @@ _KNOWN_COLD_TOOLS = {
     "transcribe_audio": "stt",
     "geocode_place": "geocoding",
     "reverse_geocode": "geocoding",
-    "session_search": "query_memory",
     "search_known_sql": "query_memory",
     "search_known_query": "query_memory",
     "save_successful_sql": "query_memory",
     "save_successful_query": "query_memory",
     "list_saved_sql": "query_memory",
+    "delete_sql_memory_entry": "query_memory",
     # Windows file server connector (smb_files_protocol skill). Listed here so
     # tool_search("smb_list_shares") warms the server on the first request of a
     # fresh backend, before _LEARNED_COLD_TOOLS has ever seen these names.

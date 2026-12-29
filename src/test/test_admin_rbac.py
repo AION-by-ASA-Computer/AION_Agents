@@ -81,11 +81,12 @@ def test_route_table_samples():
     # Agents.
     assert r("GET", "/admin/profiles/x").areas == ("profiles",)
     assert r("GET", "/admin/profiles").kind == "panel"
-    assert set(r("GET", "/admin/skills").areas) == {"skills", "profiles"}
-    assert r("POST", "/admin/skills").areas == ("skills",)
-    assert r("PUT", "/admin/mcp/x").areas == ("mcp",)
+    # ``plugins`` covers the older ``skills`` and ``mcp``, which stay valid.
+    assert set(r("GET", "/admin/skills").areas) == {"plugins", "skills", "profiles"}
+    assert r("POST", "/admin/skills").areas == ("plugins", "skills")
+    assert r("PUT", "/admin/mcp/x").areas == ("plugins", "mcp")
     assert r("GET", "/admin/mcp/x/secret/KEY").action == "write"
-    assert set(r("GET", "/admin/registry").areas) == {"profiles", "mcp"}
+    assert set(r("GET", "/admin/registry").areas) == {"profiles", "plugins", "mcp"}
     for method, path in (
         ("POST", "/admin/mcp/install"),
         ("POST", "/admin/mcp/install-from-catalog"),
@@ -95,7 +96,7 @@ def test_route_table_samples():
         ("POST", "/admin/update/start"),
     ):
         assert r(method, path).kind == "superadmin", path
-    assert r("PATCH", "/admin/mcp-integrations/x").areas == ("mcp",)
+    assert r("PATCH", "/admin/mcp-integrations/x").areas == ("plugins", "mcp")
     assert r("POST", "/admin/cron-jobs").areas == ("schedules",)
     assert r("POST", "/admin/cron-jobs").action == "write"
     # Channels, settings, observability.

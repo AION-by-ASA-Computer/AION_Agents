@@ -1,0 +1,14 @@
+{
+  "order": 9,
+  "name": {
+    "it": "Gmail",
+    "en": "Gmail"
+  },
+  "description": {
+    "it": "Legge, organizza e scrive email dalla casella Gmail di ogni utente.",
+    "en": "Reads, organises and writes email in each user's Gmail mailbox."
+  },
+  "connectors": [
+    "gmail"
+  ]
+}

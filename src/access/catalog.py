@@ -7,6 +7,8 @@ display name and a description:
 - ``skill``: the skills of the registry that are not drafts
   (``skill_registry``): the same list as the admin-ui Skills page
   (``GET /admin/skills?status=verified``),
+- ``plugin``: MCP servers and skills together (``src/plugins/catalog.py``),
+  what admins write rules on; ``skill`` and ``mcp_server`` rules are older,
 - ``mcp_server``: servers of the merged MCP registry (``mcp_manager``),
 - ``native_tool_group``: bundles of the native tool registry,
 - ``admin_section``: admin panel permissions (``profiles``, ``accounts``…),
@@ -22,7 +24,7 @@ admin-ui (``GET /admin/access/catalog``).
 from __future__ import annotations
 
 import logging
-from typing import Dict, List
+from typing import Any, Dict, List
 
 logger = logging.getLogger("aion.access.catalog")
 
@@ -77,6 +79,13 @@ def _mcp_servers() -> List[Dict[str, str]]:
     ]
 
 
+def _plugins() -> List[Dict[str, Any]]:
+    """Every plugin, with its parts and the translations of shipped ones."""
+    from src.plugins.catalog import plugin_catalog
+
+    return [p.to_dict() for p in plugin_catalog()]
+
+
 def _native_tool_groups() -> List[Dict[str, str]]:
     from src.runtime.native_tools.registry_io import (
         load_merged_native_tool_registry,
@@ -109,6 +118,7 @@ def _chat_features() -> List[Dict[str, str]]:
 
 _LOADERS = {
     "profile": _profiles,
+    "plugin": _plugins,
     "skill": _skills,
     "mcp_server": _mcp_servers,
     "native_tool_group": _native_tool_groups,
@@ -121,7 +131,7 @@ _LOADERS = {
 _KEEP_ORDER = frozenset({"admin_section", "chat_feature"})
 
 
-def resource_catalog(resource_type: str) -> List[Dict[str, str]]:
+def resource_catalog(resource_type: str) -> List[Dict[str, Any]]:
     """``[{id, name, description}]`` sorted by name; ``[]`` for unknown types.
 
     A failing source (broken registry file) yields an empty list and a

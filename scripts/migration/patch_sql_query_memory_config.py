@@ -214,7 +214,8 @@ def run(*, force_skill: bool = False, sync_std_profile: bool = True) -> int:
     else:
         print(f"  [OK] {LOCAL_PROFILE.relative_to(ROOT)} già aggiornato")
 
-    if sync_std_profile:
+    # The agent is no longer shipped: never write it back into config_std.
+    if sync_std_profile and STD_PROFILE.is_file():
         skills_std, _ = _strip_removed_nav_skill(data.get("skills") or [])
         data["skills"] = skills_std
         _dump_profile_yaml(STD_PROFILE, data)

@@ -2,6 +2,7 @@ import { USERS_PAGE_AREAS, type AdminArea } from "@/lib/auth/permissions";
 import {
   ArchiveRestore,
   BarChart3,
+  Blocks,
   Bot,
   Clock,
   FolderKanban,
@@ -12,10 +13,8 @@ import {
   Send,
   Puzzle,
   ScrollText,
-  Server,
   Settings,
   ShieldCheck,
-  Sparkles,
   ThumbsUp,
   Users,
   type LucideIcon,
@@ -24,8 +23,8 @@ import {
 /**
  * Admin destinations, shared by the sidebar and the dashboard command bar.
  * Each page is governed by one or more admin permissions (Phase 6,
- * `src/access/admin_areas.py`): Profili `profiles`, Skill `skills`, MCP Hub
- * `mcp`, Progetti `projects`, Job pianificati `schedules`, the Osservabilità menu `observability`,
+ * `src/access/admin_areas.py`): Profili `profiles`, Plugin `plugins`
+ * (or the older `skills` / `mcp`; `/skills` and `/hub` redirect there), Progetti `projects`, Job pianificati `schedules`, the Osservabilità menu `observability`,
  * Utenti any of `accounts` / `groups` / `signin` (tabs filtered by the page),
  * Account di servizio `service_accounts`, Impostazioni `settings`, WhatsApp
  * `whatsapp`, Telegram `telegram`. Panoramica and Sicurezza have no
@@ -65,8 +64,8 @@ export const ADMIN_NAV: AdminNavGroup[] = [
     labelKey: "admin_nav.groups.agents",
     items: [
       { id: "profiles", href: "/profiles", icon: Bot, labelKey: "admin_nav.profiles", areas: ["profiles"] },
-      { id: "skills", href: "/skills", icon: Sparkles, labelKey: "admin_nav.skills", areas: ["skills"] },
-      { id: "hub", href: "/hub", icon: Server, labelKey: "admin_nav.hub", areas: ["mcp"] },
+      // Skills and MCP servers in one page; `skills` and `mcp` are the permissions given before plugins.
+      { id: "plugins", href: "/plugins", icon: Blocks, labelKey: "admin_nav.plugins", areas: ["plugins", "skills", "mcp"] },
       // Shared workspaces (PLAN_projects.md): projects, members and limits.
       { id: "projects", href: "/projects", icon: FolderKanban, labelKey: "admin_nav.projects", areas: ["projects"] },
       { id: "schedules", href: "/schedules", icon: Clock, labelKey: "admin_nav.schedules", areas: ["schedules"] },

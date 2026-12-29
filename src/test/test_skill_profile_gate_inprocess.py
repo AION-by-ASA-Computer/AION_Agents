@@ -6,10 +6,10 @@ from src.mcp_manager import mcp_manager
 from src.runtime.skill_profile_gate import block_skills_hub_tool_if_needed
 
 
-def test_block_skill_view_for_postgres_profile(monkeypatch):
+def test_block_skill_view_not_on_profile(monkeypatch):
     monkeypatch.setenv("AION_SKILL_VIEW_ENFORCE_PROFILE", "1")
     sid = "test-session-gate"
-    mcp_manager._session_ctx[sid] = ("postgres_metadata_assistant", "u1", "default")
+    mcp_manager._session_ctx[sid] = ("data_agent", "u1", "default")
     try:
         msg = block_skills_hub_tool_if_needed(
             "skills_hub",
@@ -19,7 +19,7 @@ def test_block_skill_view_for_postgres_profile(monkeypatch):
         )
         assert msg is not None
         assert "is not enabled in the active profile" in msg
-        for allowed in ("openmetadata_guide", "datasource_memory_protocol"):
+        for allowed in ("core_protocol", "web_research_protocol"):
             assert (
                 block_skills_hub_tool_if_needed(
                     "skills_hub",

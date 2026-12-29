@@ -118,6 +118,21 @@ def test_upgrade_runner_sync_dir_is_non_destructive(tmp_path, upgrade_runner):
     ) == "name: custom\n"
 
 
+def test_upgrade_runner_makes_no_flat_copy_of_an_agent(tmp_path, upgrade_runner):
+    """An agent already in its folder must not get a second, never read, file."""
+    src, dst = tmp_path / "config_std", tmp_path / "config"
+    folder = dst / "profiles" / "aion_std"
+    folder.mkdir(parents=True)
+    (folder / "aion_std.yaml").write_text("name: old\n", encoding="utf-8")
+    (src / "profiles").mkdir(parents=True)
+    (src / "profiles" / "aion_std.yaml").write_text("name: new\n", encoding="utf-8")
+
+    upgrade_runner._sync_dir(src, dst, "test")
+
+    assert not (dst / "profiles" / "aion_std.yaml").exists()
+    assert (folder / "aion_std.yaml").read_text(encoding="utf-8") == "name: old\n"
+
+
 def test_upgrade_runner_dry_run_updates_version(tmp_path, upgrade_runner, monkeypatch):
     env = tmp_path / ".env"
     env.write_text("AION_VERSION=1.0.0\n", encoding="utf-8")
@@ -146,7 +161,6 @@ def test_setup_core_dry_run_non_interactive(tmp_path):
             str(SCRIPTS / "setup_core.py"),
             "--non-interactive",
             "--dry-run",
-            "--skip-promo-playwright",
             "--output",
             str(env_out),
         ],
@@ -166,7 +180,6 @@ def test_upgrade_core_dry_run():
             str(SCRIPTS / "upgrade_core.py"),
             "--dry-run",
             "--skip-backup",
-            "--skip-promo-playwright",
         ],
         cwd=str(ROOT),
         capture_output=True,

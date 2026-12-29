@@ -30,9 +30,8 @@ pick (see
 3. The editor opens. Fill in:
    - **Istruzioni** (*Instructions*): how the assistant behaves (the agent's
      profile);
-   - **Skill**: the skills it can use;
-   - **Strumenti** (*Tools*): integrations (MCP servers) and native tools.
-     Integrations that need credentials are set up on the **Integrazioni**
+   - **Plugin**: the plugins it can use. A plugin is turned on
+     as a whole, with its integrations and skills. Integrations that need credentials are set up on the **Integrazioni**
      page.
    - **Modelli LLM** (*LLM models*): the model and reasoning level the
      agent's chats start with. **Predefinito** (*Default*) uses the system
@@ -100,7 +99,7 @@ the same behaviour, under `/v1/me/profiles*` (still supported).
 | Method and path | Purpose |
 |---|---|
 | `GET /v1/me/agents` | Own personal agents, `can_create`, limits |
-| `GET /v1/me/agents/building-blocks` | Skills, MCP servers and native tools the caller may add |
+| `GET /v1/me/agents/building-blocks` | Plugins and native tools the caller may add (`plugins`, `native_tool_groups`), plus the single `skills` and `mcp_servers` |
 | `POST /v1/me/agents` | Create (`name`, `description`, `instructions`, `skills`, `mcp_servers`, `native_tool_groups`, optional `llm_provider`, `reasoning_level`) |
 | `GET` / `PUT` / `DELETE /v1/me/agents/{slug}` | Read / replace / delete (delete returns `paused_jobs`) |
 | `POST /v1/me/agents/{slug}/duplicate` | Copy any agent the caller may use (`{"name": ...}`) |

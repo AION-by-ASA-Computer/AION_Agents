@@ -5,6 +5,8 @@ import { cn } from "@/lib/cn";
 
 export type PickerItem = {
   id: string;
+  /** Name to show; the id without. */
+  label?: string;
   description: string;
   on: boolean;
   /** Blocks attaching; shown with a badge. */
@@ -12,7 +14,8 @@ export type PickerItem = {
   critical?: boolean;
 };
 
-function Switch({ on, disabled }: { on: boolean; disabled?: boolean }) {
+/** Visual switch: the row around it is the control. */
+export function Switch({ on, disabled }: { on: boolean; disabled?: boolean }) {
   return (
     <span
       aria-hidden
@@ -78,7 +81,7 @@ export function PickerList({
             <Switch on={it.on} disabled={!!it.blockedLabel && !it.on} />
             <span className="min-w-0 flex-1">
               <span className="flex items-center gap-2">
-                <span className="truncate font-mono text-[13px] font-medium">{it.id}</span>
+                <span className={cn("truncate text-[13px] font-medium", !it.label && "font-mono")}>{it.label ?? it.id}</span>
                 {it.blockedLabel && (
                   <span className="shrink-0 rounded-full bg-warning/15 px-2 py-0.5 text-[11px] font-medium text-warning">
                     {it.blockedLabel}

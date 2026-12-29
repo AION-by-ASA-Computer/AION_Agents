@@ -122,7 +122,7 @@ New columns on `ltm_notes`:
 
 ### Extraction schema
 
-`config_std/skills/ltm_note_extraction.md` adds `confidence` and `valid_from`. Low-confidence notes are wrapped in `~…~` via `format_note_line`.
+`config_std/plugins/aion/skills/ltm_note_extraction/SKILL.md` adds `confidence` and `valid_from`. Low-confidence notes are wrapped in `~…~` via `format_note_line`.
 
 ### Recall and tools
 

@@ -14,7 +14,7 @@ from src.runtime.hooks import HookContext, hook_registry
 
 
 @pytest.fixture(autouse=True)
-def clear_trackers():
+def clear_trackers(sql_agent):
     _trackers.clear()
     yield
     _trackers.clear()
@@ -28,14 +28,14 @@ def test_reminder_after_explore_without_save() -> None:
         tool_name="toolbox-mysql-list_tables",
         event_type="tool_end",
         output='{"schema_name":"aion_am"}',
-        profile_slug="mysql_metadata_assistant",
+        profile_slug="sql_assistant",
     )
     record_exploration_tool(
         session_id=sid,
         tool_name="toolbox-mysql-execute_sql",
         event_type="tool_end",
         output='{"modello":"IPHONE 15"}',
-        profile_slug="mysql_metadata_assistant",
+        profile_slug="sql_assistant",
     )
     finish_exploration_turn(sid)
     reminder = begin_exploration_turn(sid)
@@ -51,14 +51,14 @@ def test_no_reminder_when_saved() -> None:
         tool_name="execute_sql",
         event_type="tool_end",
         output='[{"x":1}]',
-        profile_slug="mysql_metadata_assistant",
+        profile_slug="sql_assistant",
     )
     record_exploration_tool(
         session_id=sid,
         tool_name="memory_note",
         event_type="tool_end",
         output='{"ok":true}',
-        profile_slug="mysql_metadata_assistant",
+        profile_slug="sql_assistant",
     )
     finish_exploration_turn(sid)
     assert begin_exploration_turn(sid) is None
@@ -74,7 +74,7 @@ def test_pre_turn_hook_injects_reminder() -> None:
         tool_name="list_tables",
         event_type="tool_end",
         output="[]",
-        profile_slug="mysql_metadata_assistant",
+        profile_slug="sql_assistant",
     )
     finish_exploration_turn(sid)
 
@@ -89,7 +89,7 @@ def test_pre_turn_hook_injects_reminder() -> None:
             tenant_id="default",
             conversation_id=sid,
             user_id="u1",
-            profile="mysql_metadata_assistant",
+            profile="sql_assistant",
             payload={"user_input": "test"},
         )
         return await hook_registry.dispatch("pre_turn", ctx)

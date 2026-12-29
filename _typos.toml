@@ -27,7 +27,7 @@ applicato = "applicato"
 
 [files]
 extend-exclude = [
-  "mcp_servers_std/",
+  "config_std/plugins/*/servers/",
   "data/",
   "node_modules/",
   "chat-ui/",

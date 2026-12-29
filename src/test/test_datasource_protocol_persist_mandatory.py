@@ -5,7 +5,10 @@ from __future__ import annotations
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SKILL = ROOT / "config_std" / "skills" / "datasource_memory_protocol.md"
+SKILL = (
+    ROOT
+    / "config_std/plugins/sql_query_memory/skills/datasource_memory_protocol/SKILL.md"
+)
 
 
 def test_protocol_requires_explore_ask_persist_flow() -> None:

@@ -16,8 +16,8 @@ This section explains **why** the code is organized into these folders, describi
 
 To ensure maximum configuration flexibility and process isolation without polluting the Git repository, AION Agents uses a pattern of splitting sensitive folders for local environment and runtime:
 
-- **`config_std/`** and **`mcp_servers_std/`**: They are the official reference folders, tracked by Git. They contain default templates for configurations, agent profiles, skills, and built-in MCP servers.
-- **`config/`** and **`mcp_servers/`**: They are the active directories at runtime, completely ignored by Git (`.gitignore`). They are synchronized starting from their respective standard templates using the scripts:
+- **`config_std/`**: The official reference folder, tracked by Git. It contains default templates for configurations, agent profiles and AION's plugins (`config_std/plugins/`, with their skills and MCP servers).
+- **`config/`** and **`mcp_servers/`**: They are the active directories at runtime, completely ignored by Git (`.gitignore`). They are synchronized starting from `config_std/` using the scripts:
   - [sync_config.py](scripts/sync_config.py): Populates `config/` keeping local overrides intact (e.g., `mcp_registry.local.yaml`).
   - [sync_mcp_servers.py](scripts/sync_mcp_servers.py): Synchronizes MCP server source files locally.
   - Automatic synchronization occurs at startup in production (if `AION_SYNC_ON_BOOT=1` in containers) or via setup and upgrade scripts ([setup-aion-env.sh](scripts/setup-aion-env.sh), [upgrade-aion.sh](scripts/upgrade-aion.sh)).
@@ -148,8 +148,7 @@ Contains the Python wrappers of the tools exposed to the agent.
 - [session_fs_tools.py](src/tools/session_fs_tools.py), [session_code.py](src/tools/session_code.py) and [session_exec.py](src/tools/session_exec.py): Standard operations for file manipulation in the session workspace and command execution.
 - [session_venv.py](src/tools/session_venv.py) and [session_npm.py](src/tools/session_npm.py): Creation and isolation of Python packages (via `uv pip`) and Node libraries (in local `node_modules/`).
 - [skill_materialize.py](src/tools/skill_materialize.py): Physically materializes distilled skills on disk.
-- [promo_capture.py](src/tools/promo_capture.py): Performs graphic capture (screenshots) of HTML reports and dashboards using integrated Chromium (Playwright).
-- [prometheus_tools.py](src/tools/prometheus_tools.py) and [grafana_tools.py](src/tools/grafana_tools.py): PromQL queries and interaction with Grafana.
+- [prometheus_tools.py](src/tools/prometheus_tools.py) and [grafana_tools.py](src/tools/grafana_tools.py): Used only by the Prometheus and Grafana servers of older installations.
 - [office_convert.py](src/tools/office_convert.py) and [office_auto_convert.py](src/tools/office_auto_convert.py): Legacy `.doc` → `.docx` via LibreOffice on upload.
 - [pdf_evidence.py](src/tools/pdf_evidence.py): PDF page crop for Word report evidence images (MCP `pdf_evidence_crop`).
 
@@ -169,31 +168,24 @@ MCP (Model Context Protocol) servers are executed as stdio processes external to
 
 #### Synchronization and startup
 
-The AION runtime does not start the servers directly from `mcp_servers_std/` but executes the binaries and scripts inside the local `mcp_servers/` folder (populated via [sync_mcp_servers.py](scripts/sync_mcp_servers.py)).
+The AION runtime does not start the servers directly from their sources but executes the binaries and scripts inside the local `mcp_servers/` folder (populated via [sync_mcp_servers.py](scripts/sync_mcp_servers.py)).
 
-#### Standard MCP servers (`mcp_servers_std/`) {#the-14-standard-mcp-servers-mcp_servers_std}
+#### Standard MCP servers (`config_std/plugins/*/servers/`) {#the-14-standard-mcp-servers-mcp_servers_std}
 
-Below is the list of standard submodules ready for use:
+Each server is in the folder of its plugin. The servers of your own plugins are in
+`config/plugins/*/servers/`. Those shipped with AION:
 
-1. **`charts/`**: Calculates and returns structured data formats to display area, line, or bar charts in the chat UI.
-2. **`code_executor/`**: Provides an isolated sandbox for script execution.
-3. **`geocoding/`**: Forward geocoding via OpenStreetMap Nominatim.
-4. **`grafana/`**: Allows querying Grafana monitoring dashboards.
-5. **`legacy_rag/`**: Bridge for backward compatibility with RAG components from previous versions.
-6. **`mcp_toolbox_for_databases/`**: Git submodule with Google's MCP Toolbox for Databases (`googleapis/genai-toolbox`).
-7. **`ocr_mcp/`**: Processes PDF files or images, extracting structured text blocks (GPU/CPU heavy).
-8. **`odoo_mcp_server/`**: Connector to the Odoo ERP.
-9. **`orchestration/`**: Allows third-party agents or sub-agents to interface with the task scheduler.
-10. **`prometheus/`**: Query interface for system monitoring metrics.
-11. **`promo_render/`**: Generates graphic previews in PNG format starting from HTML or React templates (dashboards and promos).
-12. **`query_memory/`**: Maintains the semantic index of successful queries and enables their inter-session retrieval.
-13. **`session_sandbox/`**: Controls secure access and filesystem isolation for each chat.
-14. **`skills_hub/`**: Manages the alignment of loaded skills in the agent's active profile.
-15. **`smb_files/`**: Reads and writes files on company Windows shares with the user's own credentials (see [SMB files](../mcp/smb-files.md)).
-16. **`stt_mcp/`**: Transcribes session audio files (speech-to-text) via a remote OpenAI-compatible Whisper service or local faster-whisper; logic in `src/tools/audio_transcribe.py`.
+1. **`charts/`**: Checks and formats the rows given by the agent as line, area or bar charts for the chat UI. It reads no data source.
+2. **`geocoding/`**: Forward and reverse geocoding via OpenStreetMap Nominatim.
+3. **`ocr_mcp/`**: Processes PDF files or images, extracting structured text blocks (GPU/CPU heavy).
+4. **`query_memory/`**: Saves the SQL queries of each user that worked and finds them again.
+5. **`session_sandbox/`**: Controls secure access and filesystem isolation for each chat.
+6. **`skills_hub/`**: Lets the agent search and read the skills of its active profile.
+7. **`smb_files/`**: Reads and writes files on company Windows shares with the user's own credentials (see [SMB files](../mcp/smb-files.md)).
+8. **`stt_mcp/`**: Transcribes session audio files (speech-to-text) via a remote OpenAI-compatible Whisper service or local faster-whisper; logic in `src/tools/audio_transcribe.py`.
 
 :::note
-The former `agent_db/` (per-user SQLite databases) and `memory/` (`mem0_server.py`) servers have been removed from `mcp_servers_std/`.
+The servers `agent_db/`, `memory/`, `prometheus/`, `grafana/`, `code_executor/` and `promo_render/` are no longer shipped. See [Plugins](../configuration/plugins.md#servers-no-longer-shipped).
 :::
 
 ---
@@ -210,7 +202,7 @@ The former `agent_db/` (per-user SQLite databases) and `memory/` (`mem0_server.p
 - **`fs_policy.example.yaml`** and **`fs_policy.dev.yaml`**: Define the domains and commands executable by the agent within the workspace. Synchronized in `config/fs_policy.yaml`.
 - **`mcp_registry.yaml`**: Declaration of startup parameters (path, environment variables, flags) of all MCP servers. It can be extended by an uncommitted `config/mcp_registry.local.yaml` file to add local definitions.
 - **`native_tool_registry.yaml`**: Configuration listing the native Python tools that can be enabled.
-- **`profiles/`**: YAML files containing the system prompt instructions, enabled skills, and tool groups for specific profiles (e.g., `data_agent.yaml`, `infra_sre.yaml`, `orchestrator.yaml`).
+- **`profiles/`**: YAML files containing the system prompt instructions, enabled skills, and tool groups for specific profiles (e.g., `data_agent.yaml`, `orchestrator.yaml`).
 - **`skills/`**: Markdown files with YAML frontmatter (e.g., `core_protocol.md`, `db_navigation_map.md`) detailing specific procedures read at runtime by [skill_registry.py](src/skill_registry.py).
 
 :::note

@@ -4,8 +4,8 @@
  * Users / Service accounts pages).
  *
  * Permission model (backend `src/api/admin_groups.py`, `src/access/`): rules
- * exist on two levels. For every single resource (profile, skill, MCP server,
- * native tool group, admin-panel permission, chat-ui feature) a group, and
+ * exist on two levels. For every single resource (profile, plugin, native
+ * tool group, admin-panel permission, chat-ui feature) a group, and
  * also a single user, either allows it, denies it or says nothing.
  * - A **personal rule** of the user, when present, always decides.
  * - Otherwise the user may use the resource when at least one of their groups
@@ -13,7 +13,12 @@
  * By default a user can do nothing. Groups are optional; at most one group is
  * the **default group** (`is_default`) that new accounts join. Super-admins
  * (role `admin`) and service accounts have no groups and no personal rules.
+ *
+ * Plugins hold skills and MCP servers together. Rules written on the single
+ * parts before plugins existed stay valid and are read here as the state of the
+ * plugin (`ruleView`); deciding on the plugin replaces them (`withRule`).
  */
+import { getLocale } from "@/lib/i18n/i18n-store";
 
 /** i18n namespace of the Groups page and dialogs. */
 export const k = "admin_groups";
@@ -74,22 +79,21 @@ export interface GroupDetail extends Group {
 }
 
 /** Resource types a group can have rules for (`EDITABLE_RESOURCE_TYPES` in `src/access/store.py`). */
-export const RESOURCE_TYPES = ["profile", "skill", "mcp_server", "native_tool_group", "admin_section", "chat_feature"] as const;
+export const RESOURCE_TYPES = ["profile", "plugin", "skill", "mcp_server", "native_tool_group", "admin_section", "chat_feature"] as const;
 export type ResourceType = (typeof RESOURCE_TYPES)[number];
 
 /**
  * Tabs shared by the rule editor and the effective-access view
- * (Profili · Skill · MCP · Autorizzazioni). The "MCP" tab hosts both MCP
- * servers and native tools (for the admin they are the same kind of thing:
- * tools the agent can call). The "Autorizzazioni" tab (`authz`) shows the
+ * (Agenti · Plugin · Autorizzazioni). The "Plugin" tab also hosts the native
+ * tools that no plugin holds (`optionsFor`), usually none.
+ * Rules on the parts of a plugin have no tab: see `ruleView`. The "Autorizzazioni" tab (`authz`) shows the
  * admin-panel permissions (`admin_section`) and the chat-ui features
  * (`chat_feature`) as one table with two columns (`AuthzTable`). The label of
  * a tab comes from its first type (`types.<rt>.tab`).
  */
 export const TABS: { id: string; types: ResourceType[] }[] = [
   { id: "profile", types: ["profile"] },
-  { id: "skill", types: ["skill"] },
-  { id: "mcp", types: ["mcp_server", "native_tool_group"] },
+  { id: "plugin", types: ["plugin", "native_tool_group"] },
   { id: "authz", types: ["admin_section", "chat_feature"] },
 ];
 
@@ -101,6 +105,8 @@ export interface AuthzRow {
   admin?: string;
   /** `chat_feature` id, absent = no chat permission for this resource ("—"). */
   chat?: string;
+  /** Older permission, replaced by another row: shown only where a rule on it exists. */
+  legacy?: boolean;
 }
 
 /**
@@ -114,8 +120,9 @@ export const AUTHZ_SECTIONS: { id: string; rows: AuthzRow[] }[] = [
     id: "agents",
     rows: [
       { id: "profiles", admin: "profiles", chat: "private_profiles" },
-      { id: "skills", admin: "skills" },
-      { id: "mcp", admin: "mcp" },
+      { id: "plugins", admin: "plugins" },
+      { id: "skills", admin: "skills", legacy: true },
+      { id: "mcp", admin: "mcp", legacy: true },
       { id: "projects", admin: "projects", chat: "projects" },
       { id: "schedules", admin: "schedules", chat: "schedules" },
     ],
@@ -158,19 +165,26 @@ export interface ResourceOption {
   id: string;
   name: string;
   description?: string;
+  /** Plugins only: what they hold. */
+  skills?: string[];
+  mcp_servers?: string[];
+  native_tool_groups?: string[];
+  /** Plugins only: translations of the shipped ones. */
+  i18n?: { name?: Record<string, string>; description?: Record<string, string> };
 }
 
 /** Existing ids per resource type, as returned by `GET /admin/access/catalog`. */
 export type Catalog = Record<ResourceType, ResourceOption[]>;
 
 /** Empty catalogue, used until `GET /admin/access/catalog` answers. */
-export const EMPTY_CATALOG: Catalog = { profile: [], skill: [], mcp_server: [], native_tool_group: [], admin_section: [], chat_feature: [] };
+export const EMPTY_CATALOG: Catalog = { profile: [], plugin: [], skill: [], mcp_server: [], native_tool_group: [], admin_section: [], chat_feature: [] };
 
 /**
  * Options of one type as shown to the admin. Admin permissions and chat
  * features get their translated name and description from the row of the
  * "Autorizzazioni" table (`authz.<row>.name` + `.admin` / `.chat`; the backend
- * sends only ids); unmapped ids and other types keep the catalogue's.
+ * sends only ids); plugins get their name in the interface language; unmapped
+ * ids and other types keep the catalogue's.
  */
 export function optionsFor(catalog: Catalog, rt: ResourceType, t: T): ResourceOption[] {
   if (rt === "admin_section" || rt === "chat_feature") {
@@ -180,6 +194,14 @@ export function optionsFor(catalog: Catalog, rt: ResourceType, t: T): ResourceOp
       return { ...o, name: t(`${k}.authz.${row.id}.name`), description: t(`${k}.authz.${row.id}.${rt === "admin_section" ? "admin" : "chat"}`) };
     });
   }
+  if (rt === "plugin") {
+    const text = (texts: Record<string, string> | undefined, fallback?: string) => texts?.[getLocale()] ?? texts?.en ?? fallback;
+    return catalog.plugin.map((o) => ({ ...o, name: text(o.i18n?.name, o.name) ?? o.id, description: text(o.i18n?.description, o.description) }));
+  }
+  if (rt === "native_tool_group") {
+    const inPlugins = new Set(catalog.plugin.flatMap((o) => o.native_tool_groups ?? []));
+    return catalog.native_tool_group.filter((o) => !inPlugins.has(o.id));
+  }
   return catalog[rt];
 }
 
@@ -188,6 +210,64 @@ export type RuleState = "allow" | "deny" | "none";
 
 /** Editable rules of a group: per type, `{id: "allow" | "deny"}` (absent id = "none"). */
 export type GroupRules = Record<ResourceType, Record<string, Exclude<RuleState, "none">>>;
+
+/** Skills, MCP servers and native tool groups of a plugin as rule entries. */
+const partsOf = (o: ResourceOption): [ResourceType, string][] => [
+  ...(o.skills ?? []).map((id): [ResourceType, string] => ["skill", id]),
+  ...(o.mcp_servers ?? []).map((id): [ResourceType, string] => ["mcp_server", id]),
+  ...(o.native_tool_groups ?? []).map((id): [ResourceType, string] => ["native_tool_group", id]),
+];
+
+/**
+ * State of one object in a rule set. For a plugin without a rule of its own the
+ * older rules on its parts speak: the same one on every part counts as a rule
+ * on the plugin, anything else is `mixed` (state "none", flagged in the row).
+ */
+export function ruleView(rules: GroupRules, rt: ResourceType, o: ResourceOption): { state: RuleState; mixed: boolean } {
+  const own = rules[rt][o.id];
+  if (own || rt !== "plugin") return { state: own ?? "none", mixed: false };
+  const said = partsOf(o).map(([type, id]): RuleState => rules[type][id] ?? "none");
+  const same = said.length > 0 && said.every((s) => s === said[0]);
+  return { state: same ? said[0] : "none", mixed: !same && said.some((s) => s !== "none") };
+}
+
+/**
+ * Sets the state of some objects of one type. Deciding on a plugin also drops
+ * the older rules on its parts, so that what the editor shows is all there is.
+ * `touched` lists the types to send when saving.
+ */
+export function withRule(rules: GroupRules, rt: ResourceType, ids: string[], state: RuleState, catalog: Catalog): { rules: GroupRules; touched: ResourceType[] } {
+  const next = { ...rules, [rt]: { ...rules[rt] } };
+  const touched = new Set<ResourceType>([rt]);
+  for (const id of ids) {
+    if (state === "none") delete next[rt][id];
+    else next[rt][id] = state;
+    const option = rt === "plugin" ? catalog.plugin.find((o) => o.id === id) : undefined;
+    for (const [type, part] of option ? partsOf(option) : []) {
+      if (!next[type][part]) continue;
+      if (!touched.has(type)) next[type] = { ...next[type] };
+      touched.add(type);
+      delete next[type][part];
+    }
+  }
+  return { rules: next, touched: [...touched] };
+}
+
+/** Number of objects whose rule differs; a plugin counts once, whatever its parts. */
+export function countChanges(a: GroupRules, b: GroupRules, catalog: Catalog): number {
+  let n = 0;
+  const parts = new Set(catalog.plugin.flatMap(partsOf).map(([type, id]) => `${type}:${id}`));
+  for (const rt of RESOURCE_TYPES) {
+    // Every skill and server belongs to a plugin: counted there.
+    if (rt === "skill" || rt === "mcp_server") continue;
+    for (const o of catalog[rt]) {
+      if (parts.has(`${rt}:${o.id}`)) continue;
+      const keys: [ResourceType, string][] = [[rt, o.id], ...(rt === "plugin" ? partsOf(o) : [])];
+      if (keys.some(([type, id]) => a[type][id] !== b[type][id])) n++;
+    }
+  }
+  return n;
+}
 
 /** Stored rules (`GET /admin/groups/{id}`) -> editable per-id states. */
 export function rulesFrom(stored: Record<string, StoredRule> | undefined | null): GroupRules {
@@ -224,8 +304,8 @@ export function rulesPayload(rules: GroupRules, edited: Iterable<ResourceType>, 
   return out;
 }
 
-/** Outcome of the user's groups alone for one resource. */
-export type GroupsState = "allowed" | "denied" | "none";
+/** Outcome of the user's groups alone for one resource; `partial`: only some parts of a plugin. */
+export type GroupsState = "allowed" | "denied" | "partial" | "none";
 
 /** One resource with a personal rule or a group rule of the user (`effective-access`). */
 export interface EffectiveItem {
