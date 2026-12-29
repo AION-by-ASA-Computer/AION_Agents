@@ -36,6 +36,7 @@ KIT = Plugin("kit", "builtin", "Kit", skills=("s1",), native_tool_groups=("mnemo
 def shipped(monkeypatch):
     """The catalogue of a new installation: only what the image ships."""
     skills = {p.parent.name: {} for p in FOLDER.glob("*/skills/*/SKILL.md")}
+    skills.pop("delegation")  # as ``_live_skills`` does with system skills
     monkeypatch.setattr(catalog, "_own_plugins", lambda s: [])
     monkeypatch.setattr(catalog, "_live_skills", lambda: skills)
     monkeypatch.setattr(catalog, "_live_servers", lambda: dict(SERVERS))
@@ -45,7 +46,7 @@ def shipped(monkeypatch):
 
 
 def test_aion_plugin_is_the_working_kit(shipped):
-    """Files, documents, charts and memory in one plugin; web search apart."""
+    """Files, documents and charts in one plugin; memory and web search apart."""
     aion = shipped["aion"]
     assert set(aion.mcp_servers) == {
         "session_sandbox",
@@ -53,7 +54,10 @@ def test_aion_plugin_is_the_working_kit(shipped):
         "ocr",
         "charts",
     }
-    assert aion.native_tool_groups == ("mnemos",)
+    assert aion.native_tool_groups == ()
+    memory = shipped["mnemos"]
+    assert memory.native_tool_groups == ("mnemos",)
+    assert memory.skills == ("memory_protocol",) and not memory.mcp_servers
     assert {"docx", "xlsx", "pptx", "pdf"} <= set(aion.skills)
     assert shipped["web_search"].native_tool_groups == ("web_research", "deep_research")
 
@@ -108,10 +112,75 @@ def test_servers_of_every_agent_are_shown_but_not_assignable(shipped):
     }
 
 
-def test_internal_texts_are_not_offered(shipped):
-    """Prompts AION uses by itself are not skills an admin can choose."""
-    offered = {s for p in shipped.values() for s in p.skills}
-    assert not offered & set(GROUPS["aion"]["internal_skills"])
+def test_delegation_is_not_offered(shipped):
+    """It comes by itself with the sub-agents of an agent."""
+    assert (FOLDER / "aion/skills/delegation/SKILL.md").is_file()
+    assert "delegation" not in {s for p in shipped.values() for s in p.skills}
+
+
+def test_mnemos_instructions_are_texts_not_skills():
+    """The code finds them in the plugin, and no agent can choose them."""
+    from src.memory.mnemos.prompts import prompt_text
+
+    for name in ("ltm_note_extraction", "ltm_digest_compression"):
+        assert "JSON" in prompt_text(name)
+        assert not list(FOLDER.glob(f"*/skills/{name}"))
+    assert prompt_text("missing") == ""
+
+
+def test_leftover_copies_of_old_skills_are_never_loaded(tmp_path):
+    """Whatever their version: they must not come back as skills to choose."""
+    from src.runtime.profile_schema import OBSOLETE_SKILLS
+    from src.skill_registry import SkillRegistry
+
+    for name in (*OBSOLETE_SKILLS, "ours"):
+        text = f"---\nname: {name}\nversion: 99\n---\nOld"
+        (tmp_path / f"{name}.md").write_text(text)
+    reg = SkillRegistry(str(tmp_path), str(tmp_path / "none"), str(tmp_path / "gen"))
+    assert reg.get_all_names() == ["ours"]
+
+
+@pytest.mark.parametrize("already", [False, True])
+def test_rules_on_aion_are_copied_to_mnemos(tmp_path, monkeypatch, already):
+    """Who was allowed or denied AION keeps the same answer about the memory; a
+    rule already set on Mnemos wins, and a second run adds nothing."""
+    import importlib
+
+    import sqlalchemy as sa
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+
+    from src.data.models import AccessGrant
+
+    mig = importlib.import_module("migrations.versions.m1n2e3m067_mnemos_plugin_rules")
+    engine = sa.create_engine(f"sqlite:///{tmp_path / 'm.db'}")
+    AccessGrant.__table__.create(engine)
+    rows = [
+        ("group", "g1", "plugin", "aion", "allow"),
+        ("user", "anna", "plugin", "aion", "deny"),
+        ("group", "g2", "plugin", "web_search", "allow"),
+        ("group", "g3", "skill", "aion", "allow"),
+    ]
+    if already:
+        rows.append(("group", "g1", "plugin", "mnemos", "deny"))
+    names = ("subject_type", "subject_id", "resource_type", "resource_id", "action")
+    with engine.begin() as conn:
+        conn.execute(
+            sa.insert(AccessGrant.__table__), [dict(zip(names, r)) for r in rows]
+        )
+        monkeypatch.setattr(mig, "op", Operations(MigrationContext.configure(conn)))
+        mig.upgrade()
+        mig.upgrade()
+        got = conn.execute(
+            sa.text(
+                "SELECT subject_id, action FROM access_grants "
+                "WHERE resource_id = 'mnemos' ORDER BY subject_id"
+            )
+        ).fetchall()
+    assert [tuple(r) for r in got] == [
+        ("anna", "deny"),
+        ("g1", "deny" if already else "allow"),
+    ]
 
 
 def test_every_shipped_part_exists():
@@ -164,11 +233,11 @@ def test_shipped_agents_use_only_shipped_servers():
 
 
 def test_generic_assistant_has_the_whole_plugin(shipped):
-    """The default agent shows AION as on, not as partial."""
+    """The default agent shows its plugins as on, not as partial."""
     agent = yaml.safe_load(
         (ROOT / "config_std/profiles/generic_assistant.yaml").read_text("utf-8")
     )
-    for pid in ("aion", "web_search"):
+    for pid in ("aion", "mnemos", "web_search"):
         p = shipped[pid]
         assert set(p.skills) <= set(agent["skills"])
         assert set(p.mcp_servers) <= set(agent["mcp_servers"])

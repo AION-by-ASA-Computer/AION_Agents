@@ -3,7 +3,7 @@
  * the backend, never by the browser), else an icon of what the plugin contains
  * or a lettered tile. Decorative: the name always follows.
  */
-import { AudioLines, Blocks, Database, Globe, LineChart, MapPin, Package, Server, Sparkles, TriangleAlert, type LucideIcon } from "lucide-react";
+import { AudioLines, Blocks, Brain, Database, Globe, LineChart, MapPin, Package, Server, Sparkles, TriangleAlert, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/cn";
 import type { PluginItem } from "./api";
 
@@ -85,6 +85,7 @@ const BRANDS: Record<string, React.ReactNode> = {
 /** Icons of the plugins shipped with AION (`config_std/plugins`). */
 const SHIPPED: Record<string, LucideIcon> = {
   aion: Blocks,
+  mnemos: Brain,
   web_search: Globe,
   sql_query_memory: Database,
   prometheus: LineChart,

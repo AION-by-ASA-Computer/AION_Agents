@@ -115,8 +115,8 @@ sequenceDiagram
    `conversations.spawned_by_conversation_id`. The task becomes its first user
    message, so the transcript is complete.
 4. **Child turn.** One headless `AgentPipeline` turn runs with
-   `message_source="subagent"`: forced *normal* mode, **no LTM extraction**, no
-   skill distillation. The child never receives
+   `message_source="subagent"`: forced *normal* mode, **no LTM
+   extraction**. The child never receives
    `delegate_to_agent` (**depth 1**: sub-agents cannot delegate). It runs on
    the **same LLM provider** as the parent chat (`llm_provider_name`, captured
    when the parent agent is built): without it the child would fall back to the

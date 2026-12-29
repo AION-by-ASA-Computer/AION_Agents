@@ -9,6 +9,7 @@ import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import { Loader2, Send, Square, Sparkles, Paperclip, Plus, ChevronRight, User, Check, ChevronDown, X, Wrench, Pencil, Globe, GlobeLock, Settings, Download, AlertCircle, FileText, AlertTriangle, MessageSquare, HelpCircle, Bug, Database, BookOpen, Brain, ThumbsDown, Star, Search, Cpu, Bot, Shield, MessageSquareQuote, CornerUpLeft, FolderKanban } from "lucide-react";
 import { apiBase } from "@/lib/config";
+import { pendingAgentFor } from "@/lib/chat/pending-agent";
 import {
   AION_CHAT_STREAM_DEBUG_ENABLED,
   AION_PROMPT_DEBUG_UI_ENABLED,
@@ -987,6 +988,7 @@ export function ChatWorkspace({
           slug: p.slug,
           name: p.name,
           can_manage: p.can_manage,
+          color: p.color,
         });
       })
       .catch((err: unknown) => console.error("[ChatWorkspace] project refresh failed:", err));
@@ -3238,7 +3240,10 @@ export function ChatWorkspace({
     llmDefaultsAppliedRef.current = null;
 
     // Reset immediato al profilo predefinito utente (o fallback) per le nuove chat
-    const defaultProfile = resolveDefaultProfileSlug(profiles, favoriteProfileSlugRef.current) || favoriteProfileSlugRef.current || "generic_assistant";
+    // A chat opened from an agent's poster starts with that agent instead.
+    const chosen = pendingAgentFor(conversationId);
+    const chosenUsable = chosen && (profiles.length === 0 || profiles.some((p) => p.slug === chosen));
+    const defaultProfile = (chosenUsable ? chosen : "") || resolveDefaultProfileSlug(profiles, favoriteProfileSlugRef.current) || favoriteProfileSlugRef.current || "generic_assistant";
     setProfile(defaultProfile);
     setConversationTitle(null);
     setThreadOrigin(null);
@@ -3294,6 +3299,7 @@ export function ChatWorkspace({
               slug: details.project.slug,
               name: String(details.project.name ?? details.project.slug),
               can_manage: Boolean(details.project.can_manage),
+              color: details.project.color,
             });
           }
           if (details.parent_conversation_id) {
@@ -4449,6 +4455,7 @@ export function ChatWorkspace({
                     slug: updated.slug,
                     name: updated.name,
                     can_manage: updated.can_manage,
+                    color: updated.color,
                   });
                 } else {
                   refreshProjectPanel();

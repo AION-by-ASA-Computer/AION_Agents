@@ -5,7 +5,7 @@ import json
 import logging
 import os
 import re
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Collection, Dict, List, Mapping, Optional
 
 import frontmatter
 from haystack.dataclasses import ChatMessage
@@ -13,43 +13,19 @@ from haystack.utils import Secret
 
 from src.agent_profile import profile_manager
 from src.haystack_chat import chat_message_text
-from src.mcp_manager import mcp_manager
 from src.runtime.llm_adapter import resolve_llm_credentials
 from src.runtime.llm_lite_llm_adapter import LiteLLMChatGeneratorWrapper
+from src.runtime.wizard_plugins import (
+    PARTS,
+    describe,
+    held_plugins,
+    parts_for_new,
+    parts_for_refined,
+    wizard_plugins,
+)
 from src.skill_registry import skill_registry
 
 logger = logging.getLogger("aion.runtime.wizard_generator")
-
-MANDATORY_SKILLS = ["core_protocol", "artifact_protocol"]
-MANDATORY_MCPS = ["session_sandbox", "skills_hub"]
-
-
-def _restrict_catalog(
-    skills_context: List[Dict[str, Any]],
-    mcps_context: List[Dict[str, Any]],
-    allowed_skills: Optional[Set[str]],
-    allowed_mcps: Optional[Set[str]],
-) -> tuple:
-    """Catalogues (and mandatory items) limited to what a user may add.
-
-    ``None`` = no limit (admin wizard). The private-profile wizard
-    (``/v1/me/profiles/wizard-*``, access control Phase 3) passes the user's
-    allowed skills / MCP servers, so the LLM only sees, and the result only
-    contains, items the user may put in their own profile. The wizard itself
-    (instructions of ``aion_wizard_creator``) is not subject to the user's
-    profile rules: it is a tool, not a profile the user chats with.
-    """
-    if allowed_skills is not None:
-        skills_context = [s for s in skills_context if s["name"] in allowed_skills]
-    if allowed_mcps is not None:
-        mcps_context = [m for m in mcps_context if m["name"] in allowed_mcps]
-    mandatory_skills = [
-        s for s in MANDATORY_SKILLS if allowed_skills is None or s in allowed_skills
-    ]
-    mandatory_mcps = [
-        m for m in MANDATORY_MCPS if allowed_mcps is None or m in allowed_mcps
-    ]
-    return skills_context, mcps_context, mandatory_skills, mandatory_mcps
 
 
 def _normalize_skill_result(
@@ -193,8 +169,6 @@ def _extract_json_object(text: str) -> Optional[Dict[str, Any]]:
                 "instructions": instr_m.group(1)
                 if instr_m
                 else "# Role: Custom Agent\n\nProvide helpful assistance in English.",
-                "skills": MANDATORY_SKILLS,
-                "mcp_servers": MANDATORY_MCPS,
             }
 
     return None
@@ -299,10 +273,17 @@ async def generate_profile_wizard(
     prompt: str,
     history: Optional[List[Dict[str, str]]] = None,
     *,
-    allowed_skills: Optional[Set[str]] = None,
-    allowed_mcps: Optional[Set[str]] = None,
+    allowed: Optional[Mapping[str, Collection[str]]] = None,
 ) -> Dict[str, Any]:
-    """Genera un profilo agente strictly in ENGLISH basandosi su aion_wizard_creator ed i cataloghi reali."""
+    """Genera un profilo agente strictly in ENGLISH basandosi su aion_wizard_creator ed i cataloghi reali.
+
+    The model chooses whole plugins; the result holds all their parts (see
+    ``wizard_plugins``). ``allowed`` (ids per list of the agent, ``None`` = no
+    limit, the admin wizard) are the parts a user may add: the model sees, and
+    the draft contains, nothing else. The wizard itself (instructions of
+    ``aion_wizard_creator``) is not subject to the user's profile rules: it is a
+    tool, not a profile the user chats with.
+    """
     profile_manager.load_all_if_stale()
     wizard_profile = profile_manager.get_profile("aion_wizard_creator")
     base_instructions = (
@@ -311,37 +292,15 @@ async def generate_profile_wizard(
         else "You are the AI Profile Creator for AION Agent."
     )
 
-    skill_registry.reload_if_stale()
-    available_skills = skill_registry.list_summaries()
-    skills_context = [
-        {
-            "name": s["name"],
-            "description": s.get("description", ""),
-            "tags": s.get("tags", []),
-        }
-        for s in available_skills
-    ]
-
-    mcp_registry = getattr(mcp_manager, "_registry", {}) or {}
-    mcps_context = [
-        {
-            "name": name,
-            "description": cfg.get("description", "") if isinstance(cfg, dict) else "",
-            "type": cfg.get("type", "stdio") if isinstance(cfg, dict) else "stdio",
-        }
-        for name, cfg in mcp_registry.items()
-    ]
-    skills_context, mcps_context, mandatory_skills, mandatory_mcps = _restrict_catalog(
-        skills_context, mcps_context, allowed_skills, allowed_mcps
-    )
+    # Reads the live skills and servers from their registries.
+    plugins = wizard_plugins(allowed)
+    catalog = json.dumps(describe(plugins), indent=2, ensure_ascii=False)
 
     system_prompt = (
         f"{base_instructions}\n\n"
         "--- SYSTEM CATALOG CONTEXT ---\n"
-        "AVAILABLE SKILLS CATALOG:\n"
-        f"{json.dumps(skills_context, indent=2, ensure_ascii=False)}\n\n"
-        "AVAILABLE MCP SERVERS CATALOG:\n"
-        f"{json.dumps(mcps_context, indent=2, ensure_ascii=False)}\n\n"
+        "AVAILABLE PLUGINS CATALOG (each plugin groups skills and tools that work together):\n"
+        f"{catalog}\n\n"
         "STRICT MANDATORY RULES:\n"
         "1. ALL OUTPUT TEXT ('name', 'description', 'instructions') MUST BE WRITTEN IN ENGLISH.\n"
         "2. NAMING SCHEMA & FORBIDDEN CHARACTERS:\n"
@@ -349,9 +308,9 @@ async def generate_profile_wizard(
         "   - STRICTLY FORBIDDEN CHARACTERS: Never use special symbols like '&', '/', '\\', '(', ')', '-', '+', ':', ',', '#', '@', '!', '?'.\n"
         "   - Always spell out conjunctions (e.g., use 'and' instead of '&'). Example: 'Document Analyst and Researcher' instead of 'Document Analyst & Researcher'.\n"
         "   - The 'slug' MUST strictly be lowercase snake_case containing ONLY [a-z0-9_] (e.g., 'document_analyst_and_researcher').\n"
-        f"3. MANDATORY SKILLS TO INCLUDE: {json.dumps(mandatory_skills)}\n"
-        f"4. MANDATORY MCP SERVERS TO INCLUDE: {json.dumps(mandatory_mcps)}\n"
-        "5. Choose additional relevant skills and MCP servers ONLY from the provided catalogs.\n"
+        "3. Give the agent WHOLE PLUGINS only: list the 'id' of every plugin the task needs, ONLY from the catalog. Never list single skills, MCP servers or tools, whatever the guidelines above say.\n"
+        "4. The basic skills and tools every agent needs are added automatically.\n"
+        "5. Choose only plugins relevant to the request. Long-term memory is one of them ('mnemos'): add it when the agent helps the same people over time, leave it out for one-off tasks or when the user does not want it.\n"
         "6. INSTRUCTION CONCISENESS & FLEXIBILITY:\n"
         "   - Keep 'instructions' clear, well-structured, and concise by default (avoid generic fluff, filler text, or redundant preamble).\n"
         "   - However, if the user explicitly requests a complex profile with extensive rules, detailed domain constraints, or multi-step protocols, satisfy all requirements fully without omitting requested details.\n"
@@ -361,8 +320,7 @@ async def generate_profile_wizard(
         '  "slug": "agent_name_snake_case",\n'
         '  "description": "Short role description in English",\n'
         '  "instructions": "# Role: ...\\n\\nSystem instructions in English...",\n'
-        '  "skills": ["core_protocol", "artifact_protocol", ...],\n'
-        '  "mcp_servers": ["session_sandbox", "skills_hub", ...]\n'
+        '  "plugins": ["plugin_id", ...]\n'
         "}"
     )
 
@@ -370,32 +328,6 @@ async def generate_profile_wizard(
     raw = await loop.run_in_executor(
         None, _call_llm_for_json, system_prompt, prompt, history
     )
-
-    existing_skills = set(skill_registry.get_all_names())
-    existing_mcps = set(mcp_registry.keys())
-    # Never return items outside the user's rules, whatever the LLM answered.
-    if allowed_skills is not None:
-        existing_skills &= allowed_skills
-    if allowed_mcps is not None:
-        existing_mcps &= allowed_mcps
-
-    selected_skills = [
-        s for s in raw.get("skills", []) if isinstance(s, str) and s in existing_skills
-    ]
-    # Enforce MANDATORY SKILLS
-    for mand_s in MANDATORY_SKILLS:
-        if mand_s in existing_skills and mand_s not in selected_skills:
-            selected_skills.insert(0, mand_s)
-
-    selected_mcps = [
-        m
-        for m in raw.get("mcp_servers", [])
-        if isinstance(m, str) and m in existing_mcps
-    ]
-    # Enforce MANDATORY MCPs
-    for mand_m in MANDATORY_MCPS:
-        if mand_m in existing_mcps and mand_m not in selected_mcps:
-            selected_mcps.insert(0, mand_m)
 
     raw_slug = str(raw.get("slug") or raw.get("name") or "custom_agent").strip().lower()
     slug = re.sub(r"[^a-z0-9_]", "_", raw_slug)
@@ -408,8 +340,7 @@ async def generate_profile_wizard(
             raw.get("instructions")
             or "# Role: Custom Agent\n\nProvide helpful assistance in English."
         ),
-        "skills": selected_skills,
-        "mcp_servers": selected_mcps,
+        **parts_for_new(raw, plugins),
     }
 
 
@@ -417,10 +348,14 @@ async def refine_profile_wizard(
     prompt: str,
     current_profile: Dict[str, Any],
     *,
-    allowed_skills: Optional[Set[str]] = None,
-    allowed_mcps: Optional[Set[str]] = None,
+    allowed: Optional[Mapping[str, Collection[str]]] = None,
 ) -> Dict[str, Any]:
-    """Rifinisce ed aggiorna in-place un profilo agente esistente leggendo lo stato corrente del form."""
+    """Rifinisce ed aggiorna in-place un profilo agente esistente leggendo lo stato corrente del form.
+
+    Plugins change only when the request needs it, and an added one is always
+    whole; what the agent holds is otherwise kept. ``allowed`` as in
+    ``generate_profile_wizard``.
+    """
     profile_manager.load_all_if_stale()
     wizard_profile = profile_manager.get_profile("aion_wizard_creator")
     base_instructions = (
@@ -429,39 +364,21 @@ async def refine_profile_wizard(
         else "You are the AI Profile Creator for AION Agent."
     )
 
-    skill_registry.reload_if_stale()
-    available_skills = skill_registry.list_summaries()
-    skills_context = [
-        {
-            "name": s["name"],
-            "description": s.get("description", ""),
-            "tags": s.get("tags", []),
-        }
-        for s in available_skills
-    ]
+    # Reads the live skills and servers from their registries.
+    plugins = wizard_plugins(allowed)
+    catalog = json.dumps(describe(plugins), indent=2, ensure_ascii=False)
 
-    mcp_registry = getattr(mcp_manager, "_registry", {}) or {}
-    mcps_context = [
-        {
-            "name": name,
-            "description": cfg.get("description", "") if isinstance(cfg, dict) else "",
-            "type": cfg.get("type", "stdio") if isinstance(cfg, dict) else "stdio",
-        }
-        for name, cfg in mcp_registry.items()
-    ]
-    skills_context, mcps_context, mandatory_skills, mandatory_mcps = _restrict_catalog(
-        skills_context, mcps_context, allowed_skills, allowed_mcps
-    )
+    # The model reads and changes plugins, never the single parts.
+    shown = {k: v for k, v in current_profile.items() if k not in PARTS}
+    shown["plugins"] = held_plugins(current_profile, plugins)
 
     system_prompt = (
         f"{base_instructions}\n\n"
         "--- CURRENT PROFILE BEING EDITED ---\n"
-        f"{json.dumps(current_profile, indent=2, ensure_ascii=False)}\n\n"
+        f"{json.dumps(shown, indent=2, ensure_ascii=False)}\n\n"
         "--- SYSTEM CATALOG CONTEXT ---\n"
-        "AVAILABLE SKILLS CATALOG:\n"
-        f"{json.dumps(skills_context, indent=2, ensure_ascii=False)}\n\n"
-        "AVAILABLE MCP SERVERS CATALOG:\n"
-        f"{json.dumps(mcps_context, indent=2, ensure_ascii=False)}\n\n"
+        "AVAILABLE PLUGINS CATALOG (each plugin groups skills and tools that work together):\n"
+        f"{catalog}\n\n"
         "TASK:\n"
         "Refine and update the current profile based on the IT Manager's request:\n"
         f'USER REQUEST: "{prompt}"\n\n'
@@ -472,9 +389,9 @@ async def refine_profile_wizard(
         "   - STRICTLY FORBIDDEN CHARACTERS: Never use special symbols like '&', '/', '\\', '(', ')', '-', '+', ':', ',', '#', '@', '!', '?'.\n"
         "   - Always spell out conjunctions (e.g., use 'and' instead of '&'). Example: 'Document Analyst and Researcher' instead of 'Document Analyst & Researcher'.\n"
         "   - The 'slug' MUST strictly be lowercase snake_case containing ONLY [a-z0-9_] (e.g., 'document_analyst_and_researcher').\n"
-        "3. Retain existing skills and MCPs unless specifically asked to remove them.\n"
-        f"4. MANDATORY SKILLS TO ALWAYS INCLUDE: {json.dumps(mandatory_skills)}\n"
-        f"5. MANDATORY MCP SERVERS TO ALWAYS INCLUDE: {json.dumps(mandatory_mcps)}\n"
+        "3. The agent gets WHOLE PLUGINS only. In 'add_plugins' list the 'id' of the catalog plugins the request needs and the agent does not have; add a 'partial' one, which completes it, only if the request needs its missing parts. Never list single skills, MCP servers or tools, whatever the guidelines above say.\n"
+        "4. In 'remove_plugins' list only plugins the user specifically asks to remove.\n"
+        "5. Leave both lists empty when the request does not concern what the agent can use.\n"
         "6. INSTRUCTION CONCISENESS & FLEXIBILITY:\n"
         "   - Keep 'instructions' clear, well-structured, and concise by default (avoid generic fluff, filler text, or redundant preamble).\n"
         "   - However, if the user explicitly requests a complex profile with extensive rules, detailed domain constraints, or multi-step protocols, satisfy all requirements fully without omitting requested details.\n"
@@ -484,37 +401,13 @@ async def refine_profile_wizard(
         '  "slug": "existing_or_new_snake_case_slug",\n'
         '  "description": "Updated short role description in English",\n'
         '  "instructions": "# Role: ...\\n\\nUpdated system instructions in English...",\n'
-        '  "skills": ["core_protocol", "artifact_protocol", ...],\n'
-        '  "mcp_servers": ["session_sandbox", "skills_hub", ...]\n'
+        '  "add_plugins": ["plugin_id", ...],\n'
+        '  "remove_plugins": ["plugin_id", ...]\n'
         "}"
     )
 
     loop = asyncio.get_running_loop()
     raw = await loop.run_in_executor(None, _call_llm_for_json, system_prompt, prompt)
-
-    existing_skills = set(skill_registry.get_all_names())
-    existing_mcps = set(mcp_registry.keys())
-    # Never return items outside the user's rules, whatever the LLM answered.
-    if allowed_skills is not None:
-        existing_skills &= allowed_skills
-    if allowed_mcps is not None:
-        existing_mcps &= allowed_mcps
-
-    selected_skills = [
-        s for s in raw.get("skills", []) if isinstance(s, str) and s in existing_skills
-    ]
-    for mand_s in MANDATORY_SKILLS:
-        if mand_s in existing_skills and mand_s not in selected_skills:
-            selected_skills.insert(0, mand_s)
-
-    selected_mcps = [
-        m
-        for m in raw.get("mcp_servers", [])
-        if isinstance(m, str) and m in existing_mcps
-    ]
-    for mand_m in MANDATORY_MCPS:
-        if mand_m in existing_mcps and mand_m not in selected_mcps:
-            selected_mcps.insert(0, mand_m)
 
     raw_slug = (
         str(
@@ -537,8 +430,7 @@ async def refine_profile_wizard(
         "instructions": str(
             raw.get("instructions") or current_profile.get("instructions") or ""
         ),
-        "skills": selected_skills,
-        "mcp_servers": selected_mcps,
+        **parts_for_refined(raw, current_profile, plugins),
     }
 
 

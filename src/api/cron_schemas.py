@@ -23,6 +23,8 @@ class ScheduledJobCreate(BaseModel):
     description: Optional[str] = None
     enabled: bool = True
     agent_mode: str = "normal"
+    # Card colour: id from src/ui_look.py; null = derived by the client.
+    color: Optional[str] = None
 
 
 class ScheduledJobUpdate(BaseModel):
@@ -36,6 +38,8 @@ class ScheduledJobUpdate(BaseModel):
     description: Optional[str] = None
     enabled: Optional[bool] = None
     agent_mode: Optional[str] = None
+    # Card colour: id from src/ui_look.py; null = derived by the client.
+    color: Optional[str] = None
 
 
 class ScheduledJobOut(BaseModel):
@@ -57,6 +61,7 @@ class ScheduledJobOut(BaseModel):
     # Why the system paused the job (``project_access_lost``,
     # ``schedules_not_allowed``); None when enabled or paused by hand.
     pause_reason: Optional[str] = None
+    color: Optional[str] = None
     enabled: bool
     agent_mode: str
     metadata: Dict[str, Any] = Field(default_factory=dict)

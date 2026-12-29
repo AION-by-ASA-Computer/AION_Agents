@@ -1,12 +1,3 @@
----
-name: ltm_digest_compression
-description: Prompt di compressione gerarchica note→digest (server-side, automatico)
-tags: [memory, internal]
-status: verified
-source: curated
-version: 1
----
-
 # LTM Digest Compression (server-side, automatic)
 
 Ricevi un blocco di elementi consecutivi dello stesso scope — note grezze o

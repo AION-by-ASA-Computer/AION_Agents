@@ -6,7 +6,7 @@ Loaded in this order, each layer able to replace the previous one:
 2. **older**: ``config/skills``, from before plugins; moved into plugins of the
    organisation at boot (``scripts/skills_to_plugins.py``), still read if present;
 3. **own**: ``config/plugins/*/skills``, the organisation's plugins;
-4. **generated**: ``data/skills/generated``, learned from chats.
+4. **generated**: ``data/skills/generated``, drafts waiting for approval.
 
 A copy replaces a shipped skill only with a **higher** version: installations
 keep stale copies of the skills AION used to sync into ``config/skills``. A draft
@@ -26,7 +26,7 @@ from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 import frontmatter
 
-from .runtime.profile_schema import is_system_skill
+from .runtime.profile_schema import OBSOLETE_SKILLS, is_system_skill
 
 logger = logging.getLogger("aion.skills")
 
@@ -242,7 +242,7 @@ class SkillRegistry:
                 if is_system_skill(slug):
                     if d.resolve() != self.curated_fallback_dir.resolve():
                         continue
-                elif slug in self._hidden:
+                elif slug in self._hidden or slug in OBSOLETE_SKILLS:
                     continue
                 version = int(meta_raw.get("version", 1))
                 base = self._default_meta(slug)

@@ -206,9 +206,6 @@ class AionSettings(BaseSettings):
     )
 
     # Skills (P2.10)
-    skill_distill_tool_log_max_chars: int = Field(
-        8000, description="Max chars of tool log included in skill distillation prompt."
-    )
     skill_view_metrics: bool = Field(
         True, description="Expose per-skill usage metrics in admin UI."
     )

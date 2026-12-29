@@ -1,424 +1,105 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
-import { CalendarClock, CheckCircle2, PauseCircle, Plus, Search, X } from "lucide-react";
-
-import { ShellSectionHeader } from "@/components/layout/ShellSectionHeader";
-import { ScheduleJobCard } from "@/components/schedules/ScheduleJobCard";
-import { DeleteScheduleDialog } from "@/components/schedules/DeleteScheduleDialog";
-import {
-  ScheduleJobDialog,
-  ScheduleJobRuns,
-} from "@/components/schedules/ScheduleJobDialog";
-import { SchedulesEmptyState } from "@/components/schedules/SchedulesEmptyState";
-import { FeatureNotEnabled } from "@/components/layout/FeatureNotEnabled";
-import {
-  deleteCronJob,
-  fetchCronJobsStatus,
-  listCronJobs,
-  patchCronJob,
-  runCronJobNow,
-  type ScheduledJobRow,
-} from "@/lib/api/aion";
-import { isFeatureNotAllowed } from "@/lib/api/feature-errors";
-import { useCurrentUser } from "@/lib/auth/current-user";
-import { useStoredToken, useStoredUserId } from "@/lib/auth/use-stored-auth";
-import { useShellActions } from "@/lib/shell/shell-context";
-import { useT } from "@/lib/i18n/use-t";
-import { cn } from "@/lib/cn";
-
-type FilterTab = "all" | "active" | "paused";
-
 /**
- * "Automazioni" page (route `/schedules`): the user's own scheduled jobs.
+ * "Automazioni" page (route `/schedules`): a grid of posters, one per personal automation of the user.
  *
- * Gated by the `schedules` chat feature (group rule, `chat_features` from
- * `/auth/me`): without it the sidebar entry is hidden and this panel shows
- * `FeatureNotEnabled` instead of the jobs, also when the backend answers
- * `403 feature_not_allowed` (permissions changed since `/auth/me` was read).
+ * Role: the next to run comes first (double width) and the paused ones last; filters, search and creation live here, the
+ * actions of a poster in `AutomationGrid`, the data in `useAutomations`. With no automation the page shows ready
+ * examples. The automations of a project are in the project's panel (`AutomationsSection`). Look ported from AION
+ * Desktop, shared with the agents and projects pages.
+ * Gated by the `schedules` chat feature: without it the sidebar entry is hidden and the page shows `FeatureNotEnabled`,
+ * also when the backend answers `403 feature_not_allowed` (permissions changed since `/auth/me` was read).
  */
+import { Loader2, Plus, Search } from "lucide-react";
+import { useState } from "react";
+
+import { FeatureNotEnabled } from "@/components/layout/FeatureNotEnabled";
+import { PosterPage } from "@/components/poster/PosterPage";
+import { useCurrentUser } from "@/lib/auth/current-user";
+import { useT } from "@/lib/i18n/use-t";
+import { AutomationGrid } from "./AutomationGrid";
+import { ScheduleJobDialog } from "./ScheduleJobDialog";
+import { splitAutomations, type AutomationSeed, type FilterTab } from "./schedules-logic";
+import { SchedulesEmptyState } from "./SchedulesEmptyState";
+import { useAutomations } from "./useAutomations";
+
+const TABS: FilterTab[] = ["all", "active", "paused"];
+
 export function SchedulesPanel() {
   const t = useT();
-  const { setHeader, setDock, setDockOpen, clearChrome } = useShellActions();
-  const userId = useStoredUserId();
-  const token = useStoredToken();
   const { hasFeature } = useCurrentUser();
-  // `forbidden` covers a 403 received after a stale `/auth/me` said "allowed".
-  const [forbidden, setForbidden] = useState(false);
-  const featureAllowed = hasFeature("schedules");
-  const allowed = featureAllowed && !forbidden;
-  const [jobs, setJobs] = useState<ScheduledJobRow[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [fetchError, setFetchError] = useState<string | null>(null);
-  const [cronEnabled, setCronEnabled] = useState(true);
-  const [cronHint, setCronHint] = useState<string | null>(null);
-  const [dialogMode, setDialogMode] = useState<"create" | "edit" | null>(null);
-  const [editingJob, setEditingJob] = useState<ScheduledJobRow | null>(null);
-  const [dialogSeed, setDialogSeed] = useState<{ name?: string; prompt?: string }>({});
+  const allowed = hasFeature("schedules");
+  const api = useAutomations(undefined, allowed);
+  const { jobs, agentNames, disabled, error } = api;
+  const [query, setQuery] = useState("");
+  const [tab, setTab] = useState<FilterTab>("all");
+  /** Seed of the open creation dialog (empty for a blank one); null when closed. */
+  const [creating, setCreating] = useState<AutomationSeed | null>(null);
 
-  const [searchQuery, setSearchQuery] = useState("");
-  const [selectedTab, setSelectedTab] = useState<FilterTab>("all");
-  const [expandedJobId, setExpandedJobId] = useState<string | null>(null);
-  const [deletingJob, setDeletingJob] = useState<ScheduledJobRow | null>(null);
-  const [isDeleting, setIsDeleting] = useState(false);
+  if (!allowed || api.forbidden) return <FeatureNotEnabled />;
 
-  const load = useCallback(async () => {
-    if (!userId) return;
-    // Not allowed: skip the calls (they would answer 403) and show the placeholder.
-    if (!featureAllowed) {
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    setFetchError(null);
-    try {
-      const st = await fetchCronJobsStatus();
-      setCronEnabled(Boolean(st.cron_enabled));
-      setCronHint(st.hint || null);
-      if (!st.cron_enabled) {
-        setJobs([]);
-        return;
-      }
-      const j = await listCronJobs(userId, token);
-      setJobs(j);
-    } catch (e: unknown) {
-      if (isFeatureNotAllowed(e)) setForbidden(true);
-      else setFetchError(e instanceof Error ? e.message : t("schedulesPage.load_error"));
-    } finally {
-      setLoading(false);
-    }
-  }, [userId, token, t, featureAllowed]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  function openCreate(seed?: { name?: string; prompt?: string }) {
-    setEditingJob(null);
-    setDialogSeed(seed ?? {});
-    setDialogMode("create");
-  }
-
-  function closeDialog() {
-    setDialogMode(null);
-    setEditingJob(null);
-    setDialogSeed({});
-    void load();
-  }
-
-  const headerAction = cronEnabled && allowed ? (
-    <button
-      type="button"
-      onClick={() => openCreate()}
-      className="focus-ring flex items-center gap-1.5 rounded-xl bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 px-4 py-2 text-xs sm:text-sm font-semibold shadow-sm hover:bg-zinc-800 dark:hover:bg-white transition cursor-pointer"
-    >
-      <Plus className="h-4 w-4" aria-hidden />
-      {t("schedulesPage.new")}
-    </button>
-  ) : null;
-
-  useLayoutEffect(() => {
-    setHeader(
-      <ShellSectionHeader
-        title={t("schedulesPage.title")}
-        subtitle={t("schedulesPage.subtitle")}
-        icon={<CalendarClock className="h-5 w-5" aria-hidden />}
-        action={headerAction}
-      />,
-    );
-    setDock(null);
-    setDockOpen(false);
-  }, [setHeader, setDock, setDockOpen, t, headerAction]);
-
-  useLayoutEffect(() => {
-    return () => clearChrome();
-  }, [clearChrome]);
-
-  const activeJobs = useMemo(() => jobs.filter((j) => j.enabled), [jobs]);
-  const pausedJobs = useMemo(() => jobs.filter((j) => !j.enabled), [jobs]);
-
-  const filterBySearch = useCallback(
-    (list: ScheduledJobRow[]) => {
-      const q = searchQuery.trim().toLowerCase();
-      if (!q) return list;
-      return list.filter(
-        (j) =>
-          j.name.toLowerCase().includes(q) ||
-          j.profile_slug.toLowerCase().includes(q) ||
-          j.cron_expression.toLowerCase().includes(q),
-      );
-    },
-    [searchQuery],
-  );
-
-  const filteredActive = useMemo(() => filterBySearch(activeJobs), [activeJobs, filterBySearch]);
-  const filteredPaused = useMemo(() => filterBySearch(pausedJobs), [pausedJobs, filterBySearch]);
-
-  const totalFilteredCount =
-    (selectedTab === "all" || selectedTab === "active" ? filteredActive.length : 0) +
-    (selectedTab === "all" || selectedTab === "paused" ? filteredPaused.length : 0);
-
-  async function toggleJob(job: ScheduledJobRow) {
-    if (!userId) return;
-    await patchCronJob(userId, job.job_id, { enabled: !job.enabled }, token);
-    await load();
-  }
-
-  async function handleConfirmDelete() {
-    if (!userId || !deletingJob) return;
-    setIsDeleting(true);
-    try {
-      await deleteCronJob(userId, deletingJob.job_id, token);
-      setDeletingJob(null);
-      await load();
-    } catch (e: unknown) {
-      setFetchError(e instanceof Error ? e.message : "Errore durante l'eliminazione");
-    } finally {
-      setIsDeleting(false);
-    }
-  }
-
-  async function runNow(jobId: string) {
-    if (!userId) return;
-    await runCronJobNow(userId, jobId, token);
-    await load();
-  }
-
-  if (!allowed) return <FeatureNotEnabled />;
-
-  if (loading) {
-    return (
-      <div className="flex flex-1 items-center justify-center p-8 text-sm text-muted-foreground">
-        {t("schedulesPage.loading")}
-      </div>
-    );
-  }
+  const list = jobs ?? [];
+  const split = splitAutomations(list, query, agentNames);
+  const visible = [...(tab === "paused" ? [] : split.active), ...(tab === "active" ? [] : split.paused)];
+  const active = list.filter((j) => j.enabled).length;
+  const counts: Record<FilterTab, number> = { all: list.length, active, paused: list.length - active };
+  const narrowed = tab !== "all" || query.trim() !== "";
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 lg:px-8 space-y-8">
-        {/* Avvisi Stato Cron / Feature Disabled */}
-        {!cronEnabled ? (
-          <div className="rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs sm:text-sm text-amber-900 dark:text-amber-200">
-            {cronHint || t("schedulesPage.feature_disabled")}
-          </div>
-        ) : null}
+    <PosterPage
+      title={t("schedulesPage.title")}
+      subtitle={t("schedules_ui.subtitle")}
+      error={error}
+      action={
+        list.length > 0 ? (
+          <button type="button" className="ag-btn pri" onClick={() => setCreating({})}>
+            <Plus aria-hidden />
+            {t("schedulesPage.new")}
+          </button>
+        ) : null
+      }
+    >
+      {jobs === null ? (
+        <p className="ag-none">
+          <Loader2 className="mx-auto mb-2 animate-spin" size={16} aria-hidden />
+          {t("schedulesPage.loading")}
+        </p>
+      ) : null}
+      {disabled ? <p className="po-info">{t("schedulesPage.feature_disabled")}</p> : null}
+      {jobs !== null && list.length === 0 && !disabled && !error ? <SchedulesEmptyState onCreate={(seed) => setCreating(seed ?? {})} /> : null}
 
-        {fetchError ? (
-          <div className="rounded-2xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-xs sm:text-sm text-destructive">
-            {fetchError}
-          </div>
-        ) : null}
-
-        {/* Toolbar: Ricerca & Tab Categorie (stile Integrazioni) */}
-        {jobs.length > 0 && cronEnabled ? (
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pb-2 border-b border-border/70 dark:border-white/10">
-            {/* Tab Categorie */}
-            <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-2xl bg-muted/40 dark:bg-zinc-900/80 border border-border/70 dark:border-white/10 shadow-2xs">
-              <button
-                type="button"
-                onClick={() => setSelectedTab("all")}
-                className={cn(
-                  "focus-ring inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition cursor-pointer",
-                  selectedTab === "all"
-                    ? "bg-background dark:bg-zinc-800 text-foreground shadow-xs border border-border/60 dark:border-white/10"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                <span>Tutte</span>
-                <span className="rounded-full bg-muted dark:bg-zinc-700/60 px-1.5 py-0.2 text-[10px] font-bold">
-                  {jobs.length}
-                </span>
+      {/* With a single automation there is nothing to filter. */}
+      {list.length > 1 ? (
+        <div className="po-bar">
+          <div className="po-seg" role="group" aria-label={t("schedules_ui.filter_label")}>
+            {TABS.map((id) => (
+              <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)}>
+                {t(`schedules_ui.filter_${id}`)}
+                <span>{counts[id]}</span>
               </button>
-
-              <button
-                type="button"
-                onClick={() => setSelectedTab("active")}
-                className={cn(
-                  "focus-ring inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition cursor-pointer",
-                  selectedTab === "active"
-                    ? "bg-background dark:bg-zinc-800 text-emerald-600 dark:text-emerald-400 shadow-xs border border-emerald-500/30"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
-                <span>Attive</span>
-                <span className="rounded-full bg-emerald-500/15 px-1.5 py-0.2 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
-                  {activeJobs.length}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setSelectedTab("paused")}
-                className={cn(
-                  "focus-ring inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition cursor-pointer",
-                  selectedTab === "paused"
-                    ? "bg-background dark:bg-zinc-800 text-amber-600 dark:text-amber-400 shadow-xs border border-amber-500/30"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                <PauseCircle className="h-3.5 w-3.5 text-amber-500" />
-                <span>Ferme</span>
-                <span className="rounded-full bg-amber-500/15 px-1.5 py-0.2 text-[10px] font-bold text-amber-800 dark:text-amber-300">
-                  {pausedJobs.length}
-                </span>
-              </button>
-            </div>
-
-            {/* Barra di Ricerca */}
-            <div className="relative w-full sm:w-64">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Cerca per nome o agente…"
-                className="w-full rounded-xl border border-border/80 dark:border-white/15 bg-background/90 dark:bg-black/40 pl-9 pr-8 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:border-zinc-400 dark:focus:border-zinc-500 focus:ring-2 focus:ring-zinc-400/20 dark:focus:ring-zinc-400/20 outline-none transition"
-              />
-              {searchQuery ? (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery("")}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground p-0.5 rounded-full cursor-pointer"
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              ) : null}
-            </div>
+            ))}
           </div>
-        ) : null}
+          <label className="ag-find">
+            <Search aria-hidden />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t("schedules_ui.search")}
+              aria-label={t("schedules_ui.search")}
+            />
+          </label>
+        </div>
+      ) : null}
 
-        {/* Nessun risultato dalla ricerca */}
-        {jobs.length > 0 && totalFilteredCount === 0 ? (
-          <div className="py-12 text-center text-sm text-muted-foreground rounded-2xl border border-dashed border-border/80 bg-card/40">
-            Nessuna automazione trovata per i filtri selezionati.
-          </div>
-        ) : null}
+      {list.length > 0 && visible.length === 0 ? <p className="ag-none">{t("schedules_ui.no_results")}</p> : null}
+      {/* Mounted with an empty list too: the message after deleting the last automation lives in the grid. The wide
+          poster and the "new" tile belong to the whole list, not to a search. */}
+      {jobs !== null ? (
+        <AutomationGrid jobs={visible} api={api} featured={!narrowed} onCreate={narrowed || list.length === 0 ? undefined : () => setCreating({})} />
+      ) : null}
 
-        {/* Sezione 1: Automazioni Attive */}
-        {(selectedTab === "all" || selectedTab === "active") && filteredActive.length > 0 ? (
-          <section className="space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-                <h2 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                  Automazioni attive
-                </h2>
-                <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
-                  {filteredActive.length}
-                </span>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-start">
-              {filteredActive.map((job) => (
-                <ScheduleJobCard
-                  key={job.job_id}
-                  job={job}
-                  onEdit={() => {
-                    setEditingJob(job);
-                    setDialogMode("edit");
-                  }}
-                  onToggle={() => void toggleJob(job)}
-                  onRunNow={() => void runNow(job.job_id)}
-                  onDelete={() => setDeletingJob(job)}
-                  runsSlot={
-                    userId ? (
-                      <ScheduleJobRuns
-                        jobId={job.job_id}
-                        userId={userId}
-                        token={token}
-                        expanded={expandedJobId === job.job_id}
-                        onToggleExpand={() =>
-                          setExpandedJobId((curr) => (curr === job.job_id ? null : job.job_id))
-                        }
-                      />
-                    ) : null
-                  }
-                />
-              ))}
-            </div>
-          </section>
-        ) : null}
-
-        {/* Sezione 2: Automazioni in pausa / ferme */}
-        {(selectedTab === "all" || selectedTab === "paused") && filteredPaused.length > 0 ? (
-          <section className="space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <PauseCircle className="h-4 w-4 text-amber-500" />
-                <h2 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                  Automazioni in pausa
-                </h2>
-                <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-300">
-                  {filteredPaused.length}
-                </span>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-start">
-              {filteredPaused.map((job) => (
-                <ScheduleJobCard
-                  key={job.job_id}
-                  job={job}
-                  onEdit={() => {
-                    setEditingJob(job);
-                    setDialogMode("edit");
-                  }}
-                  onToggle={() => void toggleJob(job)}
-                  onRunNow={() => void runNow(job.job_id)}
-                  onDelete={() => setDeletingJob(job)}
-                  runsSlot={
-                    userId ? (
-                      <ScheduleJobRuns
-                        jobId={job.job_id}
-                        userId={userId}
-                        token={token}
-                        expanded={expandedJobId === job.job_id}
-                        onToggleExpand={() =>
-                          setExpandedJobId((curr) => (curr === job.job_id ? null : job.job_id))
-                        }
-                      />
-                    ) : null
-                  }
-                />
-              ))}
-            </div>
-          </section>
-        ) : null}
-
-        {/* Stato Vuoto se 0 automazioni */}
-        {jobs.length === 0 && !fetchError && cronEnabled ? (
-          <SchedulesEmptyState
-            onCreate={() => openCreate()}
-            onUseTemplate={(prompt, name) => openCreate({ prompt, name })}
-          />
-        ) : null}
-
-        {/* Modale Creazione / Modifica Automazione */}
-        {dialogMode && userId ? (
-          <ScheduleJobDialog
-            mode={dialogMode}
-            job={editingJob}
-            userId={userId}
-            token={token}
-            initialName={dialogSeed.name}
-            initialPrompt={dialogSeed.prompt}
-            onClose={closeDialog}
-          />
-        ) : null}
-
-        {/* Modale Eliminazione Automazione */}
-        {deletingJob ? (
-          <DeleteScheduleDialog
-            job={deletingJob}
-            onClose={() => setDeletingJob(null)}
-            onConfirm={handleConfirmDelete}
-            deleting={isDeleting}
-          />
-        ) : null}
-      </div>
-    </div>
+      {creating ? <ScheduleJobDialog job={null} seed={creating} onClose={() => setCreating(null)} onSaved={() => void api.reload()} /> : null}
+    </PosterPage>
   );
 }

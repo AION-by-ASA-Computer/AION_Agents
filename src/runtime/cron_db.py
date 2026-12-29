@@ -30,6 +30,7 @@ from src.runtime.cron_expression import (
     validate_session_mode,
     default_timezone,
 )
+from src.ui_look import clean_color
 
 RUN_STATUSES = frozenset({"running", "success", "error", "skipped"})
 
@@ -78,6 +79,7 @@ def _job_to_dict(
             (project.name or project.slug) if project is not None else None
         ),
         "pause_reason": row.pause_reason,
+        "color": row.color,
         "enabled": bool(row.enabled),
         "agent_mode": row.agent_mode,
         "metadata": meta,
@@ -136,6 +138,7 @@ async def create_job(
     description: Optional[str] = None,
     enabled: bool = True,
     agent_mode: str = "normal",
+    color: Optional[str] = None,
     created_by: str = "user",
     metadata: Optional[Dict[str, Any]] = None,
     tenant_id: Optional[str] = None,
@@ -159,6 +162,7 @@ async def create_job(
         session_mode=smode,
         session_id=(session_id or "").strip() or None,
         project_id=project_id,
+        color=clean_color(color),
         enabled=bool(enabled),
         agent_mode=(agent_mode or "normal").strip().lower() or "normal",
         metadata_json=json.dumps(metadata, ensure_ascii=False) if metadata else None,
@@ -293,6 +297,8 @@ async def update_job(
                 row.pause_reason = None
         if "agent_mode" in patch and patch["agent_mode"] is not None:
             row.agent_mode = str(patch["agent_mode"]).strip().lower() or "normal"
+        if "color" in patch:
+            row.color = clean_color(patch["color"])
         if "metadata" in patch and patch["metadata"] is not None:
             row.metadata_json = json.dumps(patch["metadata"], ensure_ascii=False)
         if recompute_next:

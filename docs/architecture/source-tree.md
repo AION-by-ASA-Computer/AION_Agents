@@ -41,7 +41,6 @@ flowchart TD
     
     PIPELINE --> RUNTIME[src/runtime/*]
     PIPELINE --> MEMORY[src/memory/*]
-    PIPELINE --> LEARNING[src/learning/*]
     PIPELINE --> SECURITY[src/security/*]
     PIPELINE --> TOOLS[src/tools/*]
     
@@ -122,16 +121,6 @@ The memory runtime coordinates data persistence, both long-term memory (LTM, fac
 MemPalace, the external MCP server previously used for long-term memory and ERP navigation (`mempalace_manager.py`, `navigation_memory_service.py`, `project_memory_scope.py`, `db_navigation_mempalace_hooks.py`), has been removed and replaced by Mnemos. Legacy `.env` keys are migrated by `scripts/migration/migrate_mempalace_to_mnemos_env.py`.
 :::
 
-#### `src/learning/` — Evolutionary Features (Experimental)
-
-This module collects the agent's learning capabilities starting from previous usage sessions.
-
-- [skill_distiller.py](src/learning/skill_distiller.py): Dynamically generates reusable skill packages when observing chains of actions that successfully complete a task.
-- [skill_view_metrics.py](src/learning/skill_view_metrics.py): Computes efficacy and usage frequency metrics to evaluate whether a skill is useful or redundant.
-- [nudge.py](src/learning/nudge.py): Intervenes in the chat UI by suggesting the user try tools or skills in certain situations.
-- [skill_patcher.py](src/learning/skill_patcher.py): Updates or corrects saved skills following environmental changes.
-- [dedup.py](src/learning/dedup.py): Deletes duplicate skills by calculating the semantic similarity of embeddings.
-
 #### `src/security/` — Security and Control-Plane
 
 Ensures access control and system integrity during tool calls.
@@ -147,7 +136,7 @@ Contains the Python wrappers of the tools exposed to the agent.
 - [code_tools.py](src/tools/code_tools.py): Utilities to read, inspect, and analyze code files.
 - [session_fs_tools.py](src/tools/session_fs_tools.py), [session_code.py](src/tools/session_code.py) and [session_exec.py](src/tools/session_exec.py): Standard operations for file manipulation in the session workspace and command execution.
 - [session_venv.py](src/tools/session_venv.py) and [session_npm.py](src/tools/session_npm.py): Creation and isolation of Python packages (via `uv pip`) and Node libraries (in local `node_modules/`).
-- [skill_materialize.py](src/tools/skill_materialize.py): Physically materializes distilled skills on disk.
+- [skill_materialize.py](src/tools/skill_materialize.py): Physically copies the scripts of a skill into the session.
 - [prometheus_tools.py](src/tools/prometheus_tools.py) and [grafana_tools.py](src/tools/grafana_tools.py): Used only by the Prometheus and Grafana servers of older installations.
 - [office_convert.py](src/tools/office_convert.py) and [office_auto_convert.py](src/tools/office_auto_convert.py): Legacy `.doc` → `.docx` via LibreOffice on upload.
 - [pdf_evidence.py](src/tools/pdf_evidence.py): PDF page crop for Word report evidence images (MCP `pdf_evidence_crop`).

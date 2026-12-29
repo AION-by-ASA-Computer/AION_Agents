@@ -92,7 +92,8 @@ the marketplaces are read-only, because an update would overwrite the changes.
 
 | Plugin | What it gives an agent |
 |---|---|
-| **AION** | Files and scripts in the chat workspace, reading of documents and images (OCR), charts, long-term memory (Mnemos), skills for Word, Excel, PowerPoint and PDF |
+| **AION** | Files and scripts in the chat workspace, reading of documents and images (OCR), charts, skills for Word, Excel, PowerPoint and PDF |
+| **AION Mnemos** | [Long-term memory](../memory/mnemos.md): the agent remembers facts, preferences and decisions from one chat to the next. Agents created in the admin panel start with it; turn it off for those that must not remember |
 | **Ricerca web** (*Web search*) | Web search and deep research |
 | **Memoria delle query SQL** (*SQL query memory*) | Saves the SQL queries that worked and reuses them. With the whole plugin on, the agent looks for them by itself at every question |
 | **Gmail**, **Microsoft 365** | Mail, and for Microsoft 365 also calendar, files and tasks, with the sign-in of each user. They appear as **Da configurare** (*Needs setup*) until you enter the app of your organisation: see [Gmail](../mcp/gmail-setup.md) and [Microsoft 365](../mcp/microsoft-365.md) |
@@ -275,8 +276,8 @@ ones, those shipped in `config_std/plugins/`, those of the organisation in
 `config/plugins/` (written in the panel, same format) and one for each older
 server. A shipped plugin has one more file, `aion.json`, with its name in each
 language, native tool groups (`native_tool_groups`), connectors of the catalogue
-that belong to it (`connectors`: Gmail, Microsoft 365), servers every agent has (`always_on`) and texts AION uses by itself
-(`internal_skills`, not shown). Agents still store skill names and server slugs, so
+that belong to it (`connectors`: Gmail, Microsoft 365), and servers every agent has (`always_on`). The `delegation` skill of `aion` is not
+shown: AION adds it by itself to agents with [sub-agents](../agents/subagents.md). Agents still store skill names and server slugs, so
 existing agent files need no change. To show a server of the registry inside a plugin of the organisation, list it in
 `config/plugins/<id>/aion.json`: `{"mcp_servers": ["my_server"]}`. Its code can stay in
 the plugin too, in `config/plugins/<id>/servers/<folder>/`: at every start it is copied to

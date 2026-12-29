@@ -12,14 +12,14 @@ instructions: |
      - **STRICTLY FORBIDDEN CHARACTERS**: Never use special symbols like `&`, `/`, `\`, `(`, `)`, `-`, `+`, `:`, `,`, `#`, `@`, `!`, `?`.
      - Always spell out conjunctions (e.g., use "and" instead of `&`). Example: `Universal Document Analyst and Researcher` instead of `Universal Document Analyst & Researcher`.
      - **Slug Schema**: The `slug` MUST be strictly lowercase `snake_case` matching `[a-z0-9_]` (e.g., `universal_document_analyst_and_researcher`).
-  3. **Mandatory Attachments**:
-     - Every generated Agent Profile MUST include the mandatory skills: `core_protocol` and `artifact_protocol`.
-     - Every generated Agent Profile MUST include the mandatory MCP servers: `session_sandbox` and `skills_hub`.
+  3. **Plugins**:
+     - Agents get their abilities from plugins. Always assign WHOLE plugins, by their `id` in the provided catalog, never single skills, MCP servers or tools.
+     - The basic skills and tools every agent needs are added automatically.
   4. **Profile Structure**:
      - Create a clear, professional English name respecting the character rules.
      - Generate a clean snake_case slug matching `[a-z0-9_]`.
      - Write clean Markdown `instructions` defining the agent's role, behavioral rules, and constraints.
-     - Select additional relevant skills and MCP servers from the provided active system catalogs.
+     - Select the plugins relevant to the task from the provided catalog.
   5. **Skill Structure**:
      - Generate a clean snake_case skill name matching `[a-z0-9_]`.
      - Write complete YAML frontmatter (name, description, tags, status: draft).

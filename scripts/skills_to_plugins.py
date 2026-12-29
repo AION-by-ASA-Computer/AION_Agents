@@ -14,8 +14,7 @@ installation, at every boot (``docker/backend-entrypoint.sh``) and upgrade
   the registry) get their code in a plugin too, together with the skills of the same
   agent, or with the skill of the same name. **Nothing moves**: the registry entry
   and the code that runs stay where they are, the plugin holds a copy that
-  ``sync_mcp_servers.py`` keeps equal. So it is in the backups, which leave
-  ``mcp_servers/`` out, and going back to an older version needs nothing.
+  ``sync_mcp_servers.py`` keeps equal. Going back to an older version needs nothing.
 
 Skills and servers share a plugin only when exactly one and the same agent uses them and they
 have the same rules, creator and private agents: assigning or allowing a plugin
@@ -78,7 +77,7 @@ from src.plugins.shipped import SHIPPED_DIR, shipped_plugins  # noqa: E402
 from src.skill_registry import SkillRegistry  # noqa: E402
 from sync_mcp_servers import sync_own_servers  # noqa: E402
 
-# Bigger folders hold data, not only code: they stay out of config/ and the backups.
+# Bigger folders hold data, not only code: they stay out of config/.
 MAX_CODE_BYTES = 50 * 1024 * 1024
 
 Report = Dict[str, Any]
@@ -123,7 +122,7 @@ def _keep_out(root: Path, usage: DbUsage) -> Set[str]:
     """Skills that stay where they are (see the module)."""
     out: Set[str] = set()
     for p in shipped_plugins().values():
-        out |= {*p["skills"], *p["internal_skills"]}
+        out |= set(p["skills"])
     for entries in registry_files(root).values():
         out |= set(entries)
     for rule in usage.plugin_rules:

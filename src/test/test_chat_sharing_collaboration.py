@@ -147,6 +147,8 @@ async def test_project_visibility_members_and_shared_list(monkeypatch, tmp_path)
         assert detail["capabilities"]["can_manage_chat"] is False
         assert detail["project"]["slug"] == "alfa"
         assert detail["project"]["can_manage"] is False
+        # The chat header draws the project's stamp with it (null = by slug).
+        assert detail["project"]["color"] is None
         assert (
             detail["owner"]["display_name"] == "anna"
             or detail["owner"]["user_id"] == "anna"

@@ -84,8 +84,8 @@ native tools only (`mcp_servers: []`), readonly recall during eval
 - `user_id=lme_v2_<run_id>` (via `eval_scope`)
 - `project_slug=lme_<run_id>` (the benchmark binds its session to the project with `bind_session_project` before `AgentPipeline.run_stream`; the project of a turn comes from the chat binding since projects phase 4)
 
-`apply_benchmark_isolation_env()` disables LTM extraction, wake injection, skill
-distillation, and STM pollution for benchmark turns.
+`apply_benchmark_isolation_env()` disables LTM extraction, wake injection
+and STM pollution for benchmark turns.
 
 ## Environment variables
 

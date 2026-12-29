@@ -345,7 +345,6 @@ def plugin_catalog() -> List[Plugin]:
         always_on = [s for s in group.get("always_on") or [] if s in servers]
         # Not plugins of their own either, whether or not the group is shown.
         used_servers.update(always_on)
-        used_skills.update(group.get("internal_skills") or [])
         if not own_servers and not own_skills and not own_native:
             continue
         used_servers.update(own_servers)

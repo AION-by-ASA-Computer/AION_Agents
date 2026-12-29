@@ -43,7 +43,7 @@ During execution, the runtime reads the queue of the last messages to pass them 
   - `AION_STM_TOKEN_BUDGET` (default: `null` / calculated based on the model's window)
   - Character limit at the string level (default: `60000` characters)
 
-Optionally, the **`ContextCompressor`** module (see [Hermes learning features](../learning/hermes-features.md)) reduces the message footprint if the approximate token count exceeds the trigger threshold, inserting a compressed block `[AION COMPACTION]`.
+Optionally, the **`ContextCompressor`** module (see [Optional agent features](../learning/hermes-features.md)) reduces the message footprint if the approximate token count exceeds the trigger threshold, inserting a compressed block `[AION COMPACTION]`.
 
 ---
 

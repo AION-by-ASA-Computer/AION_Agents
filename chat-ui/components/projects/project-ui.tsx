@@ -4,10 +4,9 @@
  * Shared visual pieces of the "Progetti" section (project list, project
  * page, project badge in the chat header).
  *
- * Projects follow the neutral AION look of the other shell sections
- * (I miei profili, Automazioni): zinc surfaces, rounded-3xl containers and the
- * tenant primary colour as the only accent. A project is recognised by its
- * monogram (`ProjectMark`), never by a per-project colour.
+ * A project is recognised by its initials and its colour: large on its poster
+ * and page header (`ProjectSheets`, `components/poster/*`), small in the lists
+ * (`ProjectMark`). The panels around keep the neutral surfaces of the app.
  */
 
 import { FolderKanban } from "lucide-react";
@@ -38,9 +37,26 @@ export const fieldCls =
 /** Outer frame of a project page section (chat list, instructions, members). */
 export const sectionCls = "rounded-3xl border border-border/80 bg-card/60 shadow-xs dark:border-white/10";
 
-/** Up to two initials of a name ("Piano marketing Q3" → "PM"). */
+/**
+ * Address a project called `name` would get, close enough to choose its colour before it exists (the backend builds
+ * the real one in `src/projects/service.py`).
+ */
+export function slugPreview(name: string): string {
+  const slug = name
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+  return slug || "project";
+}
+
+/** Up to two initials of a name ("Piano marketing Q3" → "PM"), skipping short link words ("Gara d'appalto" → "GA"). */
 export function initials(name: string): string {
-  const words = name.trim().split(/[\s_\-.@]+/).filter(Boolean);
+  const all = name.trim().split(/[\s_\-.@'’]+/).filter(Boolean);
+  // Lower-case words of one or two letters ("di", "of") say nothing, unless too little is left without them.
+  const main = all.filter((w) => !/^\p{Ll}{1,2}$/u.test(w));
+  const words = main.length >= 2 ? main : all;
   if (words.length === 0) return "?";
   if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
   return (words[0][0] + words[1][0]).toUpperCase();

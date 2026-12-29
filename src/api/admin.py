@@ -1139,7 +1139,7 @@ async def list_skills(
     Phase 6: delegated users (``skills`` permission, not super-admin) get only
     the skills they may manage (``src/access/manage.py``).
     """
-    from ..learning.skill_view_metrics import view_counts
+    from ..runtime.skill_view_metrics import view_counts
 
     skill_registry.reload_if_stale()
     scope = await manage.manageable_ids(auth, manage.RT_SKILL)

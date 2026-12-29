@@ -4,9 +4,9 @@
  * Switch list of what a user may add to a private profile: plugins (skills, MCP
  * servers and native tools together, on and off as a whole), plus the native
  * tools that no plugin holds, as one list.
- * Same look as the admin-ui profile editor: a switch, the name and a one-line
- * description per row. Search text and the "attached only" filter are owned by
- * the editor (`PickerToolbar`).
+ * One row per plugin with its initial, name, description and switch, in the look
+ * of AION Desktop (`.ag-r` in `components/poster/agents.css`); a search field and
+ * "Solo attivi" sit on top. Used by the "Capacità" step of `AgentEditorDialog`.
  *
  * Profiles store the ids of the parts, so one written before plugins existed may
  * hold only some parts of a plugin: the row says so, and turning it on completes it.
@@ -17,9 +17,10 @@
  * backend ignores them at runtime). Controlled: the parent owns the lists.
  */
 
-import { useMemo } from "react";
+import { Search } from "lucide-react";
+import { useMemo, useState } from "react";
 
-import { cn } from "@/lib/cn";
+import { colorFor, colorStyle } from "@/components/poster/look";
 import {
   looseTools,
   partsToRemove,
@@ -29,27 +30,6 @@ import {
 } from "@/lib/api/my-profiles";
 import { getLocale } from "@/lib/i18n/i18n-store";
 import { useT } from "@/lib/i18n/use-t";
-
-/** Visual switch (the whole row is the button), as in the admin-ui. */
-function SwitchMark({ on, muted }: { on: boolean; muted?: boolean }) {
-  return (
-    <span
-      aria-hidden
-      className={cn(
-        "relative h-5 w-9 shrink-0 rounded-full transition-colors duration-200",
-        on ? "bg-foreground" : "bg-muted-foreground/30",
-        muted && "opacity-60",
-      )}
-    >
-      <span
-        className={cn(
-          "absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-background shadow-sm transition-transform duration-200 ease-out",
-          on && "translate-x-4",
-        )}
-      />
-    </span>
-  );
-}
 
 type Lists = Record<ProfilePart, string[]>;
 
@@ -74,18 +54,16 @@ export function BlockPicker({
   blocks,
   lists,
   unavailable,
-  query,
-  attachedOnly,
   onChange,
 }: {
   blocks: BuildingBlocks;
   lists: Lists;
   unavailable: Lists;
-  query: string;
-  attachedOnly: boolean;
   onChange: (patch: Partial<Lists>) => void;
 }) {
   const t = useT();
+  const [query, setQuery] = useState("");
+  const [onlyOn, setOnlyOn] = useState(false);
 
   const rows = useMemo(() => {
     const without = (list: string[], ids: string[]) =>
@@ -155,7 +133,7 @@ export function BlockPicker({
     const shown = [...plugins, ...native]
       .filter(
         (r) =>
-          (!attachedOnly || r.on) &&
+          (!onlyOn || r.on) &&
           (!q ||
             [r.name, r.description].some((v) =>
               (v || "").toLowerCase().includes(q),
@@ -163,115 +141,55 @@ export function BlockPicker({
       )
       .sort((x, y) => x.name.localeCompare(y.name));
     return [...revoked, ...shown];
-  }, [blocks, lists, unavailable, query, attachedOnly, onChange, t]);
+  }, [blocks, lists, unavailable, query, onlyOn, onChange, t]);
 
-  if (rows.length === 0) {
-    const nothing =
-      blocks.plugins.length + blocks.native_tool_groups.length === 0;
-    return (
-      <p className="py-10 text-center text-sm text-muted-foreground">
-        {t(nothing ? "myProfilesPage.no_plugins" : "myProfilesPage.no_match")}
-      </p>
-    );
+  if (blocks.plugins.length + blocks.native_tool_groups.length === 0 && rows.length === 0) {
+    return <p className="ag-none">{t("myProfilesPage.no_plugins")}</p>;
   }
 
   return (
-    <ul className="divide-y divide-border/50 overflow-hidden rounded-2xl border border-border/70 bg-card">
-      {rows.map((it) => (
-        <li key={it.key}>
-          <button
-            type="button"
-            role="checkbox"
-            aria-checked={it.partial ? "mixed" : it.on}
-            onClick={it.toggle}
-            className="focus-ring flex w-full min-w-0 items-center gap-3.5 px-4 py-3 text-left transition-colors hover:bg-secondary/50 focus-visible:bg-secondary/50"
-          >
-            <SwitchMark on={it.on} muted={it.revoked || it.partial} />
-            <span className="min-w-0 flex-1">
-              <span className="flex items-center gap-2">
-                <span
-                  className={cn(
-                    "truncate text-sm font-medium",
-                    it.revoked && "line-through opacity-70",
-                  )}
-                >
-                  {it.name}
-                </span>
-                {it.revoked || it.partial ? (
-                  <span className="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
-                    {t(
-                      it.revoked
-                        ? "myProfilesPage.revoked_badge"
-                        : "myProfilesPage.partial_badge",
-                    )}
-                  </span>
-                ) : null}
-              </span>
-              {it.description ? (
-                <span
-                  className="mt-0.5 block truncate text-xs text-muted-foreground"
-                  title={it.description}
-                >
-                  {it.description}
-                </span>
-              ) : null}
-            </span>
-          </button>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/** Search field + "Tutte / Collegate" filter on top of a picker tab (as in the admin-ui). */
-export function PickerToolbar({
-  query,
-  onQuery,
-  attachedOnly,
-  onAttachedOnly,
-  placeholder,
-}: {
-  query: string;
-  onQuery: (q: string) => void;
-  attachedOnly: boolean;
-  onAttachedOnly: (v: boolean) => void;
-  placeholder: string;
-}) {
-  const t = useT();
-  return (
-    <div className="flex flex-col gap-2 sm:flex-row">
-      <input
-        type="search"
-        value={query}
-        onChange={(e) => onQuery(e.target.value)}
-        placeholder={placeholder}
-        className="h-10 w-full flex-1 rounded-xl border border-border/80 bg-background px-3 text-sm text-foreground outline-none transition placeholder:text-muted-foreground focus:border-zinc-400 focus:ring-2 focus:ring-zinc-400/20 dark:border-white/15 dark:bg-black/40 dark:focus:border-zinc-500"
-      />
-      <div
-        role="group"
-        aria-label={t("myProfilesPage.filter_aria")}
-        className="inline-flex shrink-0 rounded-xl border border-border bg-background p-0.5"
-      >
-        {[
-          { v: false, label: t("myProfilesPage.filter_all") },
-          { v: true, label: t("myProfilesPage.filter_attached") },
-        ].map((o) => (
-          <button
-            key={String(o.v)}
-            type="button"
-            aria-pressed={attachedOnly === o.v}
-            onClick={() => onAttachedOnly(o.v)}
-            className={cn(
-              "focus-ring h-9 rounded-[10px] px-3.5 text-sm font-medium transition-colors",
-              attachedOnly === o.v
-                ? "bg-secondary text-foreground"
-                : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            {o.label}
-          </button>
-        ))}
+    <>
+      <div className="ag-abt">
+        <label className="ag-find">
+          <Search aria-hidden />
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            // Enter searches nothing more: it must not submit the editor.
+            onKeyDown={(e) => e.key === "Enter" && e.preventDefault()}
+            placeholder={t("myProfilesPage.search_plugins")}
+            aria-label={t("myProfilesPage.search_plugins")}
+          />
+        </label>
+        <button type="button" className="ag-tg" aria-pressed={onlyOn} onClick={() => setOnlyOn((v) => !v)}>
+          {t("agents_ui.only_on")}
+        </button>
       </div>
-    </div>
+      {rows.length === 0 ? <p className="ag-none">{t("myProfilesPage.no_match")}</p> : null}
+      <ul className="ag-rows">
+        {rows.map((it) => (
+          <li key={it.key}>
+            <button type="button" className="ag-r" role="checkbox" aria-checked={it.partial ? "mixed" : it.on} onClick={it.toggle}>
+              <span className="l">
+                <span className="ag-mg" style={colorStyle(colorFor(it.key))} aria-hidden>
+                  {it.name.charAt(0).toUpperCase()}
+                </span>
+                <span>
+                  <b>
+                    {it.revoked ? <s>{it.name}</s> : it.name}
+                    {it.revoked || it.partial ? (
+                      <span className="ag-tag">{t(it.revoked ? "myProfilesPage.revoked_badge" : "myProfilesPage.partial_badge")}</span>
+                    ) : null}
+                  </b>
+                  {it.description ? <small>{it.description}</small> : null}
+                </span>
+              </span>
+              <span className="ag-sw" aria-hidden />
+            </button>
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }

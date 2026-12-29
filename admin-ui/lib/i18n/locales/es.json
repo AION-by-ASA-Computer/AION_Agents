@@ -261,6 +261,8 @@
     }
   },
   "admin_profiles": {
+    "new_description": "Agente a medida",
+    "new_instructions": "Eres un asistente experto. Ayuda al usuario con las tareas que te encargue, de forma clara y precisa.",
     "title": "Agentes",
     "subtitle": "Cada agente reúne un perfil (sus instrucciones), skills y herramientas.",
     "new": "Nuevo agente",
@@ -373,6 +375,7 @@
     "toast": {
       "backend_error": "No se pudo conectar con el backend: {{error}}",
       "load_error": "No se pudo cargar el agente: {{error}}",
+      "name_taken": "Ya existe un agente llamado «{{name}}»: elige otro nombre.",
       "name_required": "Ponle un nombre al agente antes de guardar.",
       "saved": "Agente guardado.",
       "saved_without_mcp": "Agente guardado. Servidores MCP quitados por falta de configuración: {{servers}}.",

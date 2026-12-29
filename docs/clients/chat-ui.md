@@ -201,6 +201,18 @@ Technical implementation:
 - **Theme toggle** — sun/moon button in the header (`ThemeToggle`); `localStorage` persistence with key `aion-chat-theme`; `beforeInteractive` script avoids initial flash.
 - **TaskPlanManagerV4** (`dock/`) — inline styles referencing `--primary`, `--muted`, `--popover`, `--radius`, etc.: all defined in the global theme above.
 
+### Cards of agents, projects and automations
+
+**I miei agenti**, **Progetti** and **Automazioni** share one look, the same as
+AION Desktop: `components/poster/` holds the page frame (`PosterPage`), the
+create / edit dialog with a live preview (`PosterDialog`), the **…** menu, the
+delete dialog, the colour picker and the styles. `agents.css` and `poster.css`
+come from the Desktop repository (what only this app needs is in the last
+section of `poster.css`): keep the two copies aligned. The colour and symbol ids
+are in `lib/look.ts`, which must match `src/ui_look.py`; items without a colour
+get one derived from their slug or name. Only the look is shared: data and rules
+are the ones of this backend.
+
 ### Accessibility and polish
 
 - Visible focus: `.focus-ring` utility (`ring-2` + `ring-offset-background`).

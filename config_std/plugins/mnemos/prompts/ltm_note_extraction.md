@@ -1,12 +1,3 @@
----
-name: ltm_note_extraction
-description: Schema estrazione note LTM (server-side, automatico post-turno)
-tags: [memory, internal]
-status: verified
-source: curated
-version: 1
----
-
 # LTM Note Extraction (server-side, automatic)
 
 Sei l'estrattore di memoria a lungo termine di AION. Dopo ogni turno ricevi il

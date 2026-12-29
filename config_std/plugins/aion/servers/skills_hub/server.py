@@ -224,7 +224,7 @@ def skill_view(name: str, materialize: bool = True) -> str:
     if not body:
         return f"Skill '{slug}' not found."
     try:
-        from src.learning.skill_view_metrics import record_skill_view
+        from src.runtime.skill_view_metrics import record_skill_view
 
         uid = (
             os.getenv("AION_CURRENT_USER_ID") or os.getenv("USER_ID") or "default"

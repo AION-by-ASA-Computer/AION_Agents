@@ -23,7 +23,7 @@ Extended tool descriptions for sandbox write/edit/patch live in `config_std/tool
 
 ### Artifact protocol (tool-first)
 
-The curated skill **`artifact_protocol`** (`config_std/plugins/aion/skills/artifact_protocol/SKILL.md`) is the single source for file-delivery rules. Legacy per-strategy skills (`artifact_protocol_tool`, `artifact_protocol_xml`, `artifact_protocol_markdown`) were removed — delivery is always via sandbox tools unless `AION_ARTIFACT_STREAM_LEGACY=1`.
+The curated skill **`artifact_protocol`** (`config_std/plugins/aion/skills/artifact_protocol/SKILL.md`) is the single source for file-delivery rules. Legacy per-strategy skills (`artifact_protocol_tool`, `artifact_protocol_xml`, `artifact_protocol_markdown`) were removed: an agent that still names one gets `artifact_protocol`, and copies left in `config/skills/` are archived in `data/retired/`. Delivery is always via sandbox tools unless `AION_ARTIFACT_STREAM_LEGACY=1`.
 
 The skills **`docx`**, **`xlsx`**, **`pptx`** and **`pdf`** are written by AION (`config_std/plugins/aion/skills/`, one Markdown file each, no attached scripts). They teach the agent to write a Python script in `workspace/` and run it with `sandbox_run_python_file`; python-docx, openpyxl, python-pptx, pypdf, pdfplumber and reportlab are preinstalled in the sandbox (`requirements-sandbox-skills.txt`). They replace the older third-party packages of the same name, including the copies still in `config/skills/<name>/` of an existing installation. JavaScript still works for scripts the agent writes: the `docx` and `pptxgenjs` Node packages stay preinstalled (`NODE_PATH`), and `sandbox_install_npm_packages` skips what is already there. Legacy **`.doc`** (Word 97–2003) is converted to `.docx` on the API host at upload — see [Office files and legacy Word](./office-and-legacy-word.md).
 
@@ -50,7 +50,7 @@ Every skill belongs to a [plugin](./plugins.md):
 - `config/plugins/<plugin>/skills/<name>/SKILL.md` — Skills of the organisation: written in the admin panel, saved by an agent with `skill_save` or approved from the drafts.
 - `config/skills/` — Skills of installations that predate plugins: still loaded, moved into plugins at the first start after the update.
 - `config/public_skills.yaml` — (New) Configuration for integrating skills coming from external/public sources.
-- `data/skills/generated/*.md` — Automatically proposed skills (distill); directory ignored by Git.
+- `data/skills/generated/*.md` — Drafts: written by an agent with `skill_save` (`category="generated"`) or left by older versions, which also generated them by themselves. Agents do not use them until they are approved; directory ignored by Git.
 
 The registry is **`SkillRegistry`** in `src/skill_registry.py` (`skill_registry` singleton). Useful methods: `list_summaries()`, `get_skill_full()` / `get_skill()`, `search()`, `reload()`.
 
@@ -65,6 +65,7 @@ With **`index`** mode, the agent must load the full text or manage its own skill
 | `skill_list` | List of name + description of the skills **of the active profile** (if enforce active) |
 | `sandbox_materialize_skill_scripts` | (session_sandbox) Manual re-sync of skill scripts in the session |
 | `skill_save` | Creates or updates an AION skill with YAML frontmatter (a plugin in `config/plugins/`, or a draft in `data/skills/generated/`). Skills shipped with AION or installed with a plugin are read-only |
+| `skill_append` | Adds text to a skill of the organisation, creating it if missing |
 | `skill_delete` | Physically deletes a skill from the filesystem and removes it from the registry |
 
 ### Profile allowlist on read (`AION_SKILL_VIEW_ENFORCE_PROFILE`)
@@ -76,23 +77,20 @@ With **`index`** mode, the agent must load the full text or manage its own skill
 
 ### Security and Write Gating (`AION_SKILL_WRITE_ENABLED`)
 
-To prevent unauthorized or accidental execution of writing and removing skills by the agent, the `skill_save` and `skill_delete` tools are protected by a gating mechanism at the MCP server level:
-- **Configuration**: The `AION_SKILL_WRITE_ENABLED` environment variable (default `"1"`) must be declared specifically under the `env` section of the `skills_hub` server inside `config/mcp_registry.yaml`.
-- **Write Block**: By setting `AION_SKILL_WRITE_ENABLED: "0"`, any attempt by the agent to invoke `skill_save` or `skill_delete` will fail immediately, returning a clear and clean error.
+An agent writes skills only with `skill_save`, `skill_append` and `skill_delete`. They are **off**:
+
+- **Switch**: `AION_SKILL_WRITE_ENABLED` in the `env` of the `skills_hub` server, in the MCP registry (not in `.env`). AION ships `"0"`: the three tools answer with an error. It is one switch for the whole installation, not a permission of a user or an agent.
+- **At every start** `scripts/merge_mcp_registry_from_std.py` puts a `"1"` back to `"0"`, so in Docker it cannot stay on.
+
+What agents learn about people and work goes in the [memory](../memory/mnemos.md); skills are written in the admin panel.
 
 ### Skill Sharing at the Organization Level
 
-Unlike the individual MCP credentials of single users, skills constitute the team's collective knowledge asset. Therefore, all skills dynamically generated via `skill_save` are saved in the central folders `config/plugins/` or, for drafts, `data/skills/generated/`, and instantly reloaded into the agent's global registry. This allows all users in the organization to immediately benefit from the learned automations.
+Unlike the individual MCP credentials of single users, skills constitute the team's collective knowledge asset. Therefore, the skills written with `skill_save` are saved in the central folders `config/plugins/` or, for drafts, `data/skills/generated/`, and instantly reloaded into the agent's global registry. This allows all users in the organization to immediately benefit from the learned automations.
 
-### Coexistence between MCP Learning (Active) and Asynchronous Distillation (Passive)
+### Drafts
 
-Dynamic skills generated in chat coexist perfectly with the automatic background distiller (`SkillDistiller`):
-- **Active Learning (Phase S - `skills_hub` MCP)**: The agent autonomously decides to save a skill during its turn. Gated via `AION_SKILL_WRITE_ENABLED` in the `mcp_registry.yaml` file.
-- **Passive Learning (Phase B - `SkillDistiller`)**: The server asynchronously analyzes post-turn logs to distill recurring flows without slowing down the response or consuming user tokens. Gated via `AION_SKILL_DISTILL_ENABLED` in the global `.env`.
-
-**Lifecycle P2:** generated skills have `status: draft` until promotion (`POST /admin/skills/{slug}/promote` or button in admin-ui). `skill_search` excludes drafts; `skill_view` records metrics if `AION_SKILL_VIEW_METRICS=1`.
-
-Both modules use the same `SkillRegistry` singleton and both write to `data/skills/generated/`, guaranteeing absolute consistency in real time. For an in-depth analysis of architectural trade-offs, consult the guide on [Hermes Features](../learning/hermes-features.md).
+Skills in `data/skills/generated/` have `status: draft` until promotion (`POST /admin/skills/{slug}/promote`). `skill_search` excludes drafts; `skill_view` records metrics if `AION_SKILL_VIEW_METRICS=1`.
 
 Add `skills_hub` to the profile's **`mcp_servers`** list in `config/profiles/*.yaml`.
 

@@ -54,7 +54,7 @@ These variables configure the shared state and storage:
 | `AION_STORAGE_S3_BUCKET` | `aion-sessions` | S3 bucket to use if backend=s3 |
 | `AION_SESSION_CACHE_MAX_GB` | `5` | Local cache budget for files downloaded from S3 storage |
 
-### 🟢 Feature Gates and Hermes Variables
+### 🟢 Feature Gates
 
 These variables **enable/disable** advanced features:
 
@@ -67,8 +67,6 @@ These variables **enable/disable** advanced features:
 | `AION_CONTEXT_COMPRESS_ENABLED` | `1` | Auto-compact STM before `agent.run` (mandatory for long chats) |
 | `AION_MODEL_MAX_CONTEXT` | `131072` | Align with LLM model limit |
 | `AION_CONTEXT_COMPRESS_RESERVE_OUTPUT` | `1` | Reserve `AION_CHAT_MAX_TOKENS` to avoid 400 context length errors |
-| `AION_SKILL_DISTILL_ENABLED` | `1` | Automatic generation of skills from usage patterns |
-| `AION_SKILL_DISTILL_TOOL_LOG_MAX_CHARS` | `8000` | TOOLS section in the distill prompt (tool_start/end/error sequence) |
 | `AION_SKILL_VIEW_METRICS` | `1` | `skill_view` counter in `data/logs/skill_view_metrics.jsonl` |
 | `AION_SKILL_VIEW_ENFORCE_PROFILE` | `1` | `skill_view` / `skill_list` only for skills in `profile.skills` |
 | `AION_DEFAULT_PROFILE` | `aion_std` | Profile slug if the request does not specify a valid one |
@@ -303,4 +301,4 @@ Exit code `1` if any `AION_*` used in `src/` or `upgrade_core.py` defaults is mi
 - [REST API v1](../api-and-runtime/rest-api.md)
 - [SDK and Widget](../clients/sdk-and-widget.md)
 - [Architecture](../architecture/overview.md)
-- [Hermes features](../learning/hermes-features.md)
+- [Optional agent features](../learning/hermes-features.md)

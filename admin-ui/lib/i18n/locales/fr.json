@@ -261,6 +261,8 @@
     }
   },
   "admin_profiles": {
+    "new_description": "Agent sur mesure",
+    "new_instructions": "Tu es un assistant expert. Aide l’utilisateur dans les tâches qu’il te confie, de façon claire et précise.",
     "title": "Agents",
     "subtitle": "Chaque agent réunit un profil (ses instructions), des skills et des outils.",
     "new": "Nouvel agent",
@@ -373,6 +375,7 @@
     "toast": {
       "backend_error": "Backend injoignable : {{error}}",
       "load_error": "Impossible de charger l'agent : {{error}}",
+      "name_taken": "Un agent nommé « {{name}} » existe déjà : choisissez un autre nom.",
       "name_required": "Donnez un nom à l'agent avant d’enregistrer.",
       "saved": "Agent enregistré.",
       "saved_without_mcp": "Agent enregistré. Serveurs MCP retirés car à configurer : {{servers}}.",

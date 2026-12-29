@@ -429,7 +429,7 @@ def test_changes_of_the_code_go_both_ways(root):
     assert (code / "server.py").read_text() == "update 2"
     (saved,) = (root / "data/retired").glob("*/mcp_servers/crm/server.py")
     assert saved.read_text() == "lost?"
-    # A new machine has only config/ (backups leave mcp_servers/ out).
+    # A new machine has only config/ (as with backups older than 2.4, without mcp_servers/).
     shutil.rmtree(root / "mcp_servers")
     sync_own_servers(root)
     assert (code / "new.py").read_text() == "new"

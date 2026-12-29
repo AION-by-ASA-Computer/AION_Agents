@@ -261,6 +261,8 @@
     }
   },
   "admin_profiles": {
+    "new_description": "Individueller Agent",
+    "new_instructions": "Du bist ein erfahrener Assistent. Hilf dem Benutzer klar und präzise bei seinen Aufgaben.",
     "title": "Agenten",
     "subtitle": "Jeder Agent vereint ein Profil (seine Anweisungen), Skills und Werkzeuge.",
     "new": "Neuer Agent",
@@ -373,6 +375,7 @@
     "toast": {
       "backend_error": "Backend nicht erreichbar: {{error}}",
       "load_error": "Agent konnte nicht geladen werden: {{error}}",
+      "name_taken": "Ein Agent namens „{{name}}“ existiert bereits: Wählen Sie einen anderen Namen.",
       "name_required": "Geben Sie dem Agenten vor dem Speichern einen Namen.",
       "saved": "Agent gespeichert.",
       "saved_without_mcp": "Agent gespeichert. MCP-Server mit fehlender Einrichtung entfernt: {{servers}}.",

@@ -35,13 +35,16 @@ export type MyProfile = {
   /** Stored items the user may no longer use (revoked by an admin): ignored at runtime, dropped on the next save. */
   unavailable: Record<ProfilePart, string[]>;
   updated_at?: string | null;
+  /** Card look, ids from `lib/look.ts`; `null` = never chosen, derived from the slug. */
+  color?: string | null;
+  symbol?: string | null;
 };
 
-/** Editable fields sent on create / update. The LLM fields are optional:
+/** Editable fields sent on create / update. The LLM and look fields are optional:
  * when omitted the backend keeps the stored values (partial update). */
 export type MyProfileInput = Pick<
   MyProfile,
-  "name" | "description" | "instructions" | ProfilePart | "llm_provider" | "reasoning_level"
+  "name" | "description" | "instructions" | ProfilePart | "llm_provider" | "reasoning_level" | "color" | "symbol"
 >;
 
 /** Reasoning levels a profile may set (`off` = thinking disabled). */
@@ -236,6 +239,19 @@ export async function duplicateProfile(
       method: "POST",
       headers: jsonHeaders(userId, token),
       body: JSON.stringify({ name }),
+    }),
+  );
+}
+
+/** The same copy as an unsaved draft: the editor starts a new agent from it. */
+export async function fetchCopyDraft(
+  userId: string,
+  sourceSlug: string,
+  token?: string | null,
+): Promise<MyProfileInput> {
+  return check(
+    await fetch(`${base()}/${encodeURIComponent(sourceSlug)}/copy-draft`, {
+      headers: baseUserHeaders(userId, token),
     }),
   );
 }

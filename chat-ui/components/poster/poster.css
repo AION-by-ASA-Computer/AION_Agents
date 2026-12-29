@@ -1,0 +1,228 @@
+/*
+ * Posters of the Automations and Projects screens: what they add to the Agents posters.
+ *
+ * Role: the base look (poster, buttons, dashed tile, menu, toast, editor frame) is `agents.css`,
+ * loaded before this file by `styles.ts`, so the three pages stay one family; this file adds the row-filling grid, the entrance (Agents page included), the clock and the calendar of an
+ * automation, the paper stack of a project and the dialog frame. Every class is prefixed `po-`.
+ * `--f` is the hue of the element (HSL channels), set inline with `colorStyle`; white on it reaches 4.5:1.
+ * Used by: `components/poster/*`, `components/schedules/*`, `components/projects/*`, `components/my-profiles/*`.
+ */
+/* ---------- grid ---------- */
+/* The posters arrive one after the other when the page opens; a later change of the list does not replay it. */
+.po-gr > li { animation: po-in 0.5s cubic-bezier(0.16, 1, 0.3, 1) backwards; animation-delay: calc(min(var(--i, 0), 8) * 45ms); }
+@keyframes po-in { from { opacity: 0; transform: translateY(14px) scale(0.985); } }
+/* The dashed tile takes what is left of the last row: `--s3` / `--s2` are its columns in the 3 and 2 column grid. */
+.po-gr > .po-new { grid-column: span var(--s3, 1); }
+.po-new > button { height: 100%; }
+/* A grid inside a narrow panel (automations of a project) needs its own container for the breakpoints. */
+.po-box { container-type: inline-size; }
+.po-box .ag-ps { min-height: 224px; }
+.po-box .ag-nw { min-height: 120px; }
+
+/* Facts under the name: small icon + text pairs. */
+.po-meta { display: flex; flex-wrap: wrap; gap: 4px 13px; margin-top: 9px; font-size: 13px; line-height: 1.4; color: #fffffff0; font-variant-numeric: tabular-nums; }
+.po-meta > span { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; }
+.po-meta > span > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.po-meta svg { width: 14px; height: 14px; flex: none; }
+/* State of the element, top left: paused, running, last run failed, folder missing. */
+.po-st {
+  align-self: flex-start; margin-bottom: auto; display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 8px;
+  border-radius: 99px; background: #0004; font-size: 13px; font-weight: 580; max-width: 62%;
+}
+.po-st svg { width: 14px; height: 14px; flex: none; }
+/* A paused automation loses most of its colour: what will run stands out at a glance. */
+.ag-ps.po-off { background: color-mix(in oklab, hsl(var(--f)) 34%, hsl(240 5% 27%)); }
+.ag-ps.po-off .ag-btn.go { color: hsl(240 5% 22%); }
+
+/* ---------- clock of an automation ---------- */
+.po-clock { position: absolute; z-index: -1; right: -26px; top: -34px; width: 176px; height: 176px; color: color-mix(in oklab, hsl(var(--f)) 58%, white); fill: none; stroke: currentColor; stroke-linecap: round; }
+.po-clock .rim { stroke-width: 1.6; }
+.po-clock .tick { stroke-width: 1.4; opacity: 0.75; }
+.po-clock .slice { fill: currentColor; stroke: none; opacity: 0.28; }
+/* `rotate` holds the time (and glides when the schedule changes in the editor); `transform` is free for the hover sweep. */
+.po-clock .hand { transform-origin: 50px 50px; transition: rotate 0.6s cubic-bezier(0.16, 1, 0.3, 1); }
+.po-clock .h { stroke-width: 4; color: #fff; stroke: #fffffff0; }
+.po-clock .m { stroke-width: 2.4; stroke: #fffffff0; }
+/* On hover the minute hand makes a full turn and lands where it was. */
+.ag-ps:hover > .po-clock .m, .po-ex:hover > .po-clock .m { transform: rotate(360deg); transition: rotate 0.6s cubic-bezier(0.16, 1, 0.3, 1), transform 1.1s cubic-bezier(0.16, 1, 0.3, 1); }
+.w > .po-clock { width: 216px; height: 216px; top: -30px; right: -22px; }
+
+/* ---------- calendar page of an automation that runs on one day ---------- */
+/* Sizes are in em, so each place only sets the font size. It overlaps the rim of the clock
+   on the left, out of reach of the hands, and stays high so a title on two lines never runs over it. */
+.po-cal { position: absolute; z-index: -1; right: 128px; top: 16px; font-size: 54px; width: 1em; height: 1.04em; perspective: 5em; }
+.po-cal i {
+  position: absolute; inset: 0; display: grid; place-items: center; padding-top: 0.2em; border-radius: 0.17em; transform-origin: 50% 0.1em;
+  backface-visibility: hidden; transition: transform 0.6s cubic-bezier(0.16, 1, 0.3, 1); box-shadow: 0 0.1em 0.24em -0.12em #0009;
+  /* The darker band on top is where the page is bound. */
+  background: linear-gradient(color-mix(in oklab, hsl(var(--f)) 40%, white) 0.21em, color-mix(in oklab, hsl(var(--f)) 12%, white) 0);
+  color: color-mix(in oklab, hsl(var(--f)) 88%, black); font-style: normal; line-height: 1; letter-spacing: -0.03em;
+}
+.po-cal b { font-size: 0.37em; font-weight: 750; }
+.po-cal.n b { font-size: 0.54em; }
+.po-cal i:last-child { animation: po-leaf 0.6s cubic-bezier(0.16, 1, 0.3, 1) backwards; animation-delay: calc(min(var(--i, 0), 8) * 45ms + 160ms); }
+@keyframes po-leaf { from { transform: rotateX(100deg); } }
+/* On hover the top page turns over its binding and leaves the one below. */
+:is(.ag-ps, .po-ex):hover > .po-cal i:last-child { transform: rotateX(180deg); }
+.w > .po-cal { right: 166px; top: 24px; font-size: 66px; }
+/* The state label shares the top row with the calendar: a long one wraps instead of covering it. */
+.ag-ps:has(> .po-cal) > .po-st { max-width: calc(100% - 172px); border-radius: 14px; }
+
+/* ---------- paper stack of a project ---------- */
+.po-sheets { position: absolute; z-index: -1; right: 14px; top: -34px; width: 118px; height: 152px; }
+.po-sheets i {
+  position: absolute; inset: 0; border-radius: 12px; transform-origin: 50% 110%; transition: transform 0.55s cubic-bezier(0.16, 1, 0.3, 1);
+  background: color-mix(in oklab, hsl(var(--f)) var(--mix), white); box-shadow: 0 6px 14px -8px #0008;
+}
+.po-sheets i:nth-child(1) { --mix: 84%; transform: rotate(17deg); }
+.po-sheets i:nth-child(2) { --mix: 74%; transform: rotate(11deg); }
+.po-sheets i:nth-child(3) {
+  --mix: 62%; transform: rotate(5deg); display: flex; align-items: flex-end; padding: 10px 12px; font-style: normal;
+  font-size: 46px; font-weight: 750; letter-spacing: -0.04em; line-height: 1; color: #fff;
+}
+/* On hover the sheets fan out, like leafing through a folder. */
+:is(.ag-ps, .po-ex):hover > .po-sheets i:nth-child(1) { transform: rotate(30deg) translateY(4px); }
+:is(.ag-ps, .po-ex):hover > .po-sheets i:nth-child(2) { transform: rotate(15deg) translateY(3px); }
+:is(.ag-ps, .po-ex):hover > .po-sheets i:nth-child(3) { transform: rotate(0deg) translateY(7px); }
+.w > .po-sheets { width: 150px; height: 188px; right: 26px; }
+.w > .po-sheets i:nth-child(3) { font-size: 60px; }
+
+/* ---------- first run: the dashed tile beside four examples ---------- */
+.po-first { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 14px; }
+.po-first > .ag-nw { min-height: 340px; }
+.po-exs { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; list-style: none; padding: 0; margin: 0; }
+.po-exs > li { display: flex; animation: po-in 0.5s cubic-bezier(0.16, 1, 0.3, 1) backwards; animation-delay: calc(var(--i) * 60ms); }
+.ag-ps.po-ex { width: 100%; min-height: 184px; cursor: pointer; }
+.po-ex > .po-clock { width: 124px; height: 124px; right: -20px; top: -26px; }
+.po-ex > .po-cal { right: 90px; top: 14px; font-size: 42px; }
+.po-ex > .po-sheets { width: 64px; height: 84px; right: 16px; top: -20px; }
+.po-ex > .po-sheets i:nth-child(3) { font-size: 24px; padding: 7px 8px; border-radius: 9px; }
+.po-ex span.d { font-size: 13.5px; line-height: 1.4; margin-top: 4px; color: #fffffff0; }
+
+/* Colours of a project or an automation: one line, wrapping when narrow. */
+.ag-sws.po-sws { display: flex; flex-wrap: wrap; gap: 10px; }
+
+/* ---------- only in AION Agents ---------- */
+/* Opens the sidebar where it is a drawer (below Tailwind `lg`); elsewhere the sidebar is always there. */
+.po-menu-btn { display: none; margin: -10px 0 10px -8px; }
+@media (max-width: 1023px) { .po-menu-btn { display: inline-flex; } }
+/* Quiet message of the page: limits, features switched off. */
+.po-info { font-size: 13.5px; line-height: 1.5; color: hsl(var(--muted-foreground)); padding: 11px 15px; margin-bottom: 16px; border: 1px solid hsl(var(--border)); border-radius: 14px; }
+/* Heading of a group of posters (own and shared projects). */
+.po-group + .po-group { margin-top: 34px; }
+.po-group > h2 { display: flex; align-items: baseline; gap: 9px; font-size: 16px; font-weight: 660; letter-spacing: -0.012em; margin-bottom: 12px; }
+.po-group > h2 span { font-size: 13px; font-weight: 500; color: hsl(var(--muted-foreground)); font-variant-numeric: tabular-nums; }
+/* Opened part of a row of the agent editor's first step (describe it to the AI, copy an agent). */
+.po-open { border: 1px solid hsl(var(--border)); border-radius: 14px; padding: 15px; margin-top: 10px; }
+.po-open > .ag-btn { margin-top: 12px; }
+
+/* ---------- toolbar: filter and search ---------- */
+.po-bar { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
+.po-bar .ag-find { flex: 1 1 200px; max-width: 340px; margin-left: auto; }
+.po-seg { display: flex; gap: 3px; padding: 3px; border-radius: 13px; background: hsl(var(--foreground) / 0.07); }
+.po-seg button { display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px; border-radius: 10px; font-size: 13.5px; font-weight: 560; color: hsl(var(--muted-foreground)); cursor: pointer; }
+.po-seg button:hover { color: hsl(var(--foreground)); }
+.po-seg button span { font-variant-numeric: tabular-nums; font-weight: 500; font-size: 13px; }
+.po-seg [aria-pressed='true'], .po-seg [aria-selected='true'] { background: hsl(var(--card)); color: hsl(var(--foreground)); box-shadow: 0 1px 2px #0003, 0 0 0 1px hsl(var(--border)); }
+/* Quiet note under the grid (when automations run, launch at login). */
+.po-note { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 340px); gap: 14px 40px; align-items: center; margin-top: 30px; padding-top: 22px; border-top: 1px solid hsl(var(--border)); }
+.po-note b { font-size: 14px; font-weight: 620; }
+.po-note p { font-size: 13.5px; line-height: 1.5; color: hsl(var(--muted-foreground)); margin-top: 3px; max-width: 72ch; }
+
+/* ---------- dialog frame ---------- */
+/* Same look as `dialog.ag-dlg`, on a plain element: the select menus are portaled to <body> and a native modal
+   dialog would make them unreachable. */
+.po-back { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: #000a; animation: po-fade 0.18s ease-out; }
+@keyframes po-fade { from { opacity: 0; } }
+.po-dlg {
+  border: 1px solid hsl(var(--border)); border-radius: 20px; overflow: hidden; color: hsl(var(--foreground));
+  background: hsl(var(--card)); animation: ag-pop 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.po-dlg:focus { outline: 0; }
+.po-dlg .ag-steps h2 { flex: 1; min-width: 0; font-size: 18px; font-weight: 660; letter-spacing: -0.015em; padding-left: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.po-dlg .ag-pv > .po-clock { width: 330px; height: 330px; right: -88px; top: -70px; }
+.po-dlg .ag-pv > .po-cal { right: 176px; top: 176px; font-size: 96px; }
+.po-dlg .ag-pv > .po-sheets { width: 178px; height: 230px; right: 34px; top: -26px; }
+.po-dlg .ag-pv > .po-sheets i:nth-child(3) { font-size: 74px; padding: 16px 18px; border-radius: 18px; }
+.po-path, .po-row > .po-path { display: block; font-family: var(--font-mono, ui-monospace, monospace); font-size: 12.5px; overflow-wrap: anywhere; }
+.po-row { display: flex; gap: 10px; align-items: center; }
+.po-row > .ag-in { flex: 1; min-width: 0; }
+/* Last block of the project settings: deleting, apart from the fields. */
+.po-del { margin-top: 28px; padding-top: 20px; border-top: 1px solid hsl(var(--border)); display: flex; gap: 18px; align-items: center; }
+.po-del > div { flex: 1; }
+
+/* Run history. */
+.po-runs { list-style: none; margin: 0; padding: 0; }
+.po-runs li { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 2px 11px; align-items: start; padding: 13px 0; border-bottom: 1px solid hsl(var(--border)); }
+.po-runs li > svg { width: 18px; height: 18px; margin-top: 1px; }
+.po-runs b { font-size: 14px; font-weight: 600; }
+.po-runs small { font-size: 13px; color: hsl(var(--muted-foreground)); font-variant-numeric: tabular-nums; }
+.po-runs p { font-size: 13px; line-height: 1.45; margin-top: 3px; color: hsl(var(--muted-foreground)); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.po-runs .ok { color: hsl(152 62% 32%); }
+.po-runs .warn { color: hsl(32 90% 36%); }
+.po-runs .bad { color: hsl(var(--dt)); }
+html[data-theme='dark'] .po-runs .ok { color: hsl(152 50% 58%); }
+html[data-theme='dark'] .po-runs .warn { color: hsl(38 90% 62%); }
+
+/* ---------- header of one project ---------- */
+.po-hero { container-type: inline-size; }
+.po-hero .ag-ps { min-height: 178px; padding: 22px 24px; border-radius: 20px; }
+.po-hero .ag-ps h1 { font-size: 27px; font-weight: 700; letter-spacing: -0.025em; line-height: 1.2; overflow-wrap: anywhere; max-width: calc(100% - 180px); }
+.po-hero .ag-ps p { max-width: min(62ch, calc(100% - 180px)); -webkit-line-clamp: 3; }
+.po-hero .po-sheets { right: 40px; top: -22px; width: 122px; height: 158px; }
+.po-hero .po-path { color: #fffffff0; margin-top: 5px; max-width: calc(100% - 180px); }
+.po-hero .ac { flex-wrap: wrap; }
+
+@container (max-width: 820px) {
+  .po-gr > .po-new { grid-column: span var(--s2, 1); }
+  .po-clock { width: 150px; height: 150px; }
+  .po-cal { right: 106px; top: 14px; font-size: 48px; }
+  .po-first { grid-template-columns: 1fr; }
+  .po-first > .ag-nw { min-height: 190px; }
+  .po-note { grid-template-columns: 1fr; }
+}
+@container (max-width: 520px) {
+  .po-gr > .po-new { grid-column: auto; }
+  .po-exs { grid-template-columns: 1fr; }
+  .ag-ps.po-ex { min-height: 150px; }
+  .po-bar .ag-find { max-width: none; }
+  .po-hero .po-sheets { right: 16px; width: 84px; height: 108px; }
+  .po-hero .po-sheets i:nth-child(3) { font-size: 32px; }
+  .po-hero .ag-ps h1, .po-hero .ag-ps p, .po-hero .po-path { max-width: calc(100% - 104px); }
+}
+@media (max-width: 760px) {
+  .po-dlg .ag-pv > .po-clock { width: 130px; height: 130px; right: -14px; top: -22px; }
+  .po-dlg .ag-pv > .po-cal { right: 100px; top: 44px; font-size: 42px; }
+  .po-dlg .ag-pv > .po-sheets { width: 62px; height: 80px; right: 18px; top: -8px; }
+  .po-dlg .ag-pv > .po-sheets i:nth-child(3) { font-size: 24px; padding: 6px 8px; border-radius: 9px; }
+  .po-dlg .ag-pv .po-meta { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .po-gr > li, .po-exs > li, .po-back, .po-dlg, .po-cal i:last-child { animation: none; }
+  .po-clock .hand, .po-sheets i, .po-cal i { transition: none !important; }
+  :is(.ag-ps, .po-ex):hover > .po-cal i:last-child { transform: none; }
+  .ag-ps:hover > .po-clock .m, .po-ex:hover > .po-clock .m { transform: none; }
+}
+/* The agent editor has five steps here: on a narrow window they scroll instead of being cut. */
+.po-dlg .ag-steps ol { overflow-x: auto; scrollbar-width: none; }
+.po-dlg .ag-steps li { flex: none; }
+/* A plugin of which the agent has only some parts: neither on nor off. */
+[aria-checked='mixed'] > .ag-sw { border-color: hsl(var(--f)); }
+[aria-checked='mixed'] > .ag-sw::after { transform: translateX(8px); background: hsl(var(--f)); }
+/* The project's poster in small, in the header of its chats: the stamp with the initials, the name, the settings. */
+.po-tag {
+  display: inline-flex; align-items: center; min-width: 0; height: 28px; overflow: hidden; border-radius: 9px;
+  background: hsl(var(--f)); color: #fff; font-size: 12px; font-weight: 620;
+}
+.po-tag > a { display: flex; align-items: center; gap: 11px; min-width: 0; height: 100%; padding: 0 10px 0 8px; border-radius: 9px; }
+.po-tag .n { max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.po-tag > button { display: grid; place-items: center; flex: none; width: 26px; height: 100%; border-radius: 9px; background: #0003; cursor: pointer; }
+.po-tag > button:hover { background: #0006; }
+.po-tag :focus-visible { outline: 2px solid #fff; outline-offset: -3px; }
+/* The sheets stick out of the lower edge, as they do from the upper one on the big poster. */
+.po-tag .po-sheets { position: relative; inset: auto; z-index: auto; flex: none; align-self: flex-start; width: 21px; height: 28px; margin-top: 5px; }
+.po-tag .po-sheets i { border-radius: 4px; box-shadow: 0 1px 3px -1px #0008; }
+.po-tag .po-sheets i:nth-child(3) { align-items: flex-start; justify-content: center; padding: 6px 0 0; font-size: 10.5px; letter-spacing: -0.02em; }
+.po-tag > a:hover .po-sheets i:nth-child(1) { transform: rotate(24deg); }
+.po-tag > a:hover .po-sheets i:nth-child(3) { transform: rotate(0deg); }
+@media (max-width: 639px) { .po-tag .n { max-width: 7rem; } }

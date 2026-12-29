@@ -247,7 +247,7 @@ export default function ProfilesPage() {
   const hasBlockedMcp = !!selected && selected.mcp_servers.some((s) => p.mcpAwaitingSetup(s));
 
   const runWizard = async () => {
-    if (await p.generate(wizardPrompt)) {
+    if (await p.generate(wizardPrompt, (type, id) => offered(type, id, false))) {
       setWizardOpen(false);
       setWizardPrompt("");
       setTab("instructions");
@@ -256,7 +256,7 @@ export default function ProfilesPage() {
   };
 
   const runRefine = async () => {
-    if (await p.refine(aiPrompt)) setAiPrompt("");
+    if (await p.refine(aiPrompt, (type, id) => offered(type, id, false))) setAiPrompt("");
   };
 
   const remove = async () => {
@@ -692,7 +692,7 @@ export default function ProfilesPage() {
                               />
                             </div>
                             {subagentItems.length > 0 ? (
-                              <PickerList items={subagentItems} onToggle={p.toggleSubagent} />
+                              <PickerList items={subagentItems} onToggle={p.toggleSubagent} readOnly={!canWrite} />
                             ) : (
                               <p className="py-10 text-center text-sm text-muted-foreground">{t(`${k}.subagents.none`)}</p>
                             )}

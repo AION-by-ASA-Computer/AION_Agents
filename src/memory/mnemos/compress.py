@@ -11,9 +11,9 @@ from sqlalchemy import select
 from src.data.engine import get_async_session_maker
 from src.data.models import LtmDigest
 from src.memory.llm_extract import complete_json_async
-from src.skill_registry import skill_registry
 
 from . import store
+from .prompts import prompt_text
 from .types import MemoryScope
 
 logger = logging.getLogger("aion.memory.mnemos.compress")
@@ -22,8 +22,8 @@ _scope_compress_locks: Dict[tuple[str, str, str], asyncio.Lock] = {}
 _scope_compress_pending: Set[tuple[str, str, str]] = set()
 
 
-def _compression_skill() -> str:
-    return skill_registry.get_skill("ltm_digest_compression") or (
+def _compression_prompt() -> str:
+    return prompt_text("ltm_digest_compression") or (
         "Compress the block into one line max 500 chars. Reply with JSON: "
         '{"summary": "..."}'
     )
@@ -73,7 +73,7 @@ async def compress_block(scope: MemoryScope, lo: int, hi: int) -> Optional[str]:
     content = await _fetch_block_content(scope, lo, hi)
     if not content.strip():
         return None
-    system = _compression_skill()
+    system = _compression_prompt()
     user = f"SCOPE: {scope.scope_type}/{scope.scope_key}\nBLOCK [{lo},{hi}):\n{content}"
     try:
         data = await complete_json_async(system, user)

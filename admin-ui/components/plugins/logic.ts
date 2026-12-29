@@ -27,8 +27,8 @@ function includes(list: readonly string[], id: string): boolean {
 export type Parts = Pick<PluginItem, "skills" | "mcp_servers" | "native_tool_groups">;
 export const PARTS = ["skills", "mcp_servers", "native_tool_groups"] as const satisfies readonly (keyof Parts)[];
 
-/** What a new agent starts with: AION's own tools and the web. */
-const STARTERS = ["aion", "web_search"];
+/** What a new agent starts with (each can be turned off): AION's own tools, the memory and the web. */
+const STARTERS = ["aion", "mnemos", "web_search"];
 export const starterPlugins = (plugins: PluginItem[]) => plugins.filter((p) => p.kind === "builtin" && STARTERS.includes(p.id));
 
 /**

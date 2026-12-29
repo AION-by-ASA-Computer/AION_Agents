@@ -9,6 +9,8 @@ runs at every boot (``docker/backend-entrypoint.sh``) and upgrade
 - a retired server **nobody uses** leaves the registry;
 - a retired skill nobody uses, with a text AION once shipped, leaves
   ``config/skills`` (a changed one is the customer's and stays);
+- a leftover copy of a text that is not a skill any more (``OBSOLETE_SKILLS``)
+  leaves ``config/skills`` in any case, because it is never loaded;
 - a retired server **in use** stays as it is and keeps working: its code is in the
   local ``mcp_servers/`` folder, which the sync never prunes.
 
@@ -51,6 +53,7 @@ for _p in (str(ROOT / "scripts"), str(ROOT)):
         sys.path.insert(0, _p)
 
 from src.mcp_registry_io import load_registry_file  # noqa: E402
+from src.runtime.profile_schema import OBSOLETE_SKILLS  # noqa: E402
 from src.runtime.profile_sync_state import (  # noqa: E402
     file_sha256,
     load_profile_sync_state,
@@ -434,9 +437,13 @@ def retire(
         for s, known in json.loads(
             RETIRED_SKILLS_FILE.read_text(encoding="utf-8")
         ).items()
-        if (skill_dir / f"{s}.md").is_file()
+        if s not in OBSOLETE_SKILLS
+        and (skill_dir / f"{s}.md").is_file()
         and not matches(s, used_skills)
         and text_sha256((skill_dir / f"{s}.md").read_bytes()) in known
+    ]
+    done["skills"] += [
+        s for s in sorted(OBSOLETE_SKILLS) if (skill_dir / f"{s}.md").is_file()
     ]
     if dry_run or not (done["removed"] or gone or done["skills"]):
         return done

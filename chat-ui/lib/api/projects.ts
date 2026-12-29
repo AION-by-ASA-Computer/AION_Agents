@@ -49,6 +49,8 @@ export type Project = {
   members_preview?: { name: string; is_owner: boolean }[];
   /** Default visibility of new chats of this project (`private` | `project`). */
   default_chat_visibility?: "private" | "project";
+  /** Colour of its poster, id from `lib/look.ts`; null = never chosen, derived from the slug. */
+  color?: string | null;
 };
 
 export type ProjectMember = {
@@ -174,7 +176,7 @@ export async function listProjects(userId: string, token?: string | null): Promi
 
 export async function createProject(
   userId: string,
-  body: { name: string; description?: string | null },
+  body: { name: string; description?: string | null; color?: string | null },
   token?: string | null,
 ): Promise<Project> {
   return announced(
@@ -195,6 +197,7 @@ export async function updateProject(
     name?: string;
     description?: string | null;
     default_chat_visibility?: "private" | "project";
+    color?: string | null;
   },
   token?: string | null,
 ): Promise<Project> {

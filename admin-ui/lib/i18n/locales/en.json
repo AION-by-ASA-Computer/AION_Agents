@@ -261,6 +261,8 @@
     }
   },
   "admin_profiles": {
+    "new_description": "Custom agent",
+    "new_instructions": "You are an expert assistant. Help the user with the tasks they give you, clearly and precisely.",
     "title": "Agents",
     "subtitle": "Each agent combines a profile (its instructions), skills and tools.",
     "new": "New agent",
@@ -373,6 +375,7 @@
     "toast": {
       "backend_error": "Could not reach the backend: {{error}}",
       "load_error": "Could not load the agent: {{error}}",
+      "name_taken": "An agent named “{{name}}” already exists: choose another name.",
       "name_required": "Give the agent a name before saving.",
       "saved": "Agent saved.",
       "saved_without_mcp": "Agent saved. Removed MCP servers that need setup: {{servers}}.",

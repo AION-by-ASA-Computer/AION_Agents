@@ -12,11 +12,13 @@
 
 ``aion.json``: ``name`` / ``description`` as ``{it, en}``, ``order``,
 ``native_tool_groups``, ``always_on`` (servers that run in the backend and give
-their tools to every agent), ``internal_skills`` (texts AION itself uses, never
-offered), ``connectors`` (rows of the connector catalogue whose servers belong to
+their tools to every agent), ``connectors`` (rows of the connector catalogue whose servers belong to
 the plugin, under any name: installed by ``src/mcp_preinstalled.py``, configured in
 their own dialog), ``older_skills`` / ``older_mcp_servers`` (no longer shipped, but part of
 this plugin where an installation still has them).
+
+``delegation`` is in the folder of ``aion`` but not among its skills: AION attaches
+it by itself to the agents that have sub-agents (``SYSTEM_SKILLS``).
 
 The folder is read-only and changes only with the image. Its name is the plugin
 id access rules store: never change or reuse one. The registry entries that
@@ -31,6 +33,8 @@ import logging
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, FrozenSet, List
+
+from src.runtime.profile_schema import is_system_skill
 
 logger = logging.getLogger("aion.plugins.shipped")
 
@@ -61,13 +65,12 @@ def shipped_plugins() -> Dict[str, Dict[str, Any]]:
     """Content of every shipped plugin by id, in the order they are shown.
 
     Values: ``name``, ``description``, ``version``, ``skills``, ``mcp_servers``,
-    ``native_tool_groups``, ``always_on``, ``internal_skills``, ``connectors``.
+    ``native_tool_groups``, ``always_on``, ``connectors``.
     """
     found: List[tuple] = []
     for pid in shipped_ids():
         root = SHIPPED_DIR / pid
         extra = _json(root / "aion.json")
-        internal = list(extra.get("internal_skills") or [])
         skills = sorted(p.parent.name for p in root.glob("skills/*/SKILL.md"))
         found.append(
             (
@@ -82,7 +85,7 @@ def shipped_plugins() -> Dict[str, Dict[str, Any]]:
                     "skills": [
                         s
                         for s in (*skills, *(extra.get("older_skills") or []))
-                        if s not in internal
+                        if not is_system_skill(s)
                     ],
                     "mcp_servers": [
                         *(_json(root / ".mcp.json").get("mcpServers") or {}),
@@ -90,7 +93,6 @@ def shipped_plugins() -> Dict[str, Dict[str, Any]]:
                     ],
                     "native_tool_groups": list(extra.get("native_tool_groups") or []),
                     "always_on": list(extra.get("always_on") or []),
-                    "internal_skills": internal,
                     "connectors": list(extra.get("connectors") or []),
                 },
             )

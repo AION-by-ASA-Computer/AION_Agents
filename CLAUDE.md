@@ -150,11 +150,6 @@ AION_Agent/
 │   │   ├── llm_extract.py       # LLM-based extraction via HTTP (vLLM/OpenAI-compat)
 │   │   ├── context_compressor.py# Context compression for STM
 │   │   └── chat_memory.py       # SQLite schema, session indexing
-│   ├── learning/                 # Hermes learning features
-│   │   ├── skill_distiller.py   # Distills tool usage into reusable skills
-│   │   ├── nudge.py             # Prompts users for engagement
-│   │   ├── skill_patcher.py     # Skill patching/updates
-│   │   └── dedup.py             # Skill deduplication
 │   ├── tools/                    # MCP tool wrappers
 │   │   ├── prometheus_tools.py  # Prometheus query tools
 │   │   ├── grafana_tools.py     # Grafana dashboard tools
@@ -205,7 +200,7 @@ AION_Agent/
 │   ├── memory/                  # STM/LTM/QueryMemory architecture
 │   ├── mcp/                     # MCP registry and protocol
 │   ├── security/                # Identity and chat authentication
-│   ├── learning/                # Hermes feature documentation
+│   ├── learning/                # Optional agent features (compression, hooks)
 │   └── standard/                # Authoring guidelines
 │
 ├── data/                         # Runtime data (in .gitignore)
@@ -237,7 +232,7 @@ SQLite (history/FTS)                                 MCP stdio pools per session
 | Component | Path | Responsibility |
 |-----------|------|----------------|
 | Agent Factory | `src/main.py` | Creates Haystack Agent with MCP tools, caches by (session, profile, user) |
-| Pipeline | `src/agent_pipeline.py` | Streams tokens, handles STM window, compression, LTM extraction, nudge/distill |
+| Pipeline | `src/agent_pipeline.py` | Streams tokens, handles STM window, compression, LTM extraction |
 | MCP Manager | `src/mcp_manager.py` | Manages stdio pools, tool discovery, registry merge |
 | Profile Manager | `src/agent_profile.py` | Loads YAML profiles, generates system prompts with SOUL/MEMORY/USER |
 | LTM Orchestrator | `src/memory/ltm_orchestrator.py` | Long-term memory extraction, context retrieval, MemPalace integration |
@@ -270,11 +265,13 @@ added by the admin; every import is staged and previewed before install.
   are copied to `mcp_servers/` by `sync_mcp_servers.py` (`mcp_servers_std/` no longer exists). New skills (panel, `skill_save`, approved drafts) are born as own plugins.
   `scripts/skills_to_plugins.py` (boot and upgrade, `--dry-run`, `--undo`) moves `config/skills` there and copies there the
   code of the customer's own servers (`mcp_servers/` still runs it; `sync_own_servers` keeps both equal, both ways);
-  a skill dropped from the image must get its hashes in `config_std/retired_skills.json`.
+  a skill dropped from the image must get its hashes in `config_std/retired_skills.json`; names never loaded again
+  (and old names translated for saved agents) are `OBSOLETE_SKILLS` / `REPLACED_SKILLS` in `src/runtime/profile_schema.py`.
+  Agents never generate skills by themselves (the learning loop was removed): what they learn goes in Mnemos.
 - **Legacy must keep working** (production installations): skills, MCP servers, rules and
   endpoints that predate plugins stay valid. New installs in the UI go only through plugins.
 
-- Shipped plugins: `aion` (session_sandbox, skills_hub, ocr, charts, native `mnemos`,
+- Shipped plugins: `mnemos` (AION Mnemos: native `mnemos`, skill `memory_protocol`, and in `prompts/` the texts only the code reads), `aion` (session_sandbox, skills_hub, ocr, charts,
   own `docx`/`xlsx`/`pptx`/`pdf` skills; `cron`/`orchestration` are `always_on`), `web_search` (native
   `web_research`, `deep_research`), `sql_query_memory` (server `query_memory` + native group of the same name) and one each
   for stt, geocoding, smb_files, and the preinstalled `gmail` / `ms365` (`connectors` in `aion.json`).
@@ -556,6 +553,14 @@ profile_slug|scope_mode`, `sql_query_project_members`,
 `tg_*.project_slug`) and the APIs `/v1/query-memory/projects*`,
 `/admin/query-memory/projects*`, `/v1/project-memory/*`. Telegram has no
 projects.
+
+### Cards look (chat-ui)
+
+chat-ui agents, projects and automations pages share `chat-ui/components/poster/` (look of AION
+Desktop, CSS kept aligned with it; graphics only, no Desktop logic). `color`/`symbol` ids: `src/ui_look.py` =
+`chat-ui/lib/look.ts` (test `test_ui_look.py`), columns from migration `l0o1o2k066`. Personal agents are
+created and edited only in `components/my-profiles/AgentEditorDialog.tsx`, saved once at the end.
+See `docs/clients/chat-ui.md`.
 
 ### Agent folders and knowledge documents
 

@@ -1,4 +1,4 @@
-"""P2 Sprint 1 — profiles, aliases, mtime reload."""
+"""P2 Sprint 1 — profiles, old skill names, mtime reload."""
 
 import textwrap
 import time
@@ -7,16 +7,22 @@ from pathlib import Path
 import pytest
 
 from src.agent_profile import ProfileManager, ProfileNotFoundError
-from src.runtime.skill_alias import resolve_skill_alias
+from src.runtime.profile_schema import ProfileSchema
 
 
-def test_resolve_skill_alias_matrix():
-    assert resolve_skill_alias("core_protocol") == "core_protocol"
-    assert resolve_skill_alias("artifact_protocol") == "artifact_protocol"
-    assert (
-        resolve_skill_alias("artifact_protocol", "legacy_ignored")
-        == "artifact_protocol"
+def test_agent_with_old_skill_names_gets_the_current_one():
+    """The three older file protocols became one: the saved agent is not rewritten,
+    the name is translated on load, once also when the new one is there too."""
+    agent = ProfileSchema.from_yaml_dict(
+        {
+            "name": "A",
+            "skills": ["core_protocol", "artifact_protocol_xml", "artifact_protocol"],
+            "critical_skills": ["artifact_protocol_markdown"],
+        },
+        "a",
     )
+    assert agent.skills == ["core_protocol", "artifact_protocol"]
+    assert agent.critical_skills == ["artifact_protocol"]
 
 
 def test_get_profile_slug_only(tmp_path: Path, monkeypatch):

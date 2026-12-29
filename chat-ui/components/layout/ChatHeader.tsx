@@ -1,11 +1,13 @@
 "use client";
 
-import { FileDown, FolderKanban, PanelLeft, PanelRight, Settings2 } from "lucide-react";
+import { FileDown, PanelLeft, PanelRight, Settings2 } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useState, useRef, useEffect, type ReactNode } from "react";
 import { ExportChatDialog } from "@/components/chat/ExportChatDialog";
 import { CapabilitiesChip, type UsedTool } from "@/components/layout/CapabilitiesChip";
 import type { SkillStatus } from "@/components/chat/ChatWorkspace";
+import { colorOf, colorStyle } from "@/components/poster/look";
+import { ProjectSheets } from "@/components/projects/ProjectSheets";
 import { cn } from "@/lib/cn";
 import { useT } from "@/lib/i18n/use-t";
 import type { DockTab } from "@/lib/layout/dock-tab";
@@ -18,6 +20,8 @@ export type ChatProjectRef = {
   name: string;
   /** Owner/admin/super-admin may open the project settings from the chat. */
   can_manage?: boolean;
+  /** Colour picked for the project; none = derived from the slug, as on its page. */
+  color?: string | null;
 };
 
 export function ChatHeader({
@@ -56,7 +60,7 @@ export function ChatHeader({
   usedTools?: UsedTool[];
   /** Skill con stato di caricamento reale derivato dai segmenti skill_view. */
   skillStatuses?: SkillStatus[];
-  /** Chat of a project workspace: coloured badge linking to the project page,
+  /** Chat of a project workspace: its poster in small, linking to the project page,
    *  so the user always knows the chat lives inside that project. */
   project?: ChatProjectRef | null;
   /** The chat has messages: shows the "Export as PDF" button. */
@@ -139,14 +143,10 @@ export function ChatHeader({
           )}
 
           {project ? (
-            <span className="inline-flex min-w-0 shrink items-center gap-0.5 rounded-full border border-primary/20 bg-primary/10 pr-1 pl-0.5 text-primary">
-              <Link
-                href={`/projects/${encodeURIComponent(project.slug)}`}
-                title={t("projects_ws.open_project")}
-                className="focus-ring inline-flex max-w-[10rem] items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] font-semibold transition hover:bg-primary/15 sm:max-w-[14rem]"
-              >
-                <FolderKanban size={12} className="shrink-0" aria-hidden />
-                <span className="truncate">{project.name}</span>
+            <span className="po-tag" style={colorStyle(colorOf(project.color, project.slug))}>
+              <Link href={`/projects/${encodeURIComponent(project.slug)}`} title={t("projects_ws.open_project")}>
+                <ProjectSheets name={project.name} />
+                <span className="n">{project.name}</span>
               </Link>
               {project.can_manage && onProjectSettings ? (
                 <button
@@ -154,9 +154,8 @@ export function ChatHeader({
                   onClick={onProjectSettings}
                   title={t("projects_ws.settings")}
                   aria-label={`${t("projects_ws.settings")}: ${project.name}`}
-                  className="focus-ring shrink-0 rounded-full p-1 text-primary/80 transition hover:bg-primary/15 hover:text-primary"
                 >
-                  <Settings2 size={12} aria-hidden />
+                  <Settings2 size={13} aria-hidden />
                 </button>
               ) : null}
             </span>

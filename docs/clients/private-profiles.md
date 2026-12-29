@@ -17,44 +17,49 @@ pick (see
 ## Create and edit an agent
 
 1. In the chat-ui sidebar, open **I miei agenti** (*My agents*).
-2. Click **Nuovo agente** (*New agent*), give it a name and choose where to
-   start:
-   - **Vuoto** (*Blank*): an empty agent.
-   - **Copia da un agente** (*Copy an agent*): copies the instructions and
-     tools of an agent you can use. Only the items you have access to are
-     copied.
-   - **Con il wizard AI** (*With the AI wizard*): describe what the assistant
-     should do; the AI writes the instructions and picks skills and
-     integrations among those you can use. The name is optional (the wizard
-     proposes one).
-3. The editor opens. Fill in:
-   - **Istruzioni** (*Instructions*): how the assistant behaves (the agent's
-     profile);
-   - **Plugin**: the plugins it can use. A plugin is turned on
-     as a whole, with its integrations and skills. Integrations that need credentials are set up on the **Integrazioni**
-     page.
-   - **Modelli LLM** (*LLM models*): the model and reasoning level the
-     agent's chats start with. **Predefinito** (*Default*) uses the system
-     model and medium reasoning. You can still change both in each chat.
-   In the editor, **Migliora con AI** (*Improve with AI*) asks the wizard to
-   change the agent ("add a section on formal tone", "also use web
-   search"): it updates the form, then you review and save.
-4. Click **Salva** (*Save*).
+2. Click **Nuovo agente** (*New agent*). One guided editor opens, with a live
+   preview of the agent's card on the left:
+   - **Inizio** (*Start*): start from a ready example, from a description
+     (**Descrivilo all'AI**: the AI writes the instructions and picks plugins
+     among those you can use), from a copy of an agent you can use (only the
+     items you have access to are copied) or from scratch.
+   - **Aspetto** (*Look*): name, purpose, colour and symbol.
+   - **Comportamento** (*Behavior*): the instructions. **Migliora con l'AI**
+     (*Improve with AI*) changes the agent ("add a section on formal tone",
+     "also use web search") or just makes the instructions clearer; **Annulla**
+     (*Undo*) puts everything back.
+   - **Capacità** (*Abilities*): the plugins it can use. A plugin is turned on
+     as a whole, with its integrations and skills. Integrations that need
+     credentials are set up on the **Integrazioni** page.
+   - **Modello** (*Model*): the model and reasoning level the agent's chats
+     start with. **Predefinito** (*Default*) uses the system model and medium
+     reasoning. You can still change both in each chat.
+3. Click **Crea agente** (*Create agent*). Nothing is saved before this point.
+
+To change an agent click its card: the same steps are free tabs, and **Salva
+modifiche** (*Save changes*) keeps the editor open. **Nuova chat** (*New chat*)
+on the card starts a chat with that agent. To delete one, open its **…** menu
+and type its name.
+
+The AI always gives a new agent whole plugins. **In parte** (*Partly*) next to
+a plugin means that the agent has only some of its skills and tools, as happens
+with agents made before plugins: it keeps working as it is, and the switch turns
+the whole plugin on.
 
 The wizard writes the texts in English, like the wizard of the admin panel.
 It is available to everyone who can create personal agents, even without
 access to the *AI Wizard Creator* agent.
 
 The agent then appears in every agent picker of the chat, with the badge
-**Personale** (*Personal*). Use **Duplica** (*Duplicate*) on a card to start
-a new agent from an existing one.
+**Personale** (*Personal*). **Duplica** (*Duplicate*) in the **…** menu of a
+card makes a copy at once.
 
 ## When an administrator removes access
 
 If an administrator removes your access to a skill or an integration that one
 of your agents uses, the agent stops using it **at once**: you do not have
-to do anything. The editor lists these items under **Elementi non più
-disponibili** (*Items no longer available*) and removes them when you save. If
+to do anything. The card says how many items to review; the editor marks them
+**Non più disponibile** (*No longer available*) and removes them when you save. If
 access comes back before you save, the agent uses them again.
 
 ## Limits
@@ -93,6 +98,10 @@ access comes back before you save, the agent uses them again.
   provider or level returns `422`. `GET /agents` / `GET /profiles` expose both fields for
   every profile. See [LLM defaults per profile](../configuration/profiles.md#llm-defaults-per-profile).
 
+- Look: columns `color` and `symbol` (revision `l0o1o2k066`), ids from the closed
+  lists of `src/ui_look.py`; `null` = the client derives them from the slug. On
+  `PUT`, omitted fields keep the stored value; an unknown id returns `422`.
+
 The endpoints below are served under `/v1/me/agents*` (preferred) and, with
 the same behaviour, under `/v1/me/profiles*` (still supported).
 
@@ -100,9 +109,10 @@ the same behaviour, under `/v1/me/profiles*` (still supported).
 |---|---|
 | `GET /v1/me/agents` | Own personal agents, `can_create`, limits |
 | `GET /v1/me/agents/building-blocks` | Plugins and native tools the caller may add (`plugins`, `native_tool_groups`), plus the single `skills` and `mcp_servers` |
-| `POST /v1/me/agents` | Create (`name`, `description`, `instructions`, `skills`, `mcp_servers`, `native_tool_groups`, optional `llm_provider`, `reasoning_level`) |
+| `POST /v1/me/agents` | Create (`name`, `description`, `instructions`, `skills`, `mcp_servers`, `native_tool_groups`, optional `llm_provider`, `reasoning_level`, `color`, `symbol`) |
 | `GET` / `PUT` / `DELETE /v1/me/agents/{slug}` | Read / replace / delete (delete returns `paused_jobs`) |
 | `POST /v1/me/agents/{slug}/duplicate` | Copy any agent the caller may use (`{"name": ...}`) |
+| `GET /v1/me/agents/{slug}/copy-draft` | The same copy as an unsaved draft, used by the editor; creates nothing |
 | `POST /v1/me/agents/wizard-generate` | AI draft of a new agent (`{"prompt": ...}`) |
 | `POST /v1/me/agents/wizard-refine` | AI update of the editor state (`{"prompt": ..., "current_profile": {...}}`) |
 
@@ -112,8 +122,11 @@ Errors: `422 items_not_allowed` (with the offending ids per list),
 `502 wizard_failed` (the LLM did not return a usable draft).
 
 The wizard endpoints reuse `src/runtime/wizard_generator.py` (the admin-ui
-wizard) with `allowed_skills` / `allowed_mcps`: the LLM only sees the skills
-and MCP servers the caller may add, and the draft is filtered again. They
+wizard) with `allowed`, the parts the caller may add: the LLM sees and picks
+**plugins** made of those only, and `src/runtime/wizard_plugins.py` turns each
+one into all its parts (skills, MCP servers, native tools). A refine changes only
+the plugins the request concerns: one the agent has in part stays so, unless the
+request needs its missing parts. The endpoints
 return drafts only; saving always goes through the validated create / update
 endpoints. The wizard reads the instructions of the `aion_wizard_creator`
 profile directly, so the caller's profile rules do not apply to it.

@@ -118,6 +118,18 @@ def test_skill_in_use_or_changed_stays(root, how):
     assert retire(root, usage)["skills"] == [] and path.is_file()
 
 
+def test_old_texts_never_loaded_are_archived_in_any_case(root):
+    """Also changed or still named by an agent: the name is translated on load, so
+    the copy is of no use to anybody. It can be found again in the archive."""
+    path = root / "config" / "skills" / "artifact_protocol_xml.md"
+    path.write_bytes(b"Our own version")
+    _agent(root, "ops", skills=["artifact_protocol_xml"])
+    assert "artifact_protocol_xml" in retire(root, DbUsage())["skills"]
+    assert not path.exists()
+    (copy_,) = (root / "data" / "retired").rglob("artifact_protocol_xml.md")
+    assert copy_.read_bytes() == b"Our own version"
+
+
 def test_line_endings_do_not_make_a_change(root):
     """The same file checked out on Windows is still the shipped one."""
     path = root / "config" / "skills" / "infra_audit.md"

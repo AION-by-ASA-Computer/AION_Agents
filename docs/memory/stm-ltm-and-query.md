@@ -201,7 +201,7 @@ Stable business facts → **KG** + `wing_aion_system` / `wing_user_*`, not in `w
 
 | MemPalace Hook (Claude Code) | AION |
 |------------------------------|------|
-| `mempal_save_hook` (Stop, ~every N messages) | `ltm_orchestrator.extract_and_persist` **after** each assistant response (`AION_LTM_EXTRACT=1`, skill `ltm_extraction`) |
+| `mempal_save_hook` (Stop, ~every N messages) | `ltm_orchestrator.extract_and_persist` **after** each assistant response (`AION_LTM_EXTRACT=1`, prompt `ltm_note_extraction`) |
 | `mempal_precompact_hook` (PreCompact) | `ltm_orchestrator.precompact_flush` before STM compression |
 | `mempalace wake-up` | `wake_up` at start of turn (context header) |
 | Chat agent tool | `mempalace_kg_add` / `mempalace_add_drawer` when the user asks "remember" or after a verified lesson — **no regex catcher** server-side |
@@ -214,7 +214,7 @@ LTM extraction uses the `ACTIVE_SQL_QUERY_PROJECT` context when present. Server 
 
 **One-shot bootstrap:** `python scripts/bootstrap_db_navigation_mempalace.py --project default` (option `--dry-run`) imports `db_navigation_map.md` into the wing.
 
-**Skill:** `datasource_memory_protocol` (SQL + navigation), `mempalace_protocol` (wings/LTM for generic profiles), `ltm_extraction` (internal). The `db_navigation_map` skill remains a read-only seed in git (bootstrap ops, not on the metadata profile).
+**Skill:** `datasource_memory_protocol` (SQL + navigation), `mempalace_protocol` (wings/LTM for generic profiles), the prompt `ltm_note_extraction` (internal). The `db_navigation_map` skill remains a read-only seed in git (bootstrap ops, not on the metadata profile).
 
 Variables: `AION_MEMPALACE_NAV_*`, `AION_LTM_MIN_IMPORTANCE`, `AION_AGENT_MIN_REASONING_CHARS_WITHOUT_TOOL` in `.env.example`.
 
@@ -446,7 +446,7 @@ A single SQLite database cannot satisfy all requirements:
 
 ## Related skills
 
-- `ltm_extraction.md` / `ltm_note_extraction.md` - Schema for LTM extraction
+- `prompts/ltm_note_extraction.md` of the plugin AION Mnemos - Schema for LTM extraction (not a skill)
 - `memory_protocol.md` - Protocol for using Mnemos LTM
 - `sql_query_memory_protocol.md` - SQL QueryMemory protocol (Postgres)
 - `datasource_memory_protocol.md` - Two-layer protocol for SQL QueryMemory and Mnemos navigation notes

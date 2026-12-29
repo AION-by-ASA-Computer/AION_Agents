@@ -279,6 +279,17 @@ async def test_update_delete_pauses_jobs_and_duplicate(monkeypatch, tmp_path):
     assert copy["name"] == "Copia" and copy["mcp_servers"] == ["query_memory"]
     assert copy["slug"].startswith("usr_")
 
+    # The draft of the same copy: same filtered fields, but nothing is created.
+    before = len((await api.list_my_profiles(auth=anna))["items"])
+    draft = await api.copy_draft("data_agent", auth=anna)
+    assert draft["instructions"] == copy["instructions"]
+    assert draft["mcp_servers"] == ["query_memory"] and "slug" not in draft
+    assert len((await api.list_my_profiles(auth=anna))["items"]) == before
+    # A colleague's private agent does not exist for Bruno.
+    with pytest.raises(HTTPException) as err:
+        await api.copy_draft(copy["slug"], auth=_chat(BRUNO, "bruno"))
+    assert err.value.status_code == 404
+
 
 @pytest.mark.anyio
 async def test_building_blocks_follow_rules(monkeypatch, tmp_path):

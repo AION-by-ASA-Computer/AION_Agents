@@ -590,4 +590,4 @@ chown -R $USER admin-ui/public/reports
 - [Chat UI](./chat-ui.md) - Main chat user interface
 - [Identity and Chat Auth](../security/identity-and-chat-auth.md) - Authentication and authorization
 - [Agent profiles](../configuration/profiles.md) - Management and configuration of agents and their profiles
-- [Hermes features](../learning/hermes-features.md) - Administrative operations for learning features
+- [Optional agent features](../learning/hermes-features.md) - Context compression and skills written in chat

@@ -17,7 +17,7 @@ export function ProfileSelectorDropdown({
   profiles,
   value,
   onChange,
-  label = "Agente AI",
+  label,
   className,
 }: {
   profiles: ProfileItem[];
@@ -60,14 +60,28 @@ export function ProfileSelectorDropdown({
   }, [profiles, search]);
 
   return (
-    <div ref={dropdownRef} className={cn("relative", open && "z-40", className)}>
-      {label ? (
+    <div
+      ref={dropdownRef}
+      className={cn("relative", open && "z-40", className)}
+      onKeyDown={(e) => {
+        // Esc closes the menu only: the dialog around it leaves the key alone while `aria-expanded` is true.
+        if (e.key === "Escape" && open) {
+          e.stopPropagation();
+          setOpen(false);
+        }
+        // Enter in the search field must not submit the form around the menu.
+        if (e.key === "Enter" && (e.target as HTMLElement).tagName === "INPUT") e.preventDefault();
+      }}
+    >
+      {(label ?? t("agent_picker.label")) ? (
         <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-muted-foreground select-none">
-          {label}
+          {label ?? t("agent_picker.label")}
         </label>
       ) : null}
       <button
         type="button"
+        aria-haspopup="listbox"
+        aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
         className={cn(
           "flex w-full items-center justify-between gap-3 rounded-2xl border border-border/80 dark:border-white/15 bg-background dark:bg-black/50 px-3.5 py-2.5 text-left transition hover:border-border dark:hover:border-white/25 focus:border-zinc-400 dark:focus:border-zinc-500 focus:ring-2 focus:ring-zinc-400/20 outline-none cursor-pointer",
@@ -80,7 +94,7 @@ export function ProfileSelectorDropdown({
           </div>
           <div className="min-w-0 flex-1">
             <div className="text-sm font-semibold text-foreground truncate">
-              {selectedProfile?.name || value || "Seleziona profilo…"}
+              {selectedProfile?.name || value || t("agent_picker.choose")}
             </div>
             {selectedProfile?.description ? (
               <div className="text-xs text-muted-foreground truncate">
@@ -101,10 +115,10 @@ export function ProfileSelectorDropdown({
         <div className="absolute top-full left-0 z-[60] mt-1.5 w-full rounded-2xl border border-border/80 dark:border-white/15 bg-popover dark:bg-zinc-900 text-popover-foreground p-2.5 shadow-2xl ring-1 ring-border/50 animate-in fade-in-0 zoom-in-95 duration-150">
           <div className="flex items-center justify-between border-b border-border/40 pb-2 px-1">
             <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-              Seleziona Profilo
+              {t("agent_picker.title")}
             </span>
             <span className="text-[11px] text-muted-foreground font-medium">
-              {filtered.length} {filtered.length === 1 ? "agente" : "agenti"}
+              {t(filtered.length === 1 ? "agent_picker.one" : "agent_picker.many", { count: filtered.length })}
             </span>
           </div>
 
@@ -114,7 +128,8 @@ export function ProfileSelectorDropdown({
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cerca agente o abilità…"
+              placeholder={t("agent_picker.search")}
+              aria-label={t("agent_picker.search")}
               className="w-full rounded-xl border border-border/80 dark:border-white/15 bg-muted/40 dark:bg-black/50 pl-8 pr-7 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:border-zinc-400 dark:focus:border-zinc-500 focus:bg-background focus:outline-none focus:ring-2 focus:ring-zinc-400/20 transition-all"
               autoFocus
             />
@@ -181,7 +196,7 @@ export function ProfileSelectorDropdown({
             })}
             {filtered.length === 0 && (
               <div className="py-4 text-center text-xs text-muted-foreground">
-                Nessun profilo trovato
+                {t("agent_picker.none")}
               </div>
             )}
           </div>

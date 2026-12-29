@@ -50,7 +50,7 @@ def _skills() -> List[Dict[str, str]]:
     out: List[Dict[str, str]] = []
     for name in skill_registry.get_all_names():
         meta = skill_registry.get_meta(name) or {}
-        # Drafts written by the skill distiller (data/skills/generated) are
+        # Drafts waiting for approval (data/skills/generated) are
         # not real skills until an admin promotes them: never offer them in
         # rules or private profiles.
         if meta.get("status") == "draft":
