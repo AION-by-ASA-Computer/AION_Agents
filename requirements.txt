@@ -18,6 +18,8 @@ smbprotocol==1.17.0
 bcrypt>=4.0.0
 PyYAML>=6.0
 aiosqlite
+asyncpg>=0.30.0
+psycopg[binary]>=3.2.0
 sqlalchemy>=2.0
 cryptography>=50.0.0
 PyJWT[crypto]>=2.15.1
@@ -88,3 +90,11 @@ anyio>=4.14.2
 # haystack-ai / opik depend on tqdm with no lower bound; OSV resolves that to 4.9.0
 # (PYSEC-2017-74, GHSA-g7vv-2v7x-gj9p / PYSEC-2026-1976).
 tqdm>=4.66.3
+
+# Datasets (RAG): Qdrant client, fastembed for dense/sparse vectors, magic bytes,
+# legacy .msg email parser (plan §5/§6/§12).
+qdrant-client>=1.17.1
+fastembed>=0.7.4
+python-magic>=0.4.27
+extract-msg>=0.55.0
+regex>=2024.11.6

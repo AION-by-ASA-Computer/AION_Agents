@@ -25,13 +25,13 @@ def _sid() -> str:
 @mcp.tool()
 def sandbox_list_files(subdir: str = "uploads", recursive: bool = False) -> str:
     """List files under uploads/, derived/, workspace/ (or project/ in project
-    chats, agent/ when the agent has knowledge documents).
+    chats, which exposes SOUL.md).
 
-    Use subdir="uploads" to find uploaded PDFs, or subdir="project" /
-    "project/derived/docs/<slug>/pages" (with recursive=True on "project") for
-    shared read-only project files; "agent" / "agent/derived/docs/<slug>/pages"
-    likewise for the agent's read-only knowledge documents. For nested folders, pass the full relative
-    path (e.g. subdir="workspace/screenshots") or set recursive=True on a top-level root.
+    Project and agent files moved to datasets (plan §19): use the native
+    ``dataset_list_documents`` / ``dataset_read_pages`` / ``dataset_fetch_file``
+    tools to list, search or read them. For nested folders, pass the full
+    relative path (e.g. subdir="workspace/screenshots") or set recursive=True
+    on a top-level root.
     """
     import json
     import mimetypes
@@ -55,8 +55,8 @@ def sandbox_list_files(subdir: str = "uploads", recursive: bool = False) -> str:
             allowed = ", ".join(sorted(SESSION_CONTENT_ROOTS))
             return f"Error: subdir must be one of or under: {allowed}"
 
-        # ``project`` (project chats) expands to the read-only docs/ and
-        # derived/ only: a recursive walk never enters other members' chats.
+        # ``project`` (project chats) expands only to readable entries: a
+        # recursive walk never enters other members' chats.
         rows = []
         for base, root, prefix in expand_read_root(_sid(), root_rel):
             if not root.is_dir():
@@ -85,9 +85,9 @@ def sandbox_list_files(subdir: str = "uploads", recursive: bool = False) -> str:
 def sandbox_read_text_file(relative_path: str, max_bytes: int = 0) -> str:
     """
     Read a text file under the session or read-only project context (UTF-8),
-    e.g. ``workspace/notes.txt``, ``derived/docs/<slug>/pages/p0001.txt``, or
-    ``project/derived/docs/<slug>/pages/p0001.txt`` (also ``project/SOUL.md``),
-    or ``agent/derived/docs/<slug>/pages/p0001.txt`` (agent knowledge documents).
+    e.g. ``workspace/notes.txt`` or ``project/SOUL.md``. Project/agent files
+    live in datasets: use the ``dataset_read_pages`` / ``dataset_fetch_file``
+    tools instead.
 
     Omit ``max_bytes`` or pass ``0`` for the server default
     (``AION_SANDBOX_READ_TEXT_MAX_BYTES``, default 2MB). Small values from the
@@ -359,7 +359,7 @@ def sandbox_grep_content(
     max_file_bytes: int = 500000,
     max_bytes: int | None = None,
 ) -> str:
-    """Search for a pattern in files under uploads/, workspace/, derived/, unpacked/, or project/ (e.g. project/ or project/derived in project chats)."""
+    """Search for a pattern in files under uploads/, workspace/, derived/, unpacked/, or project/ (SOUL.md of project chats). Dataset files use dataset_grep."""
     import json
     import re
 
@@ -370,21 +370,19 @@ def sandbox_grep_content(
         if max_bytes is not None:
             max_file_bytes = max_bytes
         root_rel = (relative_root or "workspace").strip().replace("\\", "/").strip("/")
-        if root_rel not in SESSION_CONTENT_ROOTS and not root_rel.startswith(
-            ("project/", "agent/")
-        ):
+        if root_rel not in SESSION_CONTENT_ROOTS and not root_rel.startswith("project/"):
             allowed = ", ".join(sorted(SESSION_CONTENT_ROOTS))
             return json.dumps(
                 {
                     "ok": False,
                     "error": "invalid_root",
-                    "message": f"relative_root must be one of: {allowed} (or under project/ or agent/)",
+                    "message": f"relative_root must be one of: {allowed} (or under project/)",
                 },
                 ensure_ascii=False,
             )
 
-        # ``project`` (project chats) expands to the read-only docs/ and
-        # derived/ only; result paths are shown as project/...
+        # ``project`` (project chats) expands only to readable entries
+        # (SOUL.md); result paths are shown as project/...
         roots = [r for r in expand_read_root(_sid(), root_rel) if r[1].is_dir()]
         if not roots:
             return json.dumps(
@@ -472,21 +470,19 @@ def sandbox_fnmatch_glob(
 
     try:
         root_rel = (relative_root or "workspace").strip().replace("\\", "/").strip("/")
-        if root_rel not in SESSION_CONTENT_ROOTS and not root_rel.startswith(
-            ("project/", "agent/")
-        ):
+        if root_rel not in SESSION_CONTENT_ROOTS and not root_rel.startswith("project/"):
             allowed = ", ".join(sorted(SESSION_CONTENT_ROOTS))
             return json.dumps(
                 {
                     "ok": False,
                     "error": "invalid_root",
-                    "message": f"relative_root must be one of: {allowed} (or under project/ or agent/)",
+                    "message": f"relative_root must be one of: {allowed} (or under project/)",
                 },
                 ensure_ascii=False,
             )
 
-        # ``project`` (project chats) expands to the read-only docs/ and
-        # derived/ only; paths are shown as project/...
+        # ``project`` (project chats) expands only to readable entries;
+        # paths are shown as project/...
         roots = [r for r in expand_read_root(_sid(), root_rel) if r[1].is_dir()]
         if not roots:
             return json.dumps({"ok": True, "paths": [], "count": 0, "truncated": False})

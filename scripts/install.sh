@@ -1528,6 +1528,7 @@ config = {
     # NOTA: AION_CREDENTIAL_ENCRYPTION_KEY NON viene rigenerata se già valorizzata
     # nell'ambiente (AION_REUSE_DATA=1) o passata via env — vedi logica sotto.
     'AION_CHAT_AUTH_SECRET': secrets.token_hex(32),
+    'AION_QDRANT_API_KEY': secrets.token_hex(32),
     'AION_CREDENTIAL_ENCRYPTION_KEY': (
         os.environ.get('AION_CREDENTIAL_ENCRYPTION_KEY') or secrets.token_hex(32)
     ),

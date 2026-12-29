@@ -3,7 +3,7 @@
 The ``ocr`` MCP server (``mcp_servers_std/ocr_mcp/server.py``) does the same
 call for chat sessions; this module is the session-less twin used where the
 backend itself extracts text, today the project documents pipeline
-(``src.projects.documents``: scanned PDF pages and images). Same settings:
+(``src.datasets.parsers.pdf``: scanned PDF pages and images). Same settings:
 ``AION_OCR_BASE_URL``, ``AION_OCR_API_KEY``, ``AION_OCR_MODEL``,
 ``AION_OCR_MAX_TOKENS``, ``AION_OCR_TIMEOUT``.
 """
@@ -52,19 +52,47 @@ def _lock() -> asyncio.Lock:
     return lock
 
 
-async def ocr_image(image_bytes: bytes, mime: str, instruction: str) -> str:
+async def ocr_image(
+    image_bytes: bytes,
+    mime: str,
+    instruction: str,
+    *,
+    base_url: str | None = None,
+    model: str | None = None,
+    api_key: str | None = None,
+    max_tokens: int | None = None,
+    timeout: float | None = None,
+    allow_private: bool | None = None,
+) -> str:
     """Return the text the OCR model reads in ``image_bytes``.
 
+    Optional keyword overrides let a dataset use its own custom OCR endpoint
+    (plan extension); without them the global ``AION_OCR_*`` settings apply.
     Raises ``RuntimeError`` on HTTP errors or an empty answer, so callers can
     mark the page as failed instead of storing an error string as content.
     """
-    base = (os.environ.get("AION_OCR_BASE_URL") or "").strip().rstrip("/")
-    key = (os.environ.get("AION_OCR_API_KEY") or "EMPTY").strip()
+    base = (
+        (
+            base_url
+            if base_url is not None
+            else os.environ.get("AION_OCR_BASE_URL") or ""
+        )
+        .strip()
+        .rstrip("/")
+    )
+    key = (
+        api_key
+        if api_key is not None
+        else (os.environ.get("AION_OCR_API_KEY") or "EMPTY")
+    ).strip() or "EMPTY"
+    model_name = (
+        model if model is not None else os.environ.get("AION_OCR_MODEL", "")
+    ).strip()
     data_url = (
         f"data:{mime};base64,{base64.standard_b64encode(image_bytes).decode('ascii')}"
     )
     payload = {
-        "model": os.environ.get("AION_OCR_MODEL", ""),
+        "model": model_name,
         "messages": [
             {
                 "role": "user",
@@ -74,12 +102,29 @@ async def ocr_image(image_bytes: bytes, mime: str, instruction: str) -> str:
                 ],
             }
         ],
-        "max_tokens": min(_env_int("AION_OCR_MAX_TOKENS", 4096), 4096),
+        "max_tokens": min(
+            int(max_tokens)
+            if max_tokens is not None
+            else _env_int("AION_OCR_MAX_TOKENS", 4096),
+            4096,
+        ),
     }
     headers = {"Content-Type": "application/json", "Authorization": f"Bearer {key}"}
+    from src.security.endpoint_url import safe_async_client, validate_endpoint_url
+
+    private_allowed = (
+        bool(base_url is None) if allow_private is None else bool(allow_private)
+    )
+    try:
+        validate_endpoint_url(f"{base}/chat/completions", allow_private=private_allowed)
+    except ValueError as exc:
+        raise RuntimeError(f"OCR endpoint blocked: {exc}") from exc
     async with _lock():
-        async with httpx.AsyncClient(
-            timeout=_env_float("AION_OCR_TIMEOUT", 120.0)
+        async with safe_async_client(
+            allow_private=private_allowed,
+            timeout=float(timeout)
+            if timeout is not None
+            else _env_float("AION_OCR_TIMEOUT", 120.0),
         ) as client:
             try:
                 r = await client.post(

@@ -13,14 +13,25 @@ from .data.models import CachedQuery
 # Configure logging
 logger = logging.getLogger("aion.query_memory")
 
-EMBEDDINGS_PROVIDER = (
-    (os.getenv("AION_EMBEDDINGS_PROVIDER") or "openai").strip().lower()
-)
-EMBEDDING_MODEL = (os.getenv("AION_EMBEDDING_MODEL") or "").strip()
-EMBEDDING_URL = (os.getenv("AION_EMBEDDING_URL") or "").strip()
-EMBEDDING_REQUEST_TIMEOUT = float(os.getenv("AION_EMBEDDING_REQUEST_TIMEOUT", "5"))
-EMBEDDING_API_KEY = (os.getenv("AION_EMBEDDINGS_API_KEY") or "").strip()
 AUTO_VERIFY_THRESHOLD = int(os.getenv("AION_AUTO_VERIFY_THRESHOLD", "3"))
+
+
+def _embedding_settings() -> tuple[str, str, str, str, float]:
+    """Current embedding configuration, read on every call.
+
+    The admin Settings page rewrites ``data/runtime.env`` and reloads
+    ``os.environ`` in-process, so caching these values at import time would
+    keep using the old model/URL until a restart (datasets plan §6.1).
+    """
+    provider = (os.getenv("AION_EMBEDDINGS_PROVIDER") or "openai").strip().lower()
+    model = (os.getenv("AION_EMBEDDING_MODEL") or "").strip()
+    url = (os.getenv("AION_EMBEDDING_URL") or "").strip()
+    api_key = (os.getenv("AION_EMBEDDINGS_API_KEY") or "").strip()
+    try:
+        timeout = float(os.getenv("AION_EMBEDDING_REQUEST_TIMEOUT", "5"))
+    except ValueError:
+        timeout = 5.0
+    return provider, model, url, api_key, timeout
 
 
 class QueryMemory:
@@ -30,56 +41,48 @@ class QueryMemory:
         self.session_maker = get_async_session_maker()
 
     def get_embedding(self, text: str) -> Optional[np.ndarray]:
-        """Fetch embedding from remote VLLM or Google endpoint."""
+        """Fetch an embedding from the configured OpenAI-compatible or Google endpoint.
+
+        The request headers (API key) and document text are never logged: an
+        earlier INFO log leaked the Authorization header into the server logs
+        (datasets plan §21.7).
+        """
         try:
-            if not EMBEDDING_MODEL:
+            provider, model, url, api_key, timeout = _embedding_settings()
+            if not model:
                 raise ValueError("AION_EMBEDDING_MODEL is not configured")
-            if not EMBEDDING_URL:
+            if not url:
                 raise ValueError("AION_EMBEDDING_URL is not configured")
 
             headers = {}
-            url = EMBEDDING_URL
-
-            if EMBEDDINGS_PROVIDER in ("google", "gemini"):
-                if EMBEDDING_API_KEY:
-                    url = f"{url}"
-                    headers["x-goog-api-key"] = f"{EMBEDDING_API_KEY}"
-
+            if provider in ("google", "gemini"):
+                if api_key:
+                    headers["x-goog-api-key"] = api_key
                 payload = {
-                    "model": EMBEDDING_MODEL,
+                    "model": model,
                     "content": {"parts": [{"text": text}]},
                     "taskType": "SEMANTIC_SIMILARITY",
                 }
             else:
-                if EMBEDDING_API_KEY:
-                    headers["Authorization"] = f"Bearer {EMBEDDING_API_KEY}"
-                payload = {"input": text, "model": EMBEDDING_MODEL}
-
-            logger.info("URLLL %s", url)
-            logger.info("PAYLOAD %s", payload)
-            logger.info("HEADERS %s", headers)
-            logger.info("TIMEOUT %s", EMBEDDING_REQUEST_TIMEOUT)
+                if api_key:
+                    headers["Authorization"] = f"Bearer {api_key}"
+                payload = {"input": text, "model": model}
 
             response = requests.post(
-                url, json=payload, headers=headers, timeout=EMBEDDING_REQUEST_TIMEOUT
+                url, json=payload, headers=headers, timeout=timeout
             )
             response.raise_for_status()
             data = response.json()
 
-            if EMBEDDINGS_PROVIDER in ("google", "gemini"):
-                # print("DATA GOT")
-                # print(data)
+            if provider in ("google", "gemini"):
                 embedding_list = data["embedding"]["values"]
             else:
                 embedding_list = data["data"][0]["embedding"]
 
-            # print("EMBEDDINGS LISTTT")
-            # print(embedding_list)
-            logger.info("EMBEDDING LIST %s", embedding_list[:3])
-
             return np.array(embedding_list, dtype=np.float32)
         except Exception as e:
-            logger.warning(f"Failed to fetch embedding for text: {e}")
+            # Log only the error type/message, never request headers or input.
+            logger.warning("Failed to fetch embedding: %s", type(e).__name__)
             return None
 
     async def search(

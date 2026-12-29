@@ -22,6 +22,7 @@
  */
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import {
   Brain,
   Crown,
@@ -33,8 +34,6 @@ import {
   Loader2,
   MessageSquare,
   Save,
-  ShieldCheck,
-  ShieldOff,
   Trash2,
   UserMinus,
   UserPlus,
@@ -60,8 +59,8 @@ interface UserRef {
 }
 
 interface ProjectMember extends UserRef {
-  /** One owner; admins co-manage the project in chat-ui; members use it. */
-  role: "owner" | "admin" | "member";
+  /** One owner; admins co-manage; maintainers manage files; members use the project. */
+  role: "owner" | "admin" | "maintainer" | "member";
   added_at?: string | null;
 }
 
@@ -93,25 +92,17 @@ interface ProjectNote {
   author_name?: string | null;
 }
 
-/** Per-tenant limits (`GET /admin/project-settings`). */
+/**
+ * Per-tenant limits (`GET /admin/project-settings`).
+ * Document limits (size, count, storage, pages, types) moved to the dataset
+ * settings (`/admin/dataset-settings`); only member and SOUL limits stay here.
+ */
 interface ProjectLimits {
-  max_document_mb: number;
-  max_documents: number;
-  max_storage_mb: number;
-  max_pages: number;
   max_members: number;
   max_soul_chars: number;
-  allowed_types: string[];
 }
 
-const LIMIT_FIELDS = [
-  "max_document_mb",
-  "max_documents",
-  "max_storage_mb",
-  "max_pages",
-  "max_members",
-  "max_soul_chars",
-] as const;
+const LIMIT_FIELDS = ["max_members", "max_soul_chars"] as const;
 
 type DetailTab = "overview" | "members" | "memory";
 
@@ -176,8 +167,8 @@ export default function ProjectsPage() {
   const [editDescription, setEditDescription] = useState("");
   const [invitable, setInvitable] = useState<UserRef[]>([]);
   const [pickedUser, setPickedUser] = useState("");
-  // Project role given to the user being added (member or co-manager admin).
-  const [pickedRole, setPickedRole] = useState<"member" | "admin">("member");
+  // Project role given to the user being added (member, file maintainer or co-manager admin).
+  const [pickedRole, setPickedRole] = useState<"member" | "admin" | "maintainer">("member");
   const [notes, setNotes] = useState<ProjectNote[] | null>(null);
 
   // Create dialog and confirmations.
@@ -344,8 +335,8 @@ export default function ProjectsPage() {
     }
   };
 
-  /** Promote a member to project admin or demote an admin (never the owner). */
-  const handleSetRole = async (m: ProjectMember, role: "member" | "admin") => {
+  /** Change the role of a member among member / maintainer / admin (never the owner). */
+  const handleSetRole = async (m: ProjectMember, role: "member" | "admin" | "maintainer") => {
     if (!detail) return;
     await write(
       projectUrl(detail.slug, `/members/${encodeURIComponent(m.user_id)}`),
@@ -644,6 +635,7 @@ export default function ProjectsPage() {
                             onChange={setPickedRole}
                             options={[
                               { value: "member", label: t("admin_projects.role_member") },
+                              { value: "maintainer", label: t("admin_projects.role_maintainer") },
                               { value: "admin", label: t("admin_projects.role_admin") },
                             ]}
                           />
@@ -684,31 +676,34 @@ export default function ProjectsPage() {
                               ? "bg-foreground text-background"
                               : m.role === "admin"
                                 ? "bg-primary/15 text-primary"
-                                : "bg-secondary text-muted-foreground",
+                                : m.role === "maintainer"
+                                  ? "bg-warning/15 text-warning"
+                                  : "bg-secondary text-muted-foreground",
                           )}
                         >
                           {m.role === "owner"
                             ? t("admin_projects.role_owner")
                             : m.role === "admin"
                               ? t("admin_projects.role_admin")
-                              : t("admin_projects.role_member")}
+                              : m.role === "maintainer"
+                                ? t("admin_projects.role_maintainer")
+                                : t("admin_projects.role_member")}
                         </span>
                         {canWrite && m.role !== "owner" && (
                           <>
-                            <button
-                              type="button"
+                            <Select
+                              value={m.role}
+                              onChange={(role) => void handleSetRole(m, role as "member" | "admin" | "maintainer")}
+                              size="sm"
                               disabled={busy}
-                              onClick={() => void handleSetRole(m, m.role === "admin" ? "member" : "admin")}
-                              title={t(m.role === "admin" ? "admin_projects.make_member" : "admin_projects.make_admin")}
-                              aria-label={t(m.role === "admin" ? "admin_projects.make_member" : "admin_projects.make_admin")}
-                              className={cn(ghostBtn, "h-8 w-8 shrink-0 justify-center px-0")}
-                            >
-                              {m.role === "admin" ? (
-                                <ShieldOff className="h-3.5 w-3.5" aria-hidden />
-                              ) : (
-                                <ShieldCheck className="h-3.5 w-3.5" aria-hidden />
-                              )}
-                            </button>
+                              aria-label={t("admin_projects.member_role")}
+                              className="w-36 shrink-0"
+                              options={[
+                                { value: "member", label: t("admin_projects.role_member") },
+                                { value: "maintainer", label: t("admin_projects.role_maintainer") },
+                                { value: "admin", label: t("admin_projects.role_admin") },
+                              ]}
+                            />
                             <button
                               type="button"
                               onClick={() => setNewOwner(m)}
@@ -943,10 +938,7 @@ function LimitsPanel({
     }
     const data: ProjectLimits = await res.json();
     setLimits(data);
-    setDraft({
-      ...Object.fromEntries(LIMIT_FIELDS.map((f) => [f, String(data[f])])),
-      allowed_types: data.allowed_types.join(", "),
-    });
+    setDraft(Object.fromEntries(LIMIT_FIELDS.map((f) => [f, String(data[f])])));
   }, [show]);
 
   useEffect(() => {
@@ -967,11 +959,6 @@ function LimitsPanel({
       }
       if (n !== limits[f]) patch[f] = n;
     }
-    const types = (draft.allowed_types || "")
-      .split(/[\s,]+/)
-      .map((x) => x.trim().toLowerCase().replace(/^\./, ""))
-      .filter(Boolean);
-    if (types.join(",") !== limits.allowed_types.join(",")) patch.allowed_types = types;
     if (Object.keys(patch).length === 0) return;
     setSaving(true);
     try {
@@ -1019,16 +1006,12 @@ function LimitsPanel({
           </label>
         ))}
       </div>
-      <label className="flex flex-col gap-1.5">
-        <span className="text-sm font-medium">{t("admin_projects.limit.allowed_types")}</span>
-        <input
-          disabled={!canWrite}
-          value={draft.allowed_types ?? ""}
-          onChange={(e) => setDraft((d) => ({ ...d, allowed_types: e.target.value }))}
-          className={inputCls}
-        />
-        <span className="text-xs text-muted-foreground">{t("admin_projects.limit.allowed_types_hint")}</span>
-      </label>
+      <div className="rounded-xl bg-secondary/60 px-4 py-3 text-sm text-muted-foreground">
+        {t("admin_projects.limits_moved")}{" "}
+        <Link href="/datasets?tab=limits" className="focus-ring font-medium text-foreground underline underline-offset-4">
+          {t("admin_projects.limits_moved_link")}
+        </Link>
+      </div>
       {canWrite && (
         <div className="flex justify-end">
           <button type="submit" disabled={saving} className={solidBtn}>

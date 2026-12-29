@@ -25,6 +25,8 @@ try {
 }
 
 const nextConfig: NextConfig = {
+  // Allow opening the dev server via 127.0.0.1 as well as localhost.
+  allowedDevOrigins: ["localhost", "127.0.0.1"],
   // 'standalone' produce un bundle self-contained con server.js minimale
   // per immagini Docker compatte. Vedi docker/Dockerfile.admin-ui.
   output: "standalone",

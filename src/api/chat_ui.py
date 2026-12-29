@@ -445,6 +445,9 @@ async def create_side_thread_chat_ui(
             "thinking_enabled",
             "reasoning_effort",
             "llm_provider_name",
+            # A side thread of the project assistant quotes private chats: it
+            # must stay an assistant chat (private, read tools only).
+            "project_overview",
         ):
             if parent_meta.get(key) is not None:
                 meta[key] = parent_meta[key]
@@ -1143,20 +1146,28 @@ async def get_conversation_chat_ui(
                 is_admin = not is_project_owner and await projects_service.is_manager(
                     principal, project_row
                 )
+                if is_project_owner:
+                    project_role = "owner"
+                elif is_admin:
+                    project_role = "admin"
+                else:
+                    member_role = await projects_service.member_role(
+                        project_row.id, principal.user_row_id
+                    )
+                    project_role = (
+                        "maintainer"
+                        if member_role == projects_service.ROLE_MAINTAINER
+                        else "member"
+                    )
                 project_info = {
                     "id": project_row.id,
                     "slug": project_row.slug,
                     "name": project_row.name or project_row.slug,
-                    "role": (
-                        "superadmin"
-                        if principal.is_superadmin
-                        else (
-                            "owner"
-                            if is_project_owner
-                            else ("admin" if is_admin else "member")
-                        )
-                    ),
+                    "role": "superadmin" if principal.is_superadmin else project_role,
                     "can_manage": can_manage,
+                    "can_manage_files": await projects_service.can_manage_files(
+                        principal, project_row
+                    ),
                     "can_own": await projects_service.can_own(principal, project_row),
                     "default_chat_visibility": getattr(
                         project_row, "default_chat_visibility", "private"
@@ -1239,6 +1250,8 @@ async def update_conversation_metadata_chat_ui(
     # Old clients may still send it: drop it instead of storing it.
     if body.metadata:
         body.metadata.pop("sql_query_project", None)
+        # Server-owned flag: only the overview-chat endpoint sets it.
+        body.metadata.pop("project_overview", None)
     async with get_async_session_maker()() as session:
         r = await session.get(Conversation, conv_id)
         if r:

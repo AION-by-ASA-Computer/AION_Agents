@@ -187,7 +187,19 @@ async def patch_conversation(
         if "tags" in body:
             vals["tags_json"] = json.dumps(body["tags"])
         if "metadata" in body:
-            vals["metadata_json"] = json.dumps(body["metadata"])
+            # This call replaces the whole object: the project assistant flag
+            # is server-owned, so it is neither removable nor settable here.
+            from src.projects.overview import OVERVIEW_META_KEY, is_overview_metadata
+
+            meta = body["metadata"]
+            if isinstance(meta, dict):
+                meta = {k: v for k, v in meta.items() if k != OVERVIEW_META_KEY}
+            if is_overview_metadata(r.metadata_json):
+                meta = {
+                    **(meta if isinstance(meta, dict) else {}),
+                    OVERVIEW_META_KEY: True,
+                }
+            vals["metadata_json"] = json.dumps(meta)
         await session.execute(
             update(Conversation)
             .where(Conversation.id == conversation_id)

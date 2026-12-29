@@ -11,12 +11,21 @@
 
 import { apiBase } from "@/lib/config";
 import { baseUserHeaders, jsonHeaders, type ChatFolder } from "@/lib/api/aion";
+import type {
+  DatasetDocument,
+  DatasetDocumentPage,
+  DatasetDocumentPageText,
+  DatasetLimits,
+} from "@/lib/api/datasets";
 
-/** Role in a project: one owner, any number of admins (co-managers), members. */
-export type ProjectRole = "owner" | "admin" | "member";
+/**
+ * Role in a project: one owner, admins (managers), maintainers (manage files
+ * only) and members (read/download only).
+ */
+export type ProjectRole = "owner" | "admin" | "maintainer" | "member";
 
 /** Roles an invite or a role change can give (the owner changes only by transfer). */
-export type AssignableProjectRole = "admin" | "member";
+export type AssignableProjectRole = "admin" | "maintainer" | "member";
 
 export type ProjectOwner = { user_id: string; identifier: string; display_name?: string | null };
 
@@ -30,11 +39,13 @@ export type Project = {
   role: ProjectRole;
   /** Owner, project admin or super-admin: may edit the project, SOUL.md and members. */
   can_manage: boolean;
+  /** Owner, admin, maintainer or super-admin: may upload/retry/move/delete files. */
+  can_manage_files?: boolean;
   /** Owner or super-admin: may delete the project or transfer it (not admins). */
   can_own?: boolean;
   members_count: number;
   has_soul: boolean;
-  /** Context documents of the project (phase 3). */
+  /** Files of the project hidden dataset. */
   documents_count?: number;
   created_at?: string | null;
   updated_at?: string | null;
@@ -115,7 +126,7 @@ export class ProjectsError extends Error {
 
 /**
  * JSON body of a successful response, else a `ProjectsError` with the backend
- * `detail.code`. Exported for the agent documents client (`agent-documents.ts`),
+ * `detail.code`. Exported for the agent datasets client (`datasets.ts`),
  * whose errors have the same shape.
  */
 export async function check<T>(res: Response): Promise<T> {
@@ -349,6 +360,25 @@ export async function createProjectConversation(
   );
 }
 
+/**
+ * The caller's private "ask the project" chat (created on first use). `reset`
+ * archives the current one and returns a new, empty chat.
+ */
+export async function openProjectOverviewChat(
+  userId: string,
+  slug: string,
+  token?: string | null,
+  reset = false,
+): Promise<{ id: string; profile_slug: string }> {
+  return check(
+    await fetch(`${one(slug)}/overview-chat`, {
+      method: "POST",
+      headers: jsonHeaders(userId, token),
+      body: JSON.stringify({ reset }),
+    }),
+  );
+}
+
 // --- folders of the caller's chats in a project (same model as the sidebar
 // --- folders of classic chats, one level, private to each member) ----------------
 
@@ -426,74 +456,71 @@ export async function moveProjectConversation(
   );
 }
 
-// --- context documents of a project (phase 3): members list and download,
-// --- the owner uploads, retries and deletes ---------------------------------
+// --- project files (hidden project dataset, PLAN_datasets.md §15.2/F4.1) ----
+//
+// Every member lists and downloads; owner, admin, maintainer and super-admin
+// upload, retry, move/rename and delete (`can_manage_files`). The UI never
+// shows the word "dataset": these are the project's "File".
 
-/** Extraction state of a document: text being extracted, readable, or not. */
-export type ProjectDocumentStatus = "processing" | "ready" | "failed";
+export type ProjectFile = DatasetDocument;
 
-export type ProjectDocument = {
-  id: number;
-  /** Display name (as uploaded; "name (2).pdf" when the name was taken). */
-  name: string;
-  mime?: string | null;
-  size_bytes: number;
-  status: ProjectDocumentStatus;
-  /** Extracted pages (PDF) or parts (other formats); null until ready. */
-  page_count?: number | null;
-  /** Pages of the source when known: more than `page_count` when the limit cut it.
-   *  While `processing`: pages / parts the running extraction will write. */
-  pages_total?: number | null;
-  /** Progress of a running extraction (pages / parts written so far). */
-  pages_done?: number | null;
-  /** Failure reason, or a caveat when ready (`page_limit: …`, `no_text: …`). */
-  message?: string | null;
-  /** Path the agent uses (`project/docs/<file>`). */
-  path: string;
-  uploaded_at?: string | null;
-};
-
-export type ProjectDocumentsLimits = {
-  max_document_mb: number;
-  max_documents: number;
-  max_storage_mb: number;
-  max_pages: number;
-  /** Allowed extensions, without the dot. */
-  allowed_types: string[];
-};
-
-export type ProjectDocumentsList = {
-  documents: ProjectDocument[];
+export type ProjectFilesList = {
+  files: ProjectFile[];
+  /** Compatibility alias returned by the backend. */
+  documents?: ProjectFile[];
+  total: number;
   usage: { documents: number; bytes: number };
-  limits: ProjectDocumentsLimits;
+  limits: DatasetLimits;
+  can_manage_files: boolean;
 };
 
-export async function listProjectDocuments(
+export type ProjectFilesQuery = {
+  folder?: string;
+  q?: string;
+  offset?: number;
+  limit?: number;
+};
+
+/** List the project's files (paginated, optional folder / name filter). */
+export async function listProjectFiles(
   userId: string,
   slug: string,
+  opts: ProjectFilesQuery = {},
   token?: string | null,
-): Promise<ProjectDocumentsList> {
-  return check(await fetch(`${one(slug)}/documents`, { headers: baseUserHeaders(userId, token) }));
+): Promise<ProjectFilesList> {
+  const params = new URLSearchParams();
+  if (opts.folder) params.set("folder", opts.folder);
+  if (opts.q?.trim()) params.set("q", opts.q.trim());
+  if (opts.offset) params.set("offset", String(opts.offset));
+  if (opts.limit) params.set("limit", String(opts.limit));
+  const qs = params.toString();
+  return check(
+    await fetch(`${one(slug)}/files${qs ? `?${qs}` : ""}`, {
+      headers: baseUserHeaders(userId, token),
+    }),
+  );
 }
 
 /**
- * Upload one document (owner). Answers at once with `status: "processing"`;
- * the text is extracted in the background (poll `listProjectDocuments`).
- * Errors: `project_document_type_not_allowed` (415), `project_document_too_large`
- * (413), `project_documents_limit` / `project_storage_limit` /
- * `project_document_duplicate` (409), with `limit` when relevant.
+ * Upload one file (owner/admin/maintainer). Answers at once with a queued /
+ * parsing status; the file is processed in the background (poll the list).
+ * `onConflict`: `"rename"` keeps both files (suffix "(2)"), `"replace"`
+ * replaces the existing file in the same folder.
  */
-export async function uploadProjectDocument(
+export async function uploadProjectFile(
   userId: string,
   slug: string,
   file: File,
+  opts: { folderPath?: string; onConflict?: "rename" | "replace" } = {},
   token?: string | null,
-): Promise<ProjectDocument> {
+): Promise<ProjectFile> {
   const form = new FormData();
   form.append("file", file, file.name);
+  if (opts.folderPath) form.append("folder_path", opts.folderPath);
+  if (opts.onConflict) form.append("on_conflict", opts.onConflict);
   // No Content-Type: the browser sets the multipart boundary.
   return check(
-    await fetch(`${one(slug)}/documents`, {
+    await fetch(`${one(slug)}/files`, {
       method: "POST",
       headers: baseUserHeaders(userId, token),
       body: form,
@@ -501,49 +528,297 @@ export async function uploadProjectDocument(
   );
 }
 
-/**
- * The original file as a Blob (members). A plain link cannot carry the
- * Bearer token, so the caller saves the Blob through an object URL.
- */
-export async function downloadProjectDocument(
+/** One file with its pages metadata (every member). */
+export async function getProjectFile(
   userId: string,
   slug: string,
-  documentId: number,
+  documentId: string,
   token?: string | null,
-): Promise<Blob> {
-  const res = await fetch(`${one(slug)}/documents/${documentId}/download`, {
-    headers: baseUserHeaders(userId, token),
-  });
-  if (!res.ok) await check(res);
-  return res.blob();
+): Promise<ProjectFile> {
+  return check(
+    await fetch(`${one(slug)}/files/${encodeURIComponent(documentId)}`, {
+      headers: baseUserHeaders(userId, token),
+    }),
+  );
 }
 
-/** Extract the text again (owner), e.g. after OCR was configured. */
-export async function retryProjectDocument(
+/** Move to another folder and/or rename (owner/admin/maintainer). */
+export async function patchProjectFile(
   userId: string,
   slug: string,
-  documentId: number,
+  documentId: string,
+  body: { folder_path?: string; original_name?: string },
   token?: string | null,
-): Promise<ProjectDocument> {
+): Promise<ProjectFile> {
   return check(
-    await fetch(`${one(slug)}/documents/${documentId}/retry`, {
+    await fetch(`${one(slug)}/files/${encodeURIComponent(documentId)}`, {
+      method: "PATCH",
+      headers: jsonHeaders(userId, token),
+      body: JSON.stringify(body),
+    }),
+  );
+}
+
+/** Delete a file (owner/admin/maintainer). */
+export async function deleteProjectFile(
+  userId: string,
+  slug: string,
+  documentId: string,
+  token?: string | null,
+): Promise<{ ok: boolean; document: ProjectFile }> {
+  return check(
+    await fetch(`${one(slug)}/files/${encodeURIComponent(documentId)}`, {
+      method: "DELETE",
+      headers: baseUserHeaders(userId, token),
+    }),
+  );
+}
+
+/** Process the file again (owner/admin/maintainer), e.g. after configuring OCR. */
+export async function retryProjectFile(
+  userId: string,
+  slug: string,
+  documentId: string,
+  token?: string | null,
+): Promise<ProjectFile> {
+  return check(
+    await fetch(`${one(slug)}/files/${encodeURIComponent(documentId)}/retry`, {
       method: "POST",
       headers: baseUserHeaders(userId, token),
     }),
   );
 }
 
-/** Delete a document and its extracted text (owner). */
-export async function deleteProjectDocument(
+/**
+ * The original file as a Blob (every member). A plain link cannot carry the
+ * Bearer token, so the caller saves the Blob through an object URL.
+ */
+export async function downloadProjectFile(
   userId: string,
   slug: string,
-  documentId: number,
+  documentId: string,
   token?: string | null,
-): Promise<void> {
-  await check(
-    await fetch(`${one(slug)}/documents/${documentId}`, {
-      method: "DELETE",
+): Promise<Blob> {
+  const res = await fetch(
+    `${one(slug)}/files/${encodeURIComponent(documentId)}/download`,
+    { headers: baseUserHeaders(userId, token) },
+  );
+  if (!res.ok) await check(res);
+  return res.blob();
+}
+
+/** Inline PDF preview (original PDF or normalized Office PDF). */
+export async function getProjectFilePreviewBlob(
+  userId: string,
+  slug: string,
+  documentId: string,
+  token?: string | null,
+): Promise<Blob> {
+  const res = await fetch(
+    `${one(slug)}/files/${encodeURIComponent(documentId)}/preview.pdf`,
+    { headers: baseUserHeaders(userId, token) },
+  );
+  if (!res.ok) await check(res);
+  return res.blob();
+}
+
+/** Extracted pages metadata of a file. */
+export async function listProjectFilePages(
+  userId: string,
+  slug: string,
+  documentId: string,
+  token?: string | null,
+): Promise<{ pages: DatasetDocumentPage[]; version?: number }> {
+  return check(
+    await fetch(`${one(slug)}/files/${encodeURIComponent(documentId)}/pages`, {
       headers: baseUserHeaders(userId, token),
     }),
+  );
+}
+
+// --- per-project model overrides (embedding / rerank / OCR) ------------------
+//
+// Same contract as the admin dataset model settings, scoped to the project's
+// hidden store. Any member can read them; owner / admin / maintainer can
+// change them. `api_key` is masked as "***" when stored: sending it back
+// unchanged keeps the secret, "" clears it.
+
+export type ProjectModelMode = "default" | "custom";
+
+export type ProjectEmbeddingProvider = "openai" | "vllm" | "ollama" | "google";
+
+export type ProjectEmbeddingSettings = {
+  mode: ProjectModelMode;
+  provider: ProjectEmbeddingProvider | string;
+  base_url: string;
+  model: string;
+  /** Stored secret masked as "***", or "" when none is stored. */
+  api_key: string;
+  has_api_key: boolean;
+};
+
+export type ProjectRerankSettings = {
+  mode: ProjectModelMode;
+  base_url: string;
+  model: string;
+  api_key: string;
+  has_api_key: boolean;
+};
+
+export type ProjectOcrSettings = {
+  mode: ProjectModelMode;
+  base_url: string;
+  model: string;
+  api_key: string;
+  has_api_key: boolean;
+};
+
+export type EffectiveProjectEmbedding = {
+  source?: ProjectModelMode;
+  provider?: string;
+  base_url?: string;
+  model?: string;
+  builtin?: boolean;
+};
+
+export type EffectiveProjectRerank = {
+  source?: ProjectModelMode;
+  base_url?: string;
+  model?: string;
+  configured?: boolean;
+};
+
+export type EffectiveProjectOcr = {
+  source?: ProjectModelMode;
+  base_url?: string;
+  model?: string;
+  configured?: boolean;
+  api_key_set?: boolean;
+};
+
+export type ProjectActiveGeneration = {
+  generation: number;
+  provider: string;
+  base_url?: string;
+  model: string;
+  dimension?: number;
+  status?: string;
+};
+
+export type ProjectModelSettings = {
+  embedding: ProjectEmbeddingSettings;
+  rerank: ProjectRerankSettings;
+  ocr: ProjectOcrSettings;
+  effective_embedding: EffectiveProjectEmbedding;
+  effective_rerank: EffectiveProjectRerank;
+  effective_ocr: EffectiveProjectOcr;
+  embedding_outdated: boolean;
+  active_generation: ProjectActiveGeneration | null;
+};
+
+export type ProjectModelSettingsPut = {
+  embedding?: {
+    mode: ProjectModelMode;
+    provider?: string;
+    base_url?: string;
+    model?: string;
+    api_key?: string;
+  };
+  rerank?: {
+    mode: ProjectModelMode;
+    base_url?: string;
+    model?: string;
+    api_key?: string;
+  };
+  ocr?: {
+    mode: ProjectModelMode;
+    base_url?: string;
+    model?: string;
+    api_key?: string;
+  };
+};
+
+export type ProjectModelSettingsUpdateResponse = ProjectModelSettings & {
+  reindex_started?: boolean;
+  reindex_generation?: number | null;
+  reindex_error?: string | null;
+};
+
+/** Model overrides of the project's files (any member can read). */
+export async function getProjectModelSettings(
+  userId: string,
+  slug: string,
+  token?: string | null,
+): Promise<ProjectModelSettings> {
+  return check(
+    await fetch(`${one(slug)}/files/model-settings`, {
+      headers: baseUserHeaders(userId, token),
+    }),
+  );
+}
+
+/**
+ * Save the project's model overrides (owner / admin / maintainer). Changing
+ * the effective embedding starts a blue/green reindex; the response may carry
+ * `reindex_started` / `reindex_error`.
+ */
+export async function updateProjectModelSettings(
+  userId: string,
+  slug: string,
+  body: ProjectModelSettingsPut,
+  token?: string | null,
+): Promise<ProjectModelSettingsUpdateResponse> {
+  return check(
+    await fetch(`${one(slug)}/files/model-settings`, {
+      method: "PUT",
+      headers: jsonHeaders(userId, token),
+      body: JSON.stringify(body),
+    }),
+  );
+}
+
+/** Probe GET /models for one project override card (stored key when masked). */
+export type ProjectModelProbeRequest = {
+  section: "embedding" | "rerank" | "ocr";
+  base_url: string;
+  provider?: string;
+  api_key?: string;
+};
+
+export type ProjectModelProbeResponse = {
+  base_url: string;
+  latency_ms: number;
+  warning?: string | null;
+  models: { data: { id: string }[] };
+};
+
+export async function probeProjectModelSettings(
+  userId: string,
+  slug: string,
+  body: ProjectModelProbeRequest,
+  token?: string | null,
+): Promise<ProjectModelProbeResponse> {
+  return check(
+    await fetch(`${one(slug)}/files/model-settings/probe`, {
+      method: "POST",
+      headers: jsonHeaders(userId, token),
+      body: JSON.stringify(body),
+    }),
+  );
+}
+
+/** Extracted text of one page of a file. */
+export async function getProjectFilePage(
+  userId: string,
+  slug: string,
+  documentId: string,
+  pageNo: number,
+  token?: string | null,
+): Promise<DatasetDocumentPageText> {
+  return check(
+    await fetch(
+      `${one(slug)}/files/${encodeURIComponent(documentId)}/pages/${encodeURIComponent(String(pageNo))}`,
+      { headers: baseUserHeaders(userId, token) },
+    ),
   );
 }

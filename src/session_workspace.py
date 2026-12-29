@@ -28,12 +28,15 @@ at ``/session`` (``AION_SANDBOX_FLAT_SESSION_ROOT``), unchanged.
 Project context, read only
 --------------------------
 A project chat also sees the project's context under the virtual prefix
-``project/``: the folder ``data/projects/<slug>/context/`` (``SOUL.md``,
-``docs/``, ``derived/``). The other chats live in ``sessions/``, a sibling
-of ``context/``, so they are never inside what a chat or a sandbox can see.
-It is readable through ``resolve_for_read`` only: ``safe_resolve`` refuses
-``project/...`` in project chats, so no tool can write there. Processes
-find it through ``AION_PROJECT_ROOT`` (which points to ``context/``).
+``project/``: the folder ``data/projects/<slug>/context/`` exposing only
+``SOUL.md``. Project files now live in the hidden project dataset and are
+read with the ``dataset_*`` native tools (plan §19); legacy ``docs/`` /
+``derived/`` folders may still exist on disk for one release but are no
+longer exposed to the sandbox. The other chats live in ``sessions/``, a
+sibling of ``context/``, so they are never inside what a chat or a sandbox
+can see. It is readable through ``resolve_for_read`` only: ``safe_resolve``
+refuses ``project/...`` in project chats, so no tool can write there.
+Processes find it through ``AION_PROJECT_ROOT`` (which points to ``context/``).
 """
 
 from __future__ import annotations
@@ -63,19 +66,14 @@ PROJECT_PREFIX = "project"
 PROJECT_CONTEXT_DIR = "context"
 # What ``project/`` exposes of ``context/``. ``context/`` holds nothing else
 # by design; the list stays as defence in depth for the read tools.
-PROJECT_READABLE = frozenset({"SOUL.md", "docs", "derived"})
-
-# Virtual read-only root of the chat's agent knowledge documents: ``agent/``
-# maps to the agent folder ``config/profiles/<slug>/`` of the global agent
-# (profile) the chat uses (``src/agent_documents.py``). Only ``docs/``
-# (originals) and ``derived/`` (extracted text) are exposed; the profile YAML
-# and SOUL.md in the same folder never are.
-AGENT_PREFIX = "agent"
-AGENT_READABLE = frozenset({"docs", "derived"})
+PROJECT_READABLE = frozenset({"SOUL.md"})
+# Legacy context entries still moved from the old root layout so the startup
+# migration can find them (never exposed to the sandbox, plan §18/§19).
+_LEGACY_CONTEXT_ENTRIES = ("SOUL.md", "docs", "derived")
 
 # Top-level dirs exposed to sandbox list/grep/glob (and typical agent workflows).
 SESSION_CONTENT_ROOTS = frozenset(
-    {"uploads", "derived", "workspace", "unpacked", PROJECT_PREFIX, AGENT_PREFIX, ""}
+    {"uploads", "derived", "workspace", "unpacked", PROJECT_PREFIX, ""}
 )
 # Virtual listing keys for GET /sessions/{id}/files?subdir=...
 LISTABLE_SUBDIRS = SESSION_CONTENT_ROOTS | frozenset({"tool_results"})
@@ -191,13 +189,6 @@ def contained_path_str(base: Path, relative: str = "") -> str:
 # ``--workers 1``, so a process-local dict is coherent.
 _SESSION_PROJECT: Dict[str, Optional[str]] = {}
 
-# session_id -> absolute agent folder of the chat's current global agent
-# (``None`` = personal agent / no agent documents). Set by ``get_agent`` on
-# every turn (``bind_session_agent``): the profile of a chat can change, and
-# MCP workers of the session are respawned on a switch, so the
-# ``AION_AGENT_ROOT`` they receive always matches the current agent.
-_SESSION_AGENT: Dict[str, Optional[str]] = {}
-
 
 def normalize_project_slug(slug: str) -> str:
     """Validated project slug (folder name under ``data/projects/``)."""
@@ -237,7 +228,7 @@ def migrate_legacy_project_layout(slug: str) -> None:
     root = project_root(slug)
     legacy = [
         name
-        for name in sorted(PROJECT_READABLE)
+        for name in _LEGACY_CONTEXT_ENTRIES
         if os.path.lexists(contained_path_str(root, name))
     ]
     if not legacy:
@@ -257,19 +248,16 @@ def migrate_legacy_project_layout(slug: str) -> None:
 
 
 def ensure_project_dirs(slug: str) -> Path:
-    """Create ``data/projects/<slug>/{context/{docs,derived},sessions}``
-    (moving a legacy layout into ``context/`` first); return the root.
+    """Create ``data/projects/<slug>/{context,sessions}`` (moving a legacy
+    layout into ``context/`` first); return the root.
 
     ``context/`` must exist before a sandbox container of the project starts:
     it is bind-mounted, and a folder created later would never appear there.
+    Project files live in the hidden dataset (``data/datasets/``), not here.
     """
     root = project_root(slug)
     migrate_legacy_project_layout(slug)
-    for sub in (
-        f"{PROJECT_CONTEXT_DIR}/docs",
-        f"{PROJECT_CONTEXT_DIR}/derived",
-        "sessions",
-    ):
+    for sub in (PROJECT_CONTEXT_DIR, "sessions"):
         os.makedirs(contained_path_str(root, sub), exist_ok=True)
     return root
 
@@ -291,23 +279,13 @@ def session_binding(session_id: str) -> tuple[bool, Optional[str]]:
 
 
 def forget_session_binding(session_id: str) -> None:
-    """Drop the cached project and agent bindings (conversation purged)."""
+    """Drop the cached project binding (conversation purged)."""
     _SESSION_PROJECT.pop((session_id or "").strip(), None)
-    _SESSION_AGENT.pop((session_id or "").strip(), None)
 
 
 def clear_session_bindings() -> None:
     """Drop every cached binding (tests)."""
     _SESSION_PROJECT.clear()
-    _SESSION_AGENT.clear()
-
-
-def bind_session_agent(session_id: str, agent_root: Optional[Path]) -> None:
-    """Record the agent folder whose documents ``session_id`` reads under
-    ``agent/`` (``None``: the chat's agent has no documents folder, e.g. a
-    personal agent). Called by ``get_agent`` before the MCP workers spawn."""
-    sid = normalize_session_id(session_id)
-    _SESSION_AGENT[sid] = os.path.realpath(agent_root) if agent_root else None
 
 
 def _started_for(sid: str) -> bool:
@@ -412,62 +390,32 @@ def session_project_root(session_id: str) -> Optional[Path]:
     return project_context_root(slug) if slug else None
 
 
-def session_agent_root(session_id: str) -> Optional[Path]:
-    """Agent folder read under ``agent/`` (only its ``docs/`` and ``derived/``
-    are ever exposed), ``None`` when the chat's agent has none.
-
-    ``AION_AGENT_ROOT`` wins in processes started for this session (MCP
-    workers on the host, ``/agent`` inside the sandbox container); in the
-    backend the binding of ``bind_session_agent`` decides.
-    """
-    sid = normalize_session_id(session_id)
-    raw = (os.environ.get("AION_AGENT_ROOT") or "").strip()
-    if raw and os.path.isabs(raw) and _started_for(sid):
-        return Path(os.path.realpath(raw))
-    if _flat_session_mount():
-        return None
-    bound = _SESSION_AGENT.get(sid)
-    return Path(bound) if bound else None
-
-
 def _is_project_path(rel: str) -> bool:
     return rel == PROJECT_PREFIX or rel.startswith(PROJECT_PREFIX + "/")
 
 
-def _is_agent_path(rel: str) -> bool:
-    return rel == AGENT_PREFIX or rel.startswith(AGENT_PREFIX + "/")
-
-
 def _virtual_root(sid: str, rel: str) -> Optional[tuple[str, Path, frozenset]]:
-    """``(prefix, folder, readable top-level names)`` when ``rel`` is under a
-    read-only virtual root of this chat (``project/`` of a project chat,
-    ``agent/`` of a chat whose agent has documents), else ``None``: then the
+    """``(prefix, folder, readable top-level names)`` when ``rel`` is under the
+    read-only ``project/`` root of a project chat, else ``None``: then the
     name is an ordinary session folder."""
     if _is_project_path(rel):
         root = session_project_root(sid)
         if root is not None:
             return PROJECT_PREFIX, root, PROJECT_READABLE
-    elif _is_agent_path(rel):
-        root = session_agent_root(sid)
-        if root is not None:
-            return AGENT_PREFIX, root, AGENT_READABLE
     return None
 
 
 def resolve_for_read(
     session_id: str, relative_path: str, *, must_exist: bool = False
 ) -> Path:
-    """Like ``safe_resolve``, plus the read-only ``project/`` and ``agent/``
-    prefixes.
+    """Like ``safe_resolve``, plus the read-only ``project/`` prefix.
 
     In a project chat ``project/<x>`` maps to ``data/projects/<slug>/context/<x>``
-    where ``<x>`` starts with ``SOUL.md``, ``docs`` or ``derived`` (``project``
-    alone is the listing root). Likewise ``agent/<x>`` maps to the agent
-    folder ``config/profiles/<slug>/<x>`` with ``<x>`` under ``docs`` or
-    ``derived``. Anything else under a prefix (e.g. ``project/sessions/...``,
-    ``agent/<slug>.yaml``) is refused, and the realpath must stay inside the
-    folder (symlinks cannot escape). Use it only for reads: the caller must
-    not write to the returned path.
+    where ``<x>`` is ``SOUL.md`` (``project`` alone is the listing root).
+    Anything else under the prefix (e.g. ``project/docs/...`` or
+    ``project/sessions/...``) is refused, and the realpath must stay inside
+    the folder (symlinks cannot escape). Use it only for reads: the caller
+    must not write to the returned path.
     """
     sid = normalize_session_id(session_id)
     rel = (relative_path or "").strip().replace("\\", "/").lstrip("/")
@@ -515,14 +463,10 @@ def expand_read_root(session_id: str, root_rel: str) -> List[tuple[Path, Path, s
 
 
 def display_relative_path(session_id: str, path: Path) -> str:
-    """Path shown to the agent: ``project/...`` / ``agent/...`` for files of
-    the project context / agent documents, the session-relative path
-    otherwise."""
+    """Path shown to the agent: ``project/...`` for files of the project
+    context, the session-relative path otherwise."""
     p = Path(os.path.realpath(path))
-    for prefix, root in (
-        (PROJECT_PREFIX, session_project_root(session_id)),
-        (AGENT_PREFIX, session_agent_root(session_id)),
-    ):
+    for prefix, root in ((PROJECT_PREFIX, session_project_root(session_id)),):
         if root is None:
             continue
         try:
@@ -564,9 +508,8 @@ def safe_resolve(
         raise ValueError("path non consentito")
     if rel and not _SAFE_REL.match(rel):
         raise ValueError("caratteri path non consentiti")
-    # In a project chat ``project/`` is the read-only project context, and
-    # ``agent/`` the agent's documents: no writer may obtain a path there
-    # (readers use ``resolve_for_read``).
+    # In a project chat ``project/`` is the read-only project context: no
+    # writer may obtain a path there (readers use ``resolve_for_read``).
     vroot = _virtual_root(sid, rel)
     if vroot is not None:
         raise ValueError(f"{vroot[0]}/ è in sola lettura")
@@ -595,7 +538,7 @@ def _resolve_listed_subdir(session_id: str, sub: str) -> Path:
 
 
 def _list_project_dir(session_id: str, sub: str) -> List[Dict[str, Any]]:
-    """Files of a ``project/...`` or ``agent/...`` folder (read-only roots)."""
+    """Files of a ``project/...`` folder (read-only root)."""
     d = resolve_for_read(session_id, sub)
     if not d.is_dir():
         return []

@@ -85,6 +85,16 @@ import {
 import { outcomeTextFromSegments } from "@/lib/sse/turnOutcomeMessage";
 import { formatTextWithCitations as formatCitationMarkers } from "@/lib/sse/citations";
 import {
+  formatDatasetCitations,
+  parseDatasetCitationHref,
+} from "@/lib/sse/datasetCitations";
+import {
+  isDatasetTool,
+  messageToolEntries,
+  parseDatasetToolOutput,
+  type CitationMessageLike,
+} from "@/lib/sse/datasetToolParse";
+import {
   clearActiveStreamMarker,
   readActiveStreamMarker,
   writeActiveStreamMarker,
@@ -159,6 +169,12 @@ import {
   showProjectMemoryUi,
 } from "@/lib/memory/profile-capabilities";
 import { WebSourcesBar } from "@/components/chat/WebResearchViews";
+import {
+  DatasetDocumentViewer,
+  type DatasetDocumentTarget,
+} from "@/components/chat/DatasetDocumentViewer";
+import { DatasetCitationProvider } from "@/components/chat/DatasetCitationContext";
+import { BlockRemoteContent } from "@/lib/markdown/remoteContent";
 import { SideThreadPanel, type SideThreadTarget } from "@/components/dock/SideThreadPanel";
 import { SubagentPanel } from "@/components/dock/SubagentPanel";
 import { SubagentPanelContext, type SubagentPanelApi } from "@/lib/subagent/panel-context";
@@ -186,12 +202,6 @@ import { formatMessageTime, formatTurnDuration } from "@/lib/format-turn-time";
 
 import type { DockTab } from "@/lib/layout/dock-tab";
 import { randomUUID } from "@/lib/uuid";
-import {
-  peekPendingFirstTurnText,
-  setPendingFirstTurn,
-  takePendingFirstTurn,
-} from "@/lib/chat/pending-first-message";
-import { createProjectConversation, ProjectsError } from "@/lib/api/projects";
 
 type PlanPendingChunk = ChatChunk & { type: "orchestration_plan_pending" };
 /** Id prefix of the temporary chat bubble showing the plan's final summary while it streams. */
@@ -419,8 +429,12 @@ function planChunkFromRecord(value: unknown): PlanPendingChunk | null {
 
 
 
-function formatTextWithCitations(text: string, messageId?: string): string {
-  return formatCitationMarkers(text, messageId);
+function formatTextWithCitations(
+  text: string,
+  messageId?: string,
+  knownFiles: string[] = [],
+): string {
+  return formatDatasetCitations(formatCitationMarkers(text, messageId), knownFiles);
 }
 
 const KhubViewerLoader = () => {
@@ -453,26 +467,34 @@ export type SkillStatus = {
 };
 
 /**
- * Launcher mode: the workspace renders only its composer (profile, files,
- * modes, voice…) inside another page, bound to a chat that does not exist
- * yet. Used by the project page: the project chat is created with the
- * composer's id before the first upload or at send, then everything typed /
- * attached is handed to `/c/<id>` (lib/chat/pending-first-message.ts).
- * In this mode the workspace never streams and never touches the shell
- * header / dock.
+ * Embedded mode: the whole conversation (history, streaming, composer) drawn
+ * inside another page, today the project assistant on the project home
+ * (`ProjectAssistant`). The workspace then never touches the shell header /
+ * dock or the URL; whatever needs the side panel (citations, side threads)
+ * opens the full chat at `/c/<id>`.
  */
-export type ProjectChatLauncher = {
-  projectSlug: string;
-  projectName: string;
+export type EmbeddedChat = {
+  /** Placeholder of the composer. */
+  placeholder: string;
+  /** Shown while the chat is empty; `ask` puts a suggestion in the composer. */
+  emptyState: (ask: (text: string) => void) => React.ReactNode;
 };
 
 export function ChatWorkspace({
   conversationId: initialConversationId,
-  launcher,
+  embedded,
 }: {
   conversationId: string;
-  launcher?: ProjectChatLauncher;
+  embedded?: EmbeddedChat;
 }) {
+  const isEmbedded = Boolean(embedded);
+  /** The open chat is a project assistant (`metadata.project_overview`). */
+  const [assistantChat, setAssistantChat] = useState(false);
+  // It has a fixed agent: no agent picker nor "+" options, embedded or not.
+  const fixedAssistant = isEmbedded || assistantChat;
+  // Chat whose details say it is not an assistant chat. Until then remote
+  // images stay blocked, so nothing loads before we know which chat this is.
+  const [ordinaryChatId, setOrdinaryChatId] = useState<string | null>(null);
   const t = useT();
   const showPromptDebug = AION_PROMPT_DEBUG_UI_ENABLED;
   const chatStreamDebug = AION_CHAT_STREAM_DEBUG_ENABLED;
@@ -485,6 +507,7 @@ export function ChatWorkspace({
   const sidebarOpen = useSidebarOpen();
   const [conversationId, setConversationId] = useState(initialConversationId);
   const router = useRouter();
+  const blockRemoteContent = fixedAssistant || ordinaryChatId !== conversationId;
   const [currentUserDisplayName, setCurrentUserDisplayName] = useState<string>("");
 
   // Realtime collaboration: shared project chat events + presence.
@@ -492,7 +515,7 @@ export function ChatWorkspace({
     conversationId,
     userId,
     token,
-    enabled: !launcher && Boolean(conversationId),
+    enabled: Boolean(conversationId),
   });
   const canSendTurn = collab.capabilities ? collab.capabilities.can_send_turn !== false : true;
   const remoteBusy = Boolean(
@@ -509,18 +532,30 @@ export function ChatWorkspace({
     isUploading: pendingUploadsInProgress,
     hasUploadErrors: pendingUploadsFailed,
     completedAttachments: pendingUploadedAttachments,
-    adoptItems: adoptPendingUploads,
-  } = usePendingSessionUploads(conversationId, userId, token, {
-    // Launcher: the project chat must exist before a file lands in its folder.
-    beforeUpload: launcher ? () => ensureProjectChatRef.current() : undefined,
-  });
-  /** Set below once the profile state exists (launcher mode only). */
-  const ensureProjectChatRef = useRef<() => Promise<void>>(() => Promise.resolve());
+  } = usePendingSessionUploads(conversationId, userId, token);
 
   const sendBlockedByUploads = pendingUploadsInProgress || pendingUploadsFailed;
 
   const [dockTab, setDockTab] = useState<DockTab>("none");
   const [lastActiveTab, setLastActiveTab] = useState<DockTab>("plan");
+  // Citation clicked in an assistant message or dataset tool card: opens the
+  // right-dock document viewer at that exact page with the passage highlighted.
+  const [citationPreview, setCitationPreview] = useState<DatasetDocumentTarget | null>(
+    null,
+  );
+  // Incremented on every citation click so re-clicking the citation of an
+  // already-open document jumps back to the cited page.
+  const [citationJumpToken, setCitationJumpToken] = useState(0);
+  const openCitation = useCallback((target: DatasetDocumentTarget) => {
+    // No side panel when embedded: the viewer is in the full chat.
+    if (isEmbedded) {
+      router.push(`/c/${conversationId}`);
+      return;
+    }
+    setCitationPreview(target);
+    setCitationJumpToken((n) => n + 1);
+    setDockTab("dataset_file");
+  }, [isEmbedded, router, conversationId]);
 
   // States for external Knowledge Hub file retrieval and dynamic PDF viewing
   const [khubLoading, setKhubLoading] = useState(false);
@@ -653,6 +688,33 @@ export function ChatWorkspace({
 
   const renderMarkdownLink = useCallback(({ node, className, href, children, ...props }: any) => {
     const childText = String(children ?? "").trim();
+    const datasetCitation = parseDatasetCitationHref(href);
+    if (datasetCitation) {
+      return (
+        <a
+          href={href}
+          className={cn(
+            className,
+            "inline-flex cursor-pointer items-center gap-1 rounded-full bg-primary/10 px-1.5 py-0.5 align-baseline text-[0.9em] font-medium text-primary no-underline transition-colors hover:bg-primary/20",
+          )}
+          title={`${datasetCitation.filename}, p. ${datasetCitation.page}`}
+          onClick={(e) => {
+            e.preventDefault();
+            const msgEl = (e.currentTarget as HTMLElement).closest("[data-message-id]");
+            const mid = msgEl?.getAttribute("data-message-id") || undefined;
+            openCitation({
+              filename: datasetCitation.filename,
+              page: datasetCitation.page,
+              messageId: mid,
+            });
+          }}
+          {...props}
+        >
+          <FileText className="h-3 w-3 shrink-0" aria-hidden />
+          {children}
+        </a>
+      );
+    }
     const isNumericCitationLabel = /^\d{1,3}$/.test(childText);
     const isSourceAnchor = href?.startsWith("#source-");
     const isLegacyNumericUrl =
@@ -714,7 +776,7 @@ export function ChatWorkspace({
     }
 
     return <a href={href} className={className} target="_blank" rel="noopener noreferrer" {...props}>{children}</a>;
-  }, [handleKhubFileClick, t]);
+  }, [handleKhubFileClick, openCitation, t]);
 
   // Sincronizza lo stato se la prop iniziale cambia (es. navigazione avanti/indietro del browser)
   useEffect(() => {
@@ -734,6 +796,34 @@ export function ChatWorkspace({
   }, [conversationId]);
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  // File names seen in this conversation's dataset tool outputs: lets the
+  // citation formatter resolve natural titles like `Fonte: "Title", pp. 2–6`
+  // and make them clickable (viewer opens the real document).
+  const knownDatasetFiles = useMemo(() => {
+    const names = new Set<string>();
+    for (const message of messages as CitationMessageLike[]) {
+      for (const entry of messageToolEntries(message)) {
+        if (!isDatasetTool(entry.name)) continue;
+        const parsed = parseDatasetToolOutput(entry.name, entry.output);
+        if (!parsed || !parsed.ok) continue;
+        if (parsed.kind === "search") {
+          for (const p of parsed.passages) if (p.file_name) names.add(p.file_name);
+        } else if (parsed.kind === "read_pages" || parsed.kind === "fetch") {
+          if (parsed.file_name) names.add(parsed.file_name);
+        } else if (parsed.kind === "list") {
+          for (const d of parsed.documents) if (d.name) names.add(d.name);
+        } else if (parsed.kind === "grep") {
+          for (const m of parsed.matches) if (m.file_name) names.add(m.file_name);
+        }
+      }
+    }
+    return Array.from(names);
+  }, [messages]);
+  const formatMessageCitations = useCallback(
+    (text: string, messageId?: string) =>
+      formatTextWithCitations(text, messageId, knownDatasetFiles),
+    [knownDatasetFiles],
+  );
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [recoveryAssistantId, setRecoveryAssistantId] = useState<string | null>(null);
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
@@ -1045,7 +1135,6 @@ export function ChatWorkspace({
   // Runs only once the conversation's profile is final, so the backend builds
   // the agent for the selected profile and never for a provisional default.
   useEffect(() => {
-    if (launcher) return;
     if (!conversationId || !userId || !activeProfileSlug) return;
     if (profileResolvedFor !== conversationId) return;
     prepareAbortRef.current?.abort();
@@ -1108,7 +1197,7 @@ export function ChatWorkspace({
     return () => {
       ac.abort();
     };
-  }, [launcher, conversationId, activeProfileSlug, profileResolvedFor, userId, token, agentMode, refreshMcpAlerts, selectedProvider]);
+  }, [conversationId, activeProfileSlug, profileResolvedFor, userId, token, agentMode, refreshMcpAlerts, selectedProvider]);
 
   const handleToggleThinking = useCallback((enabled: boolean) => {
     setThinkingEnabled(enabled);
@@ -1753,7 +1842,7 @@ export function ChatWorkspace({
   // Reload the transcript when another participant changes the chat or ends a
   // remote turn (never while the local tab is streaming its own turn).
   useEffect(() => {
-    if (launcher || !conversationId) return;
+    if (!conversationId) return;
     if (collab.refreshTick === lastCollabRefreshRef.current) return;
     lastCollabRefreshRef.current = collab.refreshTick;
     if (streamingRef.current || streamRecoveryRef.current) return;
@@ -1768,7 +1857,7 @@ export function ChatWorkspace({
     return () => {
       cancelled = true;
     };
-  }, [collab.refreshTick, conversationId, userId, token, launcher]);
+  }, [collab.refreshTick, conversationId, userId, token]);
 
   useEffect(() => {
     streamRecoveryRef.current = streamRecovery;
@@ -2194,34 +2283,8 @@ export function ChatWorkspace({
     ),
   );
 
-  /*
-   * First turn handed over by the project page composer: until it is sent
-   * (profile resolved, history loaded, MCP warm-up), the new chat shows it as
-   * the user's message plus a status line instead of the empty state, so the
-   * wait reads as "preparing", and the real message then takes its place.
-   */
-  const [pendingFirstTurnText, setPendingFirstTurnText] = useState<string | null>(() =>
-    launcher ? null : peekPendingFirstTurnText(conversationId),
-  );
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- follow the open chat
-    setPendingFirstTurnText(launcher ? null : peekPendingFirstTurnText(conversationId));
-  }, [launcher, conversationId]);
-  const showPendingFirstTurn =
-    Boolean(pendingFirstTurnText) &&
-    chatView.kind === "main" &&
-    mainFeedMessages.length === 0 &&
-    !streaming &&
-    !historyError;
-  useEffect(() => {
-    // Once the real messages exist the preview is done for good.
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-shot clear
-    if (pendingFirstTurnText && mainFeedMessages.length > 0) setPendingFirstTurnText(null);
-  }, [pendingFirstTurnText, mainFeedMessages.length]);
-
   const showEmptyState = useMemo(
     () =>
-      !showPendingFirstTurn &&
       chatView.kind === "main" &&
       mainFeedMessages.length === 0 &&
       !streaming &&
@@ -2229,7 +2292,6 @@ export function ChatWorkspace({
       !showMainTurnVisual &&
       !historyError,
     [
-      showPendingFirstTurn,
       chatView.kind,
       mainFeedMessages.length,
       streaming,
@@ -2366,7 +2428,9 @@ export function ChatWorkspace({
       abortStreamRecovery();
       const streamGen = ++clientStreamGenRef.current;
 
-      const effectiveAgentMode = opts?.agentModeOverride ?? agentMode;
+      // A project assistant has no modes: ignore the composer choices the user
+      // saved for ordinary chats, which it gives no way to change.
+      const effectiveAgentMode = fixedAssistant ? "normal" : (opts?.agentModeOverride ?? agentMode);
       const effectivePlanMode =
         opts?.planModeOverride !== undefined
           ? opts.planModeOverride
@@ -2469,7 +2533,7 @@ export function ChatWorkspace({
             user_message_id: uidMsg,
             assistant_message_id: aid,
             message_source: opts?.message_source ?? "user_input",
-            web_search_enabled: webSearchEnabled,
+            web_search_enabled: fixedAssistant ? false : webSearchEnabled,
             web_search_restrict_hosts: webRestrictHosts.length ? webRestrictHosts : undefined,
             tools_view: toolsView,
             compact_mode: toolsView === "compact",
@@ -2866,6 +2930,7 @@ export function ChatWorkspace({
       piiReviewEnabled,
       piiExcludeTagsForTurn,
       agentMode,
+      fixedAssistant,
       showPromptDebug,
       chatStreamDebug,
       adoptResearchSession,
@@ -3086,7 +3151,7 @@ export function ChatWorkspace({
       }
 
       // 5. Aggiorna l'URL nel browser senza reload di pagina
-      if (typeof window !== "undefined") {
+      if (typeof window !== "undefined" && !isEmbedded) {
         window.history.pushState(null, "", `/c/${newConvId}`);
       }
 
@@ -3127,7 +3192,7 @@ export function ChatWorkspace({
       }
 
       // Aggiorna l'URL nel browser senza forzare reload Next.js
-      if (typeof window !== "undefined") {
+      if (typeof window !== "undefined" && !isEmbedded) {
         window.history.pushState(null, "", `/c/${targetConvId}`);
       }
 
@@ -3246,6 +3311,7 @@ export function ChatWorkspace({
     setChatProject(null);
     setProjectPanel(null);
     setDockTab((prev) => (prev === "project" ? "none" : prev));
+    setAssistantChat(false);
 
     // 1. Carica prima i valori di fallback locali (localStorage)
     const storedThinking = localStorage.getItem("aion_last_thinking_enabled");
@@ -3282,6 +3348,8 @@ export function ChatWorkspace({
           if (details.title) {
             setConversationTitle(details.title);
           }
+          setAssistantChat(details.metadata?.project_overview === true);
+          if (details.metadata?.project_overview !== true) setOrdinaryChatId(cid);
           if (details.spawned_by_conversation_id) {
             setSubagentOrigin({
               parentId: String(details.spawned_by_conversation_id),
@@ -3344,6 +3412,8 @@ export function ChatWorkspace({
             }
           }
         }
+        // No row yet: a new chat, which is never an assistant chat.
+        if (!details) setOrdinaryChatId(cid);
         // Profile is final only when the profile list is loaded too (otherwise
         // the default above may change once profiles arrive).
         if (profiles.length > 0) setProfileResolvedFor(cid);
@@ -3820,76 +3890,10 @@ export function ChatWorkspace({
     adoptPlanExecution,
   ]);
 
-  /** Launcher mode: a send in progress (creating the chat / opening it). */
-  const [launching, setLaunching] = useState(false);
-  const [launchError, setLaunchError] = useState<string | null>(null);
-  /** Launcher mode: text just sent, shown as a user bubble under the composer. */
-  const [launchingText, setLaunchingText] = useState<string | null>(null);
-  const ensuredProjectChatRef = useRef<Promise<void> | null>(null);
-
-  /**
-   * Launcher mode: creates the project chat with this composer's id (once;
-   * the backend call is idempotent anyway). Uses the selected profile, or the
-   * backend default when that profile is not allowed in projects.
-   */
-  const launcherSlug = launcher?.projectSlug ?? null;
-  const ensureProjectChat = useCallback((): Promise<void> => {
-    if (!launcherSlug) return Promise.resolve();
-    if (!ensuredProjectChatRef.current) {
-      const slug = launcherSlug;
-      const wanted = activeProfileSlug || null;
-      ensuredProjectChatRef.current = createProjectConversation(userId, slug, token, wanted, conversationId)
-        .catch((err: unknown) => {
-          if (wanted && err instanceof ProjectsError && err.code === "profile_not_allowed") {
-            return createProjectConversation(userId, slug, token, null, conversationId);
-          }
-          throw err;
-        })
-        .then(() => undefined)
-        .catch((err: unknown) => {
-          ensuredProjectChatRef.current = null; // let the next attempt retry
-          throw err;
-        });
-    }
-    return ensuredProjectChatRef.current;
-  }, [launcherSlug, activeProfileSlug, userId, token, conversationId]);
-  // The uploads hook (declared earlier) reaches it through the ref.
-  useEffect(() => {
-    ensureProjectChatRef.current = ensureProjectChat;
-  }, [ensureProjectChat]);
-
-  /** Launcher mode send: create the chat, hand the turn over, open `/c/<id>`. */
-  const launchProjectChat = async (text: string) => {
-    setLaunching(true);
-    setLaunchError(null);
-    // The text leaves the composer at once and drops below it as a bubble.
-    setLaunchingText(text);
-    setInput("");
-    try {
-      await ensureProjectChat();
-      setPendingFirstTurn(conversationId, {
-        text,
-        uploads: pendingUploadItems.filter((it) => it.status === "done"),
-        profile: activeProfileSlug || undefined,
-      });
-      router.push(`/c/${conversationId}`);
-    } catch (err) {
-      // Give the text back to the composer so nothing typed is lost.
-      setLaunchError(err instanceof Error ? err.message : String(err));
-      setLaunchingText(null);
-      setInput(text);
-      setLaunching(false);
-    }
-  };
-
   const send = async () => {
     const t = input.trim();
     if (!t) return;
     if (composerBlocked) return;
-    if (launcher) {
-      if (!launching && !sendBlockedByUploads) await launchProjectChat(t);
-      return;
-    }
     if (streaming || streamRecoveryRef.current) {
       await stopActiveStream();
     }
@@ -3925,31 +3929,6 @@ export function ChatWorkspace({
     void stopActiveStream();
   };
 
-  // First turn prepared in the project page composer (launcher mode above ->
-  // lib/chat/pending-first-message.ts): once the new chat is ready (final
-  // profile, empty history loaded) its files, profile and text are put in the
-  // composer and sent, so the chat goes on as a normal chat. Consumed once;
-  // never for a chat with messages.
-  const autoSendTextRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (launcher || !conversationId || streaming) return;
-    if (profileResolvedFor !== conversationId || historyLoadedFor !== conversationId) return;
-    if (messages.length > 0) return;
-    const turn = takePendingFirstTurn(conversationId);
-    if (!turn) return;
-    adoptPendingUploads(turn.uploads);
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-shot hand-off from the project page
-    if (turn.profile) setProfile(turn.profile);
-    autoSendTextRef.current = turn.text;
-    setInput(turn.text);
-  }, [launcher, conversationId, streaming, profileResolvedFor, historyLoadedFor, messages.length, adoptPendingUploads]);
-  useEffect(() => {
-    // `send` reads `input`: fire on the render where the handed-over text is in place.
-    if (autoSendTextRef.current === null || input !== autoSendTextRef.current) return;
-    autoSendTextRef.current = null;
-    void send();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `send` is recreated every render; runs once per hand-off
-  }, [input]);
 
   useEffect(() => {
     if (!composerResizing) return;
@@ -4098,6 +4077,11 @@ export function ChatWorkspace({
   const openSideThreadFromSelection = useCallback(
     (sel: TextSelectionState) => {
       dismissTextSelection();
+      // No side panel when embedded: threads live in the full chat.
+      if (isEmbedded) {
+        router.push(`/c/${conversationId}`);
+        return;
+      }
       const existing = sideThreads.find(
         (th) => th.parent_message_id === sel.messageId && th.anchor.quote === sel.anchor.quote,
       );
@@ -4114,7 +4098,7 @@ export function ChatWorkspace({
       setDockTab("thread");
       setSideThreadFocusKey((k) => k + 1);
     },
-    [dismissTextSelection, sideThreads, openSideThread],
+    [dismissTextSelection, sideThreads, openSideThread, isEmbedded, router, conversationId],
   );
 
   const sideThreadsByMessage = useMemo(() => {
@@ -4155,11 +4139,12 @@ export function ChatWorkspace({
     ];
     if (showProjectMemory) list.push("memory");
     if (pdfUrl || khubLoading || khubError) list.push("khub_file");
+    if (citationPreview) list.push("dataset_file");
     if (sideThreadTarget) list.push("thread");
     if (subagentPanelInfo) list.push("subagent");
     if (chatProject) list.push("project");
     return list;
-  }, [pdfUrl, khubLoading, khubError, showProjectMemory, sideThreadTarget, subagentPanelInfo, chatProject]);
+  }, [pdfUrl, khubLoading, khubError, citationPreview, showProjectMemory, sideThreadTarget, subagentPanelInfo, chatProject]);
 
   const planLiveMarkdown = useMemo(() => {
     if (!turnVisual) return "";
@@ -4196,6 +4181,7 @@ export function ChatWorkspace({
       artifacts: <Paperclip size={13} className="shrink-0" />,
       memory: <Database size={13} className="shrink-0" />,
       khub_file: <FileText size={13} className="shrink-0" />,
+      dataset_file: <FileText size={13} className="shrink-0" />,
       thread: <MessageSquareQuote size={13} className="shrink-0" />,
       subagent: <Bot size={13} className="shrink-0" />,
       project: <FolderKanban size={13} className="shrink-0" />,
@@ -4222,7 +4208,9 @@ export function ChatWorkspace({
                   ? t("chat.subagent.panel.tab")
                   : tab === "project"
                     ? t("collab.project_tab") || "Impostazioni"
-                    : t(`${tab}.title`);
+                    : tab === "dataset_file"
+                      ? t("dataset_viewer.tab")
+                      : t(`${tab}.title`);
 
             // Each tab is its own size container (`@container`): tabs share the bar
             // equally (flex-1), so when the dock is too narrow for "icon + label"
@@ -4282,7 +4270,7 @@ export function ChatWorkspace({
           token={token}
           toolsView={toolsView}
           renderMarkdownLink={renderMarkdownLink}
-          formatTextWithCitations={formatTextWithCitations}
+          formatTextWithCitations={formatMessageCitations}
         />
       ) : null}
       {sideThreadTarget && dockTab === "thread" ? (
@@ -4306,7 +4294,7 @@ export function ChatWorkspace({
           toolsView={toolsView}
           token={token}
           renderMarkdownLink={renderMarkdownLink}
-          formatTextWithCitations={formatTextWithCitations}
+          formatTextWithCitations={formatMessageCitations}
         />
       ) : null}
       {dockTab !== "none" && (
@@ -4437,6 +4425,20 @@ export function ChatWorkspace({
           </div>
         </div>
       )}
+      {dockTab === "dataset_file" && citationPreview ? (
+        <div className="flex h-full min-h-0 w-full flex-col">
+          <DatasetDocumentViewer
+            key={`${citationPreview.filename}-${citationPreview.page}-${citationPreview.messageId ?? ""}-${citationPreview.documentId ?? ""}`}
+            target={citationPreview}
+            navigationToken={citationJumpToken}
+            userId={userId}
+            token={token}
+            projectSlug={chatProject?.slug}
+            agentSlug={activeProfileSlug}
+            messages={messages as any}
+          />
+        </div>
+      ) : null}
       {dockTab === "project" ? (
         <div className="h-full min-h-0">
           {projectPanel ? (
@@ -4525,16 +4527,16 @@ export function ChatWorkspace({
   } = shellActions;
 
   useLayoutEffect(() => {
-    if (launcher) return;
+    if (isEmbedded) return;
     setDockCloseHandler(closeDock);
     return () => setDockCloseHandler(null);
-  }, [launcher, setDockCloseHandler, closeDock]);
+  }, [isEmbedded, setDockCloseHandler, closeDock]);
 
   // Boolean on purpose: the header is re-set only when it flips, not per token.
   const hasMessages = messages.length > 0;
 
   useLayoutEffect(() => {
-    if (launcher) return;
+    if (isEmbedded) return;
     setHeader(
       <ChatHeader
         conversationId={conversationId}
@@ -4560,7 +4562,8 @@ export function ChatWorkspace({
         canEditTitle={collab.capabilities ? collab.capabilities.can_manage_chat !== false : true}
         onProjectSettings={chatProject?.can_manage ? openProjectSettings : undefined}
         sharingSlot={
-          !launcher && collab.details ? (
+          // Hidden where sharing is impossible (project assistant chats).
+          collab.details && !(collab.capabilities?.is_owner && collab.capabilities.can_share === false) ? (
             <ShareControls
               conversationId={conversationId}
               userId={userId}
@@ -4577,7 +4580,7 @@ export function ChatWorkspace({
       />,
     );
   }, [
-    launcher,
+    isEmbedded,
     chatProject,
     hasMessages,
     setHeader,
@@ -4610,7 +4613,7 @@ export function ChatWorkspace({
   ]);
 
   useLayoutEffect(() => {
-    if (launcher) return;
+    if (isEmbedded) return;
     setDockOpen(dockTab !== "none");
     setDock(
       <>
@@ -4618,7 +4621,7 @@ export function ChatWorkspace({
         {dockBody}
       </>,
     );
-  }, [launcher, setDockOpen, setDock, dockTab, dockTabs, dockBody]);
+  }, [isEmbedded, setDockOpen, setDock, dockTab, dockTabs, dockBody]);
 
   const renderComposer = () => {
     if (noProfiles) return null;
@@ -5762,15 +5765,15 @@ export function ChatWorkspace({
           <div className={cn("flex min-w-0 w-full transition-all duration-200 ease-out", isMultiLine ? "flex-col gap-1.5" : "flex-row items-center gap-2")}>
             {!isMultiLine && (
               <div className="flex items-center gap-1.5 shrink-0 animate-in fade-in duration-150">
-                {plusMenuNode}
-                {profileSelectorNode}
+                {fixedAssistant ? null : plusMenuNode}
+                {fixedAssistant ? null : profileSelectorNode}
               </div>
             )}
             <div className={cn("min-w-0 flex items-center", isMultiLine ? "w-full" : "flex-1")}>
               <textarea
                 ref={composerTextareaRef}
                 value={input}
-                disabled={streaming || launching || composerBlocked}
+                disabled={streaming || composerBlocked}
                 onChange={(e) => {
                   setInput(e.target.value);
                 }}
@@ -5787,9 +5790,7 @@ export function ChatWorkspace({
                   }
                 }}
                 placeholder={
-                  launcher
-                    ? t("projects_ws.composer_placeholder", { name: launcher.projectName })
-                    : t("chat.composer_placeholder")
+                  embedded ? embedded.placeholder : t("chat.composer_placeholder")
                 }
                 className={cn(
                   "chat-font box-border w-full resize-none break-words border-0 bg-transparent text-[0.95rem] sm:text-[1.025rem] text-foreground [overflow-wrap:anywhere] placeholder:text-muted-foreground/60 outline-none focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0",
@@ -5808,8 +5809,8 @@ export function ChatWorkspace({
             {isMultiLine && (
               <div className="flex min-w-0 items-center justify-between gap-x-2 pt-1.5 border-t border-black/[0.04] dark:border-white/[0.04] animate-in fade-in duration-200">
                 <div className="flex items-center gap-1.5">
-                  {plusMenuNode}
-                  {profileSelectorNode}
+                  {fixedAssistant ? null : plusMenuNode}
+                  {fixedAssistant ? null : profileSelectorNode}
                 </div>
                 <div className="flex items-center gap-1.5">
                   {sendButtonNode}
@@ -5825,41 +5826,11 @@ export function ChatWorkspace({
     );
   };
 
-  if (launcher) {
-    // Only the composer: the project page around it is the host.
-    // `relative z-30`: the composer's blurred shell is its own stacking
-    // context, so its menus (profile picker opening downward) would otherwise
-    // paint under the chat list that follows it on the project page.
-    return (
-      <div className="relative z-30 w-full">
-        {renderComposer()}
-        {launchingText ? (
-          // Row opens smoothly (no jump of the chat list below), the bubble
-          // drops into it from the composer; the status covers the chat setup.
-          <div className="launch-reveal">
-            <div className="min-h-0 overflow-hidden">
-              <div className="flex flex-col gap-2.5 pt-5">
-                <div className="launch-drop chat-font ml-auto w-fit max-w-[min(92%,42rem)] whitespace-pre-wrap break-words rounded-3xl border border-border/60 bg-muted/60 px-4 py-3 text-foreground shadow-2xs sm:max-w-[min(70%,42rem)] dark:border-border dark:bg-muted/80">
-                  {launchingText}
-                </div>
-                <div className="launch-status px-1">
-                  <ShimmerText className="text-sm leading-relaxed">{t("projects_ws.launching")}</ShimmerText>
-                </div>
-              </div>
-            </div>
-          </div>
-        ) : null}
-        {launchError ? (
-          <p role="alert" className="mt-2 text-center text-xs text-destructive">
-            {launchError}
-          </p>
-        ) : null}
-      </div>
-    );
-  }
-
   return (
-    // Lets SubagentCards in the chat pane open their transcript in the dock.
+    // Lets citations in markdown and dataset tool cards open the dock viewer.
+    <BlockRemoteContent.Provider value={blockRemoteContent}>
+    <DatasetCitationProvider value={openCitation}>
+    {/* Lets SubagentCards in the chat pane open their transcript in the dock. */}
     <SubagentPanelContext.Provider value={subagentPanelApi}>
       <ChatDragDrop onFilesDropped={handleFilesDropped}>
         <div
@@ -5912,6 +5883,14 @@ export function ChatWorkspace({
           ) : null}
 
           {showEmptyState ? (
+            embedded ? (
+              <div className="flex min-h-0 flex-1 flex-col">
+                <div className="min-h-0 flex-1 overflow-y-auto">
+                  {embedded.emptyState(setInput)}
+                </div>
+                <div className="mx-auto w-full max-w-3xl shrink-0 px-3 pb-3">{renderComposer()}</div>
+              </div>
+            ) : (
             <div className="flex-1 flex flex-col items-center justify-center px-4 py-8 sm:py-12 w-full max-w-3xl mx-auto min-h-0 animate-in fade-in-0 duration-300">
               <div className="w-full flex flex-col items-center gap-6 sm:gap-8 -translate-y-4 sm:-translate-y-8">
                 <ChatEmptyState
@@ -5923,6 +5902,7 @@ export function ChatWorkspace({
                 </div>
               </div>
             </div>
+            )
           ) : (
             <div className="flex flex-1 flex-col overflow-hidden min-h-0">
               <div
@@ -6089,7 +6069,7 @@ export function ChatWorkspace({
                               token={token}
                               isPlanArtifact={isPlanArtifact}
                               renderMarkdownLink={renderMarkdownLink}
-                              formatTextWithCitations={formatTextWithCitations}
+                              formatTextWithCitations={formatMessageCitations}
                             />
                           </div>
                         );
@@ -6166,7 +6146,7 @@ export function ChatWorkspace({
                                       content={m.content.trim()}
                                       streaming={streaming}
                                       renderMarkdownLink={renderMarkdownLink}
-                                      formatTextWithCitations={formatTextWithCitations}
+                                      formatTextWithCitations={formatMessageCitations}
                                     />
                                   </div>
                                 ) : null}
@@ -6180,7 +6160,7 @@ export function ChatWorkspace({
                                     content={m.content.trim()}
                                     streaming={streaming}
                                     renderMarkdownLink={renderMarkdownLink}
-                                    formatTextWithCitations={formatTextWithCitations}
+                                    formatTextWithCitations={formatMessageCitations}
                                   />
                                 </div>
                               </div>
@@ -6218,7 +6198,7 @@ export function ChatWorkspace({
                                   token={token}
                                   isPlanArtifact={isPlanArtifact}
                                   renderMarkdownLink={renderMarkdownLink}
-                                  formatTextWithCitations={formatTextWithCitations}
+                                  formatTextWithCitations={formatMessageCitations}
                                   messageId={m.id}
                                 />
                               </div>
@@ -6296,7 +6276,7 @@ export function ChatWorkspace({
                                 <UserMessageMarkdown
                                   content={m.content.trim()}
                                   renderMarkdownLink={renderMarkdownLink}
-                                  formatTextWithCitations={formatTextWithCitations}
+                                  formatTextWithCitations={formatMessageCitations}
                                 />
                               </div>
                             ) : null}
@@ -6461,7 +6441,7 @@ export function ChatWorkspace({
                                     content={mm.content.trim()}
                                     streaming={streaming}
                                     renderMarkdownLink={renderMarkdownLink}
-                                    formatTextWithCitations={formatTextWithCitations}
+                                    formatTextWithCitations={formatMessageCitations}
                                   />
                                 </div>
                               </div>
@@ -6471,17 +6451,6 @@ export function ChatWorkspace({
                       );
                     })
                     : null}
-                  {showPendingFirstTurn ? (
-                    // Same look as a sent user message, so the real one replaces it in place.
-                    <div className="flex w-full flex-col">
-                      <div className="pending-turn-in chat-font ml-auto w-full max-w-[min(92%,42rem)] rounded-3xl border border-border/60 bg-muted/60 px-4 py-3 text-foreground shadow-2xs sm:max-w-[min(70%,42rem)] dark:border-border dark:bg-muted/80">
-                        <div className="prose-chat whitespace-pre-wrap break-words">{pendingFirstTurnText}</div>
-                      </div>
-                      <div className="launch-status mr-auto px-5 pt-3">
-                        <ShimmerText className="text-sm leading-relaxed">{t("chat.pending_first_turn")}</ShimmerText>
-                      </div>
-                    </div>
-                  ) : null}
                   {chatView.kind === "main" && streamRecovery ? (
                     <div
                       className="mx-auto mb-3 flex max-w-3xl items-center gap-2 rounded-xl border border-border/60 bg-muted/30 px-4 py-2.5 text-sm"
@@ -6516,7 +6485,7 @@ export function ChatWorkspace({
                           token={token}
                           isPlanArtifact={isPlanArtifact}
                           renderMarkdownLink={renderMarkdownLink}
-                          formatTextWithCitations={formatTextWithCitations}
+                          formatTextWithCitations={formatMessageCitations}
                           messageId={activeMessageId || undefined}
                         />
                       )}
@@ -6767,6 +6736,8 @@ export function ChatWorkspace({
         <SelectionThreadPopover selection={textSelection} onOpen={openSideThreadFromSelection} />
       ) : null}
     </SubagentPanelContext.Provider>
+    </DatasetCitationProvider>
+    </BlockRemoteContent.Provider>
   );
 }
 

@@ -4,7 +4,7 @@ description: Schema estrazione note LTM (server-side, automatic post-turn)
 tags: [memory, internal]
 status: verified
 source: curated
-version: 3
+version: 4
 ---
 
 # LTM Extraction (server-side, automatic)
@@ -58,4 +58,5 @@ If the user asked to remember a fact/preference:
 - Catalog / schema dumps.
 - Transient MCP errors.
 - Navigation noise without a reusable lesson.
+- Negative claims that data/results/documents are missing ("no results found") unless the assistant actually searched the available document datasets in that turn; never persist a memory-only or workspace-only non-finding as absence.
 

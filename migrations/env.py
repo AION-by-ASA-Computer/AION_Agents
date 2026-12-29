@@ -25,7 +25,7 @@ def _to_sync_db_url(url: str) -> str:
     if not url:
         return url
     url = re.sub(r"^sqlite\+aiosqlite(://|:)", r"sqlite\1", url)
-    url = re.sub(r"^postgresql\+asyncpg(://|:)", r"postgresql+psycopg2\1", url)
+    url = re.sub(r"^postgresql\+asyncpg(://|:)", r"postgresql+psycopg\1", url)
     url = re.sub(r"^mysql\+aiomysql(://|:)", r"mysql+pymysql\1", url)
     return url
 

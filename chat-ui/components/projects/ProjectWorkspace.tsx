@@ -8,11 +8,9 @@
  *   name and "N membri · Proprietario"; "Impostazioni" (gear, owner/admin →
  *   opens the right panel on the inline `ProjectSettingsPanel`, next to the
  *   Members tab — no modal).
- * - Top: the real chat composer (`ChatWorkspace` in launcher mode: profile,
- *   files, modes, voice). The project chat is created with the composer's id
- *   (`POST /v1/projects/<slug>/conversations` with `id`) before the first
- *   upload or at send; then `/c/<id>` opens and sends the prepared turn, and
- *   from there it is a normal chat.
+ * - Top: "Nuova chat" (opens an empty project chat at `/c/<id>`), then
+ *   `ProjectAssistant`, the private "ask the project" chat that stays on the
+ *   home.
  * - Main column: "Le tue chat" (`ProjectChatTree`): the user's own chats of
  *   the project (private, D3) with their project folders, the same tree and
  *   actions as the sidebar "Progetti" section (folders, drag & drop, rename,
@@ -29,24 +27,26 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
-  useRef,
   useState,
 } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  ArrowRight,
   FolderKanban,
+  Loader2,
   PanelRight,
+  Plus,
   Settings2,
 } from "lucide-react";
 
 import { ShellSectionHeader } from "@/components/layout/ShellSectionHeader";
-import { getProject, ProjectsError, type Project } from "@/lib/api/projects";
+import { createProjectConversation, getProject, ProjectsError, type Project } from "@/lib/api/projects";
 import { useStoredToken, useStoredUserId } from "@/lib/auth/use-stored-auth";
 import { randomUUID } from "@/lib/uuid";
-import { ChatWorkspace } from "@/components/chat/ChatWorkspace";
 import { useT } from "@/lib/i18n/use-t";
 import { useShellActions } from "@/lib/shell/shell-context";
+import { ProjectAssistant } from "./ProjectAssistant";
 import { ProjectChatTree } from "./ProjectChatTree";
 import { ProjectPageSummary } from "./ProjectPageSummary";
 import { SharedChatsSection } from "./SharedChatsSection";
@@ -100,13 +100,20 @@ export function ProjectWorkspace({ slug }: { slug: string }) {
       .catch(() => undefined);
   }, [userId, slug, token]);
 
-  /**
-   * Id of the chat the composer at the top will create: like a classic new
-   * chat (`/c/<uuid>`), chosen in the browser; the project chat is created
-   * with it before the first upload or at send (`ChatWorkspace` launcher).
-   */
-  const [launchId] = useState(() => randomUUID());
-  const composerWrapRef = useRef<HTMLDivElement | null>(null);
+  const [opening, setOpening] = useState(false);
+  /** Opens an empty chat of the project (same as the "+" of the sidebar). */
+  const newChat = useCallback(async () => {
+    setOpening(true);
+    setError(null);
+    try {
+      const id = randomUUID();
+      await createProjectConversation(userId, slug, token, null, id);
+      router.push(`/c/${id}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      setOpening(false);
+    }
+  }, [userId, slug, token, router]);
 
   // Header actions: settings (owner only) and the right-panel toggle.
   const headerAction = useMemo(() => {
@@ -153,7 +160,14 @@ export function ProjectWorkspace({ slug }: { slug: string }) {
               name:
                 project.owner?.display_name || project.owner?.identifier || "—",
             }),
-      ].join(" · ")
+        project.role === "admin"
+          ? t("projects_ws.role_admin")
+          : project.role === "maintainer"
+            ? t("projects_ws.role_maintainer")
+            : null,
+      ]
+        .filter(Boolean)
+        .join(" · ")
     : undefined;
 
   useLayoutEffect(() => {
@@ -230,23 +244,32 @@ export function ProjectWorkspace({ slug }: { slug: string }) {
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto max-w-4xl space-y-8 px-4 py-8 sm:px-6 lg:px-8">
-        <div className="space-y-4">
+        <div className="mx-auto w-full max-w-3xl space-y-4">
           {project.description ? (
-            <p className="mx-auto max-w-3xl text-sm leading-relaxed text-muted-foreground">
-              {project.description}
-            </p>
+            <p className="text-sm leading-relaxed text-muted-foreground">{project.description}</p>
           ) : null}
-          {/* The real chat composer (profile, files, modes, voice): sending
-              opens the new project chat at /c/<id> with this first turn. */}
-          <div ref={composerWrapRef} className="mx-auto w-full max-w-3xl">
-            <ChatWorkspace
-              conversationId={launchId}
-              launcher={{
-                projectSlug: project.slug,
-                projectName: project.name,
-              }}
-            />
-          </div>
+          {/* New chat: a solid action card, visually apart from the assistant
+              below (which only answers about existing chats). */}
+          <button
+            type="button"
+            onClick={() => void newChat()}
+            disabled={opening}
+            className="focus-ring group flex w-full cursor-pointer items-center gap-3 rounded-3xl bg-zinc-900 px-4 py-3.5 text-left text-white shadow-sm transition hover:bg-zinc-800 disabled:cursor-wait disabled:opacity-70 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-white"
+          >
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-white/15 dark:bg-zinc-900/10">
+              {opening ? (
+                <Loader2 className="h-5 w-5 animate-spin" aria-hidden />
+              ) : (
+                <Plus className="h-5 w-5" aria-hidden />
+              )}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-semibold">{t("projects_ws.new_chat_in_project")}</span>
+              <span className="block truncate text-xs opacity-70">{t("projects_ws.new_chat_hint")}</span>
+            </span>
+            <ArrowRight className="h-4 w-4 shrink-0 opacity-60 transition-transform group-hover:translate-x-0.5" aria-hidden />
+          </button>
+          <ProjectAssistant key={project.slug} project={project} />
         </div>
 
         <div className="mx-auto w-full min-w-0 max-w-3xl space-y-6">
@@ -257,9 +280,7 @@ export function ProjectWorkspace({ slug }: { slug: string }) {
           ) : null}
           <ProjectChatTree
             slug={project.slug}
-            onNewChat={() =>
-              composerWrapRef.current?.querySelector("textarea")?.focus()
-            }
+            onNewChat={() => void newChat()}
           />
           <SharedChatsSection slug={project.slug} />
           <ProjectPageSummary
@@ -268,9 +289,7 @@ export function ProjectWorkspace({ slug }: { slug: string }) {
               setPanelTab(tab);
               setPanelOpen(true);
             }}
-            onNewChat={() =>
-              composerWrapRef.current?.querySelector("textarea")?.focus()
-            }
+            onNewChat={() => void newChat()}
           />
         </div>
       </div>

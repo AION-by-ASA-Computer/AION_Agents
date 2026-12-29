@@ -169,7 +169,11 @@ def build_memory_recall_tool(session_id: str, user_id: str, profile=None) -> Too
         description=(
             "Search long-term Mnemos memory notes by text. Default scope=auto searches "
             "user + active project. Use scope=project for benchmark trajectory memory. "
-            "Do NOT use for raw chat history (use session_search on memory MCP)."
+            "This searches SAVED NOTES only, NOT document contents: for questions about "
+            "documents, tests, reports, project files or company knowledge, you MUST "
+            "call dataset_search / dataset_grep first when datasets are available. "
+            "A memory note saying data is missing does NOT prove absence. "
+            "Do NOT use for raw chat history (use session_search when available)."
         ),
         function=memory_recall,
         parameters={
@@ -191,6 +195,12 @@ def build_memory_note_tool(session_id: str, user_id: str, profile=None) -> Tool:
         supersede_hint: Optional[str] = None,
     ) -> str:
         tenant, uid, prof, project = _resolve_ctx(session_id, user_id, "")
+        # The project assistant reads private chats: whatever it saves stays in
+        # the personal memory, never in the shared project one.
+        from src.projects.overview import overview_session_cached
+
+        if overview_session_cached(session_id):
+            project, scope = None, "user"
         inp = {"text": text[:200], "scope": scope, "category": category}
         if supersede_hint:
             inp["supersedes_hint"] = supersede_hint[:120]
@@ -224,7 +234,9 @@ def build_memory_note_tool(session_id: str, user_id: str, profile=None) -> Tool:
         description=(
             "Persist a durable memory note (facts, user preferences, decisions, lessons learned). "
             "MUST be called whenever saving or memorizing information for the active user or project. "
-            "Do NOT merely output text stating you memorized it without calling this tool."
+            "Do NOT merely output text stating you memorized it without calling this tool. "
+            "Never persist a claim that documents/data are missing unless the available "
+            "document datasets were searched in this turn."
         ),
         function=memory_note,
         parameters={

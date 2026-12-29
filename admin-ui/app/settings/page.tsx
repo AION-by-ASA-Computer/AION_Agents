@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AudioLines, Boxes, Brain, Cpu, Globe, Loader2, Mail, MessageSquare, Network, Palette, RotateCcw, Save, ScanLine, Server, ShieldCheck, Timer } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { AudioLines, Boxes, Brain, Cpu, Globe, Loader2, Mail, MessageSquare, Network, Palette, RotateCcw, Save, ScanLine, Search, Server, ShieldCheck, Timer } from "lucide-react";
 import { apiFetch } from "@/lib/api/headers";
 import { apiBase } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -12,6 +12,7 @@ import { RestartOverlay } from "@/components/RestartOverlay";
 import { outlineBtn, solidBtn } from "@/components/ui/classes";
 import { ModelsSection } from "@/components/settings/ModelsSection";
 import { MemorySection } from "@/components/settings/MemorySection";
+import { SearchModelsSection } from "@/components/settings/SearchModelsSection";
 import { WebSection } from "@/components/settings/WebSection";
 import { OcrSection, clearedOcr, type OcrMode } from "@/components/settings/OcrSection";
 import { SandboxSection } from "@/components/settings/SandboxSection";
@@ -32,6 +33,7 @@ const k = K;
 const SECTIONS = [
   { id: "models", icon: Cpu },
   { id: "memory", icon: Brain },
+  { id: "search", icon: Search },
   { id: "web", icon: Globe },
   { id: "ocr", icon: ScanLine },
   { id: "stt", icon: AudioLines },
@@ -155,6 +157,8 @@ export default function SettingsPage() {
     }
     const emb = (settings.AION_EMBEDDING_URL || "").trim();
     if (emb && !/^https?:\/\//.test(emb)) return t(`${k}.page.v_emb_url`);
+    const rerank = (settings.AION_RERANK_BASE_URL || "").trim();
+    if (rerank && !/^https?:\/\//.test(rerank)) return t(`${k}.search.v_rerank_url`);
     if (!positive(settings.AION_WEB_FETCH_MAX_CHARS)) return t(`${k}.page.v_fetch_chars`);
     if (!positive(settings.AION_WEB_SEARCH_MAX_RESULTS)) return t(`${k}.page.v_search_results`);
     if (!positive(settings.AION_WEB_SEARCH_TIMEOUT_SEC)) return t(`${k}.page.v_search_timeout`);
@@ -288,6 +292,7 @@ export default function SettingsPage() {
           {/* All sections stay mounted so connection tests and drafts survive switching tabs. */}
           <div hidden={active !== "models"}><ModelsSection t={t} notify={notify} /></div>
           <div hidden={active !== "memory"}><MemorySection key={`m${rev}`} {...ctx} /></div>
+          <div hidden={active !== "search"}><SearchModelsSection key={`sr${rev}`} {...ctx} /></div>
           <div hidden={active !== "web"}><WebSection {...ctx} /></div>
           <div hidden={active !== "ocr"}><OcrSection key={`o${rev}`} {...ctx} mode={ocrMode} setMode={setOcrMode} /></div>
           <div hidden={active !== "stt"}><SttSection key={`s${rev}`} {...ctx} mode={sttMode} setMode={setSttMode} /></div>

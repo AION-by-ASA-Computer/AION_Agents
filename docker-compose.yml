@@ -73,6 +73,10 @@ services:
       AION_MCP_REGISTRY_LOCAL_PATH: ${AION_MCP_REGISTRY_LOCAL_PATH:-/app/config/mcp_registry.local.yaml}
       AION_REDIS_URL: ${AION_REDIS_URL:-redis://redis:6379/0}
       AION_DB_URL: ${AION_DB_URL:-sqlite+aiosqlite:///data/aion.db}
+      AION_QDRANT_URL: ${AION_QDRANT_URL:-http://qdrant:6333}
+      AION_QDRANT_API_KEY: ${AION_QDRANT_API_KEY:-}
+      AION_DATASETS_ENABLED: ${AION_DATASETS_ENABLED:-1}
+      AION_DATASET_PARSE_CONCURRENCY: ${AION_DATASET_PARSE_CONCURRENCY:-2}
       # Local default (DOMAIN non valorizzato): http://localhost via Caddy su :80.
       # In prod sovrascrivere nel .env: AION_PUBLIC_API_URL=https://${DOMAIN}/api
       AION_PUBLIC_API_URL: ${AION_PUBLIC_API_URL:-http://localhost/api}
@@ -139,6 +143,8 @@ services:
     depends_on:
       redis:
         condition: service_healthy
+      qdrant:
+        condition: service_started
 
   chat-ui:
     build:
@@ -179,6 +185,18 @@ services:
       - "3000"
     networks: [ aion_net ]
 
+  # Vector store of datasets (plan §12): internal network only, no published ports.
+  qdrant:
+    image: qdrant/qdrant:v1.16.3
+    restart: unless-stopped
+    environment:
+      QDRANT__SERVICE__API_KEY: ${AION_QDRANT_API_KEY:-}
+    volumes:
+      - qdrant_data:/qdrant/storage
+    expose:
+      - "6333"
+    networks: [ aion_net ]
+
   redis:
     image: redis:7.4-alpine
     restart: unless-stopped
@@ -204,4 +222,5 @@ volumes:
   caddy_data:
   caddy_config:
   redis_data:
+  qdrant_data:  # Vector index of datasets (rebuildable from data/datasets on disk)
   uv_cache:  # Cache uvx/uv per MCP stdio servers (plane, email, …) — persiste tra riavvii

@@ -33,6 +33,14 @@ export type Profile = {
    */
   llm_provider: string | null;
   reasoning_level: ReasoningLevel | null;
+  /**
+   * Library datasets linked to the agent. Not part of the profile YAML:
+   * loaded from GET /admin/profiles/{slug}/datasets and saved separately
+   * with PUT after the profile itself (new agent: after creation).
+   */
+  dataset_ids: string[];
+  /** "Cita fonti originali": ask the agent to cite original files/pages. */
+  cite_original_sources: boolean;
 };
 
 /** Reasoning levels a profile may set (same scale as the channel configs). */
@@ -82,6 +90,8 @@ function normalize(data: Partial<Profile> & { name?: string }): Profile {
     reasoning_level: REASONING_LEVELS.includes(data.reasoning_level as ReasoningLevel)
       ? (data.reasoning_level as ReasoningLevel)
       : null,
+    dataset_ids: Array.isArray(data.dataset_ids) ? data.dataset_ids : [],
+    cite_original_sources: data.cite_original_sources !== false,
   };
 }
 
@@ -156,9 +166,23 @@ export function useProfiles() {
 
   const loadDetail = useCallback(
     async (slug: string): Promise<Profile> => {
-      const res = await apiFetch(`${apiBase()}/admin/profiles/${encodeURIComponent(slug)}`);
+      const [res, datasetsRes] = await Promise.all([
+        apiFetch(`${apiBase()}/admin/profiles/${encodeURIComponent(slug)}`),
+        // Links live outside the profile YAML: GET returns { dataset_ids, datasets }.
+        apiFetch(`${apiBase()}/admin/profiles/${encodeURIComponent(slug)}/datasets`),
+      ]);
       if (!res.ok) throw new Error(await errorDetail(res));
-      return normalize(await res.json());
+      const data = await res.json();
+      if (!datasetsRes.ok) {
+        // Never treat a failed links request as "no datasets": saving the
+        // profile would silently detach every linked dataset.
+        throw new Error(await errorDetail(datasetsRes));
+      }
+      const link = (await datasetsRes.json()) as { dataset_ids?: unknown };
+      const datasetIds = Array.isArray(link.dataset_ids)
+        ? link.dataset_ids.map(String)
+        : [];
+      return normalize({ ...data, dataset_ids: datasetIds });
     },
     [],
   );
@@ -291,6 +315,8 @@ export function useProfiles() {
         subagents: [],
         llm_provider: null,
         reasoning_level: null,
+        dataset_ids: [],
+        cite_original_sources: true,
       },
       false,
     );
@@ -311,7 +337,12 @@ export function useProfiles() {
     setSaving(true);
     try {
       const blocked = selected.mcp_servers.filter((s) => mcpAwaitingSetup(s));
-      const payload = { ...selected, mcp_servers: selected.mcp_servers.filter((s) => !mcpAwaitingSetup(s)) };
+      // dataset_ids is not a profile YAML field: saved by the PUT below.
+      const { dataset_ids, ...profileFields } = selected;
+      const payload = {
+        ...profileFields,
+        mcp_servers: profileFields.mcp_servers.filter((s) => !mcpAwaitingSetup(s)),
+      };
       const res = await apiFetch(`${apiBase()}/admin/profiles`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -320,6 +351,13 @@ export function useProfiles() {
       if (!res.ok) throw new Error(await errorDetail(res, t));
       const data = await res.json();
       const slug = data.slug || profileSlug(selected);
+      // Replace the agent's datasets in one call (attaching requires managing both).
+      const linksRes = await apiFetch(`${apiBase()}/admin/profiles/${encodeURIComponent(slug)}/datasets`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ dataset_ids }),
+      });
+      if (!linksRes.ok) throw new Error(await errorDetail(linksRes, t));
       try {
         localStorage.setItem(LAST_KEY, slug);
       } catch {
@@ -497,6 +535,8 @@ export function useProfiles() {
             subagents: [],
             llm_provider: null,
             reasoning_level: null,
+            dataset_ids: [],
+            cite_original_sources: true,
           },
           false,
         );

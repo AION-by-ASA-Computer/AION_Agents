@@ -3,8 +3,7 @@
 /**
  * Compact project summary shown on the project page below the chats and the
  * shared chats: count of visible chats, documents and members, each with a
- * quick action that opens the matching right-panel tab (or focuses the
- * composer for a new chat). Project settings stay in the right sidebar; this
+ * quick action that opens the matching right-panel tab (or a new chat). Project settings stay in the right sidebar; this
  * summary only offers a single button to open them for managers.
  */
 
@@ -14,7 +13,7 @@ import { ArrowUpRight, FileText, MessageSquare, Plus, Settings2, Users } from "l
 import {
   listMembers,
   listProjectConversations,
-  listProjectDocuments,
+  listProjectFiles,
   listSharedProjectConversations,
   PROJECTS_CHANGED_EVENT,
   type Project,
@@ -35,7 +34,7 @@ export function ProjectPageSummary({
   project: Project;
   /** Opens the right sidebar on the requested tab. */
   onOpenPanel: (tab: ProjectPanelTab) => void;
-  /** Focuses the composer at the top (new chat). */
+  /** Opens a new chat of the project. */
   onNewChat: () => void;
 }) {
   const t = useT();
@@ -48,7 +47,7 @@ export function ProjectPageSummary({
     const [own, shared, docs, members] = await Promise.all([
       listProjectConversations(userId, project.slug, token).catch(() => []),
       listSharedProjectConversations(userId, project.slug, token).catch(() => []),
-      listProjectDocuments(userId, project.slug, token).catch(() => null),
+      listProjectFiles(userId, project.slug, { limit: 500 }, token).catch(() => null),
       listMembers(userId, project.slug, token).catch(() => null),
     ]);
     const chatIds = new Set<string>();
@@ -56,10 +55,10 @@ export function ProjectPageSummary({
     for (const c of shared) chatIds.add(c.id);
     setCounts({
       chats: chatIds.size,
-      documents: docs ? docs.documents.length : undefined,
+      documents: docs ? docs.total ?? docs.files.length : project.documents_count,
       members: members ? members.length : undefined,
     });
-  }, [userId, project.slug, token]);
+  }, [userId, project.slug, project.documents_count, token]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- async fetch on mount / project change
@@ -96,10 +95,11 @@ export function ProjectPageSummary({
       icon: <FileText className="h-4 w-4" aria-hidden />,
       label: t("collab.summary_docs") || "Documenti",
       count: counts.documents,
-      actionLabel: project.can_manage
-        ? t("collab.summary_add") || "Aggiungi"
-        : t("collab.summary_open") || "Apri",
-      canAdd: project.can_manage,
+      actionLabel:
+        (project.can_manage_files ?? project.can_manage)
+          ? t("collab.summary_add") || "Aggiungi"
+          : t("collab.summary_open") || "Apri",
+      canAdd: Boolean(project.can_manage_files ?? project.can_manage),
       onClick: () => onOpenPanel("docs"),
     },
     {

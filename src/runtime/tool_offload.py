@@ -23,6 +23,19 @@ from src.session_workspace import safe_resolve
 
 logger = logging.getLogger("aion.tool_offload")
 
+# Dataset tools can return long JSON payloads (many passages/pages/grep hits):
+# they go through the same offload path as sandbox/web results. Names are
+# listed here so future per-tool preview tweaks stay explicit (plan §14.2).
+DATASET_TOOLS = frozenset(
+    {
+        "dataset_search",
+        "dataset_read_pages",
+        "dataset_list_documents",
+        "dataset_grep",
+        "dataset_fetch_file",
+    }
+)
+
 _SLUG_RE = re.compile(r"[^a-zA-Z0-9._\-]+")
 _SCORE_RE = re.compile(r"\d+[–-]\d+")
 # Wikipedia group/knockout pages: match narratives sit after intro + standings tables.

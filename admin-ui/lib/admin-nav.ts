@@ -2,6 +2,7 @@ import { USERS_PAGE_AREAS, type AdminArea } from "@/lib/auth/permissions";
 import {
   ArchiveRestore,
   BarChart3,
+  Database,
   Bot,
   Clock,
   FolderKanban,
@@ -25,7 +26,7 @@ import {
  * Admin destinations, shared by the sidebar and the dashboard command bar.
  * Each page is governed by one or more admin permissions (Phase 6,
  * `src/access/admin_areas.py`): Profili `profiles`, Skill `skills`, MCP Hub
- * `mcp`, Progetti `projects`, Job pianificati `schedules`, the Osservabilità menu `observability`,
+ * `mcp`, Progetti `projects`, Dataset `datasets`, Job pianificati `schedules`, the Osservabilità menu `observability`,
  * Utenti any of `accounts` / `groups` / `signin` (tabs filtered by the page),
  * Account di servizio `service_accounts`, Impostazioni `settings`, WhatsApp
  * `whatsapp`, Telegram `telegram`. Panoramica and Sicurezza have no
@@ -65,6 +66,8 @@ export const ADMIN_NAV: AdminNavGroup[] = [
     labelKey: "admin_nav.groups.agents",
     items: [
       { id: "profiles", href: "/profiles", icon: Bot, labelKey: "admin_nav.profiles", areas: ["profiles"] },
+      // Library datasets (PLAN_datasets.md): files, search test, agent links, index generations.
+      { id: "datasets", href: "/datasets", icon: Database, labelKey: "admin_nav.datasets", areas: ["datasets"] },
       { id: "skills", href: "/skills", icon: Sparkles, labelKey: "admin_nav.skills", areas: ["skills"] },
       { id: "hub", href: "/hub", icon: Server, labelKey: "admin_nav.hub", areas: ["mcp"] },
       // Shared workspaces (PLAN_projects.md): projects, members and limits.

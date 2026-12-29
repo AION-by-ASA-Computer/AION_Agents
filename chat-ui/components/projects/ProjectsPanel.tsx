@@ -90,6 +90,17 @@ function MemberStack({ project }: { project: Project }) {
   );
 }
 
+/** Role badge of a shared project (maintainer / admin / member). */
+function roleKey(role: Project["role"]): string {
+  return role === "owner"
+    ? "projects_ws.role_owner"
+    : role === "admin"
+      ? "projects_ws.role_admin"
+      : role === "maintainer"
+        ? "projects_ws.role_maintainer"
+        : "projects_ws.role_member";
+}
+
 /**
  * One project card. Header (tinted with the project colour): monogram, name,
  * owner. Body: what the project is about. Figures: the caller's chats,
@@ -125,7 +136,24 @@ function ProjectCard({ project, featured = false }: { project: Project; featured
           >
             {project.name}
           </h3>
-          <p className="mt-0.5 truncate text-xs text-muted-foreground">{owner}</p>
+          <div className="mt-0.5 flex min-w-0 items-center gap-1.5">
+            <p className="min-w-0 truncate text-xs text-muted-foreground">{owner}</p>
+            {project.role !== "owner" ? (
+              <span
+                title={t(roleKey(project.role))}
+                className={cn(
+                  "shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold",
+                  project.role === "admin"
+                    ? "bg-primary/15 text-primary"
+                    : project.role === "maintainer"
+                      ? "bg-sky-500/15 text-sky-700 dark:text-sky-300"
+                      : "bg-muted text-muted-foreground dark:bg-zinc-800",
+                )}
+              >
+                {t(roleKey(project.role))}
+              </span>
+            ) : null}
+          </div>
         </div>
         <ArrowUpRight
           className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground/50 transition-[transform,color] duration-200 group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-primary"

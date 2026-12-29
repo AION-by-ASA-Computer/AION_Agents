@@ -1,17 +1,29 @@
 "use client";
 
+import { useContext } from "react";
 import type { Components } from "react-markdown";
 import { MarkdownCodeBlock } from "@/components/chat/MarkdownCodeBlock";
 import { MermaidBlock } from "@/components/chat/MermaidBlock";
+import { BlockRemoteContent, MarkdownImage } from "@/lib/markdown/remoteContent";
 
 type MarkdownCodeOptions = {
   streaming?: boolean;
   variant?: "default" | "quiet";
 };
 
+/** Diagrams can embed remote images, so guarded chats show their source. */
+function GuardedMermaid({ code, streaming }: { code: string; streaming: boolean }) {
+  return useContext(BlockRemoteContent) ? (
+    <MarkdownCodeBlock language="mermaid" code={code} streaming={streaming} />
+  ) : (
+    <MermaidBlock code={code} isStreaming={streaming} />
+  );
+}
+
 export function markdownCodeComponents(opts: MarkdownCodeOptions = {}): Partial<Components> {
   return {
     pre: ({ children }) => <>{children}</>,
+    img: MarkdownImage,
     code: ({ className, children, ...props }) => {
       const match = /language-(\w+)/.exec(className || "");
       const lang = match ? match[1] : "";
@@ -30,7 +42,7 @@ export function markdownCodeComponents(opts: MarkdownCodeOptions = {}): Partial<
       }
 
       if (lang === "mermaid") {
-        return <MermaidBlock code={codeContent} isStreaming={Boolean(opts.streaming)} />;
+        return <GuardedMermaid code={codeContent} streaming={Boolean(opts.streaming)} />;
       }
 
       return (

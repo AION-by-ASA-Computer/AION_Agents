@@ -27,7 +27,7 @@ and can leave the project from **Membri**.
 
 Below the project chats the page shows a compact summary with the number of
 chats, documents and members; the action next to each count opens the matching
-right-panel tab (or focuses the composer for a new chat). Project settings
+right-panel tab (or opens a new chat). Project settings
 stay in the right sidebar, opened by the single settings button (managers
 only).
 
@@ -86,7 +86,7 @@ invited. Service accounts cannot join a project.
 4. In **Documenti**, drop files on the upload area or click it to choose
    them (owner and admins). The uploaded documents are listed below, with a spinner
    while they are being analysed. Every chat of the project can read them:
-   see [Project documents](#project-documents).
+   see [Project files](#project-files).
 5. In **Istruzioni**, read how the agent should answer in this project
    (tone, format, topics). The owner (or an admin) clicks **Modifica**: the editor opens
    full size, with a **Scrivi** tab (Markdown) and an **Anteprima** tab
@@ -101,12 +101,10 @@ invited. Service accounts cannot join a project.
    tab.
 7. In **Automazioni**, click **Nuova** to schedule a recurring prompt that
    runs inside the project: see [Project automations](#project-automations).
-8. Write in the box at the top of the project page and press Enter
-   (Shift+Enter for a new line). It is the same composer as in a chat: you
-   can pick the agent, attach files, change mode or dictate. A new project
-   chat opens with your text and files as its first message; from there it is
-   a normal chat. While the chat is being prepared (agent, tools), your
-   message is already shown with a short status line.
+8. To start working, click **New chat** at the top of the project page: an
+   empty project chat opens at `/c/<id>`, with the usual composer (agent,
+   files, mode, voice). Under it, **Ask the project** answers questions about
+   the existing chats: see [Ask the project](#ask-the-project).
 
 The project list splits **I tuoi progetti** (you own them) from **Condivisi
 con te**, most recently used first. Each card shows who owns the project,
@@ -124,85 +122,93 @@ with the project name sits next to the chat title and links back to the
 project page.
 
 In the sidebar, the **Progetti** section shows your 3 most recently used
-projects (the arrow opens the full list). Expand a project to see your chats
-in it and your folders of that project; see
+projects (the arrow opens the full list). Each project row has a chevron that
+expands your chats, folders and the shared chats; the name opens the project
+page; **+** opens a new chat in the project right away; the folder button
+(on hover) creates a folder. See
 [Chat folders](./chat-folders.md#folders-inside-a-project). Project chats are
-not listed in the **Chat** section. The **+** next to a project opens a new
-chat in that project right away, like **Nuova conversazione** does for a
-classic chat: the project name stays in the chat header and above the
-composer.
+not listed in the **Chat** section.
 
-## Project documents
+## Ask the project
 
-Documents give context to every chat of the project: a contract, a
-specification, a price list. Only the owner uploads and deletes them; every
-member sees the list and can download the originals.
+The project page has a private assistant chat that answers questions such as
+"what did we decide about the budget?" and cites the chats it used.
+
+| It reads | It never reads |
+|---|---|
+| Your own chats of the project | Other members' private chats |
+| Chats shared with the project (actual members only) | Side threads, sub-agent transcripts, other assistant chats |
+
+- It always uses the same built-in assistant (`overview.assistant_profile`):
+  no agent picker, no MCP tools, skills or sub-agents. The default (or first
+  allowed) agent only supplies permissions, linked datasets and the system
+  default model.
+- One per member and project. **Start over** archives it and opens an empty one.
+- The permission is re-checked on every search: un-sharing a chat, removing a
+  member or revoking **Progetti** applies from the next tool call. Answers
+  already written stay in the chat.
+- Because answers can quote your private chats, the assistant chat cannot be
+  shared or published, is not listed in the sidebar or on the page lists, and
+  writes only to your **personal** memory (never the project memory or
+  generated skills). It has no sub-agent delegation.
+- Citations and side threads open the full chat (`/c/<id>`), which has the
+  side panel.
+
+Code: `src/projects/overview.py` (scope and queries),
+`src/runtime/project_chat_tools.py` (tools `project_chats_list`,
+`project_chats_search`, `project_chat_read`),
+`chat-ui/components/projects/ProjectAssistant.tsx`. The chat is a normal
+`conversations` row with `metadata.project_overview = true`.
+
+## Project files
+
+Project files give context to every chat of the project: a contract, a
+specification, a price list. They live in the project's hidden dataset
+(`datasets.kind = 'project'`, created on the first upload) and are indexed
+with hybrid search (Qdrant). The word "dataset" never appears in the project
+UI. Members list, search, read pages and download; **owner, project admin and
+the new `maintainer` role** upload, replace, move, retry and delete
+(`can_manage_files` in the project JSON).
 
 Inside a project chat, the **File** tab of the right panel shows the same
-documents in a **File di progetto** section, under the session files. The
-owner can upload from there too (drop files on the box or click **Carica**),
-retry a failed extraction and delete a document (with the same confirmation
-as on the project page).
+files in a **File di progetto** section, under the session files. Users with
+`can_manage_files` upload, replace/move, retry and delete; uploads support
+multiple files, folders and ZIP archives (opened into document children).
 
-After the upload, the text of the document is extracted in the background,
-one document at a time. The row shows the progress (**Estrazione: 45 di
-200…**), then the number of pages (PDF) or parts (other formats). The agent
-can read a document only once its text is extracted.
+After the upload, the document is queued for parsing (PDF native/OCR, Office
+converted to PDF, spreadsheets with repeated headers, text, HTML, email, P7M,
+images, audio with STT) in child processes and then indexed in Qdrant. The
+row polls every 3 seconds and shows status (`queued`, `parsing`, `indexing`,
+`ready`, `partial`, `failed`, `stored_only`, `deleting`), pages read and a
+stable error code. Files with no extractable text stay `stored_only`:
+listable and downloadable, searchable by name. `partial` means some pages
+failed; the UI says how many.
 
-Each extraction runs in a separate process
-(`python -m src.projects.extraction`), so a large or broken file never slows
-down or stops the chats. The process is stopped when:
-
-- the owner deletes the document: nothing of it is kept;
-- it runs longer than `AION_PROJECT_DOC_EXTRACT_TIMEOUT_SEC` (default 3600
-  seconds): the document shows an error and can be retried;
-- the API stops: the document stays in progress and its extraction starts
-  again at the next start.
-
-If the process fails, the row shows an error and the document can be
-retried.
-
-| Format | What is extracted |
-|---|---|
-| PDF | One text file per page. Scanned pages are read with OCR when an OCR service is configured (`AION_OCR_*`) |
-| DOCX, DOC | Paragraphs and tables. `.doc` is converted with LibreOffice first |
-| XLSX, XLS | One part per sheet, rows as tab-separated values. `.xls` is converted with LibreOffice first |
-| PPTX | One part per slide |
-| TXT, MD, CSV, JSON | The text itself |
-| PNG, JPG | The text read by OCR (only with an OCR service) |
-
-Long texts without pages are split into parts of about 8000 characters. A
-warning on the row explains a partial result: only the first pages were
-extracted (page limit), or some pages have no text. A failed extraction can
-be retried with the arrow button, for example after OCR is configured.
-
-Deleting a document removes the file and its text. From the next answer the
-agent no longer sees it.
+ZIP archives are opened on upload: every contained file becomes a normal
+document in a folder named after the archive with its internal structure
+preserved (limits during decompression, unsafe paths/symlinks/system files
+skipped, nested ZIPs up to 2 levels; password-protected/corrupt archives fail
+with a dedicated code). Re-uploading the same ZIP follows `on_conflict`
+(`rename` or `replace`) per file; files missing from the new version are not
+deleted. Same-name uploads ask **replace** or **keep both**; replacing keeps
+the old version searchable until the new one is indexed. Deletion marks the
+row `deleting` at once (search discards it) and a job purges points, files and
+rows.
 
 Files attached inside a chat stay in that chat: they are never added to the
-project documents.
+project files.
 
 ### Limits
 
-The admin sets the limits per tenant (table `project_settings`) in the admin
-panel, **Progetti → Impostazioni** (see [Administration](#administration)).
-Lowering a limit never removes documents or members already there: only new
-uploads and invitations are refused.
+Dataset limits are per tenant in **Admin → Dataset → Impostazioni**
+(`GET/PUT /admin/dataset-settings`, `dataset_settings` table): 200 MB per
+file, 5000 documents per dataset, 10 GB per dataset, 3000 pages per document,
+2000 archive files, 2 GB unpacked archives, parse concurrency 2. Project
+`project_settings` keeps only `max_members` (100) and `max_soul_chars`
+(12000). Lowering a limit never removes existing files/members.
 
-| Limit | Default | Error |
-|---|---|---|
-| Size of one document | 50 MB | `413 project_document_too_large` |
-| Documents per project | 200 | `409 project_documents_limit` |
-| Total space per project | 1 GB | `409 project_storage_limit` |
-| Pages extracted per document | 1000 | Extraction stops, the row shows a warning |
-| File types | pdf, docx, doc, xlsx, xls, csv, pptx, txt, md, json, png, jpg | `415 project_document_type_not_allowed` |
-| Members per project | 100 | `409 project_members_limit` |
-| Length of the instructions (`SOUL.md`) | 12000 characters | `422 project_soul_too_long` |
-
-The same file (same content) cannot be uploaded twice in a project
-(`409 project_document_duplicate`, with the name already used). A different
-file with a name already in use gets a numbered name, for example
-`Contratto (2).pdf`.
+Errors use stable codes (`file_too_large`, `dataset_documents_limit`,
+`dataset_storage_limit`, `document_duplicate`, `invalid_folder_path`, …).
 
 ## Project memory
 
@@ -311,18 +317,17 @@ starts with no project. Projects are not available on Telegram.
 | What | Where |
 |---|---|
 | Project | `projects` table (`owner_user_id`, immutable `slug`) |
-| Members | `project_members` table (`users.id`, role `owner` / `admin` / `member`; no migration, the column is free text) |
+| Members | `project_members` table (`users.id`, role `owner` / `admin` / `maintainer` / `member`; free text, no migration) |
 | Chats | `conversations.project_id`, set when the chat is created and never changed |
 | Instructions | `data/projects/<slug>/context/SOUL.md` |
-| Documents | `project_documents` table; files in `data/projects/<slug>/context/docs/`, text in `context/derived/docs/<doc>/pages/pNNNN.txt` |
+| Files | Hidden `datasets` row (`kind='project'`, `project_id`), `dataset_documents`/`dataset_pages`; originals and pages in `data/datasets/<dataset_id>/`, vectors in Qdrant |
 | Chat files | `data/projects/<slug>/sessions/<chat id>/` |
 | Automations | `scheduled_jobs.project_id` (NULL = personal), `scheduled_jobs.pause_reason`; rules in `src/projects/automations.py` |
 
 The single entry point is `src/projects/`: `service.py` holds projects,
-members and the access rule, and `workspace.py` holds `SOUL.md`, the prompt
-section and the per-turn check, and `documents.py` holds the documents
-(limits, files, background extraction, prompt list), and `extraction.py`
-is the process that extracts the text. Session folders are explained in
+members, roles and the access rule, `workspace.py` holds `SOUL.md`, the prompt
+section and the per-turn check; project files are managed through the
+datasets subsystem (`src/datasets/`). Session folders are explained in
 [Session isolation](../security/session-isolation.md).
 
 ### Upgrading from the legacy projects
@@ -367,25 +372,21 @@ In a project chat the system prompt gets, right after the agent's own
 instructions (its profile):
 
 - the project name, and a note that the project context is readable (never
-  writable) with the sandbox read tools under `project/` (`project/SOUL.md`,
-  `project/docs/`, `project/derived/`);
+  writable) with the sandbox read tools under `project/` (`project/SOUL.md`);
 - the project instructions (`SOUL.md`), delimited as text written by the
   project owner. They guide tone and format and never override the system
   rules;
-- the list of project documents, delimited as data: name, original path
-  (`project/docs/...`), state, number of pages and the folder of the
-  extracted text (`project/derived/docs/<doc>/pages/`), plus how to search
-  one document with `sandbox_grep_content` (`relative_root="project"`,
-  `glob_filter="docs/<doc>/pages/*.txt"`). The file name of a hit is the page
-  to cite.
+- a short datasets block with the project hidden dataset (and the agent's
+  linked datasets): name, description and number of files, plus instructions
+  to search first, read pages and cite `[file, p. N]`. No file list enters the
+  prompt.
 
-The agent reads documents with the tools of the `session_sandbox` MCP server.
-An agent without it sees the list but cannot open the documents (accepted
-limit, decision D5).
-
-The hash of this section is part of the agent cache key, so an edit of the
-instructions, a new document or a document whose text is now ready applies
-from the next turn of every member.
+Project files are read with the native `dataset_*` tools (hybrid search,
+page reads, listing, grep, fetch file), scoped server-side to the session's
+agent datasets plus the project dataset from `conversations.project_id`.
+Uploading a file does not rebuild the cached agent; tools read current state
+at call time. The project prompt hash covers only `SOUL.md`; the agent cache
+key also includes the dataset link signature (id, name, description).
 
 The project of the chat also selects the project memory: the backend uses
 the project of `conversations.project_id` (primed with
@@ -411,19 +412,22 @@ project admins unless it says **owner only**.
 |---|---|---|
 | `GET /v1/projects` | user | Projects the caller owns or belongs to, with `last_activity_at` (the caller's latest chat in the project, or the project's update) |
 | `POST /v1/projects` | user | Create (`name`, `description`); the caller becomes owner |
-| `GET /v1/projects/{slug}` | member | Detail with the caller's `role` (`owner`, `admin`, `member`), `can_manage` and `can_own` (may delete / transfer) |
+| `GET /v1/projects/{slug}` | member | Detail with the caller's `role` (`owner`, `admin`, `maintainer`, `member`), `can_manage`, `can_manage_files` and `can_own` |
 | `PATCH /v1/projects/{slug}` | owner | Rename / describe |
 | `DELETE /v1/projects/{slug}` | owner only | Delete the project and everything it owns |
 | `GET` / `PUT /v1/projects/{slug}/soul` | member reads, owner writes | Instructions (`422 project_soul_too_long` over the limit) |
-| `GET /v1/projects/{slug}/documents` | member | Documents with state, plus `usage` and `limits` |
-| `POST /v1/projects/{slug}/documents` | owner | Upload one file (multipart `file`); answers `status: processing` |
-| `GET /v1/projects/{slug}/documents/{id}/download` | member | The original file |
-| `POST /v1/projects/{slug}/documents/{id}/retry` | owner | Extract the text again (`409 project_document_processing` while running) |
-| `DELETE /v1/projects/{slug}/documents/{id}` | owner | Delete the file and its text |
+| `GET /v1/projects/{slug}/files` | member | Files with status/pages, plus `usage`, `limits` and `can_manage_files` |
+| `POST /v1/projects/{slug}/files` | owner/admin/maintainer | Upload one file (multipart `file`, optional `folder_path`, `on_conflict=rename` or `replace`) |
+| `GET /v1/projects/{slug}/files/{id}` | member | File detail with page list |
+| `PATCH /v1/projects/{slug}/files/{id}` | owner/admin/maintainer | Move/rename (`folder_path`, `original_name`) |
+| `GET /v1/projects/{slug}/files/{id}/download` | member | The original file |
+| `GET /v1/projects/{slug}/files/{id}/pages[/{n}]` | member | Extracted page metadata / text |
+| `POST /v1/projects/{slug}/files/{id}/retry` | owner/admin/maintainer | Parse/index again |
+| `DELETE /v1/projects/{slug}/files/{id}` | owner/admin/maintainer | Delete the file and its indexed content |
 | `GET /v1/projects/{slug}/members` | member | Members |
 | `GET /v1/projects/{slug}/invitable-users` | owner | Users that can be invited |
-| `POST /v1/projects/{slug}/members` | owner | Invite (`user_id`, `role`: `member` default or `admin`; `422 invalid_role` otherwise) |
-| `PATCH /v1/projects/{slug}/members/{user_id}` | owner | Change the role (`role`: `admin` or `member`); `400 cannot_change_owner_role` for the owner, `404 member_not_found` |
+| `POST /v1/projects/{slug}/members` | owner | Invite (`user_id`, `role`: `member` default, `admin` or `maintainer`; `422 invalid_role` otherwise) |
+| `PATCH /v1/projects/{slug}/members/{user_id}` | owner | Change the role (`role`: `admin`, `maintainer` or `member`); `400 cannot_change_owner_role` for the owner, `404 member_not_found` |
 | `DELETE /v1/projects/{slug}/members/{user_id}` | owner, or the member to leave | Remove |
 | `POST /v1/projects/{slug}/owner` | owner only | Transfer the ownership (`user_id`); the previous owner stays as admin |
 | `GET /v1/projects/{slug}/memory` | member | Project memory counters, plus `can_edit` (the caller may add / delete notes) |
@@ -433,6 +437,7 @@ project admins unless it says **owner only**.
 | `PATCH /v1/projects/{slug}/memory/notes/{id}` | member | Correct a note: a new note supersedes the old one (`404 note_not_found`) |
 | `DELETE /v1/projects/{slug}/memory/notes/{id}` | owner | Forget a note (`hard=true` removes it) |
 | `GET /v1/projects/{slug}/conversations` | member | The caller's own chats of the project; `source` is `scheduled_job` (with `cron_job_name`) for automation runs, null otherwise |
+| `POST /v1/projects/{slug}/overview-chat` | member | The caller's [assistant chat](#ask-the-project), created on first use; `reset: true` starts over |
 | `POST /v1/projects/{slug}/conversations` | member | Open a chat in the project (optional starting agent in `agent`, or `profile`; default agent otherwise) |
 | `GET` / `POST /v1/projects/{slug}/folders`, `PATCH` / `DELETE …/folders/{id}`, `PUT …/conversations/{id}/folder` | member | The caller's own folders of the project, see [Chat folders](./chat-folders.md#api) |
 
@@ -467,14 +472,8 @@ Admin routes (`/admin/projects*`, admin permission `projects`, see
 for the sidebar), and `GET /chat-ui/conversations/{id}` returns `project`
 (`id`, `slug`, `name`) for project chats.
 
-The composer on the project page is `ChatWorkspace` in **launcher** mode
-(only its composer, no header or dock), bound to an id chosen in the browser
-like a classic new chat. The project chat is created with that id
-(`POST …/conversations` with `id`; repeating it for the caller's own chat is
-a no-op, another chat's id answers `409 conversation_exists`) **before the
-first upload**, so attached files land in the project session folder, or at
-send. On send the text, the uploaded files and the chosen agent are kept in
-memory (`chat-ui/lib/chat/pending-first-message.ts`) and `/c/<id>` sends them
-as the first turn once the chat has loaded. Chats with no message (a launch
-abandoned after attaching a file) are not listed on the project page or in
-the sidebar.
+The assistant on the project page is `ChatWorkspace` in **embedded** mode: the
+conversation and composer only, without touching the shell header, side panel
+or URL. **New chat** (page and sidebar) creates the row with
+`POST …/conversations` and a browser-chosen `id`, then opens `/c/<id>`. Chats
+with no message are not listed on the project page or in the sidebar.

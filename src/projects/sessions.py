@@ -88,9 +88,8 @@ def session_process_env(session_id: str) -> Dict[str, str]:
     """Env vars telling a process started for ``session_id`` where it lives.
 
     ``AION_SESSION_ROOT`` (absolute session folder) for every session;
-    ``AION_PROJECT_SLUG`` / ``AION_PROJECT_ROOT`` (read-only context) for
-    project chats; ``AION_AGENT_ROOT`` (read-only agent documents) when the
-    chat's agent has a documents folder. ``src.session_workspace`` honours them only when
+    ``AION_PROJECT_SLUG`` / ``AION_PROJECT_ROOT`` (read-only SOUL.md context)
+    for project chats. ``src.session_workspace`` honours them only when
     ``AION_CHAT_SESSION_ID`` names the same session.
     """
     try:
@@ -103,11 +102,4 @@ def session_process_env(session_id: str) -> Dict[str, str]:
     if slug and proot is not None:
         env["AION_PROJECT_SLUG"] = slug
         env["AION_PROJECT_ROOT"] = str(proot)
-    # Agent knowledge documents (read-only ``agent/``): the agent folder of
-    # the chat's current global agent, bound by ``get_agent`` each turn.
-    from src.session_workspace import session_agent_root
-
-    aroot = session_agent_root(sid)
-    if aroot is not None:
-        env["AION_AGENT_ROOT"] = str(aroot)
     return env

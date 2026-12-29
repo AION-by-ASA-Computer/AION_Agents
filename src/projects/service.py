@@ -41,12 +41,15 @@ logger = logging.getLogger("aion.projects")
 
 ROLE_OWNER = "owner"
 ROLE_ADMIN = "admin"
+#: Project maintainer (plan §16.1): uploads/manages files, no member/settings
+#: management and no project lifecycle rights.
+ROLE_MAINTAINER = "maintainer"
 ROLE_MEMBER = "member"
-ROLES = (ROLE_OWNER, ROLE_ADMIN, ROLE_MEMBER)
+ROLES = (ROLE_OWNER, ROLE_ADMIN, ROLE_MAINTAINER, ROLE_MEMBER)
 #: Roles that may be given by an invite or a role change. ``owner`` is never
 #: assignable this way: there is one owner, changed only by
 #: :func:`transfer_ownership`.
-ASSIGNABLE_ROLES = (ROLE_ADMIN, ROLE_MEMBER)
+ASSIGNABLE_ROLES = (ROLE_ADMIN, ROLE_MAINTAINER, ROLE_MEMBER)
 #: Roles that manage the project (``can_manage``).
 MANAGER_ROLES = frozenset({ROLE_OWNER, ROLE_ADMIN})
 
@@ -209,7 +212,8 @@ async def list_members(project_id: int) -> List[Dict[str, Any]]:
     rank = case(
         (ProjectMember.role == ROLE_OWNER, 0),
         (ProjectMember.role == ROLE_ADMIN, 1),
-        else_=2,
+        (ProjectMember.role == ROLE_MAINTAINER, 2),
+        else_=3,
     )
     async with get_async_session_maker()() as session:
         rows = (
@@ -282,6 +286,21 @@ async def can_manage(principal, project: Project) -> bool:
     if principal.is_superadmin:
         return True
     return _feature_allowed(principal) and await is_manager(principal, project)
+
+
+async def can_manage_files(principal, project: Project) -> bool:
+    """May the principal upload/replace/move/delete/retry project files?
+
+    Owner, project admin, **maintainer** and super-admin (plan §16.1). The
+    maintainer role can manage files but not members, roles, settings or the
+    project lifecycle."""
+    if principal.is_superadmin:
+        return True
+    if not _feature_allowed(principal):
+        return False
+    if await is_manager(principal, project):
+        return True
+    return await member_role(project.id, principal.user_row_id) == ROLE_MAINTAINER
 
 
 async def can_own(principal, project: Project) -> bool:
@@ -671,6 +690,18 @@ async def delete_project(project_id: int) -> bool:
 
     await delete_project_jobs(project_id)
     await purge_project(project_id, tenant_id=project.tenant_id)
+    # Hidden project dataset: fetch and delete Qdrant points, files and DB
+    # rows BEFORE deleting the Project row (the FK cascade would otherwise
+    # remove the dataset row first and leave vectors/files orphaned).
+    try:
+        from src.datasets import service as dataset_service
+        from src.datasets import worker as dataset_worker
+
+        ds = await dataset_service.dataset_for_project(project_id)
+        if ds is not None:
+            await dataset_worker.handle_delete_dataset({"dataset_id": ds.id})
+    except Exception as exc:  # noqa: BLE001 - never block project deletion
+        logger.warning("project dataset cleanup failed for %s: %s", project.slug, exc)
     async with get_async_session_maker()() as session:
         # Members' chat folders of the project: explicit, because SQLite may
         # run without foreign keys (the FK is ON DELETE CASCADE).
@@ -679,10 +710,6 @@ async def delete_project(project_id: int) -> bool:
         )
         await session.execute(delete(Project).where(Project.id == project_id))
         await session.commit()
-    # Document rows (files went with the folder): explicit for the same reason.
-    from src.projects.documents import delete_all_documents
-
-    await delete_all_documents(project_id)
     await delete_project_memory(project.tenant_id, project.slug)
     return True
 

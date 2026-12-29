@@ -75,6 +75,17 @@ def test_save_updates_and_clears_agent_fields(pm: ap.ProfileManager) -> None:
     assert "agent" not in data
 
 
+def test_save_cite_original_sources_flag(pm: ap.ProfileManager) -> None:
+    """The agent Dataset tab checkbox persists in YAML and in API output."""
+    asyncio.run(admin.save_profile(_update(cite_original_sources=False)))
+    assert _saved(pm)["cite_original_sources"] is False
+    assert pm.get_profile("sre").cite_original_sources is False
+    assert asyncio.run(admin.get_profile("sre"))["cite_original_sources"] is False
+    asyncio.run(admin.save_profile(_update(cite_original_sources=True)))
+    assert _saved(pm)["cite_original_sources"] is True
+    assert asyncio.run(admin.get_profile("sre"))["cite_original_sources"] is True
+
+
 def test_get_and_export_include_agent_fields(pm: ap.ProfileManager) -> None:
     out = asyncio.run(admin.get_profile("sre"))
     assert out["slug"] == "sre"

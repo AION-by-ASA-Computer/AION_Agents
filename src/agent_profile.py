@@ -206,6 +206,7 @@ class AgentProfile:
         subagents: Optional[List[str]] = None,
         llm_provider: Optional[str] = None,
         reasoning_level: Optional[str] = None,
+        cite_original_sources: bool = True,
     ):
         self.name = name
         self.description = description
@@ -223,6 +224,7 @@ class AgentProfile:
         # turn specifies nothing (src/runtime/profile_llm.py). None = system default.
         self.llm_provider = llm_provider
         self.reasoning_level = reasoning_level
+        self.cite_original_sources = bool(cite_original_sources)
 
     def _system_skill_names(self) -> List[str]:
         """Runtime-managed skills this profile gets, derived from its other keys.
@@ -604,6 +606,7 @@ class ProfileManager:
             subagents=schema.subagents,
             llm_provider=schema.llm_provider,
             reasoning_level=schema.reasoning_level,
+            cite_original_sources=schema.cite_original_sources,
         )
 
     def load_all(self):
@@ -686,8 +689,8 @@ class ProfileManager:
             return False
         removed = False
         # Every copy of the YAML (folder + legacy flat, overlay + std dir). The
-        # agent folder itself is removed only when empty: its documents are
-        # deleted by src/agent_documents.py, called by the admin endpoint.
+        # agent folder itself is removed only when empty: dataset links are
+        # removed by the admin endpoint (datasets themselves stay, plan §6.9).
         seen: set = set()
         for directory in self._profile_dirs():
             for flat in (False, True):
@@ -723,6 +726,9 @@ class ProfileManager:
                 # LLM defaults chat-ui applies when the profile is selected.
                 "llm_provider": getattr(p, "llm_provider", None),
                 "reasoning_level": getattr(p, "reasoning_level", None),
+                "cite_original_sources": bool(
+                    getattr(p, "cite_original_sources", True)
+                ),
             }
             for p in self._profiles.values()
         ]

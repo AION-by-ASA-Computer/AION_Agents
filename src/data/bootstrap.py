@@ -105,13 +105,6 @@ async def _patch_sqlite_columns(engine: AsyncEngine, conn) -> None:
             )
             logger.info("SQLite schema patch: added users.must_change_password")
 
-    # Project documents (s7p8v9n047): ``pages_done`` came after the first
-    # build of that revision, so a dev DB already stamped there lacks it.
-    if await _sqlite_table_exists(conn, "project_documents"):
-        await _sqlite_add_column_if_missing(
-            conn, "project_documents", "pages_done", "pages_done INTEGER"
-        )
-
     # 2FA TOTP (v4w5x6y024): stesso motivo del blocco users.roles qui sopra.
     if await _sqlite_table_exists(conn, "users"):
         for col, ddl in (
@@ -669,42 +662,55 @@ CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
 
 
 async def ensure_bootstrap_schema(engine: AsyncEngine) -> None:
+    dialect = engine.dialect.name
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
         migrated_messages = await _migrate_sqlite_messages_legacy_to_fts_rowid(
             engine, conn
         )
         await _patch_sqlite_columns(engine, conn)
+        # FTS5 is SQLite-only: running its DDL on PostgreSQL would raise inside
+        # the bootstrap transaction and roll back the whole schema creation.
+        if dialect == "sqlite":
+            try:
+                await conn.execute(text(_FTS_DDL))
+                for stmt in (
+                    """CREATE TRIGGER IF NOT EXISTS messages_ai AFTER INSERT ON messages BEGIN
+    INSERT INTO messages_fts(rowid, content, conversation_id, tenant_id, role, seq, created_at)
+    VALUES (new.fts_rowid, new.content, new.conversation_id, new.tenant_id, new.role, new.seq, new.created_at);
+END""",
+                    """CREATE TRIGGER IF NOT EXISTS messages_ad AFTER DELETE ON messages BEGIN
+    INSERT INTO messages_fts(messages_fts, rowid, content) VALUES ('delete', old.fts_rowid, old.content);
+END""",
+                    """CREATE TRIGGER IF NOT EXISTS messages_au AFTER UPDATE ON messages BEGIN
+    INSERT INTO messages_fts(messages_fts, rowid, content) VALUES ('delete', old.fts_rowid, old.content);
+    INSERT INTO messages_fts(rowid, content, conversation_id, tenant_id, role, seq, created_at)
+    VALUES (new.fts_rowid, new.content, new.conversation_id, new.tenant_id, new.role, new.seq, new.created_at);
+END""",
+                ):
+                    await conn.execute(text(stmt))
+                if migrated_messages:
+                    await conn.execute(
+                        text("INSERT INTO messages_fts(messages_fts) VALUES('rebuild')")
+                    )
+                    logger.info("FTS5: rebuild dopo migrazione messages")
+            except Exception as e:
+                logger.warning("FTS5 bootstrap skipped: %s", e)
         try:
-            await conn.execute(text(_FTS_DDL))
-            for stmt in (
-                """CREATE TRIGGER IF NOT EXISTS messages_ai AFTER INSERT ON messages BEGIN
-    INSERT INTO messages_fts(rowid, content, conversation_id, tenant_id, role, seq, created_at)
-    VALUES (new.fts_rowid, new.content, new.conversation_id, new.tenant_id, new.role, new.seq, new.created_at);
-END""",
-                """CREATE TRIGGER IF NOT EXISTS messages_ad AFTER DELETE ON messages BEGIN
-    INSERT INTO messages_fts(messages_fts, rowid, content) VALUES ('delete', old.fts_rowid, old.content);
-END""",
-                """CREATE TRIGGER IF NOT EXISTS messages_au AFTER UPDATE ON messages BEGIN
-    INSERT INTO messages_fts(messages_fts, rowid, content) VALUES ('delete', old.fts_rowid, old.content);
-    INSERT INTO messages_fts(rowid, content, conversation_id, tenant_id, role, seq, created_at)
-    VALUES (new.fts_rowid, new.content, new.conversation_id, new.tenant_id, new.role, new.seq, new.created_at);
-END""",
-            ):
-                await conn.execute(text(stmt))
-            if migrated_messages:
+            if dialect == "postgresql":
                 await conn.execute(
-                    text("INSERT INTO messages_fts(messages_fts) VALUES('rebuild')")
+                    text(
+                        "INSERT INTO tenants (id, name, metadata) "
+                        "VALUES ('default', 'Default Tenant', '{}') "
+                        "ON CONFLICT (id) DO NOTHING"
+                    )
                 )
-                logger.info("FTS5: rebuild dopo migrazione messages")
-        except Exception as e:
-            logger.warning("FTS5 bootstrap skipped: %s", e)
-        try:
-            await conn.execute(
-                text(
-                    "INSERT OR IGNORE INTO tenants (id, name, metadata) "
-                    "VALUES ('default', 'Default Tenant', '{}')"
+            else:
+                await conn.execute(
+                    text(
+                        "INSERT OR IGNORE INTO tenants (id, name, metadata) "
+                        "VALUES ('default', 'Default Tenant', '{}')"
+                    )
                 )
-            )
         except Exception as e:
             logger.debug("tenant seed: %s", e)

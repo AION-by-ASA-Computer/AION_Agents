@@ -22,6 +22,7 @@ Projects are addressed by their immutable slug, as in the chat-ui URLs
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
@@ -30,7 +31,16 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Literal, Optional
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Request,
+    UploadFile,
+)
 from fastapi.responses import FileResponse
 from pydantic import AliasChoices, BaseModel, Field
 from sqlalchemy import func, select
@@ -43,8 +53,9 @@ from src.api.ownership import effective_user_id
 from src.data.engine import get_async_session_maker
 from src.data.ids import new_uuid7_str
 from src.data.models import Conversation, Project, ProjectMember, User
-from src.projects import documents, service
+from src.projects import overview, service
 from src.projects.workspace import SoulTooLong, read_soul, write_soul
+from src.datasets.schemas import DatasetModelSettingsPut, ModelSettingsProbeRequest
 
 logger = logging.getLogger("aion.api.projects")
 
@@ -79,13 +90,13 @@ class SoulBody(BaseModel):
 class MemberAdd(BaseModel):
     user_id: str = Field(..., min_length=1, max_length=64)
     # Role in the project: ``member`` (default) or ``admin`` (co-manager).
-    role: Literal["member", "admin"] = "member"
+    role: Literal["member", "admin", "maintainer"] = "member"
 
 
 class MemberRole(BaseModel):
     """Body of the role change: promote to ``admin`` or demote to ``member``."""
 
-    role: Literal["member", "admin"]
+    role: Literal["member", "admin", "maintainer"]
 
 
 class OwnerTransfer(BaseModel):
@@ -179,6 +190,14 @@ async def _project_out(project: Project, principal: Principal) -> Dict[str, Any]
         )
     is_owner = await service.is_owner(principal, project)
     is_admin = not is_owner and await service.is_manager(principal, project)
+    role_value = "owner" if is_owner else ("admin" if is_admin else "member")
+    if not is_owner and not is_admin:
+        member_role = await service.member_role(project.id, principal.user_row_id)
+        if member_role == service.ROLE_MAINTAINER:
+            role_value = "maintainer"
+    from src.datasets import service as dataset_service
+
+    docs_count, doc_bytes = await dataset_service.project_files_counters(project.id)
     return {
         "id": project.id,
         "slug": project.slug,
@@ -193,13 +212,15 @@ async def _project_out(project: Project, principal: Principal) -> Dict[str, Any]
             if owner
             else None
         ),
-        "role": "owner" if is_owner else ("admin" if is_admin else "member"),
+        "role": role_value,
         "can_manage": await service.can_manage(principal, project),
+        # Maintainer/owner/admin: upload and manage project files (plan §16.1).
+        "can_manage_files": await service.can_manage_files(principal, project),
         # Delete / transfer the project: owner or super-admin, not admins.
         "can_own": await service.can_own(principal, project),
         "members_count": members,
         "has_soul": bool(read_soul(project.slug).strip()),
-        "documents_count": (await documents.usage(project.id))[0],
+        "documents_count": docs_count,
         "default_chat_visibility": getattr(
             project, "default_chat_visibility", "private"
         )
@@ -211,10 +232,13 @@ async def _project_out(project: Project, principal: Principal) -> Dict[str, Any]
 
 async def _user_can_join(user_id: str, tenant: str) -> bool:
     """Invitees need the ``projects`` chat feature too (§3): without it they
-    could never open the project."""
+    could never open the project. Service accounts never join projects."""
     from src.access.policy import can_use_feature
 
-    return can_use_feature(await load_principal_for(user_id, tenant), FEATURE)
+    principal = await load_principal_for(user_id, tenant)
+    if getattr(principal, "is_service", False):
+        return False
+    return can_use_feature(principal, FEATURE)
 
 
 # --- projects --------------------------------------------------------------------------
@@ -283,6 +307,7 @@ async def list_projects(
                     Conversation.project_id.in_(ids),
                     Conversation.user_id == uid,
                     Conversation.archived_at.is_(None),
+                    overview.not_overview_clause(),
                 )
                 .group_by(Conversation.project_id)
             )
@@ -436,151 +461,415 @@ async def put_soul(
     return {"content": content}
 
 
-# --- documents (phase 3) ----------------------------------------------------------------
+# --- files (datasets-backed project file panel, plan §15.2/F4.1) ---------------
 #
-# Context documents shared by every chat of the project. Members list and
-# download them; only the owner uploads, retries and deletes (D4). Logic and
-# limits in ``src/projects/documents.py``.
+# Every project owns a hidden ``kind='project'`` dataset created on the first
+# upload. Members read/list/download/cite pages; owner, project admin,
+# maintainer and super-admin upload, retry, move and delete (can_manage_files).
 
 
-def _doc_error(exc: documents.DocumentError) -> HTTPException:
-    return HTTPException(exc.status, detail={"code": exc.code, **exc.details})
+async def _project_dataset(
+    project: Project, *, create: bool = False, created_by: Optional[str] = None
+):
+    from src.datasets import service as dataset_service
+
+    if not dataset_service.datasets_enabled():
+        raise HTTPException(503, detail={"code": "datasets_disabled"})
+    if create:
+        return await dataset_service.ensure_project_dataset(
+            project, created_by=created_by
+        )
+    return await dataset_service.dataset_for_project(project.id)
 
 
-async def _document(project: Project, doc_id: int):
-    doc = await documents.get_document(project.id, doc_id)
-    if doc is None:
-        raise HTTPException(404, detail={"code": "project_document_not_found"})
-    return doc
+def _ds_error(exc) -> HTTPException:
+    from src.datasets.errors import DatasetError
+
+    if isinstance(exc, DatasetError):
+        return HTTPException(exc.status, detail=exc.detail())
+    from src.datasets import storage
+
+    if isinstance(exc, storage.StorageError):
+        return HTTPException(exc.status, detail={"code": exc.code, **exc.details})
+    return HTTPException(400, detail={"code": str(exc)})
 
 
-@router.get("/{slug}/documents")
-async def list_documents(
+async def _manage_files(project: Project, principal: Principal) -> None:
+    if not await service.can_manage_files(principal, project):
+        raise HTTPException(403, detail={"code": "project_owner_only"})
+
+
+@router.get("/{slug}/files")
+async def list_project_files(
     slug: str,
+    folder: Optional[str] = Query(default=None),
+    q: Optional[str] = Query(default=None),
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=200, ge=1, le=500),
     auth: ChatAuthIdentity = Depends(require_chat_feature(FEATURE)),
 ) -> Dict[str, Any]:
-    """Documents with their extraction state, plus usage and limits (the
-    project page shows them next to the upload area)."""
-    from src.projects.settings import get_settings
+    """Files of the project hidden dataset (every member), paginated."""
+    from src.datasets import service as dataset_service
+    from src.datasets.settings import get_settings as get_dataset_settings
 
-    project = await _enter(slug, await _principal(auth))
-    limits = await get_settings(project.tenant_id)
-    count, used = await documents.usage(project.id)
+    principal = await _principal(auth)
+    project = await _enter(slug, principal)
+    ds = await _project_dataset(project)
+    limits = await get_dataset_settings(project.tenant_id)
+    if ds is None:
+        return {
+            "files": [],
+            "documents": [],
+            "total": 0,
+            "usage": {"documents": 0, "bytes": 0},
+            "limits": limits.as_dict(),
+            "can_manage_files": await service.can_manage_files(principal, project),
+        }
+    docs, total = await dataset_service.list_documents(
+        ds.id, folder=folder, q=q, offset=offset, limit=limit
+    )
+    count, used = await dataset_service.usage(ds.id)
     return {
-        "documents": [
-            documents.document_out(d)
-            for d in await documents.list_documents(project.id)
-        ],
+        "files": [dataset_service.document_out(d) for d in docs],
+        "documents": [dataset_service.document_out(d) for d in docs],
+        "total": total,
         "usage": {"documents": count, "bytes": used},
-        "limits": {
-            "max_document_mb": limits.max_document_mb,
-            "max_documents": limits.max_documents,
-            "max_storage_mb": limits.max_storage_mb,
-            "max_pages": limits.max_pages,
-            "allowed_types": list(limits.allowed_types),
-        },
+        "limits": limits.as_dict(),
+        "can_manage_files": await service.can_manage_files(principal, project),
     }
 
 
-@router.post("/{slug}/documents", status_code=201)
-async def upload_document(
+@router.post("/{slug}/files", status_code=201)
+async def upload_project_file(
     slug: str,
+    request: Request,
     file: UploadFile = File(...),
+    folder_path: Optional[str] = Form(default=None),
+    on_conflict: Optional[str] = Form(default=None),
     auth: ChatAuthIdentity = Depends(require_chat_feature(FEATURE)),
 ) -> Dict[str, Any]:
-    """Upload one document (owner). The text is extracted in the background:
-    the answer has ``status: processing``; chat-ui polls the list."""
-    from src.projects.settings import get_settings
+    """Upload one project file (owner/admin/maintainer); creates the hidden dataset."""
+    from src.datasets import service as dataset_service, storage
+    from src.datasets.errors import DatasetError
 
     principal = await _principal(auth)
-    project = await _manage(slug, principal)
-    name = (file.filename or "").strip()
-    limits = await get_settings(project.tenant_id)
-    # Cheap checks before reading (type, count, space); size is known only
-    # after reading, which stops one byte past the limit.
+    project = await _enter(slug, principal)
+    await _manage_files(project, principal)
+    if folder_path is None:
+        folder_path = request.query_params.get("folder_path", "")
+    if on_conflict is None:
+        on_conflict = request.query_params.get("on_conflict", "rename")
+    ds = await _project_dataset(project, create=True, created_by=principal.user_row_id)
     try:
-        await documents.check_upload_allowed(project, name, 0)
-    except documents.DocumentError as exc:
-        raise _doc_error(exc) from exc
-    max_bytes = limits.max_document_mb * 1024 * 1024
-    chunks: List[bytes] = []
-    size = 0
-    while True:
-        chunk = await file.read(1024 * 1024)
-        if not chunk:
-            break
-        size += len(chunk)
-        if size > max_bytes:
-            raise HTTPException(
-                413,
-                detail={
-                    "code": "project_document_too_large",
-                    "limit": limits.max_document_mb,
-                },
-            )
-        chunks.append(chunk)
-    if size == 0:
-        raise HTTPException(422, detail={"code": "project_document_empty"})
-    try:
-        doc = await documents.add_document(
-            project,
-            original_name=name,
-            data=b"".join(chunks),
+        doc, info = await dataset_service.upload_document(
+            ds,
+            filename=(file.filename or "").strip() or "document",
+            chunks=storage.upload_chunks(file),
+            folder_path=folder_path or "",
             mime=file.content_type,
             uploaded_by=principal.user_row_id,
+            on_conflict=on_conflict or "rename",
         )
-    except documents.DocumentError as exc:
-        raise _doc_error(exc) from exc
-    return documents.document_out(doc)
+    except (DatasetError, storage.StorageError) as exc:
+        raise _ds_error(exc) from exc
+    out = dataset_service.document_out(doc)
+    out.update(
+        {"duplicate_of": info.get("duplicate_of"), "replaced": info.get("replaced")}
+    )
+    return out
 
 
-@router.get("/{slug}/documents/{doc_id}/download")
-async def download_document(
+async def _project_document(
+    project: Project, doc_id: str, *, include_deleting: bool = False
+):
+    from src.datasets import service as dataset_service
+
+    ds = await _project_dataset(project)
+    if ds is None:
+        raise HTTPException(404, detail={"code": "document_not_found"})
+    doc = await dataset_service.get_document(
+        ds.id, doc_id, include_deleting=include_deleting
+    )
+    if doc is None:
+        raise HTTPException(404, detail={"code": "document_not_found"})
+    return ds, doc
+
+
+@router.get("/{slug}/files/model-settings")
+async def get_project_model_settings(
     slug: str,
-    doc_id: int,
+    auth: ChatAuthIdentity = Depends(require_chat_feature(FEATURE)),
+) -> Dict[str, Any]:
+    """Model overrides of the project hidden dataset (members can read)."""
+    from src.datasets import model_settings
+
+    principal = await _principal(auth)
+    project = await _enter(slug, principal)
+    ds = await _project_dataset(project)
+    if ds is None:
+        return {
+            "embedding": {
+                "mode": "default",
+                "provider": "openai",
+                "base_url": "",
+                "model": "",
+                "api_key": "",
+                "has_api_key": False,
+            },
+            "rerank": {
+                "mode": "default",
+                "base_url": "",
+                "model": "",
+                "api_key": "",
+                "has_api_key": False,
+            },
+            "ocr": {
+                "mode": "default",
+                "base_url": "",
+                "model": "",
+                "api_key": "",
+                "has_api_key": False,
+            },
+            "effective_embedding": {},
+            "effective_rerank": {},
+            "effective_ocr": {},
+            "embedding_outdated": False,
+            "active_generation": None,
+        }
+    return await model_settings.model_settings_payload(ds)
+
+
+@router.put("/{slug}/files/model-settings")
+async def put_project_model_settings(
+    slug: str,
+    body: DatasetModelSettingsPut,
+    auth: ChatAuthIdentity = Depends(require_chat_feature(FEATURE)),
+) -> Dict[str, Any]:
+    """Set default/custom embedding/rerank/OCR overrides for this project only.
+
+    Owner, project admin, maintainer and super-admin may change them; they
+    affect only the project's hidden dataset and never the global Settings.
+    """
+    from src.datasets import model_settings, service as dataset_service
+
+    principal = await _principal(auth)
+    project = await _enter(slug, principal)
+    await _manage_files(project, principal)
+    ds = await _project_dataset(project, create=True, created_by=principal.user_row_id)
+    payload = body.model_dump(exclude_unset=True)
+    try:
+        return await model_settings.save_model_settings(
+            ds,
+            payload,
+            actor=principal.user_row_id,
+            allow_private=principal.unrestricted,
+        )
+    except Exception as exc:  # noqa: BLE001
+        raise _ds_error(exc) from exc
+
+
+@router.post("/{slug}/files/model-settings/probe")
+async def probe_project_model_settings(
+    slug: str,
+    body: ModelSettingsProbeRequest,
+    auth: ChatAuthIdentity = Depends(require_chat_feature(FEATURE)),
+) -> Dict[str, Any]:
+    """Probe GET /models for the project override dialog (stored key if masked)."""
+    from src.datasets import model_settings
+
+    principal = await _principal(auth)
+    project = await _enter(slug, principal)
+    await _manage_files(project, principal)
+    ds = await _project_dataset(project)
+    try:
+        return await model_settings.probe_model_endpoint(
+            ds,
+            body.section,
+            body.base_url,
+            provider=body.provider,
+            api_key=body.api_key,
+            allow_private=principal.unrestricted,
+        )
+    except Exception as exc:  # noqa: BLE001
+        raise _ds_error(exc) from exc
+
+
+@router.get("/{slug}/files/{doc_id}")
+async def get_project_file(
+    slug: str,
+    doc_id: str,
+    auth: ChatAuthIdentity = Depends(require_chat_feature(FEATURE)),
+) -> Dict[str, Any]:
+    from src.datasets import service as dataset_service
+
+    project = await _enter(slug, await _principal(auth))
+    _, doc = await _project_document(project, doc_id)
+    out = dataset_service.document_out(doc)
+    out["pages"] = [
+        dataset_service.page_out(p)
+        for p in await dataset_service.document_pages(doc.id, version=doc.version)
+    ]
+    return out
+
+
+@router.post("/{slug}/files/{doc_id}/retry")
+async def retry_project_file(
+    slug: str,
+    doc_id: str,
+    auth: ChatAuthIdentity = Depends(require_chat_feature(FEATURE)),
+) -> Dict[str, Any]:
+    from src.datasets import service as dataset_service
+
+    principal = await _principal(auth)
+    project = await _enter(slug, principal)
+    await _manage_files(project, principal)
+    ds, doc = await _project_document(project, doc_id)
+    try:
+        updated = await dataset_service.retry_document(ds, doc)
+    except Exception as exc:  # noqa: BLE001
+        raise _ds_error(exc) from exc
+    return dataset_service.document_out(updated)
+
+
+@router.delete("/{slug}/files/{doc_id}")
+async def delete_project_file(
+    slug: str,
+    doc_id: str,
+    auth: ChatAuthIdentity = Depends(require_chat_feature(FEATURE)),
+) -> Dict[str, Any]:
+    from src.datasets import service as dataset_service
+
+    principal = await _principal(auth)
+    project = await _enter(slug, principal)
+    await _manage_files(project, principal)
+    ds, doc = await _project_document(project, doc_id, include_deleting=True)
+    if doc.status != "deleting":
+        try:
+            doc = await dataset_service.delete_document(ds, doc)
+        except Exception as exc:  # noqa: BLE001
+            raise _ds_error(exc) from exc
+    return {"ok": True, "document": dataset_service.document_out(doc)}
+
+
+@router.patch("/{slug}/files/{doc_id}")
+async def patch_project_file(
+    slug: str,
+    doc_id: str,
+    body: Dict[str, Any],
+    auth: ChatAuthIdentity = Depends(require_chat_feature(FEATURE)),
+) -> Dict[str, Any]:
+    """Move/rename a project file (maintainer/owner/admin)."""
+    from src.datasets import service as dataset_service
+
+    principal = await _principal(auth)
+    project = await _enter(slug, principal)
+    await _manage_files(project, principal)
+    ds, doc = await _project_document(project, doc_id)
+    try:
+        updated = await dataset_service.update_document(ds, doc, body or {})
+    except Exception as exc:  # noqa: BLE001
+        raise _ds_error(exc) from exc
+    return dataset_service.document_out(updated)
+
+
+@router.get("/{slug}/files/{doc_id}/download")
+async def download_project_file(
+    slug: str,
+    doc_id: str,
     auth: ChatAuthIdentity = Depends(require_chat_feature(FEATURE)),
 ) -> FileResponse:
-    """The original file (members), under its display name."""
+    """Original file of the project (members), under its display name."""
+    from src.datasets import storage
+
     project = await _enter(slug, await _principal(auth))
-    doc = await _document(project, doc_id)
-    path = documents.document_path(project.slug, doc)
+    ds, doc = await _project_document(project, doc_id)
+    if not ds.users_can_download:
+        raise HTTPException(403, detail={"code": "document_download_disabled"})
+    if not ds.show_original_documents:
+        raise HTTPException(403, detail={"code": "original_documents_disabled"})
+    path = storage.original_path(ds.id, doc.id, doc.stored_name)
     if not path.is_file():
-        raise HTTPException(404, detail={"code": "project_document_not_found"})
+        raise HTTPException(404, detail={"code": "document_not_found"})
     return FileResponse(
         path,
         media_type=doc.mime or "application/octet-stream",
         filename=doc.original_name,
+        headers={"X-Content-Type-Options": "nosniff"},
     )
 
 
-@router.post("/{slug}/documents/{doc_id}/retry")
-async def retry_document(
+@router.get("/{slug}/files/{doc_id}/preview.pdf")
+async def preview_project_file_pdf(
     slug: str,
-    doc_id: int,
+    doc_id: str,
+    auth: ChatAuthIdentity = Depends(require_chat_feature(FEATURE)),
+):
+    """Inline PDF preview of a project file for the chat viewer.
+
+    PDFs return the original; Office/RTF return the ``normalized.pdf`` created
+    by the parser. Formats without a PDF answer ``404 preview_unavailable``.
+    """
+    from src.datasets import storage
+
+    project = await _enter(slug, await _principal(auth))
+    ds, doc = await _project_document(project, doc_id)
+    if not ds.show_original_documents:
+        raise HTTPException(403, detail={"code": "original_documents_disabled"})
+    if not ds.users_can_download:
+        raise HTTPException(403, detail={"code": "document_download_disabled"})
+    path = storage.preview_pdf_path(
+        ds.id,
+        doc.id,
+        doc.original_name,
+        doc.stored_name,
+        doc.mime,
+        doc.version,
+    )
+    if path is None:
+        raise HTTPException(404, detail={"code": "preview_unavailable"})
+    return FileResponse(
+        path,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": 'inline; filename="document.pdf"',
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, max-age=60",
+        },
+    )
+
+
+@router.get("/{slug}/files/{doc_id}/pages")
+async def list_project_file_pages(
+    slug: str,
+    doc_id: str,
     auth: ChatAuthIdentity = Depends(require_chat_feature(FEATURE)),
 ) -> Dict[str, Any]:
-    """Extract the text again (owner), e.g. after OCR was configured."""
-    project = await _manage(slug, await _principal(auth))
-    doc = await _document(project, doc_id)
-    if doc.status == documents.STATUS_PROCESSING:
-        raise HTTPException(409, detail={"code": "project_document_processing"})
+    from src.datasets import service as dataset_service
+
+    project = await _enter(slug, await _principal(auth))
+    _, doc = await _project_document(project, doc_id)
+    pages = await dataset_service.document_pages(doc.id, version=doc.version)
+    return {
+        "pages": [dataset_service.page_out(p) for p in pages],
+        "version": doc.version,
+    }
+
+
+@router.get("/{slug}/files/{doc_id}/pages/{page_no}")
+async def get_project_file_page(
+    slug: str,
+    doc_id: str,
+    page_no: int,
+    auth: ChatAuthIdentity = Depends(require_chat_feature(FEATURE)),
+) -> Dict[str, Any]:
+    from src.datasets import service as dataset_service
+
+    project = await _enter(slug, await _principal(auth))
+    ds, _doc = await _project_document(project, doc_id)
     try:
-        return documents.document_out(await documents.retry_document(project, doc))
-    except documents.DocumentError as exc:
-        raise _doc_error(exc) from exc
-
-
-@router.delete("/{slug}/documents/{doc_id}")
-async def delete_document(
-    slug: str,
-    doc_id: int,
-    auth: ChatAuthIdentity = Depends(require_chat_feature(FEATURE)),
-) -> Dict[str, Any]:
-    """Delete a document and its extracted text (owner); gone from the
-    prompt of every chat from their next turn."""
-    project = await _manage(slug, await _principal(auth))
-    await documents.delete_document(project, await _document(project, doc_id))
-    return {"ok": True}
+        return await dataset_service.read_page_text(ds.id, doc_id, page_no)
+    except Exception as exc:  # noqa: BLE001
+        raise _ds_error(exc) from exc
 
 
 # --- members ----------------------------------------------------------------------------
@@ -731,6 +1020,8 @@ async def list_conversations(
                         Conversation.archived_at.is_(None),
                         Conversation.parent_conversation_id.is_(None),
                         Conversation.spawned_by_conversation_id.is_(None),
+                        # The project assistant lives on the home, not in lists.
+                        overview.not_overview_clause(),
                     )
                     .order_by(Conversation.updated_at.desc())
                     .limit(limit)
@@ -801,6 +1092,8 @@ async def list_shared_conversations(
                         Conversation.archived_at.is_(None),
                         Conversation.parent_conversation_id.is_(None),
                         Conversation.spawned_by_conversation_id.is_(None),
+                        # The project assistant lives on the home, not in lists.
+                        overview.not_overview_clause(),
                     )
                     .order_by(Conversation.updated_at.desc())
                     .limit(limit)
@@ -946,6 +1239,57 @@ async def create_conversation(
         "profile_slug": profile,
         "visibility": default_visibility,
     }
+
+
+# --- project assistant (one private chat per member) --------------------------------
+
+
+class OverviewChatBody(BaseModel):
+    #: Archive the current assistant chat and start an empty one.
+    reset: bool = False
+    #: Starting agent; the default (or first allowed) one when omitted.
+
+
+# One lock per (project, user): the page may ask twice at once (two tabs, React
+# double effects) and must get the same chat. The backend runs one worker.
+_OVERVIEW_LOCKS: Dict[tuple, asyncio.Lock] = {}
+
+
+@router.post("/{slug}/overview-chat")
+async def open_overview_chat(
+    slug: str,
+    body: OverviewChatBody,
+    auth: ChatAuthIdentity = Depends(require_chat_feature(FEATURE)),
+) -> Dict[str, Any]:
+    """The caller's project assistant chat (``src/projects/overview.py``),
+    created on first use. Idempotent unless ``reset`` is set. chat-ui shows it
+    on the project home; it is always private.
+    """
+    from src.access.policy import ProfileAccessDenied, resolve_profile_for
+    from src.session_workspace import bind_session_project, ensure_session_dirs
+
+    principal = await _principal(auth)
+    project = await _enter(slug, principal)
+    uid = effective_user_id(auth)
+    async with _OVERVIEW_LOCKS.setdefault((project.id, uid), asyncio.Lock()):
+        row = await overview.get_overview_chat(project.id, uid)
+        if row is not None and body.reset:
+            await overview.archive_overview_chats(project.id, uid)
+            row = None
+        if row is None:
+            try:
+                # The assistant has its own fixed behaviour
+                # (``overview.assistant_profile``): the row only needs an agent
+                # the member may use, the default or the first allowed one.
+                profile = resolve_profile_for(principal, "aion_std")
+            except ProfileAccessDenied as exc:
+                raise HTTPException(
+                    403, detail={"code": "profile_not_allowed", "allowed": exc.allowed}
+                ) from exc
+            row = await overview.create_overview_chat(project, uid, profile)
+            bind_session_project(row.id, project.slug)
+            ensure_session_dirs(row.id)
+    return {"id": row.id, "profile_slug": row.profile_slug}
 
 
 # --- folders of the caller's chats in the project ------------------------------------

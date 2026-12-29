@@ -40,7 +40,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from src.access import escalation, store
-from src.access.catalog import resource_catalog, resource_ids
+from src.access.catalog import resource_catalog_async, resource_ids_async
 from src.access.principal import load_principal
 from src.api.auth_login import ChatAuthIdentity, require_admin_role
 from src.data.audit import record_admin_action
@@ -120,7 +120,7 @@ def _group_out(g: store.GroupInfo) -> Dict[str, Any]:
     }
 
 
-def _validate_rules(
+async def _validate_rules(
     rules: Dict[str, Optional[RuleIn]],
 ) -> Dict[str, Optional[Dict[str, List[str]]]]:
     """422 on resource types that cannot have rules or ids that do not exist.
@@ -137,7 +137,7 @@ def _validate_rules(
             )
         normalized = store.normalize_rule(rule.model_dump() if rule else None)
         if normalized:
-            known = set(resource_ids(rt))
+            known = set(await resource_ids_async(rt))
             unknown = [
                 i
                 for action in store.ACTIONS
@@ -212,7 +212,12 @@ async def get_access_catalog() -> Dict[str, Any]:
     ``{"types": {"profile": [{id, name, description}], "skill": [...], ...}}``,
     used by the rule editors of the admin-ui.
     """
-    return {"types": {rt: resource_catalog(rt) for rt in store.EDITABLE_RESOURCE_TYPES}}
+    import asyncio
+
+    pairs = await asyncio.gather(
+        *[resource_catalog_async(rt) for rt in store.EDITABLE_RESOURCE_TYPES]
+    )
+    return {"types": dict(zip(store.EDITABLE_RESOURCE_TYPES, pairs))}
 
 
 @router.get("/access/conflicts")
@@ -392,7 +397,7 @@ async def set_group_rules(
     """Replace the group's rules for the resource types in the body."""
     await escalation.ensure_can_manage_group(auth, group_id)
     await _group_or_404(group_id)
-    rules = _validate_rules(body.rules)
+    rules = await _validate_rules(body.rules)
     await store.set_rules(
         group_id, rules, tenant_id=_tenant_id(), actor=auth.identifier
     )
@@ -530,7 +535,7 @@ async def apply_user_rules(
     Returns the user's rules after the write.
     """
     await escalation.ensure_can_set_user_rules(auth, user_id)
-    rules = _validate_rules(raw_rules)
+    rules = await _validate_rules(raw_rules)
     tenant = _tenant_id()
     before = await store.get_user_rules(user_id, tenant_id=tenant)
     try:

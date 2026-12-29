@@ -50,8 +50,8 @@ export function initials(name: string): string {
  * Monogram of a project: its initials on the primary tint, or the folder icon
  * while the name is not known yet. `size` follows the place it is shown in.
  */
-export function ProjectMark({ name, size = "md" }: { name?: string | null; size?: "sm" | "md" | "lg" }) {
-  const box = { sm: "h-9 w-9 rounded-xl text-xs", md: "h-11 w-11 rounded-2xl text-sm", lg: "h-14 w-14 rounded-2xl text-base" }[size];
+export function ProjectMark({ name, size = "md" }: { name?: string | null; size?: "xs" | "sm" | "md" | "lg" }) {
+  const box = { xs: "h-6 w-6 rounded-lg text-[10px]", sm: "h-9 w-9 rounded-xl text-xs", md: "h-11 w-11 rounded-2xl text-sm", lg: "h-14 w-14 rounded-2xl text-base" }[size];
   return (
     <div
       aria-hidden

@@ -58,6 +58,7 @@ AREA_PROFILES = "profiles"
 AREA_SKILLS = "skills"
 AREA_MCP = "mcp"
 AREA_PROJECTS = "projects"
+AREA_DATASETS = "datasets"
 AREA_SCHEDULES = "schedules"
 AREA_WHATSAPP = "whatsapp"
 AREA_TELEGRAM = "telegram"
@@ -70,6 +71,7 @@ AREA_OBSERVABILITY = "observability"
 # Order = order of the rows in the admin-ui "Autorizzazioni" tab.
 AREAS: Tuple[str, ...] = (
     AREA_PROFILES,
+    AREA_DATASETS,
     AREA_SKILLS,
     AREA_MCP,
     AREA_PROJECTS,
@@ -132,6 +134,9 @@ PANEL_SETTING_KEYS = frozenset(
         "AION_OCR_MODEL",
         "AION_EMBEDDING_URL",
         "AION_EMBEDDING_MODEL",
+        "AION_RERANK_BASE_URL",
+        "AION_RERANK_MODEL",
+        "AION_RERANK_API_KEY",
     }
 )
 
@@ -186,6 +191,7 @@ def _method_action(method: str) -> str:
 _PR, _SK, _MC, _SC = AREA_PROFILES, AREA_SKILLS, AREA_MCP, AREA_SCHEDULES
 _WA, _TG, _OB = AREA_WHATSAPP, AREA_TELEGRAM, AREA_OBSERVABILITY
 _PJ = AREA_PROJECTS
+_DS = AREA_DATASETS
 _AC, _GR, _SI, _SA, _ST = (
     AREA_ACCOUNTS,
     AREA_GROUPS,
@@ -228,6 +234,11 @@ _RULES: Tuple[
     # Projects (page Progetti, src/api/admin_projects.py): workspaces,
     # members, memory moderation and the per-tenant limits.
     (None, r"/admin/(projects|project-settings)(/.*)?", KIND_AREA, (_PJ,), None),
+    # Datasets (page Dataset, src/api/admin_datasets.py) have their own area;
+    # dataset limits/parameters are under Settings.
+    (None, r"/admin/datasets(/.*)?", KIND_AREA, (_DS,), None),
+    (None, r"/admin/dataset-migration(/.*)?", KIND_AREA, (_DS,), None),
+    (None, r"/admin/dataset-settings(/.*)?", KIND_AREA, (_ST,), None),
     # Memory debug endpoints without a page (LTM notes of every user and
     # project, STM consolidation, every cached SQL query): super-admin only
     # since the "Memoria" page became the page Progetti.
@@ -305,6 +316,8 @@ _RULES: Tuple[
     (("GET",), r"/admin/smtp", KIND_AREA, (_ST, _AC, _SI), LEVEL_READ),
     # Per-user 2FA reset and SSO identity unlink belong to the account.
     (None, r"/admin/auth/users(/.*)?", KIND_AREA, (_AC,), None),
+    # App identity (OAuth/OBO apps) is managed by super-admins only.
+    (None, r"/admin/apps(/.*)?", _SUPER, (), None),
     # --- Users page tabs and service accounts ---
     (None, r"/admin/users(/.*)?", KIND_AREA, (_AC,), None),
     (None, r"/admin/(groups|access)(/.*)?", KIND_AREA, (_GR,), None),

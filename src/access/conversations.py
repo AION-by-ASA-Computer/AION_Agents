@@ -28,10 +28,11 @@ hiding a chat or revoking a feature applies immediately.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Dict, Optional
 
 from src.identity import sanitize_user_id
+from src.projects.overview import is_overview_metadata
 
 VISIBILITY_PRIVATE = "private"
 VISIBILITY_PROJECT = "project"
@@ -238,8 +239,14 @@ async def resolve_conversation_access(
     caller_key = sanitize_user_id(caller)
     owner_key = sanitize_user_id(getattr(conversation, "user_id", "") or "")
     project_id = getattr(conversation, "project_id", None)
+    # A project assistant chat quotes its owner's private chats: it can never
+    # be shared, whatever its visibility column says.
+    overview = is_overview_metadata(getattr(conversation, "metadata_json", None))
     if caller_key == owner_key:
-        return owner_access(project_id)
+        access = owner_access(project_id)
+        return replace(access, can_share=False) if overview else access
+    if overview:
+        return NO_ACCESS
     # Side threads and sub-agent transcripts stay private to their creator.
     if getattr(conversation, "parent_conversation_id", None) or getattr(
         conversation, "spawned_by_conversation_id", None

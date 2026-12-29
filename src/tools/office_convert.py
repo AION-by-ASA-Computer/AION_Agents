@@ -116,7 +116,7 @@ def soffice_convert_to_docx(
     (``target``: ``docx`` for .doc, ``xlsx`` for .xls).
 
     Path-based core shared by chat uploads (``convert_legacy_word_sync``) and
-    project documents (``src.projects.documents``), which have no session.
+    dataset parsing (``src.datasets.parsers.office``), which has no session.
     Returns ``(status, error)``: ``ok`` (file written), ``unavailable``
     (``soffice`` not installed) or ``failed`` (timeout / error / no output).
     """
@@ -130,12 +130,19 @@ def soffice_convert_to_docx(
     # LibreOffice writes next to its --outdir: convert in a private temp dir,
     # then copy the single result where the caller wants it.
     with tempfile.TemporaryDirectory(prefix="aion-lo-") as tmp:
-        tmp_in = Path(tmp) / (Path(original_name).name or "document.doc")
+        tmp_path = Path(tmp)
+        tmp_in = tmp_path / (Path(original_name).name or "document.doc")
         tmp_in.write_bytes(data)
+        profile_dir = tmp_path / "profile"
+        profile_dir.mkdir(parents=True, exist_ok=True)
         cmd = [
             soffice,
+            f"-env:UserInstallation={profile_dir.as_uri()}",
             "--headless",
             "--norestore",
+            "--nolockcheck",
+            "--nodefault",
+            "--nofirststartwizard",
             "--invisible",
             "--convert-to",
             target,
@@ -143,6 +150,31 @@ def soffice_convert_to_docx(
             tmp,
             str(tmp_in),
         ]
+        env = dict(os.environ)
+        env["HOME"] = str(profile_dir)
+        try:
+            # Reuse the dataset Office isolation (no outbound network while
+            # converting untrusted legacy binaries, plus dead proxy env).
+            from src.datasets.parsers.office import (
+                _isolated_office_env,
+                _network_isolated_command,
+            )
+
+            env = _isolated_office_env(str(profile_dir))
+            cmd = _network_isolated_command(cmd, profile_dir)
+        except Exception:  # noqa: BLE001 - still use dead proxies if import fails
+            for _key in (
+                "http_proxy",
+                "https_proxy",
+                "HTTP_PROXY",
+                "HTTPS_PROXY",
+                "ALL_PROXY",
+                "all_proxy",
+                "ftp_proxy",
+            ):
+                env[_key] = "http://127.0.0.1:9"
+            env["no_proxy"] = ""
+            env["NO_PROXY"] = ""
         try:
             proc = subprocess.run(
                 cmd,
@@ -150,6 +182,7 @@ def soffice_convert_to_docx(
                 text=True,
                 timeout=_convert_timeout_sec(),
                 check=False,
+                env=env,
             )
         except subprocess.TimeoutExpired:
             return "failed", "LibreOffice conversion timed out"

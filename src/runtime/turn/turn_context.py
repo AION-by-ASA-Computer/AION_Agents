@@ -576,6 +576,36 @@ async def build_turn_context(
         augmented_user,
     )
 
+    # Mandatory document search: when the agent has dataset tools, put this right
+    # next to the turn so a Mnemos wake note or an empty workspace cannot
+    # short-circuit searching the available document datasets.
+    try:
+        _agent_tools = getattr(pipeline.agent, "tools", None) or []
+        if isinstance(_agent_tools, dict):
+            _agent_tools = list(_agent_tools.values())
+        _tool_names = {str(getattr(_t, "name", "") or "") for _t in _agent_tools}
+        if "dataset_search" in _tool_names:
+            _dataset_reminder = (
+                "[mandatory_document_search]\n"
+                "This chat has document datasets. Before answering any question about "
+                "documents, tests, reports, project files, procedures or company "
+                "knowledge, you MUST call `dataset_search` (and `dataset_grep` / "
+                "`dataset_list_documents` when useful) on the available datasets in this "
+                "turn. Mnemos memory notes, `session_search` and the session workspace "
+                "are NOT a substitute; an empty workspace or a memory note saying the "
+                "data is missing does NOT prove absence. Do not tell the user that "
+                "data or files are missing until you have searched the datasets; if "
+                "nothing is found, say which datasets you searched."
+            )
+            augmented_user = _layer_inject(
+                _prompt_inject_layers,
+                "dataset_mandatory_search",
+                _dataset_reminder,
+                augmented_user,
+            )
+    except Exception as _ds_rem_exc:
+        logger.debug("dataset reminder skipped: %s", _ds_rem_exc)
+
     if attach_block.strip():
         _prompt_inject_layers.append({"key": "attachments_block", "text": attach_block})
 

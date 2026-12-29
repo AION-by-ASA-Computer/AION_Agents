@@ -63,6 +63,7 @@ ACTIONS = (ACTION_ALLOW, ACTION_DENY)
 # the "Autorizzazioni" tab of the admin-ui.
 EDITABLE_RESOURCE_TYPES = (
     "profile",
+    "dataset",
     "skill",
     "mcp_server",
     "native_tool_group",

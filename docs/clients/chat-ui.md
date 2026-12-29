@@ -20,6 +20,7 @@ Technically it is a **Next.js 16 + React 19 + Tailwind 4** application, separate
 
 - **Chat with an agent**: choose an agent and a reasoning effort, then follow the answer as it streams, including the agent's reasoning and the tools it calls.
 - **Work with files**: upload documents (legacy Word `.doc` files are converted automatically), and preview or download the files the agent creates in the side dock.
+- **Dataset citations**: `[file, p. N]` links in answers and dataset tool cards open a Knowledge-Hub-style right-dock viewer on the cited page (PDF/original or normalized Office PDF, with extracted-text fallback). The PDF viewer uses continuous scrolling and a 100% default zoom that fits the side dock; the cited passage is highlighted briefly (about 3 seconds) and then fades so it never covers content. Datasets can hide originals (`show_original_documents`): the viewer then shows the extracted page text with a note; agents can disable citing original sources with the **Cita fonti originali** checkbox in the Dataset tab, which warns when selected datasets hide originals.
 - **See charts inline**: charts produced by the agent appear directly in the conversation and are restored when you reload.
 - **Work in a project**: open the **Progetti** section to share instructions and memory with colleagues in a [project workspace](./projects.md); chats opened there carry the project badge.
 - **Dig into a passage**: select text in an answer and open a [side thread](./side-threads.md) without cluttering the main chat.

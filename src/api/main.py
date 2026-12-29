@@ -312,32 +312,36 @@ async def _lifespan(app: FastAPI):
             except Exception as pp_exc:  # noqa: BLE001
                 logger.warning("Private profiles not loaded: %s", pp_exc)
 
-            # Project documents left "processing" by a restart: extract them
-            # again in the background (PLAN_projects_phases.md, phase 3).
-            try:
-                from src.projects.documents import resume_pending_ingestions
+            # Dataset queue worker (plan §5/F1.2): requeues jobs interrupted
+            # by a restart, starts parsing/indexing and the startup
+            # reconciliation (storage orphans + Qdrant collection check).
+            from src.datasets.service import datasets_enabled
 
-                n_docs = await resume_pending_ingestions()
-                if n_docs:
-                    logger.info(
-                        "Project documents re-queued for extraction: %d", n_docs
-                    )
-            except Exception as doc_exc:  # noqa: BLE001
-                logger.warning("Project documents not re-queued: %s", doc_exc)
-            # Same for agent knowledge documents (src/agent_documents.py);
-            # their children are stopped by shutdown_ingestions below too.
-            try:
-                from src.agent_documents import (
-                    resume_pending_ingestions as resume_agent_docs,
+            if datasets_enabled():
+                try:
+                    from src.datasets.worker import start_worker
+
+                    await start_worker()
+                    logger.info("Dataset worker started.")
+                    # Legacy agent/project documents migration (plan §18): resumes
+                    # in the background; old tables/files remain for one release.
+                    try:
+                        from src.datasets.migration import migrate_existing_documents
+
+                        asyncio.create_task(
+                            migrate_existing_documents(),
+                            name="dataset-legacy-migration",
+                        )
+                    except Exception as mig_exc:  # noqa: BLE001
+                        logger.warning(
+                            "Legacy datasets migration not started: %s", mig_exc
+                        )
+                except Exception as ds_exc:  # noqa: BLE001
+                    logger.warning("Dataset worker not started: %s", ds_exc)
+            else:
+                logger.info(
+                    "Datasets disabled (AION_DATASETS_ENABLED=0): worker/migration skipped"
                 )
-
-                n_agent_docs = await resume_agent_docs()
-                if n_agent_docs:
-                    logger.info(
-                        "Agent documents re-queued for extraction: %d", n_agent_docs
-                    )
-            except Exception as doc_exc:  # noqa: BLE001
-                logger.warning("Agent documents not re-queued: %s", doc_exc)
 
             # Bootstrap admin di default (stile Grafana): garantisce che il
             # pannello /admin sia sempre raggiungibile al primo boot anche
@@ -537,14 +541,14 @@ async def _lifespan(app: FastAPI):
     logger.info("Application startup sequence complete.")
     yield
     logger.info("Shutting down application...")
-    # Project document extractions run in child processes: kill them so the
-    # shutdown does not wait for a long OCR; they resume at the next start.
+    # Dataset worker: stop parsing child processes and leave running jobs
+    # queued for the next startup (plan §8.2.6/7).
     try:
-        from src.projects.documents import shutdown_ingestions
+        from src.datasets.worker import stop_worker
 
-        shutdown_ingestions()
+        await stop_worker()
     except Exception as e:  # noqa: BLE001
-        logger.warning("project document extractions shutdown: %s", e)
+        logger.warning("dataset worker shutdown: %s", e)
     # Il gateway può essere stato riavviato dalle impostazioni admin: si ferma quello attivo.
     try:
         from src.channels.telegram import runtime as _tg_runtime
@@ -1173,7 +1177,25 @@ async def get_session_charts(
 
 @app.get("/health")
 async def health_check():
-    return {"status": "ok", "service": "aion-api"}
+    """Liveness plus dataset/Qdrant status (Qdrant down never blocks startup)."""
+    qdrant: Dict[str, Any] = {"ok": None}
+    try:
+        if os.getenv("AION_DATASETS_ENABLED", "1").strip().lower() not in (
+            "0",
+            "false",
+            "no",
+            "off",
+        ):
+            from src.datasets.vector_store import health as qdrant_health
+
+            probe = await asyncio.wait_for(qdrant_health(), timeout=2.0)
+            # Public liveness endpoint: never expose the internal Qdrant URL.
+            qdrant = {"ok": probe.get("ok")}
+            if probe.get("error"):
+                qdrant["error"] = probe["error"]
+    except Exception as exc:  # noqa: BLE001
+        qdrant = {"ok": False, "error": type(exc).__name__}
+    return {"status": "ok", "service": "aion-api", "datasets": {"qdrant": qdrant}}
 
 
 def _uvicorn_reload_exclude_paths() -> list[str]:

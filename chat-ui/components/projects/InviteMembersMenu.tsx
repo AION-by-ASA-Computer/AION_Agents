@@ -253,7 +253,7 @@ export function InviteMembersMenu({ slug, onAdded }: { slug: string; onAdded: ()
             <div className="flex items-center justify-between gap-3">
               <span className="text-xs font-medium text-muted-foreground">{t("projects_ws.invite_role")}</span>
               <div role="radiogroup" aria-label={t("projects_ws.invite_role")} className="inline-flex rounded-lg bg-muted/60 p-0.5 dark:bg-zinc-900">
-                {(["member", "admin"] as const).map((r) => (
+                {(["member", "maintainer", "admin"] as const).map((r) => (
                   <button
                     key={r}
                     type="button"
@@ -261,19 +261,27 @@ export function InviteMembersMenu({ slug, onAdded }: { slug: string; onAdded: ()
                     aria-checked={role === r}
                     onClick={() => setRole(r)}
                     className={cn(
-                      "focus-ring cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium transition",
+                      "focus-ring cursor-pointer rounded-md px-2 py-1 text-xs font-medium transition",
                       role === r
                         ? "bg-background text-foreground shadow-sm dark:bg-zinc-700"
                         : "text-muted-foreground hover:text-foreground",
                     )}
                   >
-                    {t(r === "admin" ? "projects_ws.role_admin" : "projects_ws.role_member")}
+                    {t(
+                      r === "admin"
+                        ? "projects_ws.role_admin"
+                        : r === "maintainer"
+                          ? "projects_ws.role_maintainer"
+                          : "projects_ws.role_member",
+                    )}
                   </button>
                 ))}
               </div>
             </div>
             {role === "admin" ? (
               <p className="mt-1.5 text-[11px] leading-snug text-muted-foreground">{t("projects_ws.invite_role_hint_admin")}</p>
+            ) : role === "maintainer" ? (
+              <p className="mt-1.5 text-[11px] leading-snug text-muted-foreground">{t("projects_ws.invite_role_hint_maintainer")}</p>
             ) : null}
           </div>
 

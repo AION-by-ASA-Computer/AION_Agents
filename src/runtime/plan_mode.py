@@ -41,6 +41,15 @@ DEFAULT_PLAN_MODE_RESEARCH_TOOLS: FrozenSet[str] = frozenset(
         "list_files_tree",
         "search_company_documents",
         "search_files_by_name",
+        # Dataset tools are read-only except dataset_fetch_file (plan §14.2).
+        "dataset_search",
+        "dataset_read_pages",
+        "dataset_list_documents",
+        "dataset_grep",
+        # Project assistant tools are read-only.
+        "project_chats_list",
+        "project_chats_search",
+        "project_chat_read",
     }
 )
 

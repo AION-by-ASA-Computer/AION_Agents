@@ -58,6 +58,8 @@ RESOURCE_MCP_SERVER = "mcp_server"
 RESOURCE_NATIVE_TOOL_GROUP = "native_tool_group"
 RESOURCE_ADMIN_SECTION = "admin_section"
 RESOURCE_CHAT_FEATURE = "chat_feature"
+# Library datasets a delegated admin may manage (allowed or created by them).
+RESOURCE_DATASET = "dataset"
 
 # chat-ui functions governed by ``chat_feature`` rules (Phase 6). The admin
 # panel counterparts of the last four are the ``admin_section`` permissions
@@ -92,6 +94,7 @@ _RULE_GOVERNED = frozenset(
         RESOURCE_MCP_SERVER,
         RESOURCE_NATIVE_TOOL_GROUP,
         RESOURCE_CHAT_FEATURE,
+        RESOURCE_DATASET,
     }
 )
 

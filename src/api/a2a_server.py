@@ -64,6 +64,19 @@ async def invoke_agent(
     else:
         user_id = effective_user_id(auth)
     await claim_conversation_for_write(session_id, user_id)
+    try:
+        from .projects.workspace import project_for_turn
+
+        _project, _project_err = await project_for_turn(session_id, user_id)
+        if _project_err:
+            raise HTTPException(
+                status_code=403,
+                detail={"code": "project_access_denied", "message": _project_err},
+            )
+    except HTTPException:
+        raise
+    except Exception:
+        pass
 
     try:
         # 1. Get the agent instance

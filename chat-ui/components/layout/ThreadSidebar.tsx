@@ -31,6 +31,7 @@ import {
   Trash2,
   X,
   FolderKanban,
+  Plus,
 } from "lucide-react";
 
 import {
@@ -41,6 +42,7 @@ import {
   type ConversationSummary,
   type SideThreadSummary,
 } from "@/lib/api/aion";
+import { initials, ProjectMark } from "@/components/projects/project-ui";
 import { ProjectsError, type Project } from "@/lib/api/projects";
 import { ExtensionNavLinks } from "./ExtensionNavLinks";
 import type { ShellSection } from "@/lib/shell/use-conversation-threads";
@@ -457,6 +459,7 @@ export function ThreadSidebar({
               dropTarget={dropTarget}
               setDropTarget={setDropTarget}
               renderRow={renderRow}
+              onOpenChat={openChat}
             />
           ))}
           {!query && sidebarProjects.projects.length > RECENT_PROJECTS ? (
@@ -1020,16 +1023,14 @@ function FolderSubmenu({
 }
 
 /**
- * One project in the "Progetti" section: a collapsible row (neutral project
- * icon, name, actions "Nuova cartella" and "Apri progetto") that expands into
- * the user's folders of the project (one level, same rows as the classic
- * folders) and then the chats without folder. The project header and the
- * expanded body are the drop zones that take a chat out of its project folder
- * (it stays in the project); while such a chat is dragged a dashed "drop here"
- * strip appears below the folders, like in the "Chat" section, because a
- * project whose chats are all filed has no loose area to drop on. Drag & drop
- * and the "Cartella" menu only ever move a chat within its own project
- * (moving chats between projects is not supported).
+ * One project in the "Progetti" section. The row has a chevron (expand), the
+ * project monogram and name (opens the project home), and on the right "new
+ * chat" (always visible) and "new folder" (on hover). Expanded, it shows the
+ * user's folders of the project, then the chats without folder and the shared
+ * ones. The project header and the expanded body are the drop zones that take
+ * a chat out of its project folder (it stays in the project); while such a
+ * chat is dragged a dashed "drop here" strip appears below the folders. Drag &
+ * drop and the "Cartella" menu only ever move a chat within its own project.
  */
 function SidebarProjectRow({
   project,
@@ -1040,9 +1041,12 @@ function SidebarProjectRow({
   dropTarget,
   setDropTarget,
   renderRow,
+  onOpenChat,
 }: {
   project: Project;
   api: SidebarProjectsApi;
+  /** Opens a chat the way the sidebar does (used by "new chat"). */
+  onOpenChat: (id: string) => void;
   query: string;
   matches: (c: ConversationSummary) => boolean;
   currentId: string;
@@ -1054,7 +1058,18 @@ function SidebarProjectRow({
   const router = useRouter();
   const slug = project.slug;
 
-  /** "+": open the project page (chats, shared chats and project settings). */
+  const [starting, setStarting] = useState(false);
+  /** "+": empty chat of this project, opened right away. */
+  const startChat = () => {
+    setError(null);
+    setStarting(true);
+    api
+      .newChat(slug)
+      .then(onOpenChat)
+      .catch((err: unknown) => setError(folderErrorMessage(err, t)))
+      .finally(() => setStarting(false));
+  };
+  /** Project home: assistant, chats, shared chats and settings. */
   const openProjectPage = () => {
     router.push(`/projects/${encodeURIComponent(slug)}`);
   };
@@ -1083,8 +1098,8 @@ function SidebarProjectRow({
       <div
         {...dropZoneProps(rootKey, mime, setDropTarget, moveToRoot)}
         className={cn(
-          "group relative flex items-center gap-1 rounded-xl px-1.5 py-1 text-xs transition-colors duration-200 sm:text-[13px]",
-          hasCurrent && !open ? "bg-primary/5 text-foreground" : "text-foreground/85 hover:bg-muted/60 hover:text-foreground dark:hover:bg-white/[0.06]",
+          "group relative flex h-9 items-center gap-1 rounded-xl pl-0.5 pr-1 text-[13px] transition-colors duration-200",
+          hasCurrent && !open ? "bg-primary/5 text-foreground" : "text-foreground/90 hover:bg-muted/60 hover:text-foreground dark:hover:bg-white/[0.06]",
           dropTarget === rootKey && "ring-1 ring-primary/40",
         )}
       >
@@ -1092,38 +1107,48 @@ function SidebarProjectRow({
           type="button"
           onClick={() => api.toggleProject(slug)}
           aria-expanded={open}
-          className="flex min-w-0 flex-1 items-center gap-1.5 rounded-lg px-1 py-0.5 text-left"
-          title={project.name}
+          aria-label={`${open ? t("sidebar.section_collapse") : t("sidebar.section_expand")}: ${project.name}`}
+          className="focus-ring flex h-7 w-6 shrink-0 items-center justify-center rounded-lg text-muted-foreground/70 hover:bg-muted/80 hover:text-foreground"
         >
           <ChevronRight
-            className={cn("h-3 w-3 shrink-0 text-muted-foreground/70 transition-transform duration-200", open && "rotate-90")}
+            className={cn("h-3.5 w-3.5 transition-transform duration-200", open && "rotate-90")}
             aria-hidden
           />
-          <FolderKanban className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
-          <span className="truncate font-medium">{project.name}</span>
         </button>
-        <div className="flex shrink-0 items-center opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
-          <button
-            type="button"
-            onClick={openForCreate}
-            className="rounded-lg p-1 text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground"
-            title={t("sidebar.folders.new")}
-            aria-label={`${t("sidebar.folders.new")}: ${project.name}`}
-          >
-            <FolderPlus className="h-3.5 w-3.5" aria-hidden />
-          </button>
-          {/* Open the project page (chats, shared chats and settings). */}
-          <button
-            type="button"
-            onClick={openProjectPage}
-            className="rounded-lg p-1 text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground"
-            title={t("projects_ws.open_project")}
-            aria-label={`${t("projects_ws.open_project")}: ${project.name}`}
-          >
-            <ArrowUpRight className="h-3.5 w-3.5" aria-hidden />
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={openProjectPage}
+          className="focus-ring flex h-full min-w-0 flex-1 items-center gap-2 rounded-lg text-left"
+          title={`${t("projects_ws.open_project")}: ${project.name}`}
+        >
+          <ProjectMark name={project.name} size="xs" />
+          <span className="truncate font-semibold">{project.name}</span>
+        </button>
+        <button
+          type="button"
+          onClick={openForCreate}
+          className="focus-ring hidden h-7 w-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted/80 hover:text-foreground group-focus-within:flex group-hover:flex [@media(hover:none)]:flex"
+          title={t("sidebar.folders.new")}
+          aria-label={`${t("sidebar.folders.new")}: ${project.name}`}
+        >
+          <FolderPlus className="h-4 w-4" aria-hidden />
+        </button>
+        <button
+          type="button"
+          onClick={startChat}
+          disabled={starting}
+          className="focus-ring flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted/80 hover:text-foreground disabled:opacity-50"
+          title={t("projects_ws.new_chat_in_project")}
+          aria-label={`${t("projects_ws.new_chat_in_project")}: ${project.name}`}
+        >
+          <Plus className="h-4 w-4" aria-hidden />
+        </button>
       </div>
+      {error && !open ? (
+        <p role="alert" className="px-2 pb-1 text-[11px] text-rose-500">
+          {error}
+        </p>
+      ) : null}
 
       {open ? (
         <ProjectTreeBody
@@ -1139,7 +1164,7 @@ function SidebarProjectRow({
           onCreatingChange={setCreating}
           error={error}
           onError={setError}
-          className="mb-1 ml-[18px] mt-0.5 rounded-r-lg border-l border-sidebar-border pl-1.5"
+          className="mb-1.5 ml-3 mt-0.5 rounded-r-lg border-l border-sidebar-border pl-1.5"
         />
       ) : null}
     </div>
@@ -1300,14 +1325,14 @@ export function ProjectTreeBody({
           ) : null}
           {loose.map((c) => renderRow(c, false, ctxFor(c), tree))}
           {chats.length === 0 && visibleFolders.length === 0 && !creating ? (
-            <p className="px-2 py-1 text-[11px] text-muted-foreground">{t("sidebar.project_no_chats")}</p>
+            <p className="px-2.5 py-1 text-xs text-muted-foreground">{t("sidebar.project_no_chats")}</p>
           ) : null}
           {showShared ? (() => {
             const shared = (data?.sharedChats ?? []).filter(matches);
             if (!shared.length) return null;
             return (
               <div className="mt-1 border-t border-sidebar-border/70 pt-1">
-                <p className="flex items-center gap-1.5 px-2 pb-0.5 text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground/70">
+                <p className="flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
                   {t("collab.shared_chats_title") || "Chat condivise"}
                   <span className="tabular-nums">{shared.length}</span>
                 </p>
@@ -1316,17 +1341,22 @@ export function ProjectTreeBody({
                     key={c.id}
                     type="button"
                     onClick={() => router.push(`/c/${c.id}`)}
-                    className="flex w-full items-center gap-2 rounded-xl px-2 py-1 text-left text-xs text-foreground/85 transition hover:bg-muted/60"
+                    className="focus-ring flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-[13px] text-foreground/80 transition hover:bg-muted/60 hover:text-foreground dark:hover:bg-white/[0.06]"
                     title={c.title || undefined}
                   >
                     <MessageSquare className="h-3.5 w-3.5 shrink-0 text-primary/80" aria-hidden />
-                    <span className="min-w-0 flex-1 truncate font-medium">
+                    <span className="min-w-0 flex-1 truncate">
                       {c.title || t("projects_ws.untitled_chat") || "—"}
                     </span>
-                    <span className="flex max-w-[7rem] shrink-0 items-center gap-1 truncate text-[10px] text-muted-foreground">
-                      <UserRound className="h-2.5 w-2.5 shrink-0" aria-hidden />
-                      {c.is_owner ? t("collab.you") || "Tu" : c.owner?.display_name || "—"}
-                    </span>
+                    {/* Author as initials: a full name would squeeze the title. */}
+                    {c.is_owner ? null : (
+                      <span
+                        className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-muted text-[9px] font-bold text-muted-foreground dark:bg-zinc-800"
+                        title={c.owner?.display_name || undefined}
+                      >
+                        {initials(c.owner?.display_name || "?")}
+                      </span>
+                    )}
                   </button>
                 ))}
               </div>

@@ -46,6 +46,8 @@ logger = logging.getLogger("aion.access.manage")
 RT_PROFILE = "profile"
 RT_SKILL = "skill"
 RT_MCP = "mcp_server"
+# Library datasets: a delegated admin manages the ones created or allowed.
+RT_DATASET = "dataset"
 
 
 def _tenant() -> str:
@@ -113,7 +115,7 @@ async def manageable_ids(auth, resource_type: str) -> Optional[Set[str]]:
     if principal is None:
         return None
     out = set(principal.allowed_ids(resource_type) or ())
-    if resource_type in (RT_PROFILE, RT_SKILL):
+    if resource_type in (RT_PROFILE, RT_SKILL, RT_DATASET):
         out |= await created_by(principal.user_row_id, resource_type)
     if resource_type == RT_SKILL:
         out |= _draft_skills()

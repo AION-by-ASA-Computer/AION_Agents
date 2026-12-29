@@ -17,6 +17,11 @@ async def _reset_unified_db(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.setenv(
         "AION_DB_URL", f"sqlite+aiosqlite:///{tmp_path / 'test_aion.db'}"
     )
+    # Keep the dataset worker/reconciliation away from the developer's live
+    # data/datasets directory: a test DB has no dataset rows, so pointing at
+    # the real data dir would treat every live dataset folder as orphan and
+    # delete it at lifespan startup.
+    monkeypatch.setenv("AION_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("AION_CHAT_PASSWORD_AUTH", "0")
     monkeypatch.setenv("AION_ADMIN_PASSWORD_AUTH", "0")
     monkeypatch.setenv("AION_REDIS_FALLBACK_LOCAL", "1")

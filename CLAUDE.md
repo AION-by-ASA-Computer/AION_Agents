@@ -530,6 +530,33 @@ Landlock read paths); the list joins the system prompt and the agent cache key.
 Users allowed to use the agent list / download them (`/v1/agents/{slug}/documents*`,
 chat-ui `AgentFilesSection`). See `docs/configuration/profiles.md`.
 
+### Datasets (RAG knowledge base)
+
+Agent/project documents were replaced by **Datasets** (`src/datasets/`):
+library datasets are linked many-to-many to global agents (`agent_datasets`);
+each project has a hidden `kind='project'` dataset created on first upload
+(`/v1/projects/{slug}/files*`). Native tools `dataset_search`,
+`dataset_read_pages`, `dataset_list_documents`, `dataset_grep`,
+`dataset_fetch_file` (`src/runtime/dataset_tools.py`) resolve the permitted
+datasets server-side from the agent links plus `conversations.project_id`
+and wrap document content as untrusted. Files live in
+`data/datasets/<dataset_id>/`, vectors in the Qdrant sidecar (`AION_QDRANT_URL`,
+`AION_QDRANT_API_KEY`; rebuildable, startup reconciliation reindexes if
+missing). Parsing/OCR runs in child processes (`parse_child.py`, Office to PDF
+with LibreOffice), jobs are persisted in `dataset_jobs` and handled by the
+in-process worker (`worker.py`, one backend process). Embedding/OCR/reranker
+come from Settings (`AION_EMBEDDING*`, `AION_OCR_*`, `AION_RERANK_*`); without
+an embedding endpoint the built-in fastembed MiniLM model is used. Index
+generations are blue/green (`indexes.py`); per-dataset Default/Custom
+embedding/rerank/OCR overrides live in `dataset_model_settings`
+(`model_settings.py`, `GET/PUT /admin/datasets/{id}/model-settings` and
+`/v1/projects/{slug}/files/model-settings`, keys encrypted/masked) and changing
+the embedding starts a reindex. Legacy tables/files stay for one
+release and are migrated at startup (`migration.py`, banner
+`/admin/dataset-migration`). Admin UI: Admin → Dataset; chat UI: project File
+panel and read-only agent files. See `docs/datasets/overview.md` and
+`PLAN_datasets.md`.
+
 ### Per-profile LLM defaults
 
 A profile may set its base model and reasoning level ("Modelli LLM" tab in the
