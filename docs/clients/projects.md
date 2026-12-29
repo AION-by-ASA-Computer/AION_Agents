@@ -151,6 +151,12 @@ The project page has a private assistant chat that answers questions such as
   shared or published, is not listed in the sidebar or on the page lists, and
   writes only to your **personal** memory (never the project memory or
   generated skills). It has no sub-agent delegation.
+- It has read tools only (`overview.ASSISTANT_TOOL_NAMES`): chats, project
+  files and memory search. No automations, plans, notes or file fetching.
+- Side threads opened on its answers are assistant chats too, with the same
+  limits.
+- Remote images and diagrams are not rendered in its chat: the address is shown
+  as text, so an injected link cannot send data out by itself.
 - Citations and side threads open the full chat (`/c/<id>`), which has the
   side panel.
 
