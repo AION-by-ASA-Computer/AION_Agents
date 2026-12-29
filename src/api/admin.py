@@ -359,6 +359,19 @@ def _project_root() -> Path:
     return Path(__file__).resolve().parents[2]
 
 
+def _renamed(path: Path, new_name: str) -> Path:
+    """Real path of ``path`` called ``new_name``, in the same folder.
+
+    400 when the name would lead to another folder. ``realpath`` + ``startswith``
+    is the guard CodeQL recognises (``py/path-injection``).
+    """
+    parent = os.path.realpath(path.parent)
+    full = os.path.realpath(os.path.join(parent, new_name))
+    if not full.startswith(parent + os.sep) or os.path.dirname(full) != parent:
+        raise HTTPException(status_code=400, detail="Invalid name")
+    return Path(full)
+
+
 def _is_under_dir(path: Path, ancestor: Path) -> bool:
     try:
         path.resolve().relative_to(ancestor.resolve())
@@ -1217,7 +1230,7 @@ async def rename_skill(
     _reject_plugin_skill(name)
 
     new = body.new_name.strip().lower().replace(" ", "_")
-    if not _SKILL_SLUG_RE.match(new):
+    if not _SKILL_SLUG_RE.fullmatch(new):
         raise HTTPException(
             status_code=400,
             detail="Invalid name: use lowercase letters, digits, '_' or '-'.",
@@ -1255,9 +1268,7 @@ async def rename_skill(
         # the old name gets hidden below.
         new_file = skill_registry.write_skill(new, path.read_text(encoding="utf-8"))
     elif is_package:
-        dest_dir = path.parent.with_name(new).resolve()
-        if dest_dir.parent != path.parent.resolve().parent:
-            raise HTTPException(status_code=400, detail="Invalid name")
+        dest_dir = _renamed(path.parent, new)
         if dest_dir.exists():
             raise HTTPException(
                 status_code=409, detail=f"'{dest_dir.name}' already exists on disk"
@@ -1265,9 +1276,7 @@ async def rename_skill(
         path.parent.rename(dest_dir)
         new_file = dest_dir / path.name
     else:
-        new_file = path.with_name(f"{new}.md").resolve()
-        if new_file.parent != path.resolve().parent:
-            raise HTTPException(status_code=400, detail="Invalid name")
+        new_file = _renamed(path, f"{new}.md")
         if new_file.exists():
             raise HTTPException(
                 status_code=409, detail=f"'{new_file.name}' already exists on disk"
@@ -4529,9 +4538,14 @@ async def delete_mcp(
 
         try:
             cleanup["files"] = await asyncio.to_thread(remove_custom_artifacts, name)
-        except Exception as exc:
+        except Exception:
+            # The reason (server paths) stays in the log, not in the response.
             logger.exception("Removing files of custom MCP '%s' failed", name)
-            cleanup["files"] = {"removed": [], "failed": [name], "error": str(exc)}
+            cleanup["files"] = {
+                "removed": [],
+                "failed": [name],
+                "error": "could not delete the files: see the server log",
+            }
         await record_removal(
             auth.identifier or auth.user_row_id or "admin",
             name,

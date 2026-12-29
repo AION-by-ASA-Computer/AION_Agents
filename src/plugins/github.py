@@ -53,13 +53,13 @@ def _invalid(message: str) -> PluginError:
 
 
 def is_sha(value: str) -> bool:
-    return bool(_SHA_RE.match(value or ""))
+    return bool(_SHA_RE.fullmatch(value or ""))
 
 
 def is_ref(value: str) -> bool:
     """Branch or tag name safe to put in a URL."""
     return (
-        bool(_REF_RE.match(value or ""))
+        bool(_REF_RE.fullmatch(value or ""))
         and ".." not in value
         and not value.startswith("/")
         and not value.endswith("/")
@@ -76,7 +76,11 @@ def parse_repo(text: str) -> str:
     if len(parts) != 2:
         raise _invalid(f"{text!r} is not owner/repository")
     owner, name = parts[0], parts[1].removesuffix(".git")
-    if not _OWNER_RE.match(owner) or not _REPO_RE.match(name) or name in (".", ".."):
+    if (
+        not _OWNER_RE.fullmatch(owner)
+        or not _REPO_RE.fullmatch(name)
+        or name in (".", "..")
+    ):
         raise _invalid(f"{text!r} is not a GitHub repository")
     return f"{owner}/{name}"
 

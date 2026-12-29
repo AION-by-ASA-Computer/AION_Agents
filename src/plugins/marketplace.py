@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import logging
 import time
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
@@ -89,8 +90,8 @@ def _save_sources(items: List[Dict[str, str]]) -> None:
     )
 
 
-def _cache_file(market_id: str):
-    return paths.plugins_root() / "markets" / f"{market_id}.json"
+def _cache_file(market_id: str) -> Path:
+    return paths.child(paths.plugins_root() / "markets", f"{market_id}.json")
 
 
 def cached(market_id: str) -> Optional[Dict[str, Any]]:

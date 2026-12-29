@@ -144,7 +144,7 @@ def _remote_spawn(
     values: Dict[str, str] = {}
     for name, raw in headers.items() if isinstance(headers, dict) else ():
         value = text(str(raw))
-        if value and _HEADER_RE.match(str(name)):
+        if value and _HEADER_RE.fullmatch(str(name)):
             values[str(name)] = value
     if token:
         values["Authorization"] = f"Bearer {token}"

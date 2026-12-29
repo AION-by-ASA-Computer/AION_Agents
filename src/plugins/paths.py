@@ -40,8 +40,11 @@ def plugins_root() -> Path:
 
 
 def is_valid_id(value: str) -> bool:
-    """True for a kebab-case id of at most 64 characters (safe folder name)."""
-    return len(value or "") <= MAX_ID and bool(_ID_RE.match(value or ""))
+    """True for a kebab-case id of at most 64 characters (safe folder name).
+
+    ``fullmatch``: with ``match``, ``$`` would let a final newline through.
+    """
+    return len(value or "") <= MAX_ID and bool(_ID_RE.fullmatch(value or ""))
 
 
 def slugify(name: str) -> Optional[str]:
@@ -57,18 +60,33 @@ def _checked(plugin_id: str) -> str:
     return plugin_id
 
 
+def child(parent: Path, name: str) -> Path:
+    """``parent/name``, refused when it is not directly inside ``parent``.
+
+    Ids are already validated by the callers: this second check is on the path
+    itself, written as ``os.path`` + ``startswith`` because it is the form CodeQL
+    recognises (``py/path-injection``). Links are not resolved, so a data folder
+    that is a link keeps the paths the rest of the code compares.
+    """
+    base = os.path.abspath(parent)
+    full = os.path.abspath(os.path.join(base, name))
+    if not full.startswith(base + os.sep) or os.path.dirname(full) != base:
+        raise PluginError("plugin_unsafe_path", f"invalid name {name!r}")
+    return Path(full)
+
+
 def installed_file() -> Path:
     return plugins_root() / "installed.json"
 
 
 def installed_dir(plugin_id: str) -> Path:
     """Parent of every revision of a plugin."""
-    return plugins_root() / "installed" / _checked(plugin_id)
+    return child(plugins_root() / "installed", _checked(plugin_id))
 
 
 def plugin_data_dir(plugin_id: str) -> Path:
     """Folder for files the plugin's servers write (one subfolder per user)."""
-    return plugins_root() / "data" / _checked(plugin_id)
+    return child(plugins_root() / "data", _checked(plugin_id))
 
 
 def staging_root() -> Path:
@@ -78,9 +96,9 @@ def staging_root() -> Path:
 def staging_dir(staging_id: str) -> Path:
     """Folder of one pending import; the id comes from the browser, so it is
     checked to be one of ours."""
-    if not _STAGING_RE.match(staging_id or ""):
+    if not _STAGING_RE.fullmatch(staging_id or ""):
         raise PluginError("plugin_not_found", "this import is no longer available")
-    return staging_root() / staging_id
+    return child(staging_root(), staging_id)
 
 
 def is_within(root: Path, path: Path) -> bool:

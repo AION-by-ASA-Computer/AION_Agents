@@ -159,7 +159,7 @@ def parse_user_config(manifest: Dict[str, Any]) -> List[ConfigField]:
     raw = manifest.get("userConfig")
     out: List[ConfigField] = []
     for key, v in raw.items() if isinstance(raw, dict) else ():
-        if not _KEY_RE.match(str(key)) or not isinstance(v, dict):
+        if not _KEY_RE.fullmatch(str(key)) or not isinstance(v, dict):
             continue
         default = v.get("default")
         if isinstance(default, bool):
@@ -195,9 +195,9 @@ def _split_ref(inner: str) -> Tuple[str, str, Optional[str]]:
         return "data", "", None
     if inner.startswith("user_config."):
         key = inner[len("user_config.") :]
-        return ("user", key, None) if _KEY_RE.match(key) else ("unknown", "", None)
+        return ("user", key, None) if _KEY_RE.fullmatch(key) else ("unknown", "", None)
     name, sep, default = inner.partition(":-")
-    if _KEY_RE.match(name):
+    if _KEY_RE.fullmatch(name):
         return "env", name, default if sep else None
     return "unknown", "", None
 
