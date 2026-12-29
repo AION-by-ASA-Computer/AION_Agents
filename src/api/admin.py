@@ -64,8 +64,9 @@ except ImportError:
     pass
 from ..agent_pipeline import AgentPipeline
 from ..main import get_agent, set_event_loop
-from .auth_login import ChatAuthIdentity, require_admin_role
+from .auth_login import ChatAuthIdentity, admin_caller_areas, require_admin_role
 from ..access import manage
+from ..access.admin_areas import AREA_PROFILES, LEVEL_WRITE
 from .settings_api import router as settings_router
 from .admin_telegram import router as admin_telegram_router
 from .ltm_admin import router as ltm_admin_router
@@ -1423,12 +1424,16 @@ async def save_skill(
         # The registry loads a skill under the name in its text.
         new_post.metadata["name"] = s.name
         serialized = frontmatter.dumps(new_post)
+        # Agents that have the whole plugin get the new skill only when the
+        # caller may also edit agents.
+        areas = await admin_caller_areas(auth)
         with admin_plugins_errors():
             await compose.add_skill(
                 s.plugin,
                 s.name,
                 serialized,
                 actor=getattr(auth, "identifier", None) or "admin",
+                agents=areas is None or areas.get(AREA_PROFILES) == LEVEL_WRITE,
             )
     else:
         skill_registry.write_skill(s.name, serialized)

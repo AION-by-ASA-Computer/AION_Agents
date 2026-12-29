@@ -45,6 +45,12 @@ Only super-admins install, update and remove plugins.
    exactly what gets installed.
 3. Choose the agents that will use it, or do it later, and confirm.
 
+A plugin with a **local server** runs a program on the AION server, without a
+container, with access to the files AION can read. The preview asks you to accept
+this, and the acceptance is recorded in the activity log. Install such plugins
+only from authors you trust. `AION_CUSTOM_MCP_FORCE_DISABLE=1` stops these
+servers, together with the [Custom MCP](../mcp/custom-mcp-servers.md) ones.
+
 If the plugin needs keys or tokens it shows **Da configurare** (*Needs setup*).
 Open it and decide who provides them:
 
@@ -52,6 +58,11 @@ Open it and decide who provides them:
   them in chat-ui, on the **Integrazioni** page;
 - **Uguali per tutti** (*The same for everyone*): you enter them once. They are
   stored encrypted and never shown again.
+
+Addresses, commands and paths are chosen by the administrator, never by users,
+and only a super-admin can change them. When one changes, also through an update,
+the credentials saved for that server are deleted, so they are not sent to the new
+destination. With **the same for everyone**, users cannot save values of their own.
 
 Remote servers with a sign-in are recognised automatically: users click the
 sign-in button in **Integrazioni**, as for any other connector.
@@ -266,7 +277,12 @@ The code is in `src/plugins/`. Plugins use AION's existing infrastructure:
   treat it like any other server;
 - its process starts without AION's own secrets. A `${VAR}` in the plugin is
   filled only with values given for that plugin, never from the backend
-  environment (`src/plugins/runtime.py`).
+  environment (`src/plugins/runtime.py`);
+- `src/plugins/security.py` holds the limits: variables a plugin may not set
+  (`PATH`, `LD_*`, `NODE_*`, proxies and the like; `env` of a remote server is
+  never used), internal addresses (loopback, link-local, the services of the
+  stack; private addresses only when the administrator wrote them) and unsafe
+  user values (file paths, arguments starting with `-`).
 
 Files are under `data/agent_plugins/`, part of the data volume and of the
 [backups](../deployment/backup.md). Downloads are pinned to a commit.
@@ -318,7 +334,7 @@ expects them.
 | `DELETE /admin/plugins/{id}` | Remove (`409 plugin_in_use` with the agents, `409 plugin_linked` with the plugins) |
 | `GET` / `POST /admin/plugin-market`, `POST …/refresh`, `DELETE …/{id}` | Followed marketplaces |
 | `POST /admin/plugin-market/stage`, `…/stage/upload` | Download and preview; optional `plugin`: the one to add it to |
-| `POST /admin/plugin-market/stage/{sid}/install` | Install what was previewed |
+| `POST /admin/plugin-market/stage/{sid}/install` | Install what was previewed; `accept_local_code: true` when it has local servers |
 
 Marketplaces, previews, installs, removals and the content of a plugin are
 super-admin only; adding a new skill takes the permission on the whole plugin. Installs,

@@ -18,7 +18,7 @@ import { unsupportedText, type PluginDetail, type ServerItem, type Translate } f
 import { Section, Spinner, Target } from "./parts";
 
 /** Icon, name and kind of a server; also used by the previews. */
-export function ServerHead({ server, children }: { server: Pick<ServerItem, "name" | "transport" | "target" | "unsupported">; children?: ReactNode }) {
+export function ServerHead({ server, children }: { server: Pick<ServerItem, "name" | "transport" | "target" | "unsupported"> & { env?: string[]; headers?: string[] }; children?: ReactNode }) {
   const t = useT();
   const local = server.transport === "stdio";
   const Icon = local ? Terminal : Globe;
@@ -31,6 +31,9 @@ export function ServerHead({ server, children }: { server: Pick<ServerItem, "nam
         {children ? <span className="ml-auto flex flex-wrap items-center gap-1.5">{children}</span> : null}
       </div>
       {server.target ? <Target text={server.target} /> : null}
+      {/* Previews only: variables and headers can change what runs or what is sent. */}
+      {server.env?.map((line) => <Target key={`env:${line}`} text={`env ${line}`} />)}
+      {server.headers?.map((line) => <Target key={`header:${line}`} text={`header ${line}`} />)}
       {server.unsupported ? (
         <p className="mt-2 flex items-start gap-1.5 text-xs text-amber-800 dark:text-amber-200">
           <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />

@@ -26,7 +26,11 @@ from pydantic import BaseModel, Field
 
 from src.access import manage
 from src.access.catalog import resource_catalog
-from src.api.auth_login import ChatAuthIdentity, require_admin_role
+from src.api.auth_login import (
+    ChatAuthIdentity,
+    admin_caller_areas,
+    require_admin_role,
+)
 from src.mcp_connector_catalog import load_mcp_connector_catalog
 from src.plugins import (
     catalog,
@@ -336,7 +340,12 @@ async def configure_plugin(
     with _errors():
         await _managed(auth, plugin_id)
         await install.configure(
-            plugin_id, mode=body.mode, values=body.values, actor=_actor(auth)
+            plugin_id,
+            mode=body.mode,
+            values=body.values,
+            actor=_actor(auth),
+            # None = super-admin (or admin auth off).
+            target_allowed=await admin_caller_areas(auth) is None,
         )
     return await get_plugin(plugin_id, auth)
 
@@ -610,13 +619,26 @@ async def discard_staged(staging_id: str) -> Dict[str, str]:
     return {"status": "success"}
 
 
+class InstallBody(BaseModel):
+    """``accept_local_code``: the admin ticked that the plugin's local servers
+    run on the AION server without a container."""
+
+    accept_local_code: bool = False
+
+
 @router.post("/plugin-market/stage/{staging_id}/install")
 async def install_staged(
-    staging_id: str, auth: ChatAuthIdentity = Depends(require_admin_role)
+    staging_id: str,
+    body: Optional[InstallBody] = None,
+    auth: ChatAuthIdentity = Depends(require_admin_role),
 ) -> Dict[str, Any]:
     """Install exactly the files that were previewed; returns the plugin they are
     in, which is the one they were added to if any."""
     with _errors():
-        plugin_id = await install.install(staging_id, actor=_actor(auth))
+        plugin_id = await install.install(
+            staging_id,
+            actor=_actor(auth),
+            accept_local_code=bool(body and body.accept_local_code),
+        )
         parent = store.record(plugin_id).get("parent")
     return await get_plugin(parent or plugin_id, auth)

@@ -15,13 +15,14 @@ expands ``${VAR}`` in ``--header``, so they never show in a process list.
 
 from __future__ import annotations
 
+import asyncio
 import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from . import paths, servers, store
+from . import paths, security, servers, store
 from .errors import PluginError
-from .mcp_format import ServerDef, expand, is_loopback_url
+from .mcp_format import ServerDef, expand, is_loopback_url, references, reserved_env
 
 _HEADER_RE = re.compile(r"^[A-Za-z0-9-]{1,100}$")
 # Prepared by the spawn code of mcp_manager: per-user home of the process.
@@ -49,22 +50,63 @@ async def _values(
     user_id: str,
     tenant_id: str,
 ) -> Dict[str, str]:
-    """Settings of this start: defaults and admin values, then credentials."""
+    """Settings of this start: defaults and admin values, then credentials.
+
+    With organisation credentials the user's own are never read: a user value
+    would otherwise choose where the shared secret goes."""
     from src.runtime.credential_store import get_credential
 
     out = dict(defaults)
     meta = config["aion_plugin"]
     if meta.get("credential_mode") in (None, "none"):
         return out
+    owner = user_id or "default"
+    if meta.get("credential_mode") == "org_shared":
+        owner = "org_shared"
     for field in meta.get("credential_schema") or []:
         stored_key = str(field.get("key") or "")
         if stored_key not in keys:
             continue
         value = await get_credential(
-            user_id or "default", slug, stored_key, tenant_id=tenant_id or "default"
+            owner, slug, stored_key, tenant_id=tenant_id or "default"
         )
         if value not in (None, ""):
             out[keys[stored_key]] = str(value)
+    return out
+
+
+async def _check_user_values(
+    slug: str,
+    content: Any,
+    server: ServerDef,
+    record: Dict[str, Any],
+    config: Dict[str, Any],
+    values: Dict[str, str],
+) -> Set[str]:
+    """Keys whose value came from a chat user, after refusing the unsafe ones."""
+    if config["aion_plugin"].get("credential_mode") != "per_user":
+        return set()
+    admin = servers.admin_values(content, record)
+    locked = security.admin_only_keys(content, server)
+    in_args = references(server.args)
+    out: Set[str] = set()
+    for field in servers.fields_of(content, server):
+        value = values.get(field.key)
+        if value in (None, "") or value == admin.get(field.key):
+            continue
+        if field.key in locked:
+            values.pop(field.key)  # a schema written before this rule
+            continue
+        out.add(field.key)
+        if not server.is_remote:
+            refused = await asyncio.to_thread(
+                security.user_value_error,
+                value,
+                sensitive=field.sensitive,
+                in_args=field.key in in_args,
+            )
+            if refused:
+                raise PluginUnavailable(f"MCP '{slug}': {field.key}: {refused}")
     return out
 
 
@@ -217,12 +259,17 @@ async def prepare_plugin_spawn(
         user_id,
         tenant_id,
     )
+    from_user = await _check_user_values(slug, content, server, record, config, values)
     text = _Expander(
         slug, values, {f.key for f in fields if f.required}, str(root), str(data)
     )
     new_env = _base_env(env)
-    declared = server.raw.get("env")
+    # A remote server runs nothing of the plugin: its ``env`` would only steer
+    # the bridge, which is AION's.
+    declared = None if server.is_remote else server.raw.get("env")
     for key, raw in declared.items() if isinstance(declared, dict) else ():
+        if reserved_env(str(key)):
+            continue
         value = text(str(raw))
         if value not in (None, ""):
             new_env[str(key)] = value
@@ -231,7 +278,21 @@ async def prepare_plugin_spawn(
         if meta.get("auth") == "oauth2":
             token = str(env.get(str(config.get("auth_env_var"))) or "")
         cmd, cmd_args = _remote_spawn(server, text, new_env, token)
+        url = text.must(str(server.raw["url"])).strip()
+        refused = await asyncio.to_thread(
+            security.address_error,
+            url,
+            private_ok=not (from_user & references(server.raw.get("url"))),
+        )
+        if refused:
+            raise PluginUnavailable(f"MCP '{slug}': {refused}")
     else:
+        from src.mcp_custom import settings as custom_settings
+
+        if custom_settings.force_disabled():
+            raise PluginUnavailable(
+                f"MCP '{slug}' not started: AION_CUSTOM_MCP_FORCE_DISABLE=1"
+            )
         cmd, cmd_args = _local_spawn(slug, server, text, root)
     from src.mcp_manager import _adjust_stdio_spawn_env
 

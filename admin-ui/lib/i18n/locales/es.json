@@ -4533,7 +4533,8 @@
       "title_update": "Actualizar {{name}}",
       "trust_title": "Revisa antes de instalar",
       "trust": "Las skills son instrucciones que los agentes siguen, y los servidores MCP pueden ejecutar programas o contactar servicios externos. Instala solo plugins de confianza.",
-      "agents_lead": "Opcional: también puedes elegirlos después."
+      "agents_lead": "Opcional: también puedes elegirlos después.",
+      "accept_local": "Acepto que los programas de este plugin se ejecuten en el servidor de AION sin contenedor, con acceso a sus archivos."
     },
     "warnings": {
       "scripts": "Contiene scripts que los agentes pueden ejecutar.",
@@ -4582,7 +4583,8 @@
     "unsupported_server": {
       "transport": "este tipo de conexión no es compatible",
       "loopback": "apunta al equipo en el que se ejecuta, no a un servicio accesible",
-      "other": "su configuración no es compatible"
+      "other": "su configuración no es compatible",
+      "reserved_env": "define variables de entorno reservadas"
     },
     "unsupported_source": {
       "command": "Este plugin se instala ejecutando un programa: AION no lo admite.",
@@ -4613,7 +4615,11 @@
       "source_unsupported": "Este plugin no se puede instalar en AION (su origen no es un repositorio de GitHub).",
       "plugin_builtin": "Los plugins incluidos en AION no se pueden modificar.",
       "plugin_linked": "También se usa en estos plugins: {{plugins}}. Quítalo primero de ellos.",
-      "skill_exists": "Ya existe una skill con este nombre."
+      "skill_exists": "Ya existe una skill con este nombre.",
+      "plugin_import_stale": "Los archivos o el plugin instalado han cambiado tras la vista previa: vuelve a abrirla.",
+      "plugin_local_code_acceptance_required": "Para instalar debes aceptar que el plugin ejecute programas en el servidor.",
+      "plugin_server_conflict": "Un servidor de este plugin tiene el mismo nombre que otro existente: {{error}}",
+      "plugin_target_superadmin": "Solo un superadministrador puede cambiar direcciones, comandos y rutas."
     },
     "linked": "Pertenece a otro plugin",
     "used_in": "Usado en {{names}}",

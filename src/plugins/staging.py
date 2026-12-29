@@ -22,10 +22,9 @@ import zipfile
 from pathlib import Path, PurePosixPath
 from typing import Any, Dict, List, Optional, Tuple
 
-from . import github, marketplace, paths, store
+from . import github, marketplace, paths, security, servers, store
 from .errors import PluginError
 from .manifest import LoadedPlugin, load_plugin
-from .mcp_format import changed_servers
 
 MAX_FILES = 3000
 MAX_BYTES = 150 * 1024 * 1024
@@ -205,6 +204,25 @@ def _choose_id(wanted: str, origin: Dict[str, Any], parent: Optional[str]) -> st
     return candidate
 
 
+def ensure_unchanged(root: Path, meta: Dict[str, Any]) -> None:
+    """``plugin_import_stale`` unless the files and the installation are still
+    those the preview described."""
+    current = store.records().get(str(meta["id"]))
+    if _tree(root)[0] != meta["sha256"] or (current or {}).get("rev") != meta.get(
+        "replaces"
+    ):
+        raise PluginError("plugin_import_stale", "preview it again before installing")
+
+
+def _shown(server: Any, section: str) -> List[str]:
+    """``NAME=value`` lines of ``env`` or ``headers``: they can change what runs,
+    so the admin reads them before installing."""
+    block = server.raw.get(section)
+    if not isinstance(block, dict):
+        return []
+    return [f"{k}={v}"[:500] for k, v in block.items()]
+
+
 def describe(content: LoadedPlugin) -> Dict[str, Any]:
     """Content of a plugin for the UI (preview and installed detail)."""
     return {
@@ -223,6 +241,8 @@ def describe(content: LoadedPlugin) -> Dict[str, Any]:
                 "name": s.name,
                 "transport": s.transport,
                 "target": s.target,
+                "env": _shown(s, "env"),
+                "headers": _shown(s, "headers"),
                 "unsupported": s.unsupported,
             }
             for s in content.servers
@@ -249,6 +269,11 @@ def _finish(
     name = wanted or skill_name or paths.slugify(content.name or "")
     name = name or paths.slugify(base.name) or "plugin"
     plugin_id = _choose_id(name, origin, parent)
+    taken = servers.conflicting_slugs(plugin_id, content)
+    if taken:
+        raise PluginError(
+            "plugin_server_conflict", f"server names in use: {', '.join(taken)}"
+        )
     sha256, scripts = _tree(folder)
 
     warnings: List[Dict[str, Any]] = []
@@ -262,7 +287,17 @@ def _finish(
     if previous:
         warnings.append({"code": "replaces", "items": [plugin_id]})
         old = store.loaded_or_none(plugin_id)
-        reset = changed_servers(old.servers, content.servers) if old else []
+        reset = []
+        if old:
+            plain = {f.key for f in content.fields if not f.sensitive}
+            kept = dict((previous.get("settings") or {}).get("values") or {})
+            settings = {"values": {k: v for k, v in kept.items() if k in plain}}
+            reset = security.moved_servers(
+                old,
+                servers.admin_values(old, previous),
+                content,
+                servers.admin_values(content, {"settings": settings}),
+            )
         if reset:
             warnings.append({"code": "secrets_reset", "items": reset})
     paths.write_json(
@@ -274,6 +309,8 @@ def _finish(
             "origin": origin,
             "meta": meta,
             "parent": parent,
+            # Revision this preview replaces, checked again at install.
+            "replaces": (previous or {}).get("rev"),
         },
     )
     return {

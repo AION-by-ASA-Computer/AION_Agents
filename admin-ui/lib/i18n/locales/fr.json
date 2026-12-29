@@ -4533,7 +4533,8 @@
       "title_update": "Mettre à jour {{name}}",
       "trust_title": "Vérifiez avant d’installer",
       "trust": "Les skills sont des instructions suivies par les agents, et les serveurs MCP peuvent exécuter des programmes ou contacter des services externes. N’installez que des plugins de confiance.",
-      "agents_lead": "Facultatif : vous pourrez aussi les choisir plus tard."
+      "agents_lead": "Facultatif : vous pourrez aussi les choisir plus tard.",
+      "accept_local": "J’accepte que les programmes de ce plugin s’exécutent sur le serveur AION sans conteneur, avec accès à ses fichiers."
     },
     "warnings": {
       "scripts": "Contient des scripts que les agents peuvent exécuter.",
@@ -4582,7 +4583,8 @@
     "unsupported_server": {
       "transport": "ce type de connexion n’est pas pris en charge",
       "loopback": "il pointe vers la machine locale, pas vers un service accessible",
-      "other": "sa configuration n’est pas prise en charge"
+      "other": "sa configuration n’est pas prise en charge",
+      "reserved_env": "il définit des variables d’environnement réservées"
     },
     "unsupported_source": {
       "command": "Ce plugin s’installe en exécutant un programme : AION ne le permet pas.",
@@ -4613,7 +4615,11 @@
       "source_unsupported": "Ce plugin ne peut pas être installé dans AION (sa source n’est pas un dépôt GitHub).",
       "plugin_builtin": "Les plugins inclus dans AION ne peuvent pas être modifiés.",
       "plugin_linked": "Aussi utilisé dans ces plugins : {{plugins}}. Retirez-le d’abord de ceux-ci.",
-      "skill_exists": "Une skill portant ce nom existe déjà."
+      "skill_exists": "Une skill portant ce nom existe déjà.",
+      "plugin_import_stale": "Les fichiers ou le plugin installé ont changé depuis l’aperçu : relancez l’aperçu.",
+      "plugin_local_code_acceptance_required": "Pour installer, acceptez que le plugin exécute des programmes sur le serveur.",
+      "plugin_server_conflict": "Un serveur de ce plugin porte le même nom qu’un serveur existant : {{error}}",
+      "plugin_target_superadmin": "Seul un super-administrateur peut modifier adresses, commandes et chemins."
     },
     "linked": "Appartient à un autre plugin",
     "used_in": "Utilisé dans {{names}}",

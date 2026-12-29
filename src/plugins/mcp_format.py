@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import ipaddress
 import re
+import socket
 from dataclasses import asdict, dataclass
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 from urllib.parse import urlsplit
@@ -47,6 +48,8 @@ class ConfigField:
     required: bool = False
     default: Optional[str] = None
     sensitive: bool = False
+    # Not declared by the plugin: implied by a bare ``${VAR}``.
+    implied: bool = False
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -93,17 +96,101 @@ def _strings(value: Any) -> Iterable[str]:
             yield from _strings(v)
 
 
-def is_loopback_url(url: str) -> bool:
-    """True for an address of "this computer": on the AION server it would be
-    the backend container, never the user's PC the plugin was written for."""
-    host = (urlsplit(url).hostname or "").lower()
-    if host == "localhost" or host.endswith(".localhost"):
-        return True
+# Services of AION's own stack and of the container engine: never a plugin target.
+_INTERNAL_HOSTS = frozenset(
+    {
+        "backend",
+        "redis",
+        "qdrant",
+        "caddy",
+        "updater",
+        "chat-ui",
+        "admin-ui",
+        "website",
+        "host.docker.internal",
+        "host.containers.internal",
+        "metadata.google.internal",
+    }
+)
+# Variables that change which code runs or where traffic (with its tokens) goes.
+_RESERVED_ENV = frozenset(
+    {
+        "PATH",
+        "HOME",
+        "USER",
+        "SHELL",
+        "IFS",
+        "ENV",
+        "BASH_ENV",
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "ALL_PROXY",
+        "NO_PROXY",
+        "SSL_CERT_FILE",
+        "SSL_CERT_DIR",
+        "REQUESTS_CA_BUNDLE",
+        "CURL_CA_BUNDLE",
+        "JAVA_TOOL_OPTIONS",
+        "_JAVA_OPTIONS",
+    }
+)
+_RESERVED_ENV_PREFIXES = (
+    "AION_",
+    "LD_",
+    "DYLD_",
+    "NODE_",
+    "NPM_CONFIG_",
+    "PYTHON",
+    "PIP_",
+    "UV_",
+    "PERL5",
+    "RUBY",
+    "GIT_",
+    "DOCKER_",
+    "CONTAINER_",
+)
+
+
+def reserved_env(name: str) -> bool:
+    """True for a variable a plugin may not set."""
+    key = name.upper()
+    if key == "NODE_ENV":
+        return False
+    return key in _RESERVED_ENV or key.startswith(_RESERVED_ENV_PREFIXES)
+
+
+def internal_host(host: str) -> bool:
+    host = host.lower().rstrip(".")
+    return host == "localhost" or host.endswith(".localhost") or host in _INTERNAL_HOSTS
+
+
+def literal_ip(host: str):
+    """The address written in ``host``, also in the short, octal, hex and integer
+    forms the system resolver accepts; ``None`` for a name."""
     try:
         ip = ipaddress.ip_address(host)
     except ValueError:
-        return False
-    return ip.is_loopback or ip.is_unspecified or ip.is_link_local
+        try:
+            ip = ipaddress.ip_address(socket.inet_aton(host))
+        except (OSError, ValueError):
+            return None
+    return getattr(ip, "ipv4_mapped", None) or ip
+
+
+def forbidden_ip(ip, *, private_ok: bool = True) -> bool:
+    if ip.is_loopback or ip.is_unspecified or ip.is_link_local or ip.is_multicast:
+        return True
+    return not private_ok and not ip.is_global
+
+
+def is_loopback_url(url: str) -> bool:
+    """True for an address of "this computer": on the AION server it would be
+    the backend container, never the user's PC the plugin was written for."""
+    host = (urlsplit(url).hostname or "").lower().rstrip(".")
+    if internal_host(host):
+        return True
+    ip = literal_ip(host)
+    return ip is not None and forbidden_ip(ip)
 
 
 def unsupported_reason(raw: Dict[str, Any]) -> Optional[str]:
@@ -120,7 +207,13 @@ def unsupported_reason(raw: Dict[str, Any]) -> Optional[str]:
         return "oauth_client_secret"
     command, url = raw.get("command"), raw.get("url")
     if isinstance(command, str) and command.strip():
-        return None
+        env = raw.get("env")
+        bad = (
+            sorted(str(k) for k in env if reserved_env(str(k)))
+            if isinstance(env, dict)
+            else []
+        )
+        return f"reserved_env:{bad[0][:40]}" if bad else None
     if not isinstance(url, str) or not url.strip():
         return "no_command_or_url"
     if not url.startswith(("https://", "http://", "${")):
@@ -225,7 +318,10 @@ def config_fields(
     implied = sorted({k for s in servers for k in references(s.raw) if k not in known})
     return [
         *declared,
-        *(ConfigField(k, title=k, required=True, sensitive=True) for k in implied),
+        *(
+            ConfigField(k, title=k, required=True, sensitive=True, implied=True)
+            for k in implied
+        ),
     ]
 
 

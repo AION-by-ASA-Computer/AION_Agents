@@ -149,7 +149,8 @@ export interface Preview {
   version: string | null;
   description: string;
   skills: { name: string; title: string; description: string }[];
-  servers: { name: string; transport: string; target: string; unsupported: string | null }[];
+  /** `env` and `headers`: `NAME=value` lines written by the plugin. */
+  servers: { name: string; transport: string; target: string; env: string[]; headers: string[]; unsupported: string | null }[];
   fields: PluginField[];
   unsupported_components: string[];
 }
@@ -227,7 +228,8 @@ export const pluginsApi = {
   stagedSkill: (sid: string, skill: string) => call<{ text: string }>(`plugin-market/stage/${enc(sid)}/skills/${enc(skill)}`),
   /** Best effort: the backend also drops abandoned previews by itself. */
   discard: (sid: string) => void call(`plugin-market/stage/${enc(sid)}`, "DELETE").catch(() => undefined),
-  install: (sid: string) => call<PluginDetail>(`plugin-market/stage/${enc(sid)}/install`, "POST"),
+  /** `acceptLocal`: the admin accepted that local servers run on the AION server. */
+  install: (sid: string, acceptLocal: boolean) => call<PluginDetail>(`plugin-market/stage/${enc(sid)}/install`, "POST", { accept_local_code: acceptLocal }),
 };
 
 /** Codes with a message of their own (`admin_plugins.errors.*`). */
@@ -242,9 +244,13 @@ const KNOWN = new Set([
   "plugin_builtin",
   "plugin_empty",
   "plugin_in_use",
+  "plugin_import_stale",
   "plugin_invalid",
   "plugin_linked",
+  "plugin_local_code_acceptance_required",
   "plugin_not_found",
+  "plugin_server_conflict",
+  "plugin_target_superadmin",
   "plugin_too_large",
   "plugin_unsafe_mcp",
   "plugin_unsafe_path",
@@ -264,7 +270,7 @@ export function errorText(err: unknown, t: Translate): string {
 
 /** Reason a server cannot run here, from its `unsupported` code. */
 export function unsupportedText(code: string, t: Translate): string {
-  const kind = code.startsWith("unsupported_transport") ? "transport" : code === "loopback" ? "loopback" : "other";
+  const kind = code.startsWith("unsupported_transport") ? "transport" : code.startsWith("reserved_env") ? "reserved_env" : code === "loopback" ? "loopback" : "other";
   return t(`admin_plugins.unsupported_server.${kind}`);
 }
 

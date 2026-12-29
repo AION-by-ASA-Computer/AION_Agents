@@ -4533,7 +4533,8 @@
       "title_update": "{{name}} aktualisieren",
       "trust_title": "Vor der Installation prüfen",
       "trust": "Skills sind Anweisungen, denen die Agenten folgen, und MCP-Server können Programme ausführen oder externe Dienste kontaktieren. Nur vertrauenswürdige Plugins installieren.",
-      "agents_lead": "Optional: auch später möglich."
+      "agents_lead": "Optional: auch später möglich.",
+      "accept_local": "Ich akzeptiere, dass die Programme dieses Plugins ohne Container auf dem AION-Server laufen und auf dessen Dateien zugreifen können."
     },
     "warnings": {
       "scripts": "Enthält Skripte, die Agenten ausführen können.",
@@ -4582,7 +4583,8 @@
     "unsupported_server": {
       "transport": "diese Verbindungsart wird nicht unterstützt",
       "loopback": "er verweist auf den lokalen Rechner statt auf einen erreichbaren Dienst",
-      "other": "seine Konfiguration wird nicht unterstützt"
+      "other": "seine Konfiguration wird nicht unterstützt",
+      "reserved_env": "es setzt reservierte Umgebungsvariablen"
     },
     "unsupported_source": {
       "command": "Dieses Plugin installiert sich über ein Programm: Das unterstützt AION nicht.",
@@ -4613,7 +4615,11 @@
       "source_unsupported": "Dieses Plugin kann in AION nicht installiert werden (die Quelle ist kein GitHub-Repository).",
       "plugin_builtin": "Die in AION enthaltenen Plugins können nicht geändert werden.",
       "plugin_linked": "Wird auch in diesen Plugins verwendet: {{plugins}}. Entferne es zuerst dort.",
-      "skill_exists": "Es gibt bereits einen Skill mit diesem Namen."
+      "skill_exists": "Es gibt bereits einen Skill mit diesem Namen.",
+      "plugin_import_stale": "Die Dateien oder das installierte Plugin haben sich seit der Vorschau geändert: Vorschau erneut öffnen.",
+      "plugin_local_code_acceptance_required": "Zum Installieren muss akzeptiert werden, dass das Plugin Programme auf dem Server ausführt.",
+      "plugin_server_conflict": "Ein Server dieses Plugins heißt wie ein bereits vorhandener: {{error}}",
+      "plugin_target_superadmin": "Adressen, Befehle und Pfade kann nur ein Super-Admin ändern."
     },
     "linked": "Gehört zu einem anderen Plugin",
     "used_in": "Verwendet in {{names}}",

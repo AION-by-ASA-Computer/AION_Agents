@@ -16,13 +16,14 @@ chat-ui, the default) and ``org_shared`` (the admin, once for everybody).
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 from typing import Any, Dict, List, Optional
 
 import httpx
 
-from . import store
+from . import security, store
 from .manifest import LoadedPlugin
 from .mcp_format import ConfigField, ServerDef, expand, oauth_client_id, references
 
@@ -84,13 +85,31 @@ def open_fields(
     content: LoadedPlugin, record: Dict[str, Any], server: ServerDef
 ) -> List[ConfigField]:
     """Settings still to be given by the credentials: secrets, and plain values
-    the admin did not fill in for everybody."""
+    the admin did not fill in and a user may choose."""
     given = (record.get("settings") or {}).get("values") or {}
+    locked = security.admin_only_keys(content, server)
     return [
         f
         for f in fields_of(content, server)
-        if f.sensitive or given.get(f.key) in (None, "")
+        if f.key not in locked and (f.sensitive or given.get(f.key) in (None, ""))
     ]
+
+
+def conflicting_slugs(plugin_id: str, content: LoadedPlugin) -> List[str]:
+    """Registry names of this plugin's servers that already mean something else.
+    Different ids can give one slug (``a`` + ``b-c``, ``a-b`` + ``c``), and the
+    saved credentials belong to the slug."""
+    from src.mcp_manager import mcp_manager
+
+    mcp_manager.load_registry()
+    out = []
+    for slug in server_slugs(plugin_id, content):
+        cfg = mcp_manager._registry.get(slug) or mcp_manager._registry_local.get(slug)
+        if cfg and not (
+            is_plugin_config(cfg) and cfg["aion_plugin"].get("plugin") == plugin_id
+        ):
+            out.append(slug)
+    return out
 
 
 def _schema(fields: List[ConfigField]) -> List[Dict[str, Any]]:
@@ -132,14 +151,22 @@ def remote_url(content: LoadedPlugin, record: Dict[str, Any], server: ServerDef)
 
 
 def missing_admin_fields(content: LoadedPlugin, record: Dict[str, Any]) -> List[str]:
-    """Settings only the admin can give and has not: the address and the client
-    id of a server with OAuth sign-in (users never see a form for them)."""
+    """Settings only the admin can give and has not: what a user cannot choose,
+    and the address and client id of a server with OAuth sign-in (users never
+    see a form for them)."""
     values = admin_values(content, record)
     needed: set = set()
+    plain = {f.key for f in content.fields if not f.sensitive and f.required}
+    org = (record.get("settings") or {}).get("mode") == "org_shared"
     for s in content.servers:
-        if s.unsupported or (record.get("auth") or {}).get(s.name) != "oauth2":
+        if s.unsupported:
             continue
-        needed |= references([s.raw.get("url"), oauth_client_id(s.raw)])
+        locked = security.admin_only_keys(content, s) | (
+            references(s.raw) if org else set()
+        )
+        needed |= locked & plain
+        if (record.get("auth") or {}).get(s.name) == "oauth2":
+            needed |= references([s.raw.get("url"), oauth_client_id(s.raw)])
     return [f.key for f in content.fields if f.key in needed and not values.get(f.key)]
 
 
@@ -215,6 +242,10 @@ async def detect_auth(url: str) -> str:
         },
     }
     headers = {"Accept": "application/json, text/event-stream"}
+    refused = await asyncio.to_thread(security.address_error, url, private_ok=True)
+    if refused:
+        logger.warning("plugin server %s not contacted: %s", url, refused)
+        return "none"
     try:
         async with httpx.AsyncClient(timeout=10.0) as http:
             async with http.stream("POST", url, json=body, headers=headers) as res:
@@ -324,6 +355,9 @@ async def apply(plugin_id: str) -> List[str]:
     record, content = store.record(plugin_id), store.loaded(plugin_id)
     wanted = server_slugs(plugin_id, content)
     before = slugs_in_registry(plugin_id)
+    for slug in conflicting_slugs(plugin_id, content):
+        logger.error("plugin %s: server name %s is taken, skipped", plugin_id, slug)
+        wanted.pop(slug, None)
     entries = {
         slug: registry_entry(plugin_id, record, content, slug, server)
         for slug, server in wanted.items()

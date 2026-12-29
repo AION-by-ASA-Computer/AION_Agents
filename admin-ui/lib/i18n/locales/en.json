@@ -4533,7 +4533,8 @@
       "title_update": "Update {{name}}",
       "trust_title": "Check before installing",
       "trust": "Skills are instructions the agents follow, and MCP servers can run programs or contact external services. Install only plugins you trust.",
-      "agents_lead": "Optional: you can also choose them later."
+      "agents_lead": "Optional: you can also choose them later.",
+      "accept_local": "I accept that the programs of this plugin run on the AION server without a container, with access to its files."
     },
     "warnings": {
       "scripts": "Contains scripts the agents can run.",
@@ -4582,7 +4583,8 @@
     "unsupported_server": {
       "transport": "this type of connection is not supported",
       "loopback": "it points to the machine it runs on, not to a reachable service",
-      "other": "its configuration is not supported"
+      "other": "its configuration is not supported",
+      "reserved_env": "it sets reserved environment variables"
     },
     "unsupported_source": {
       "command": "This plugin installs by running a program, which AION does not support.",
@@ -4613,7 +4615,11 @@
       "source_unsupported": "This plugin cannot be installed in AION (its source is not a GitHub repository).",
       "plugin_builtin": "The plugins included in AION cannot be changed.",
       "plugin_linked": "It is also used in these plugins: {{plugins}}. Take it out of them first.",
-      "skill_exists": "A skill with this name already exists."
+      "skill_exists": "A skill with this name already exists.",
+      "plugin_import_stale": "The files or the installed plugin changed after the preview: preview it again.",
+      "plugin_local_code_acceptance_required": "To install, accept that the plugin runs programs on the server.",
+      "plugin_server_conflict": "A server of this plugin has the same name as one already present: {{error}}",
+      "plugin_target_superadmin": "Only a super-admin can change addresses, commands and paths."
     },
     "linked": "Lives in another plugin",
     "used_in": "Used in {{names}}",

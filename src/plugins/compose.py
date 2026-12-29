@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
 from . import catalog, install, own, store
+from .security import secret_free
 from .catalog import Plugin
 from .errors import PluginError
 from .servers import is_plugin_config, server_slugs
@@ -111,7 +112,8 @@ def _definition(slug: str) -> Dict[str, Any]:
         content = store.loaded_or_none(pid) if pid in store.records() else None
         found = server_slugs(pid, content).get(slug) if content else None
         if found:
-            return dict(found.raw)  # as its author wrote it, with ``${VAR}``
+            # As its author wrote it, minus literal ``env`` and header values.
+            return secret_free(found.raw)
     url = cfg.get("remote_url") or cfg.get("url")
     if url:
         return {"type": "http", "url": str(url)}
@@ -124,7 +126,7 @@ def _definition(slug: str) -> Dict[str, Any]:
     return out
 
 
-async def follow(before: Plugin) -> Plugin:
+async def follow(before: Plugin, *, agents: bool = True) -> Plugin:
     """Bring everything in line after the content of a plugin changed: its
     ``.mcp.json``, the agents that had all of it, permissions and caches."""
     after = find(before.id)
@@ -142,7 +144,8 @@ async def follow(before: Plugin) -> Plugin:
         for p in catalog.plugin_catalog()
         if p.id != before.id and not p.parts <= before.parts
     ]
-    await install._update_agents(_parts(before), _parts(after), others)
+    if agents:
+        await install._update_agents(_parts(before), _parts(after), others)
     await install._refresh_runtime(())
     return after
 
@@ -302,8 +305,13 @@ async def update(
         )
 
 
-async def add_skill(plugin_id: str, name: str, text: str, *, actor: str) -> None:
-    """Write a new skill inside a plugin."""
+async def add_skill(
+    plugin_id: str, name: str, text: str, *, actor: str, agents: bool = True
+) -> None:
+    """Write a new skill inside a plugin.
+
+    ``agents`` False leaves the agents as they are: putting instructions into
+    them needs the permission to manage agents."""
     from src.skill_registry import skill_registry
 
     async with install._change_lock:
@@ -323,7 +331,7 @@ async def add_skill(plugin_id: str, name: str, text: str, *, actor: str) -> None
         file.parent.mkdir(parents=True)
         file.write_text(text, encoding="utf-8")
         skill_registry.reload()
-        await follow(before)
+        await follow(before, agents=agents)
         await install._audit(actor, "plugin.add_skill", plugin_id, {"skill": name})
 
 
@@ -417,6 +425,7 @@ async def remove(plugin_id: str, auth: Any, *, actor: str) -> None:
             await delete_skill(skill, auth)
         if p.folder:
             _discard_folder(p.folder)
+        await install._purge_rules(p.id, (set(skills), set(slugs)))
         await install._refresh_runtime(())
         await install._audit(
             actor,

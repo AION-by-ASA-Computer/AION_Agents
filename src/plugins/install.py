@@ -14,10 +14,9 @@ import shutil
 from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
-from . import paths, servers, staging, store
+from . import paths, security, servers, staging, store
 from .errors import PluginError
 from .manifest import LoadedPlugin
-from .mcp_format import changed_servers
 
 logger = logging.getLogger("aion.plugins.install")
 
@@ -215,13 +214,54 @@ def _drop_old_revisions(plugin_id: str, keep: str) -> None:
             shutil.rmtree(folder, ignore_errors=True)
 
 
-async def install(staging_id: str, *, actor: str) -> str:
+async def _purge_rules(plugin_id: str, parts: Parts) -> None:
+    """Forget the access rules of a plugin, its skills and servers: a later
+    plugin with the same ids must not inherit them."""
+    from src.access.store import purge_resource_rules
+
+    await purge_resource_rules(
+        [
+            ("plugin", plugin_id),
+            *(("skill", s) for s in parts[0]),
+            *(("mcp_server", s) for s in parts[1]),
+        ]
+    )
+
+
+async def _forget_secrets(slugs: List[str]) -> List[str]:
+    """Delete credentials and policy of servers whose destination moved; returns
+    those users could see, to be shown again once rebuilt."""
+    from sqlalchemy import select
+
+    from src.data.engine import get_async_session_maker
+    from src.data.models import McpServerConfig
+
+    async with get_async_session_maker()() as session:
+        visible = list(
+            await session.scalars(
+                select(McpServerConfig.server_slug).where(
+                    McpServerConfig.server_slug.in_(slugs),
+                    McpServerConfig.is_enabled_for_users.is_(True),
+                )
+            )
+        )
+    for slug in slugs:
+        await servers.delete_server_data(slug)
+    return visible
+
+
+async def install(
+    staging_id: str, *, actor: str, accept_local_code: bool = False
+) -> str:
     """Install the reviewed import ``staging_id``; returns the plugin id.
 
     On an update, credentials of servers that now run or call something else are
     deleted first: they were given to the old target. The event is written
     before anything changes, and nothing is installed without it. An import made
     from inside a plugin (``parent``) becomes part of it, for its agents too.
+
+    Local servers are programs run on the AION server without a container, so
+    they need ``accept_local_code``, recorded in the activity log.
     """
     from . import compose
 
@@ -235,6 +275,31 @@ async def install(staging_id: str, *, actor: str) -> str:
         inside = await asyncio.to_thread(compose.target, parent) if parent else None
         previous = store.records().get(plugin_id)
         before = store.loaded_or_none(plugin_id) if previous else None
+        await asyncio.to_thread(staging.ensure_unchanged, root, meta)
+        taken = servers.conflicting_slugs(plugin_id, content)
+        if taken:
+            raise PluginError(
+                "plugin_server_conflict", f"server names in use: {', '.join(taken)}"
+            )
+        local = [
+            f"{s.name}: {s.target}"
+            for s in content.servers
+            if not s.is_remote and not s.unsupported
+        ]
+        if local:
+            if not accept_local_code:
+                raise PluginError(
+                    "plugin_local_code_acceptance_required",
+                    "this plugin runs programs on the server",
+                    servers=local,
+                )
+            await _audit(
+                actor,
+                "plugin.local_code_accepted",
+                plugin_id,
+                {"sha256": meta["sha256"], "servers": local},
+                critical=True,
+            )
         await _audit(
             actor,
             "plugin.update" if previous else "plugin.install",
@@ -249,10 +314,6 @@ async def install(staging_id: str, *, actor: str) -> str:
             critical=True,
         )
         old_parts: Parts = _parts(plugin_id, before) if before else (set(), set())
-        if before:
-            for name in changed_servers(before.servers, content.servers):
-                await servers.delete_server_data(servers.server_slug(plugin_id, name))
-
         now = datetime.now(timezone.utc).isoformat()
         plain = {f.key for f in content.fields if not f.sensitive}
         settings = dict((previous or {}).get("settings") or {})
@@ -273,6 +334,16 @@ async def install(staging_id: str, *, actor: str) -> str:
         }
         if parent:
             value["parent"] = parent
+        if before:
+            for name in security.moved_servers(
+                before,
+                servers.admin_values(before, previous),
+                content,
+                servers.admin_values(content, value),
+            ):
+                await servers.delete_server_data(servers.server_slug(plugin_id, name))
+        else:
+            await _purge_rules(plugin_id, _parts(plugin_id, content))
         value["auth"] = await servers.detect_all_auth(content, value)
         await asyncio.to_thread(_move_in_place, plugin_id, root, rev)
         store.save(plugin_id, value)
@@ -327,18 +398,48 @@ async def _save_shared_secrets(
                     await delete_credential(owner, slug, key, tenant_id=_tenant())
 
 
+async def _moved_by_settings(
+    plugin_id: str,
+    content: LoadedPlugin,
+    old: Dict[str, str],
+    new: Dict[str, str],
+    secrets: Dict[str, Optional[str]],
+) -> List[str]:
+    """Servers that had a destination and now get another one. Secret parts of an
+    address are compared with the stored organisation value."""
+    from src.runtime.credential_store import get_credential
+
+    out = []
+    for slug, server in servers.server_slugs(plugin_id, content).items():
+        keys = security.destination_keys(content, server)
+        moved = any(old.get(k) and old.get(k) != new.get(k) for k in keys)
+        for k in keys & set(secrets):
+            stored = await get_credential(
+                "org_shared", slug, servers.credential_key(k), tenant_id=_tenant()
+            )
+            moved = moved or bool(stored and stored != secrets[k])
+        if moved:
+            out.append(slug)
+    return out
+
+
 async def configure(
     plugin_id: str,
     *,
     mode: Optional[str],
     values: Dict[str, Optional[str]],
     actor: str,
+    target_allowed: bool = True,
 ) -> None:
     """Save the admin's settings of a plugin.
 
     ``values``: only the fields to change (``None``/``""`` clears one). Secrets
     are accepted only when the organisation gives them (``org_shared``) and are
     never read back; plain values apply to everybody and are no longer asked.
+
+    ``target_allowed`` False (delegated admin) refuses settings that decide what
+    runs or who receives the secrets. When such a value changes, the secrets
+    saved for the old destination are deleted.
     """
     async with _change_lock:
         record, content = dict(store.record(plugin_id)), store.loaded(plugin_id)
@@ -356,6 +457,19 @@ async def configure(
             raise PluginError(
                 "plugin_invalid", "secrets are entered by each user in this mode"
             )
+        current = servers.admin_values(content, record)
+        if not target_allowed:
+            guarded = sorted(
+                k
+                for k in security.guarded_keys(content) & set(values)
+                if fields[k].sensitive or (values[k] or "") != current.get(k, "")
+            )
+            if guarded:
+                raise PluginError(
+                    "plugin_target_superadmin",
+                    f"only a super-admin can change: {', '.join(guarded)}",
+                    fields=guarded,
+                )
         plain = dict(settings.get("values") or {})
         for key, value in values.items():
             if fields[key].sensitive:
@@ -366,17 +480,26 @@ async def configure(
                 plain[key] = str(value).strip()
         settings["values"] = plain
         record["settings"] = settings
+        moved = await _moved_by_settings(
+            plugin_id, content, current, servers.admin_values(content, record), secrets
+        )
+        visible = await _forget_secrets(moved)
         record["auth"] = await servers.detect_all_auth(content, record)
         store.save(plugin_id, record)
         await _save_shared_secrets(plugin_id, content, secrets)
         await servers.apply(plugin_id)
+        await _enable_for_users(visible)
         await _refresh_runtime(servers.slugs_in_registry(plugin_id))
         # Names only: values never reach the activity log.
         await _audit(
             actor,
             "plugin.configure",
             plugin_id,
-            {"mode": settings.get("mode"), "changed": sorted(values)},
+            {
+                "mode": settings.get("mode"),
+                "changed": sorted(values),
+                "secrets_reset": moved,
+            },
         )
 
 
@@ -398,6 +521,7 @@ async def uninstall_locked(plugin_id: str, *, actor: str) -> None:
         )
     slugs = await servers.remove(plugin_id)
     store.save(plugin_id, None)
+    await _purge_rules(plugin_id, (parts[0], parts[1] | set(slugs)))
     await _update_private_agents(parts, (set(), set()))
     await _refresh_runtime(slugs)
     for folder in (

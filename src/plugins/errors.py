@@ -21,6 +21,10 @@ _STATUS = {
     "plugin_linked": 409,
     "skill_exists": 409,
     "download_failed": 502,
+    "plugin_target_superadmin": 403,
+    "plugin_server_conflict": 409,
+    "plugin_import_stale": 409,
+    "plugin_local_code_acceptance_required": 409,
 }
 
 

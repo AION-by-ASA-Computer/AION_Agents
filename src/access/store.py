@@ -318,6 +318,24 @@ async def personal_rule_counts(tenant_id: str = "default") -> Dict[str, int]:
 # --- groups ------------------------------------------------------------------
 
 
+async def purge_resource_rules(resources: Iterable[tuple]) -> None:
+    """Delete every rule, of any tenant, group or user, on items that no longer
+    exist (``(resource_type, resource_id)``). Plugin ids can be reused, so a
+    removed plugin must leave no permission behind."""
+    keys = set(resources)
+    if not keys:
+        return
+    async with get_async_session_maker()() as session:
+        for resource_type, resource_id in keys:
+            await session.execute(
+                delete(AccessGrant).where(
+                    AccessGrant.resource_type == resource_type,
+                    AccessGrant.resource_id == resource_id,
+                )
+            )
+        await session.commit()
+
+
 def _info(g: UserGroup, member_count: int) -> GroupInfo:
     return GroupInfo(
         g.id,

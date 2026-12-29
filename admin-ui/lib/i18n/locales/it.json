@@ -4533,7 +4533,8 @@
       "title_update": "Aggiorna {{name}}",
       "trust_title": "Controlla prima di installare",
       "trust": "Le skill sono istruzioni che gli agenti seguono, e i server MCP possono eseguire programmi o contattare servizi esterni. Installa solo plugin di cui ti fidi.",
-      "agents_lead": "Facoltativo: puoi sceglierli anche dopo."
+      "agents_lead": "Facoltativo: puoi sceglierli anche dopo.",
+      "accept_local": "Accetto che i programmi di questo plugin girino sul server di AION senza container, con accesso ai suoi file."
     },
     "warnings": {
       "scripts": "Contiene script che gli agenti possono eseguire.",
@@ -4582,7 +4583,8 @@
     "unsupported_server": {
       "transport": "questo tipo di connessione non è supportato",
       "loopback": "punta al computer su cui gira, non a un servizio raggiungibile",
-      "other": "la sua configurazione non è supportata"
+      "other": "la sua configurazione non è supportata",
+      "reserved_env": "imposta variabili d’ambiente riservate"
     },
     "unsupported_source": {
       "command": "Questo plugin si installa eseguendo un programma: AION non lo supporta.",
@@ -4613,7 +4615,11 @@
       "source_unsupported": "Questo plugin non si può installare in AION (la sua sorgente non è un repository GitHub).",
       "plugin_builtin": "I plugin inclusi in AION non si possono modificare.",
       "plugin_linked": "È usato anche in questi plugin: {{plugins}}. Toglilo prima da lì.",
-      "skill_exists": "Esiste già una skill con questo nome."
+      "skill_exists": "Esiste già una skill con questo nome.",
+      "plugin_import_stale": "I file o il plugin installato sono cambiati dopo l’anteprima: ripeti l’anteprima.",
+      "plugin_local_code_acceptance_required": "Per installare devi accettare che il plugin esegua programmi sul server.",
+      "plugin_server_conflict": "Un server di questo plugin ha lo stesso nome di uno già presente: {{error}}",
+      "plugin_target_superadmin": "Indirizzi, comandi e percorsi possono essere cambiati solo da un super-admin."
     },
     "linked": "Vive in un altro plugin",
     "used_in": "Usato in {{names}}",

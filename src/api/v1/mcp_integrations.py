@@ -466,6 +466,14 @@ async def save_credentials(
         )
     await _require_mcp_allowed(auth, body.server_slug)
 
+    # A plugin with organisation credentials takes none from users: their value
+    # could choose where the shared secret is sent.
+    from src.mcp_manager import mcp_manager
+
+    plugin = (mcp_manager._registry.get(body.server_slug) or {}).get("aion_plugin")
+    if plugin and plugin.get("credential_mode") == "org_shared":
+        raise HTTPException(status_code=403, detail={"code": "credentials_org_managed"})
+
     # Connectors whose credentials reach the process as one wildcard JSON
     # (smb_files) only accept their own key format; checked before any write
     # so a rejected request saves nothing.

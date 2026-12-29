@@ -210,13 +210,16 @@ export function InstallDialog({ preview: p, into, agents, onInstalled, onClose }
   const canEditAgents = useCanWrite("profiles");
   const [chosen, setChosen] = useState<string[]>([]);
   const [installed, setInstalled] = useState<PluginDetail | null>(null);
+  const [acceptLocal, setAcceptLocal] = useState(false);
+  // Local servers are programs run on the AION server: the admin says so explicitly.
+  const needsAccept = p.servers.some((s) => s.transport === "stdio" && !s.unsupported);
   const editable = p.update || into || !canEditAgents ? [] : agents.filter((a) => a.manageable);
   const name = p.display_name || p.name;
 
   const install = () =>
     run(async () => {
       // A retry after a failed agent must not install again: the preview is gone.
-      const plugin = installed ?? (await pluginsApi.install(p.staging_id));
+      const plugin = installed ?? (await pluginsApi.install(p.staging_id, acceptLocal));
       setInstalled(plugin);
       for (const slug of chosen) await pluginsApi.setAgent(plugin.id, slug, true);
       onInstalled(plugin);
@@ -282,6 +285,12 @@ export function InstallDialog({ preview: p, into, agents, onInstalled, onClose }
               ))}
             </div>
           </Block>
+        ) : null}
+        {needsAccept && !installed ? (
+          <label className="flex cursor-pointer items-start gap-2 text-[13px] leading-relaxed">
+            <input type="checkbox" required className="mt-1" checked={acceptLocal} onChange={(e) => setAcceptLocal(e.target.checked)} />
+            {t("admin_plugins.preview.accept_local")}
+          </label>
         ) : null}
         <ErrorLine text={error} />
         <Buttons busy={busy} label={t(installed ? "admin_plugins.retry" : p.update ? "admin_plugins.update" : "admin_plugins.install")} onClose={() => (installed ? onInstalled(installed) : onClose())} />
