@@ -5,6 +5,14 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.4.1](https://github.com/AION-by-ASA-Computer/AION_Agents/compare/v2.4.0...v2.4.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **deploy:** keep project files on the host and fix dataset rollout failures ([45a8711](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/45a871195234185cc034dd17e50f26a692dc45c6))
+* **deploy:** keep project files on the host and fix dataset rollout failures ([c0d0d6a](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/c0d0d6a60e49645f74cad4e6d99f06ffc859f758))
+
 ## [2.4.0](https://github.com/AION-by-ASA-Computer/AION_Agents/compare/v2.3.0...v2.4.0) (2026-12-30)
 
 
