@@ -689,6 +689,71 @@ async def _migrate_one(
     return "migrated"
 
 
+async def _retry_missing_sources(state: Dict[str, Any]) -> None:
+    """Migrate the documents whose original file has appeared since the run.
+
+    Called at every start and by the admin "retry" button. Only documents still
+    present and failed with ``file_missing`` are touched, so anything the admin
+    deleted stays deleted.
+    """
+    if not int(state.get("documents_missing_source", 0) or 0):
+        return
+    migrated = state.get("migrated", {})
+    for table in ("agent", "project"):
+        for legacy in await _legacy_rows(table):
+            try:
+                if table == "agent":
+                    owner = str(legacy.profile_slug)
+                    base = _legacy_agent_base(owner)
+                else:
+                    owner = str(int(legacy.project_id))
+                    async with get_async_session_maker()() as session:
+                        project = await session.get(Project, int(owner))
+                    if project is None:
+                        continue
+                    base = _legacy_project_base(project.slug)
+                key = f"{table}:{owner}:{legacy.id}"
+                source = base / "docs" / legacy.stored_name
+                if key not in migrated or not source.is_file():
+                    continue
+                async with get_async_session_maker()() as session:
+                    doc = await session.get(DatasetDocument, migrated[key])
+                if doc is None or (doc.status, doc.error_code) != (
+                    "failed",
+                    "file_missing",
+                ):
+                    continue
+                dataset = await service.get_dataset(doc.dataset_id)
+                if dataset is None:
+                    continue
+                await _resume_existing_migration(
+                    dataset,
+                    doc,
+                    legacy,
+                    source_original=source,
+                    source_derived=base / "derived" / "docs" / legacy.derived_slug,
+                    ext=extension(legacy.stored_name)
+                    or extension(legacy.original_name),
+                )
+                async with get_async_session_maker()() as session:
+                    after = await session.get(DatasetDocument, doc.id)
+                if after is None or after.error_code == "file_missing":
+                    continue
+                # Keep the banner counters in step with what was recovered.
+                state["documents_missing_source"] -= 1
+                state["errors"] = [
+                    e for e in state.get("errors", []) if e.get("key") != key
+                ]
+                if after.status == "failed":
+                    state["errors"].append({"key": key, "code": after.error_code})
+                else:
+                    state["documents_failed"] -= 1
+                    state["documents_migrated"] += 1
+                _write_state(state)
+            except Exception:  # noqa: BLE001 - one row must not block others
+                logger.exception("retry of a missing legacy document failed")
+
+
 async def migrate_existing_documents(
     *, tenant_id: Optional[str] = None
 ) -> Dict[str, Any]:
@@ -703,6 +768,9 @@ async def migrate_existing_documents(
     # still re-runs below and skips each already-migrated key.
     if state.get("finished") is True and isinstance(state.get("migrated"), dict):
         if _state_path().exists():
+            # Originals that were not reachable then may be now (project files
+            # moved out of the data volume, restored backup).
+            await _retry_missing_sources(state)
             return state
     agent_rows = await _legacy_rows("agent")
     project_rows = await _legacy_rows("project")

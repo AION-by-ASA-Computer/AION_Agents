@@ -175,7 +175,9 @@ def test_upgrade_does_not_override_env_with_defaults():
     assert "export -n AION_VERSION" in block
 
 
-def test_default_projects_mount_is_read_only():
-    """Unmigrated stacks mount scripts/ (run by the updater): never writable."""
+def test_default_projects_mount_is_on_the_host():
+    """The sandbox needs project files on the host; scripts/ is never mounted."""
     compose = (ROOT / "docker-compose.ghcr.yml").read_text(encoding="utf-8")
-    assert "${AION_PROJECTS_MOUNT_MODE:-ro}" in compose
+    assert "${AION_PROJECTS_HOST_DIR:-./data/projects}:" in compose
+    assert "aion_data:/mnt/aion_volume:ro" in compose
+    assert "no-projects" not in compose

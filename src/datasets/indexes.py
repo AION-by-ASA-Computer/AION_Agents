@@ -264,6 +264,11 @@ async def ensure_generation_ready(
             if ds is None:
                 return stored
             current = await model_settings.embedding_profile_for_dataset(ds)
+            # A generation that was never built holds no vectors, so it can
+            # follow a corrected model or endpoint instead of retrying the
+            # broken one for ever.
+            if row.dimension <= 0:
+                return current
             if same_model(current, stored):
                 return EmbeddingProfile(
                     provider=current.provider,
@@ -319,6 +324,7 @@ async def ensure_generation_ready(
         # Keep the generation row coherent with a moved/updated endpoint of
         # the same model so retries/restarts stop using the stale URL/key.
         r.provider = profile.provider
+        r.model = profile.model
         r.base_url = profile.base_url or None
         r.api_key_encrypted = _encrypt_key(profile.api_key)
         if not r.probe_vector:

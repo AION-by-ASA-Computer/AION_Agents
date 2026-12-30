@@ -254,8 +254,8 @@ unless `--force` is explicitly passed (not needed when the backend is stopped).
      scripts/aion_restore.py --snapshot latest
    ```
 
-   If the projects are in a folder of the host (always with `docker-compose.yml`;
-   with the GHCR stack when `AION_PROJECTS_HOST_DIR` is set in `.env`), add
+   Project files are in a folder of the host (`data/projects`, both with
+   `docker-compose.yml` and with the GHCR stack), so add
    `-v "$PWD/data/projects:/app/data/projects"` with that folder. Without it their
    documents are restored in the volume, where the backend does not read them.
 

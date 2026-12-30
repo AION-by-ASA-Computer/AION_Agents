@@ -117,19 +117,25 @@ async def ensure_collection(collection: str, dimension: int) -> None:
     try:
         exists = await client.collection_exists(collection)
         if not exists:
-            await client.create_collection(
-                collection_name=collection,
-                vectors_config={
-                    DENSE_VECTOR: models.VectorParams(
-                        size=int(dimension), distance=models.Distance.COSINE
-                    )
-                },
-                sparse_vectors_config={
-                    SPARSE_VECTOR: models.SparseVectorParams(
-                        modifier=models.Modifier.IDF
-                    )
-                },
-            )
+            try:
+                await client.create_collection(
+                    collection_name=collection,
+                    vectors_config={
+                        DENSE_VECTOR: models.VectorParams(
+                            size=int(dimension), distance=models.Distance.COSINE
+                        )
+                    },
+                    sparse_vectors_config={
+                        SPARSE_VECTOR: models.SparseVectorParams(
+                            modifier=models.Modifier.IDF
+                        )
+                    },
+                )
+            except Exception:
+                # Index jobs run in parallel: another one may have created it
+                # between the check and this call (Qdrant answers 409).
+                if not await client.collection_exists(collection):
+                    raise
         # Payload indexes: dataset_id is the tenant-like key (is_tenant),
         # generation and document_id power filtered deletes/searches.
         index_specs: Sequence[Tuple[str, Any]] = (
