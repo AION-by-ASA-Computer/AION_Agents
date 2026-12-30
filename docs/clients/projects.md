@@ -101,10 +101,12 @@ invited. Service accounts cannot join a project.
    tab.
 7. In **Automazioni**, click **Nuova automazione** to schedule a recurring prompt that
    runs inside the project: see [Project automations](#project-automations).
-8. To start working, write in **New chat** at the top of the project page: it is
+8. To start working, write in **New chat** on the left of the project page: it is
    the usual composer (agent, files, mode, voice), and sending opens the new
    project chat at `/c/<id>`. Under it, **Ask the project** answers questions about
-   the existing chats: see [Ask the project](#ask-the-project).
+   the existing chats; on wide screens it sits in a sticky side rail next to the
+   main column, and on narrow screens it stacks below the chats: see
+   [Ask the project](#ask-the-project).
 
 The project list splits **I tuoi progetti** (you own them) from **Condivisi
 con te**, most recently used first. Each coloured card shows who owns the project,
@@ -385,7 +387,7 @@ instructions (its profile):
   rules;
 - a short datasets block with the project hidden dataset (and the agent's
   linked datasets): name, description and number of files, plus instructions
-  to search first, read pages and cite `[file, p. N]`. No file list enters the
+  to search first, read pages and cite the exact `[full document path, p. N]`. No file list enters the
   prompt.
 
 Project files are read with the native `dataset_*` tools (hybrid search,

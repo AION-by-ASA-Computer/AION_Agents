@@ -1121,7 +1121,7 @@ function SidebarProjectRow({
           className="focus-ring flex h-full min-w-0 flex-1 items-center gap-2 rounded-lg text-left"
           title={`${t("projects_ws.open_project")}: ${project.name}`}
         >
-          <ProjectMark name={project.name} size="xs" />
+          <ProjectMark name={project.name} color={project.color} slug={project.slug} size="xs" />
           <span className="truncate font-semibold">{project.name}</span>
         </button>
         <button

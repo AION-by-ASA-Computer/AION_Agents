@@ -15,6 +15,7 @@ import { Maximize2, RotateCcw, Sparkles } from "lucide-react";
 import { ChatWorkspace } from "@/components/chat/ChatWorkspace";
 import { openProjectOverviewChat, type Project } from "@/lib/api/projects";
 import { useStoredToken, useStoredUserId } from "@/lib/auth/use-stored-auth";
+import { cn } from "@/lib/cn";
 import { useT } from "@/lib/i18n/use-t";
 import { iconBtn, sectionCls } from "./project-ui";
 
@@ -54,7 +55,10 @@ export function ProjectAssistant({ project }: { project: Project }) {
 
   return (
     <section
-      className={`${sectionCls} flex h-[min(36rem,70vh)] min-h-[24rem] flex-col overflow-hidden`}
+      className={cn(
+        sectionCls,
+        "project-assistant-panel flex min-h-0 flex-col overflow-hidden",
+      )}
       aria-labelledby="project-assistant-title"
     >
       <header className="flex shrink-0 items-center gap-3 border-b border-border/60 px-4 py-3">
@@ -65,7 +69,12 @@ export function ProjectAssistant({ project }: { project: Project }) {
           <h2 id="project-assistant-title" className="truncate text-sm font-semibold text-foreground">
             {t("projects_ws.assistant_title")}
           </h2>
-          <p className="truncate text-xs text-muted-foreground">{t("projects_ws.assistant_scope")}</p>
+          <p
+            className="line-clamp-2 text-xs leading-snug text-muted-foreground"
+            title={t("projects_ws.assistant_scope")}
+          >
+            {t("projects_ws.assistant_scope")}
+          </p>
         </div>
         <button
           type="button"
