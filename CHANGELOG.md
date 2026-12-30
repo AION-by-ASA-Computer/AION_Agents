@@ -5,6 +5,20 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.4.2](https://github.com/AION-by-ASA-Computer/AION_Agents/compare/v2.4.1...v2.4.2) (2026-12-30)
+
+
+### Bug Fixes
+
+* **chat-ui:** polish project workspace, dock tabs and chat header ([ed3567a](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/ed3567a3096e824c50d1144314964959d228f6ff))
+* **chat-ui:** polish project workspace, dock tabs and chat header ([074db8e](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/074db8e8c7c3f84f1dd0c089f90e86b6b7823ca3))
+* **chat-ui:** prevent composer resize loop on long text ([a702d97](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/a702d9732f46bb48660edb5aa52914b7bb80e2af))
+
+
+### Documentation
+
+* add release note for project workspace UI polish ([3873534](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/38735349b9e43d3ef7d568b29e9d862f96910ff5))
+
 ## [2.4.1](https://github.com/AION-by-ASA-Computer/AION_Agents/compare/v2.4.0...v2.4.1) (2026-12-30)
 
 
