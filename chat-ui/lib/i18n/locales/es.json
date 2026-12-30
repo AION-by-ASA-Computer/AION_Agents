@@ -1534,6 +1534,7 @@
     "empty": "Ningún documento seleccionado."
   },
   "dock": {
+    "tabs": "Panel lateral",
     "none_hint": "Selecciona una pestaña (Plan / Artefactos / Agent DB / Memoria)."
   },
   "research": {
@@ -1786,6 +1787,7 @@
     "delete_hint": "Elimina el proyecto con sus instrucciones, memoria y los chats de todos los miembros.",
     "memory": "Memoria",
     "panel_label": "Panel del proyecto",
+    "settings_short": "Ajustes",
     "tab_docs": "Archivos",
     "tab_instructions": "Instrucciones",
     "tab_memory": "Memoria",
@@ -1958,6 +1960,9 @@
     "summary_chats": "Chats",
     "summary_docs": "Archivos",
     "summary_users": "Users",
+    "summary_instructions": "Instrucciones",
+    "summary_memory": "Memoria",
+    "summary_automations": "Automatizaciones",
     "summary_add": "Add",
     "summary_new_chat": "New chat",
     "summary_open": "Open",

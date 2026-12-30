@@ -25,8 +25,9 @@
  */
 
 import { useEffect, useState } from "react";
-import { Brain, CalendarClock, FileText, Pencil, ScrollText, Settings2, Users, X } from "lucide-react";
+import { Brain, CalendarClock, FileText, Pencil, ScrollText, Settings2, Users } from "lucide-react";
 
+import { DockTabBar } from "@/components/layout/DockTabBar";
 import { ProjectMemoryNotesPanel } from "@/components/project-memory/ProjectMemoryNotesPanel";
 import { getSoul, type Project } from "@/lib/api/projects";
 import { useCurrentUser } from "@/lib/auth/current-user";
@@ -55,7 +56,7 @@ const TABS: { id: ProjectPanelTab; icon: typeof FileText; labelKey: string }[] =
   { id: "instructions", icon: ScrollText, labelKey: "projects_ws.tab_instructions" },
   { id: "memory", icon: Brain, labelKey: "projects_ws.tab_memory" },
   { id: "members", icon: Users, labelKey: "projects_ws.tab_members" },
-  { id: "settings", icon: Settings2, labelKey: "projects_ws.settings" },
+  { id: "settings", icon: Settings2, labelKey: "projects_ws.settings_short" },
   { id: "automations", icon: CalendarClock, labelKey: "projects_ws.tab_automations" },
 ];
 
@@ -166,44 +167,18 @@ export function ProjectSidePanel({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {/* Tab bar: same look as the chat's right panel (ChatWorkspace dock). */}
-      <div
-        role="tablist"
-        aria-label={t("projects_ws.panel_label")}
-        className="no-scrollbar flex h-12 shrink-0 items-center gap-1.5 overflow-x-auto border-b border-black/[0.06] bg-card/60 px-2.5 backdrop-blur-xl dark:border-white/[0.08] dark:bg-card/40"
-      >
-        {tabs.map(({ id, icon: Icon, labelKey }) => {
-          const active = activeTab === id;
-          return (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              title={t(labelKey)}
-              onClick={() => onTabChange(id)}
-              className={cn(
-                "focus-ring relative flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 py-1.5 text-xs font-semibold transition-all duration-200",
-                active
-                  ? "bg-black/[0.08] font-semibold text-foreground shadow-2xs ring-1 ring-black/10 dark:bg-white/[0.12] dark:ring-white/15"
-                  : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
-              )}
-            >
-              <Icon size={14} className="shrink-0" aria-hidden />
-              <span>{t(labelKey)}</span>
-            </button>
-          );
-        })}
-        <button
-          type="button"
-          onClick={onClose}
-          title={t("header.toggle_dock.hide")}
-          aria-label={t("header.toggle_dock.hide")}
-          className="focus-ring flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition hover:bg-muted/50 hover:text-foreground"
-        >
-          <X size={15} aria-hidden />
-        </button>
-      </div>
+      <DockTabBar
+        ariaLabel={t("projects_ws.panel_label")}
+        closeTitle={t("header.toggle_dock.hide")}
+        active={activeTab}
+        onSelect={(id) => onTabChange(id as ProjectPanelTab)}
+        onClose={onClose}
+        tabs={tabs.map(({ id, icon: Icon, labelKey }) => ({
+          id,
+          label: t(labelKey),
+          icon: <Icon size={14} className="shrink-0" aria-hidden />,
+        }))}
+      />
 
       <div role="tabpanel" className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         {activeTab === "docs" ? (
