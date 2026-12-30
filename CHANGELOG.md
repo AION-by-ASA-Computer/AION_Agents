@@ -5,6 +5,34 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.4.0](https://github.com/AION-by-ASA-Computer/AION_Agents/compare/v2.3.0...v2.4.0) (2026-12-30)
+
+
+### Features
+
+* **chat-ui:** two-column project workspace and poster mark for projects ([55870dd](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/55870dd19d2be33933ce60a186ecd9ca516564e6))
+* datasets (RAG) and project assistant ([fcc391a](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/fcc391a50096926c237c2b291f2fb8d701052cdc))
+* **datasets:** datasets (RAG) replacing documents, and project assistant ([fa2865c](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/fa2865ccec93113a3a1a31099a6948e7a243b0d6))
+* migrazione skills and MCP to Plugins ([65f16d1](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/65f16d1bd5ec88711636157ac702b35240006a96))
+* plugins ([5048558](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/5048558c8c21743f8e04ca86a5bc89eba77da97a))
+
+
+### Bug Fixes
+
+* **api:** run the project access check on A2A and fail closed on OpenAI compat ([7c16df6](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/7c16df640fcab6870b18837dc42e0407574a8202))
+* contain plugin paths and hide internal errors ([a0cc06d](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/a0cc06dfc5bef757b196cec46d7479e3a7cb0630))
+* **datasets:** cite documents by full path and open the cited file ([b8efa2a](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/b8efa2afbc47ff20086d866d31360d5f41e82d51))
+* graphics refactor automation, project and agents ([44bea65](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/44bea6571d3fb79eab71ab06f13d2997fb5c52a4))
+* linting ([54b2044](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/54b204478e3f737b8cc380975c37df638906426e))
+* **plugins:** close credential leaks and unsafe defaults in plugin servers ([ed4a2ec](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/ed4a2ec64a5bddcef1291b20fa519863309c29e7))
+
+
+### Documentation
+
+* development plan for datasets (RAG) replacing agent and project documents ([a278d06](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/a278d06a43b950df8c1f31e415570f86113c455c))
+* drop the removed document subsystem from CLAUDE.md ([5eeb552](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/5eeb55217922dda8023b00436140d747fbb066e1))
+* **projects:** limits of the project assistant ([23b2353](https://github.com/AION-by-ASA-Computer/AION_Agents/commit/23b2353229db726be6c6a89599cd19ef5431b4b1))
+
 ## [2.3.0](https://github.com/AION-by-ASA-Computer/AION_Agents/compare/v2.2.1...v2.3.0) (2026-12-24)
 
 
