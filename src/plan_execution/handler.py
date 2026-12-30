@@ -438,6 +438,17 @@ class PlanExecutionHandler:
         if stored_sess and chat_session_id and stored_sess != chat_session_id:
             raise RuntimeError("plan does not belong to this session")
 
+        async def _assert_project_access() -> None:
+            sid = chat_session_id or stored_sess or ""
+            if not sid:
+                return
+            from src.projects.workspace import project_for_turn
+
+            _proj, _err = await project_for_turn(sid, owner)
+            if _err:
+                raise RuntimeError(_err)
+
+        await _assert_project_access()
         on_progress({"phase": "starting", "plan_id": plan_id})
 
         agent, resolved_profile = await _get_agent_for_execution(
@@ -460,6 +471,7 @@ class PlanExecutionHandler:
         while True:
             if entry.get("_cancel"):
                 raise asyncio.CancelledError()
+            await _assert_project_access()
 
             rec = await odb.fetch_plan_record(plan_id)
             approved_md = (rec.get("approved_markdown") or "").strip() if rec else ""
@@ -745,7 +757,19 @@ class PlanExecutionHandler:
         """
         from src.runtime.plan_execution import build_plan_completion_trigger
 
+        async def _assert_closing_access() -> None:
+            sid = str(entry.get("chat_session_id") or "")
+            owner = str(entry.get("owner") or "")
+            if not sid:
+                return
+            from src.projects.workspace import project_for_turn
+
+            _proj, _err = await project_for_turn(sid, owner)
+            if _err:
+                raise RuntimeError(_err)
+
         for attempt in range(max(1, attempts)):
+            await _assert_closing_access()
             details: Optional[dict] = None
             asst_id: Optional[str] = None
             try:

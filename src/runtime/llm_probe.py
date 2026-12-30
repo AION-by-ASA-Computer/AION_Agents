@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextvars
 import ipaddress
 import logging
 import time
@@ -27,6 +28,15 @@ _OFFICIAL_VENDOR_HOSTS = frozenset(
         "generativelanguage.googleapis.com",
         "aiplatform.googleapis.com",
     }
+)
+
+_PROBE_ALLOW_PRIVATE: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "llm_probe_allow_private", default=False
+)
+# Force the SSRF policy from callers such as model_settings.probe_model_endpoint
+# (project owners must stay public-only even if they select provider vllm).
+_PROBE_ALLOW_PRIVATE_OVERRIDE: contextvars.ContextVar[Optional[bool]] = (
+    contextvars.ContextVar("llm_probe_allow_private_override", default=None)
 )
 
 _LOOPBACK_HOSTS = frozenset(
@@ -179,7 +189,12 @@ def resolve_probe_provider(provider: str, base_url: str) -> str:
     return p
 
 
-def _is_allowed_probe_base_url(provider: str, base_url: str) -> bool:
+def _is_allowed_probe_base_url(
+    provider: str,
+    base_url: str,
+    *,
+    allow_private_override: Optional[bool] = None,
+) -> bool:
     parsed = urlparse(base_url)
     scheme = (parsed.scheme or "").lower()
     host = (parsed.hostname or "").lower()
@@ -191,14 +206,31 @@ def _is_allowed_probe_base_url(provider: str, base_url: str) -> bool:
         return False
 
     effective = resolve_probe_provider(provider, base_url)
+    allow_private = (
+        effective in ("ollama", "vllm")
+        if allow_private_override is None
+        else bool(allow_private_override)
+    )
+    # Resolve the hostname and validate every IP (legacy numeric IPv4,
+    # Docker service names, wildcard DNS to loopback, ...).
+    from src.security.endpoint_url import validate_endpoint_url
+
+    try:
+        validate_endpoint_url(base_url, allow_private=allow_private)
+    except ValueError:
+        return False
 
     # Self-hosted providers may target local or private addresses.
-    if effective in ("ollama", "vllm"):
+    if allow_private:
         return True
 
     # Cloud providers must not probe private/LAN networks; official hosts only.
     if _is_private_or_local_host(host):
         return False
+    if allow_private_override is not None and effective in ("ollama", "vllm"):
+        # Public self-hosted endpoint probed on behalf of a non-superadmin:
+        # public-only policy was enforced above, no vendor allowlist applies.
+        return True
     return is_official_vendor_endpoint(base_url)
 
 
@@ -264,8 +296,14 @@ async def _fetch_live_model_ids(
     if key and key.lower() not in ("none", "placeholder-token"):
         headers["Authorization"] = f"Bearer {key}"
         headers["X-API-Key"] = key
+    from src.security.endpoint_url import safe_async_client, validate_endpoint_url
+
     endpoint = base_url.rstrip("/") + "/models"
-    async with httpx.AsyncClient(timeout=timeout) as client:
+    allow_private = _PROBE_ALLOW_PRIVATE.get()
+    validate_endpoint_url(endpoint, allow_private=allow_private)
+    async with safe_async_client(
+        allow_private=allow_private, timeout=timeout
+    ) as client:
         resp = await client.get(endpoint, headers=headers)
         resp.raise_for_status()
         data = resp.json()
@@ -292,7 +330,10 @@ async def probe_llm_connection(
             "API base URL is required for this provider (e.g. vLLM endpoint)."
         )
     probe_provider = resolve_probe_provider(p, base_url)
-    if not _is_allowed_probe_base_url(probe_provider, base_url):
+    override_allow_private = _PROBE_ALLOW_PRIVATE_OVERRIDE.get()
+    if not _is_allowed_probe_base_url(
+        probe_provider, base_url, allow_private_override=override_allow_private
+    ):
         raise ValueError(
             "API base URL is not allowed for probe. "
             "Use an official vendor endpoint, or select vLLM/Ollama for local/private hosts."
@@ -307,6 +348,12 @@ async def probe_llm_connection(
     models_source = "live"
     live_ids: List[str] = []
 
+    allow_private = (
+        bool(override_allow_private)
+        if override_allow_private is not None
+        else probe_provider in ("ollama", "vllm")
+    )
+    token = _PROBE_ALLOW_PRIVATE.set(allow_private)
     try:
         live_ids = await _fetch_live_model_ids(base_url, api_key)
     except httpx.HTTPStatusError as e:
@@ -349,6 +396,8 @@ async def probe_llm_connection(
             ) from e
         warning = "Live probe failed, showing LiteLLM catalog only."
         models_source = "catalog"
+    finally:
+        _PROBE_ALLOW_PRIVATE.reset(token)
 
     if live_ids:
         models_payload = catalog_to_openai_models(live_ids)

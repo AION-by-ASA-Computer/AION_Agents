@@ -2,7 +2,7 @@ import os
 import asyncio
 import logging
 from pathlib import Path
-from typing import Dict
+from typing import Dict, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
@@ -135,6 +135,23 @@ def _telegram_changed(before: Dict[str, str], after: Dict[str, str]) -> bool:
 
 class SettingsUpdate(BaseModel):
     settings: Dict[str, str]
+
+
+class RerankTestRequest(BaseModel):
+    """Optional sample and unsaved settings for the reranker connection test.
+
+    The first-setup wizard sends the values typed in the form before they are
+    saved; the Settings page sends no overrides so the saved values are used.
+    """
+
+    query: str = "Che cosa prevede il documento?"
+    documents: list[str] = [
+        "Documento di prova sul congedo annuale.",
+        "Nota senza attinenza su fatturazione elettronica.",
+    ]
+    base_url: Optional[str] = None
+    model: Optional[str] = None
+    api_key: Optional[str] = None
 
 
 # Custom MCP server settings (Admin -> Settings -> MCPs). src/mcp_custom/settings.py
@@ -482,3 +499,102 @@ async def update_fs_policy(body: FSPolicyUpdate):
     except Exception as e:
         logger.error(f"Failed to update filesystem policy: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))
+
+
+class RerankProbeRequest(BaseModel):
+    """Body of ``POST /admin/settings/rerank-probe`` (discover models)."""
+
+    base_url: str
+    api_key: Optional[str] = None
+
+
+@router.post("/rerank-probe")
+async def probe_reranker(
+    body: RerankProbeRequest,
+    auth: ChatAuthIdentity = Depends(require_admin_role),
+):
+    """Probe the reranker service ``GET /models`` like the embedding probe.
+
+    Accepts the service URL with or without ``/rerank`` / ``/models`` and
+    reuses the saved ``AION_RERANK_API_KEY`` when the UI re-sends ``***`` or
+    omits the key (the API key is optional for self-hosted rerankers).
+    """
+    from src.datasets import model_settings
+    from src.runtime.llm_probe import probe_llm_connection
+
+    base = model_settings.normalize_probe_base_url("rerank", body.base_url)
+    if not base:
+        raise HTTPException(
+            422,
+            detail={
+                "code": "rerank_not_configured",
+                "message": "Reranker URL is required.",
+            },
+        )
+    key = body.api_key
+    if key is None or key.strip() == "***":
+        key = (os.getenv("AION_RERANK_API_KEY") or "").strip()
+    try:
+        return await probe_llm_connection(
+            provider="openai",
+            api_base_url=base,
+            api_key=(key or "").strip() or None,
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            502,
+            detail={"code": "model_probe_failed", "message": str(exc)},
+        ) from exc
+
+
+@router.post("/rerank-test")
+async def test_reranker(body: Optional[RerankTestRequest] = None):
+    """Test the configured reranker endpoint (plan §6.1 / §15.1).
+
+    Reads ``AION_RERANK_BASE_URL`` / ``AION_RERANK_MODEL`` /
+    ``AION_RERANK_API_KEY`` at call time (settings saved via /admin/settings
+    reload os.environ in-process), sends the dedicated ``query`` field and
+    returns latency plus the scored items. Secrets are never echoed or logged.
+    """
+    import time as _time
+
+    from src.datasets import rerank as _rerank
+
+    cfg = _rerank.current_settings()
+    if body is not None and (body.base_url is not None or body.model is not None):
+        cfg = _rerank.RerankSettings(
+            base_url=(body.base_url or "").strip(),
+            model=(body.model or "").strip(),
+            api_key=(body.api_key or "").strip(),
+            allow_private=True,
+        )
+    if not cfg.configured:
+        raise HTTPException(
+            400,
+            detail={
+                "code": "rerank_not_configured",
+                "message": "Set AION_RERANK_BASE_URL and AION_RERANK_MODEL first",
+            },
+        )
+    payload = body or RerankTestRequest()
+    docs = [d for d in payload.documents if d and d.strip()]
+    if not docs:
+        docs = RerankTestRequest().documents
+    started = _time.monotonic()
+    try:
+        ranked = await _rerank.rerank(
+            payload.query, docs, top_n=len(docs), settings=cfg
+        )
+    except _rerank.RerankError as exc:
+        raise HTTPException(
+            502, detail={"code": "rerank_unavailable", "message": str(exc)}
+        )
+    return {
+        "ok": True,
+        "latency_ms": int((_time.monotonic() - started) * 1000),
+        "endpoint": cfg.endpoint(),
+        "model": cfg.model,
+        "results": [
+            {"index": idx, "score": score, "text": docs[idx]} for idx, score in ranked
+        ],
+    }

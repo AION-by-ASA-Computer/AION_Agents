@@ -173,6 +173,30 @@ html[data-theme='dark'] .po-runs .warn { color: hsl(38 90% 62%); }
 .po-hero .po-path { color: #fffffff0; margin-top: 5px; max-width: calc(100% - 180px); }
 .po-hero .ac { flex-wrap: wrap; }
 
+/* Project workspace layout: main actions/chats on the left, the "Chiedi al
+   progetto" assistant as a sticky side rail when the workspace is wide enough.
+   The container is the scrollable page itself, so the two columns also react
+   to the shell sidebar and right dock shrinking the available width. */
+.po-page { container: po-page / inline-size; }
+.po-project-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.5rem;
+  align-items: start;
+}
+.po-project-main, .po-project-side { min-width: 0; }
+.project-assistant-panel { height: clamp(22rem, 68vh, 34rem); }
+@container po-page (min-width: 56rem) {
+  .po-project-layout {
+    grid-template-columns: minmax(0, 1fr) clamp(20rem, 34%, 24rem);
+    gap: 1.75rem;
+  }
+  .po-project-side { position: sticky; top: 1rem; }
+  .po-project-side .project-assistant-panel {
+    height: clamp(26rem, calc(100dvh - 2rem), 42rem);
+  }
+}
+
 @container (max-width: 820px) {
   .po-gr > .po-new { grid-column: span var(--s2, 1); }
   .po-clock { width: 150px; height: 150px; }
@@ -226,3 +250,28 @@ html[data-theme='dark'] .po-runs .warn { color: hsl(38 90% 62%); }
 .po-tag > a:hover .po-sheets i:nth-child(1) { transform: rotate(24deg); }
 .po-tag > a:hover .po-sheets i:nth-child(3) { transform: rotate(0deg); }
 @media (max-width: 639px) { .po-tag .n { max-width: 7rem; } }
+
+/* Mini poster mark of a project in the sidebar / memory dock: same paper
+   sheets and colour as the project poster, sized for dense rows. */
+.po-mark {
+  position: relative; display: inline-flex; align-items: flex-start; justify-content: center; flex: none;
+  overflow: hidden; border-radius: 8px; background: hsl(var(--f)); color: #fff;
+}
+.po-mark .po-sheets { position: relative; inset: auto; z-index: auto; flex: none; margin-top: 5px; }
+.po-mark .po-sheets i { border-radius: 4px; box-shadow: 0 1px 3px -1px #0008; }
+.po-mark .po-sheets i:nth-child(3) {
+  align-items: flex-start; justify-content: center; padding: 6px 0 0; font-weight: 750;
+  letter-spacing: -0.02em; line-height: 1;
+}
+.po-mark-xs { width: 26px; height: 26px; border-radius: 7px; }
+.po-mark-xs .po-sheets { width: 18px; height: 23px; margin-top: 5px; }
+.po-mark-xs .po-sheets i:nth-child(3) { padding-top: 5px; font-size: 9.5px; }
+.po-mark-sm { width: 36px; height: 36px; border-radius: 10px; }
+.po-mark-sm .po-sheets { width: 24px; height: 32px; margin-top: 7px; }
+.po-mark-sm .po-sheets i:nth-child(3) { padding-top: 7px; font-size: 12px; }
+.po-mark-md { width: 44px; height: 44px; border-radius: 12px; }
+.po-mark-md .po-sheets { width: 30px; height: 40px; margin-top: 8px; }
+.po-mark-md .po-sheets i:nth-child(3) { padding-top: 9px; font-size: 15px; }
+.po-mark-lg { width: 56px; height: 56px; border-radius: 14px; }
+.po-mark-lg .po-sheets { width: 38px; height: 50px; margin-top: 10px; }
+.po-mark-lg .po-sheets i:nth-child(3) { padding-top: 11px; font-size: 19px; }

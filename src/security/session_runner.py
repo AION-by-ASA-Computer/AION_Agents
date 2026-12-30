@@ -172,12 +172,11 @@ def run_session_subprocess(
 
 def project_read_paths(session_id: str) -> List[Path]:
     """Read-only folders of a chat: the context folder of a project chat
-    (``data/projects/<slug>/context/``: ``SOUL.md``, ``docs/``,
-    ``derived/``) and the ``docs/`` / ``derived/`` folders of the agent's
-    knowledge documents (``config/profiles/<slug>/``); empty when neither.
+    (``data/projects/<slug>/context/``: ``SOUL.md``); empty for classic chats.
 
     Added to the confinement read list only: scripts can read the project
-    context through ``AION_PROJECT_ROOT`` but never write there. The other
+    context through ``AION_PROJECT_ROOT`` but never write there. Project files
+    moved to datasets (read with the dataset tools, not mounted); the other
     members' chats live in the sibling ``sessions/``, outside this folder
     (``PLAN_projects.md`` §5, D3).
     """
@@ -190,19 +189,6 @@ def project_read_paths(session_id: str) -> List[Path]:
     out: List[Path] = []
     if root is not None and root.is_dir():
         out.append(root)
-    # Agent knowledge documents: only docs/ and derived/ of the agent folder
-    # (the profile YAML next to them stays unreadable), read-only as well.
-    try:
-        from src.session_workspace import AGENT_READABLE, session_agent_root
-
-        agent_root = session_agent_root(session_id)
-    except ValueError:
-        agent_root = None
-    if agent_root is not None:
-        for name in sorted(AGENT_READABLE):
-            folder = agent_root / name
-            if folder.is_dir():
-                out.append(folder)
     return out
 
 

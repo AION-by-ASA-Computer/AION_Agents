@@ -55,6 +55,23 @@ _ARG_ALIASES: Dict[str, Dict[str, tuple[str, ...]]] = {
         "project": ("namespace", "drawer", "slug"),
         "request": ("user_request", "question", "prompt"),
     },
+    # Dataset tools (src/runtime/dataset_tools.py): tolerate model argument variants.
+    "dataset_search": {
+        "question": ("query", "q", "text"),
+        "queries": ("query_variants", "alternative_queries"),
+        "datasets": ("dataset_ids", "dataset"),
+    },
+    "dataset_read_pages": {
+        "document_id": ("doc_id", "id", "document"),
+        "pages": ("ranges", "page_ranges"),
+    },
+    "dataset_grep": {
+        "pattern": ("query", "regex", "search"),
+        "document_ids": ("documents", "document_id"),
+    },
+    "dataset_fetch_file": {
+        "document_id": ("doc_id", "id", "document"),
+    },
 }
 
 _REQUIRED: Dict[str, tuple[str, ...]] = {
@@ -66,6 +83,9 @@ _REQUIRED: Dict[str, tuple[str, ...]] = {
     "sandbox_run_python_file": ("relative_path",),
     "sandbox_run_node_file": ("relative_path",),
     "sandbox_read_text_file": ("relative_path",),
+    "dataset_read_pages": ("document_id", "pages"),
+    "dataset_grep": ("pattern",),
+    "dataset_fetch_file": ("document_id",),
 }
 
 
@@ -100,9 +120,9 @@ def _has_value(v: Any) -> bool:
 def normalize_workspace_relative_path(path: str) -> str:
     """Ensure session paths are under workspace/ or valid session roots (models often omit the prefix).
 
-    The read-only virtual roots ``project/`` (project context) and ``agent/``
-    (agent knowledge documents) are kept as they are: prefixing them with
-    ``workspace/`` would turn a valid read into a missing session file.
+    The read-only virtual root ``project/`` (project context: SOUL.md) is kept
+    as it is: prefixing it with ``workspace/`` would turn a valid read into a
+    missing session file. Project files are read with the dataset tools.
     """
     p = (path or "").strip().replace("\\", "/").lstrip("/")
     if not p:
@@ -119,7 +139,6 @@ def normalize_workspace_relative_path(path: str) -> str:
             "unpacked/",
             "scripts/",
             "project/",
-            "agent/",
         )
     ):
         return p

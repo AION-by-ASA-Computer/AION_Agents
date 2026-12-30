@@ -70,6 +70,10 @@ services:
       AION_PODMAN_SOCKET: /run/podman/podman.sock
       AION_SANDBOX_FAIL_CLOSED: ${AION_SANDBOX_FAIL_CLOSED:-1}
       AION_SANDBOX_MCP_JAIL: ${AION_SANDBOX_MCP_JAIL:-1}
+      AION_QDRANT_URL: ${AION_QDRANT_URL:-http://qdrant:6333}
+      AION_QDRANT_API_KEY: ${AION_QDRANT_API_KEY:-}
+      AION_DATASETS_ENABLED: ${AION_DATASETS_ENABLED:-1}
+      AION_DATASET_PARSE_CONCURRENCY: ${AION_DATASET_PARSE_CONCURRENCY:-2}
     volumes:
       - ./.env:/app/.env:ro
       - ./src:/app/src
@@ -102,6 +106,19 @@ services:
     depends_on:
       redis:
         condition: service_healthy
+      qdrant:
+        condition: service_started
+    networks: [aion_dev_net]
+
+  # Qdrant for datasets (plan §20): dev ports only on 127.0.0.1.
+  qdrant:
+    image: qdrant/qdrant:v1.16.3
+    environment:
+      QDRANT__SERVICE__API_KEY: ${AION_QDRANT_API_KEY:-}
+    ports:
+      - "127.0.0.1:6333:6333"
+    volumes:
+      - qdrant_dev_data:/qdrant/storage
     networks: [aion_dev_net]
 
   chat-ui:
@@ -170,6 +187,7 @@ networks:
     driver: bridge
 
 volumes:
+  qdrant_dev_data:
   chat_ui_node_modules:
   redis_dev_data:
   samba_dev_documenti:

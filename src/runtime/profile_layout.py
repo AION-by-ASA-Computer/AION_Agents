@@ -1,14 +1,16 @@
 """On-disk layout of agent profiles: one folder per agent.
 
 An agent (the thing users pick in the chat) is a profile (its YAML: name,
-instructions, skills, MCP servers…) plus, optionally, knowledge documents the
-admin uploads. Everything that belongs to one agent lives in its own folder::
+instructions, skills, MCP servers…). Everything that belongs to one agent
+lives in its own folder::
 
     config/profiles/<slug>/
         <slug>.yaml            # the profile (system prompt, skills, MCP…)
-        docs/<stored_name>     # original documents uploaded by the admin
-        derived/docs/<doc>/    # extracted text (pages/pNNNN.txt + manifest.json)
         SOUL.md                # optional, see src/memory/memory_files.py
+
+Knowledge documents moved to datasets (plan §19): legacy ``docs/`` and
+``derived/`` folders may still exist on disk for one release for rollback and
+are no longer read or mounted.
 
 The git-tracked templates in ``config_std/profiles/`` stay flat
 (``<slug>.yaml``); ``scripts/sync_config.py`` writes them into the folder
@@ -18,8 +20,8 @@ boot and by ``ProfileManager`` at startup). Readers still accept a flat file,
 so test fixtures and custom ``AION_PROFILES_*_DIR`` overlays keep working; the
 folder copy wins when both exist.
 
-Used by ``src/agent_profile.py`` (loader / writer), ``scripts/sync_config.py``,
-``src/runtime/profile_sync_state.py`` and ``src/agent_documents.py`` (documents).
+Used by ``src/agent_profile.py`` (loader / writer), ``scripts/sync_config.py``
+and ``src/runtime/profile_sync_state.py``.
 """
 
 from __future__ import annotations
@@ -37,8 +39,6 @@ logger = logging.getLogger("aion.profile_layout")
 SLUG_RE = re.compile(r"^[a-z0-9_]+$")
 
 YAML_SUFFIX = ".yaml"
-DOCS_SUBDIR = "docs"
-DERIVED_SUBDIR = "derived"
 
 
 def is_valid_slug(slug: str) -> bool:

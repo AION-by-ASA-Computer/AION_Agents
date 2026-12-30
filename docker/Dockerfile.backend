@@ -57,7 +57,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PATH="/opt/venv/bin:$PATH" \
     AION_API_HOST=0.0.0.0 \
     AION_API_PORT=8001 \
-    AION_DATA_DIR=/app/data
+    AION_DATA_DIR=/app/data \
+    AION_FASTEMBED_CACHE_DIR=/opt/aion/models/fastembed
 
 # System dependencies required by Python packages:
 # - tesseract-ocr (+ italian) for pytesseract
@@ -85,6 +86,7 @@ RUN apt-get update \
     # (scripts/recalc.py). With Writer only, soffice cannot open any .xlsx
     # ("source file could not be loaded") and formulas are left without values.
     libreoffice-calc-nogui \
+    libreoffice-impress-nogui \
     # DejaVu Sans / Mono for the chat PDF export (src/chat_export/pdf.py):
     # wide Unicode coverage (accents, Greek, Cyrillic, arrows, box drawing)
     # and a monospace face for code; the export falls back to reportlab's Vera.
@@ -114,6 +116,17 @@ RUN npm install -g --no-fund --no-audit --cache /tmp/.npm-cache docx pptxgenjs \
 
 # Copia il venv (contiene tutti i pacchetti Python + console scripts)
 COPY --from=builder /opt/venv /opt/venv
+# Dataset embedding models baked into the image (plan §12/§20): built-in
+# paraphrase-multilingual-MiniLM-L12-v2 and Qdrant/bm25 (Italian + default).
+# Offline installs have no network at runtime, so fastembed must find them on disk.
+RUN mkdir -p /opt/aion/models/fastembed \
+    && python -c "from fastembed import TextEmbedding, SparseTextEmbedding; \
+from pathlib import Path; \
+cache = Path('/opt/aion/models/fastembed'); \
+TextEmbedding(model_name='sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2', cache_dir=str(cache)); \
+SparseTextEmbedding(model_name='Qdrant/bm25', language='italian', cache_dir=str(cache)); \
+SparseTextEmbedding(model_name='Qdrant/bm25', cache_dir=str(cache))" \
+    && chmod -R a+rX /opt/aion/models/fastembed
 
 # Copia il binario uv/uvx per consentire all'agente di eseguire server MCP tramite uvx
 COPY --from=uv-bin /uv /uvx /usr/local/bin/

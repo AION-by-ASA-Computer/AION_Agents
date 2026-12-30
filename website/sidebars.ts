@@ -113,6 +113,9 @@ const sidebars: SidebarsConfig = {
         'configuration/office-and-legacy-word',
         'configuration/document-evidence',
         'configuration/branding',
+        'datasets/overview',
+        'datasets/spike',
+        'datasets/api-contract',
       ],
     },
     {

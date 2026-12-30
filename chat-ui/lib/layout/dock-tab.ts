@@ -5,6 +5,8 @@ export type DockTab =
   | "artifacts"
   // | "agentdb"
   | "khub_file"
+  /** Dataset document viewer opened by citations (PDF/text at cited page). */
+  | "dataset_file"
   | "memory"
   | "query_memory"
   | "navigation_memory"

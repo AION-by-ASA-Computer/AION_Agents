@@ -34,7 +34,7 @@ export function ProjectChatTree({
   onNewChat,
 }: {
   slug: string;
-  /** Empty-state CTA: moves the focus to the composer at the top. */
+  /** Empty-state CTA: opens a new chat of the project. */
   onNewChat: () => void;
 }) {
   const t = useT();

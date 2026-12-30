@@ -2,6 +2,7 @@ import { USERS_PAGE_AREAS, type AdminArea } from "@/lib/auth/permissions";
 import {
   ArchiveRestore,
   BarChart3,
+  Database,
   Blocks,
   Bot,
   Clock,
@@ -23,7 +24,7 @@ import {
 /**
  * Admin destinations, shared by the sidebar and the dashboard command bar.
  * Each page is governed by one or more admin permissions (Phase 6,
- * `src/access/admin_areas.py`): Profili `profiles`, Plugin `plugins`
+ * `src/access/admin_areas.py`): Profili `profiles`, Dataset `datasets`, Plugin `plugins`
  * (or the older `skills` / `mcp`; `/skills` and `/hub` redirect there), Progetti `projects`, Job pianificati `schedules`, the Osservabilità menu `observability`,
  * Utenti any of `accounts` / `groups` / `signin` (tabs filtered by the page),
  * Account di servizio `service_accounts`, Impostazioni `settings`, WhatsApp
@@ -64,6 +65,8 @@ export const ADMIN_NAV: AdminNavGroup[] = [
     labelKey: "admin_nav.groups.agents",
     items: [
       { id: "profiles", href: "/profiles", icon: Bot, labelKey: "admin_nav.profiles", areas: ["profiles"] },
+      // Library datasets (PLAN_datasets.md): files, search test, agent links, index generations.
+      { id: "datasets", href: "/datasets", icon: Database, labelKey: "admin_nav.datasets", areas: ["datasets"] },
       // Skills and MCP servers in one page; `skills` and `mcp` are the permissions given before plugins.
       { id: "plugins", href: "/plugins", icon: Blocks, labelKey: "admin_nav.plugins", areas: ["plugins", "skills", "mcp"] },
       // Shared workspaces (PLAN_projects.md): projects, members and limits.

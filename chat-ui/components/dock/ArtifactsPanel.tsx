@@ -218,13 +218,14 @@ export function ArtifactsPanel({
   token?: string | null;
   /**
    * Rendered right under "File di sessione": in a project chat the
-   * "File di progetto" section (`ProjectFilesSection`), otherwise nothing.
+   * "File di progetto" section (`ProjectFilesSection`, `DocumentsSection`
+   * dock variant with folders/upload/conflict/preview), otherwise nothing.
    */
   projectSection?: React.ReactNode;
   /**
-   * Knowledge documents of the chat's agent (`AgentFilesSection`, read-only),
-   * rendered after the project files; it renders nothing when the agent has
-   * no documents.
+   * Read-only files of the chat's agent (`AgentFilesSection`, searchable,
+   * download gated by `users_can_download`), rendered after the project files;
+   * it renders nothing when the agent has no linked files.
    */
   agentSection?: React.ReactNode;
 }) {

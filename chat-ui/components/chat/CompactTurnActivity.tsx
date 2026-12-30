@@ -35,6 +35,8 @@ import { SafeErrorBoundary } from "@/components/ui/ErrorBoundary";
 import { CodeGenerationLoader } from "@/components/chat/CodeGenerationLoader";
 import { isScriptLikeTitle } from "@/lib/sse/filePreviewTools";
 import { AgentStepLabel, agentStepLabelPositions } from "@/components/chat/AgentStepLabel";
+import { CompactDatasetToolItem, toolDisplayName } from "@/components/chat/DatasetToolCard";
+import { isDatasetTool } from "@/lib/sse/datasetToolParse";
 
 function webHostLabel(url?: string | null): string {
   if (!url || typeof url !== "string") return "";
@@ -253,10 +255,11 @@ function CompactTurnActivityInner({
             };
           }
         } else {
-          otherTools.push({ name: seg.name });
+          const label = toolDisplayName(t, seg.name);
+          otherTools.push({ name: label });
           if (seg.status === "running") {
             activeRunningStep = {
-              label: t("chat.compact_activity.running_tool_streaming", { name: seg.name }),
+              label: t("chat.compact_activity.running_tool_streaming", { name: label }),
               icon: iconKindForToolName(seg.name),
             };
           }
@@ -315,7 +318,9 @@ function CompactTurnActivityInner({
           };
         } else if (last.name !== "thinking") {
           activeRunningStep = {
-            label: t("chat.compact_activity.running_tool_streaming", { name: last.name }),
+            label: t("chat.compact_activity.running_tool_streaming", {
+              name: toolDisplayName(t, last.name),
+            }),
             icon: iconKindForToolName(last.name),
           };
         } else {
@@ -520,6 +525,16 @@ function CompactTurnActivityInner({
       );
     }
     if (seg.kind === "tool") {
+      if (isDatasetTool(seg.name)) {
+        return (
+          <CompactDatasetToolItem
+            key={seg.id}
+            tool={seg}
+            open={expandedIds.has(seg.id)}
+            onToggle={() => toggleDetail(seg.id)}
+          />
+        );
+      }
       if (seg.name === "web_search") {
         return <CompactWebSearchItem key={seg.id} seg={seg} />;
       }

@@ -17,8 +17,6 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
-import { apiBase } from "@/lib/api";
-import { apiFetch } from "@/lib/api/headers";
 import { useT } from "@/lib/i18n/use-t";
 import { getLocale } from "@/lib/i18n/i18n-store";
 import { PageToast } from "@/components/PageToast";
@@ -33,11 +31,11 @@ import { PluginPicker } from "@/components/profiles/PluginPicker";
 import { nativeName, nativeText, PARTS, searchPlugins, usage } from "@/components/plugins/logic";
 import { profileSlug, useProfiles } from "@/components/profiles/useProfiles";
 import { ProfileLlmSection } from "@/components/profiles/ProfileLlmSection";
-import { ProfileDocumentsSection } from "@/components/profiles/ProfileDocumentsSection";
+import { ProfileDatasetsSection } from "@/components/profiles/ProfileDatasetsSection";
 import { useAdminAccess, useCanWrite } from "@/lib/auth/admin-access";
 import { canUseResource } from "@/lib/auth/permissions";
 
-type Tab = "instructions" | "plugins" | "subagents" | "llm" | "documents";
+type Tab = "instructions" | "plugins" | "subagents" | "llm" | "datasets";
 
 /** All / attached segmented control shared by the plugin and sub-agent pickers. */
 function AttachedFilter({
@@ -141,25 +139,6 @@ export default function ProfilesPage() {
   };
 
   const currentSlug = selected ? profileSlug(selected) : null;
-
-  // Number of knowledge documents of the agent, shown on the "Documenti" tab
-  // like the other tabs' counts. Fetched when the agent changes (the tab
-  // itself refreshes it after uploads / deletes through `onCount`).
-  const [docCount, setDocCount] = useState<number | null>(null);
-  useEffect(() => {
-    if (!currentSlug || !isPersisted) return;
-    let alive = true;
-    apiFetch(`${apiBase()}/admin/profiles/${encodeURIComponent(currentSlug)}/documents`)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((body: { documents?: unknown[] } | null) => {
-        if (alive) setDocCount(body?.documents?.length ?? null);
-      })
-      .catch(() => alive && setDocCount(null));
-    return () => {
-      alive = false;
-      setDocCount(null);
-    };
-  }, [currentSlug, isPersisted]);
 
   const visibleProfiles = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -277,8 +256,8 @@ export default function ProfilesPage() {
     { id: "plugins", label: t(`${k}.editor.tab_plugins`), count: selected && p.pluginsState === "ready" ? usedPlugins.length : undefined },
     { id: "subagents", label: t(`${k}.editor.tab_subagents`), count: selected?.subagents.length },
     { id: "llm", label: t(`${k}.editor.tab_llm`) },
-    // Knowledge documents every chat of the agent can read (src/agent_documents.py).
-    { id: "documents", label: t(`${k}.editor.tab_documents`), count: docCount ?? undefined },
+    // Library datasets the agent may search (PUT /admin/profiles/{slug}/datasets on save).
+    { id: "datasets", label: t(`${k}.editor.tab_datasets`), count: selected?.dataset_ids.length },
   ];
 
   const showEmpty = p.listLoaded && p.profiles.length === 0 && !selected;
@@ -712,14 +691,19 @@ export default function ProfilesPage() {
                       />
                     )}
 
-                    {/* "Documenti": company knowledge attached to the agent (admin upload, read-only in chat). */}
-                    {tab === "documents" && (
-                      <ProfileDocumentsSection
+                    {/* "Dataset": library datasets attached to the agent (links saved with the agent). */}
+                    {tab === "datasets" && (
+                      <ProfileDatasetsSection
                         key={profileSlug(selected)}
                         slug={profileSlug(selected)}
                         persisted={isPersisted}
                         readOnly={!canWrite}
-                        onCount={setDocCount}
+                        selectedIds={selected.dataset_ids}
+                        onChange={(ids) => p.update({ dataset_ids: ids })}
+                        citeOriginalSources={selected.cite_original_sources !== false}
+                        onCiteOriginalSourcesChange={(value) =>
+                          p.update({ cite_original_sources: value })
+                        }
                       />
                     )}
                   </div>

@@ -41,10 +41,21 @@ RESIDENT_TOOL_NAMES = frozenset(
         "memory_note",
         "memory_forget",
         "sql_memory_search",
+        # Dataset tools (src/runtime/dataset_tools.py): resident, always
+        # callable on the first turn for chats with datasets (plan §14.2).
+        "dataset_search",
+        "dataset_read_pages",
+        "dataset_list_documents",
+        "dataset_grep",
+        "dataset_fetch_file",
         # Sub-agent delegation (src/runtime/subagent_orchestrator.py): only
         # built for profiles with a ``subagents`` allowlist; it must always be
         # callable directly, never hidden behind tool_search.
         "delegate_to_agent",
+        # Project assistant chat (src/runtime/project_chat_tools.py).
+        "project_chats_list",
+        "project_chats_search",
+        "project_chat_read",
     }
 )
 

@@ -33,6 +33,7 @@ import { AgentStepLabel, agentStepLabelPositions } from "@/components/chat/Agent
 import { ElicitationCard } from "@/components/chat/ElicitationCard";
 import { isSubagentToolSegment } from "@/lib/sse/splitCompactTurn";
 import { resolveTurnOutcomeMessage } from "@/lib/sse/turnOutcomeMessage";
+import { toolDisplayName } from "@/components/chat/DatasetToolCard";
 
 type Props = {
   segments: TurnSegment[];
@@ -330,7 +331,7 @@ export function TurnTimeline({
                   aria-live="polite"
                 >
                   <ShimmerText className="text-xs">
-                    {t("chat.tool.running", { name: seg.name })}
+                    {t("chat.tool.running", { name: toolDisplayName(t, seg.name) })}
                   </ShimmerText>
                 </div>
               );

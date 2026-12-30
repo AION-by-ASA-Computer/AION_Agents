@@ -55,3 +55,4 @@ conoscenza duratura come note. Rispondi SOLO con JSON valido.
 - Non duplicare fatti già noti e stabili se non contengono novità o aggiornamenti reali.
 - Query SQL complete (le gestisce Query Memory), dump di schema/catalogo,
 - Errori MCP/tool transitori, rumore di navigazione senza una lezione riutilizzabile.
+- Affermazioni di assenza («nessun risultato», «dati non trovati», «non ci sono documenti/test») nate da un controllo solo Mnemos/workspace: prima vanno cercati i dataset/documenti disponibili; non persistere mai un non-risultato non verificato.

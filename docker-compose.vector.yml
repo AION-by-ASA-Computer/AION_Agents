@@ -1,0 +1,18 @@
+# Solo Qdrant per lo sviluppo locale (senza l'intero stack Docker):
+#   docker compose -f docker-compose.vector.yml up -d
+# Poi avvia backend e frontend sul host con AION_QDRANT_URL=http://127.0.0.1:6333.
+# La porta è pubblicata solo su 127.0.0.1 (plan §20).
+name: aion-vector
+
+services:
+  qdrant:
+    image: qdrant/qdrant:v1.16.3
+    environment:
+      QDRANT__SERVICE__API_KEY: ${AION_QDRANT_API_KEY:-}
+    ports:
+      - "127.0.0.1:6333:6333"
+    volumes:
+      - qdrant_standalone_data:/qdrant/storage
+
+volumes:
+  qdrant_standalone_data:

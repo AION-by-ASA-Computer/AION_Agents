@@ -886,9 +886,9 @@ class AgentDocument(Base):
     its extracted text in ``config/profiles/<slug>/derived/docs/<derived_slug>/
     pages/pNNNN.txt`` (same layout and extraction as ``ProjectDocument``),
     readable by the sandbox under the read-only ``agent/`` prefix. Written
-    only through ``src/agent_documents.py``. Profiles are files, not rows, so
-    ``profile_slug`` is a plain column: deleting the agent deletes its rows
-    explicitly.
+    legacy table kept for one release for rollback/migration (plan §18);
+    datasets replaced it and no code writes it anymore. Profiles are files, not
+    rows, so ``profile_slug`` is a plain column.
     """
 
     __tablename__ = "agent_documents"
@@ -936,6 +936,415 @@ class AgentDocument(Base):
             "profile_slug", "derived_slug", name="uq_agent_doc_derived_slug"
         ),
         UniqueConstraint("profile_slug", "sha256", name="uq_agent_doc_sha256"),
+    )
+
+
+class DatasetSettings(Base):
+    """Per-tenant dataset limits and retrieval parameters (plan §6.2).
+
+    One row per tenant, edited from admin-ui -> Datasets -> Settings
+    (``src/api/admin_datasets.py``). A missing row means the defaults below.
+    The old document limits lived in ``project_settings``; they now belong
+    here while ``max_members`` / ``max_soul_chars`` stay on ``project_settings``.
+    """
+
+    __tablename__ = "dataset_settings"
+
+    tenant_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    score_threshold: Mapped[float] = mapped_column(
+        Float, nullable=False, default=0.30, server_default="0.30"
+    )
+    candidates_per_query: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=20, server_default="20"
+    )
+    results_top_k: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=8, server_default="8"
+    )
+    max_file_mb: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=200, server_default="200"
+    )
+    max_documents_per_dataset: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=5000, server_default="5000"
+    )
+    max_dataset_mb: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=10240, server_default="10240"
+    )
+    max_pages_per_document: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=3000, server_default="3000"
+    )
+    max_archive_files: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=2000, server_default="2000"
+    )
+    max_archive_unpacked_mb: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=2048, server_default="2048"
+    )
+    parse_concurrency: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=2, server_default="2"
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class DatasetModelSettings(Base):
+    """Per-dataset model endpoint overrides (default vs custom, plan extension).
+
+    Each section (embedding, rerank, OCR) can be ``default`` (use the global
+    AION Settings) or ``custom`` (use the endpoint/model/key stored here only
+    for this dataset/project). API keys are encrypted with
+    ``src.runtime.credential_store.encrypt_value`` and never returned in clear.
+    """
+
+    __tablename__ = "dataset_model_settings"
+
+    dataset_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("datasets.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    embedding_mode: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="default", server_default="default"
+    )
+    embedding_provider: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="openai", server_default="openai"
+    )
+    embedding_base_url: Mapped[Optional[str]] = mapped_column(
+        String(512), nullable=True
+    )
+    embedding_model: Mapped[Optional[str]] = mapped_column(String(256), nullable=True)
+    embedding_api_key_encrypted: Mapped[Optional[str]] = mapped_column(
+        Text, nullable=True
+    )
+    rerank_mode: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="default", server_default="default"
+    )
+    rerank_base_url: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
+    rerank_model: Mapped[Optional[str]] = mapped_column(String(256), nullable=True)
+    rerank_api_key_encrypted: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    ocr_mode: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="default", server_default="default"
+    )
+    ocr_base_url: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
+    ocr_model: Mapped[Optional[str]] = mapped_column(String(256), nullable=True)
+    ocr_api_key_encrypted: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class Dataset(Base):
+    """A collection of indexed files (plan §6.3).
+
+    ``kind='library'`` datasets are managed by admins and attached many-to-many
+    to global agents (``agent_datasets``); ``kind='project'`` is the hidden
+    dataset of one project (unique ``project_id``) created on first upload.
+    """
+
+    __tablename__ = "datasets"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="default", index=True
+    )
+    kind: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="library", server_default="library"
+    )
+    project_id: Mapped[Optional[int]] = mapped_column(
+        Integer,
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        nullable=True,
+        unique=True,
+    )
+    name: Mapped[str] = mapped_column(String(256), nullable=False)
+    slug: Mapped[str] = mapped_column(String(128), nullable=False)
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    # NULL means automatic: 190/80 with an external model, 80/20 with builtin.
+    chunk_size: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    chunk_overlap: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    language: Mapped[str] = mapped_column(
+        String(8), nullable=False, default="it", server_default="it"
+    )
+    active_generation: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    users_can_download: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default="1"
+    )
+    # Whether the chat viewer may show original documents (PDF/normalized PDF)
+    # instead of only the extracted page text. Controlled per dataset from the
+    # dataset settings panel; defaults to true for existing datasets.
+    show_original_documents: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default="1"
+    )
+    created_by: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+    deleted_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "slug", name="uq_datasets_tenant_slug"),
+    )
+
+
+class DatasetDocument(Base):
+    """A file uploaded to a dataset (plan §6.4).
+
+    The original lives in ``data/datasets/<dataset_id>/files/<doc_id>/`` and
+    the extracted pages in ``derived/<doc_id>/v<version>/pages/``; the row is
+    the only source of truth for its lifecycle (``queued``, ``parsing``,
+    ``indexing``, ``ready``, ``partial``, ``failed``, ``stored_only``,
+    ``deleting``).
+    """
+
+    __tablename__ = "dataset_documents"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="default"
+    )
+    dataset_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("datasets.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    folder_path: Mapped[str] = mapped_column(
+        String(1024), nullable=False, default="", server_default=""
+    )
+    original_name: Mapped[str] = mapped_column(String(512), nullable=False)
+    stored_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    mime: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="queued", server_default="queued"
+    )
+    parser: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    parser_version: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    page_count: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    pages_done: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    pages_failed: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    error_code: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    warning: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    source_type: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="upload", server_default="upload"
+    )
+    external_id: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
+    external_version: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    external_url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    uploaded_by: Mapped[Optional[str]] = mapped_column(
+        String(64), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    uploaded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    parsed_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "dataset_id",
+            "folder_path",
+            "original_name",
+            name="uq_dataset_doc_name",
+        ),
+        Index("ix_dataset_documents_dataset_sha", "dataset_id", "sha256"),
+    )
+
+
+class DatasetPage(Base):
+    """One extracted page (or part) of a document version (plan §6.5).
+
+    The text lives on disk in ``derived/<doc_id>/v<version>/pages/pNNNN.md``;
+    this table only records metadata so page preview and retrieval can skip
+    failed pages. ``version`` keeps pages of an old version reachable while a
+    blue/green reindex is in progress.
+    """
+
+    __tablename__ = "dataset_pages"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    document_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("dataset_documents.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    page_no: Mapped[int] = mapped_column(Integer, nullable=False)
+    kind: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="text", server_default="text"
+    )
+    status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="ok", server_default="ok"
+    )
+    char_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    section: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint(
+            "document_id", "version", "page_no", name="uq_dataset_page_doc_ver_no"
+        ),
+    )
+
+
+class DatasetIndexGeneration(Base):
+    """An index generation (embedding model + chunking) of a dataset (plan §6.6).
+
+    Reindexing builds generation n+1 in ``building`` while n stays active,
+    then swaps ``datasets.active_generation`` in one transaction. The API key
+    is encrypted with ``src.runtime.credential_store.encrypt_value``.
+    """
+
+    __tablename__ = "dataset_index_generations"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    dataset_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("datasets.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    generation: Mapped[int] = mapped_column(Integer, nullable=False)
+    provider: Mapped[str] = mapped_column(String(32), nullable=False)
+    base_url: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
+    model: Mapped[str] = mapped_column(String(256), nullable=False)
+    dimension: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    api_key_encrypted: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    probe_vector: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    collection: Mapped[str] = mapped_column(String(128), nullable=False)
+    chunk_size: Mapped[int] = mapped_column(Integer, nullable=False)
+    chunk_overlap: Mapped[int] = mapped_column(Integer, nullable=False)
+    language: Mapped[str] = mapped_column(String(8), nullable=False, default="it")
+    status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="building", server_default="building"
+    )
+    documents_total: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    documents_done: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    documents_failed: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_by: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    activated_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+    __table_args__ = (
+        UniqueConstraint("dataset_id", "generation", name="uq_dataset_generation"),
+    )
+
+
+class DatasetDocumentIndex(Base):
+    """Index state of one document in one generation (plan §6.7)."""
+
+    __tablename__ = "dataset_document_index"
+
+    document_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("dataset_documents.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    generation: Mapped[int] = mapped_column(Integer, primary_key=True)
+    status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="pending", server_default="pending"
+    )
+    chunk_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    indexed_version: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    indexed_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+
+class DatasetJob(Base):
+    """Persistent background job queue of datasets (plan §6.8).
+
+    The backend worker claims queued jobs with a short ``UPDATE ... WHERE
+    status='queued'`` transaction, heartbeats the lease while it runs and
+    requeues expired leases at startup. ``priority`` lets interactive uploads
+    go before reindexing; errors are classified transient vs permanent by
+    the worker.
+    """
+
+    __tablename__ = "dataset_jobs"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="default"
+    )
+    dataset_id: Mapped[Optional[str]] = mapped_column(
+        String(64),
+        ForeignKey("datasets.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    document_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    generation: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    type: Mapped[str] = mapped_column(String(32), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(16),
+        nullable=False,
+        default="queued",
+        server_default="queued",
+        index=True,
+    )
+    priority: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    max_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=5)
+    next_run_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    lease_until: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    heartbeat_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    progress_done: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    progress_total: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    stage: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    error_code: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    # JSON arguments of the action (e.g. on_conflict of an archive upload)
+    payload_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    finished_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+    __table_args__ = (Index("ix_dataset_jobs_status_next", "status", "next_run_at"),)
+
+
+class AgentDataset(Base):
+    """Many-to-many link between a global agent and a library dataset (plan §6.9).
+
+    ``profile_slug`` has no FK because agents are YAML files: deleting an agent
+    removes its links (``agent_datasets``) but never the datasets themselves.
+    """
+
+    __tablename__ = "agent_datasets"
+
+    tenant_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    profile_slug: Mapped[str] = mapped_column(String(128), primary_key=True)
+    dataset_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("datasets.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_by: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
     )
 
 

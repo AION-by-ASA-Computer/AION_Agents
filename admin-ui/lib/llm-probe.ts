@@ -21,12 +21,14 @@ export type LlmProbeResponse = {
   };
 };
 
-export type ModelProbeKind = "chat" | "embedding" | "ocr" | "stt";
+export type ModelProbeKind = "chat" | "embedding" | "ocr" | "stt" | "rerank";
 
 const EMBEDDING_MODEL_RE = /embed/i;
 const OCR_MODEL_RE = /ocr|glm-ocr|vision|pixtral|qwen.*vl|llava/i;
 // Speech-to-text families commonly served behind /audio/transcriptions.
 const STT_MODEL_RE = /whisper|stt|speech|transcri|voxtral|parakeet|canary/i;
+// Reranker families served by vLLM / OpenAI-compatible /v1/rerank endpoints.
+const RERANK_MODEL_RE = /rerank|cross[-_]?encoder|bge[-_]?reranker|jina.*rerank|qwen.*rerank/i;
 
 export function modelIdsFromProbe(result: LlmProbeResponse): string[] {
   return (result.models?.data ?? []).map((m) => m.id).filter(Boolean);
@@ -44,6 +46,10 @@ export function filterModelsForKind(ids: string[], kind: ModelProbeKind): string
   if (kind === "stt") {
     const stt = ids.filter((id) => STT_MODEL_RE.test(id));
     return stt.length ? stt : ids;
+  }
+  if (kind === "rerank") {
+    const rerank = ids.filter((id) => RERANK_MODEL_RE.test(id));
+    return rerank.length ? rerank : ids;
   }
   const chat = ids.filter((id) => !EMBEDDING_MODEL_RE.test(id));
   return chat.length ? chat : ids;
@@ -187,6 +193,27 @@ export function probeBaseUrlFromSttServiceUrl(serviceUrl: string): string {
   return trimmed.replace(/\/audio\/transcriptions$/i, "");
 }
 
+/**
+ * Strip the endpoint suffix from a reranker service URL to find the base used
+ * for GET /models during the connection test. Accepts `/v1/rerank`, `/v1/models`
+ * or a plain `/v1` base (e.g. http://vllm.example.local:8000/reranker/v1/models).
+ */
+export function probeBaseUrlFromRerankServiceUrl(serviceUrl: string): string {
+  let base = (serviceUrl || "").trim().replace(/\/$/, "");
+  if (!base) return "";
+  base = base.replace(/\/(rerank|models)$/i, "");
+  return base.replace(/\/$/, "");
+}
+
+/** Normalize stored AION_RERANK_BASE_URL (POST /rerank target). */
+export function rerankServiceUrlFromProbeBase(baseUrl: string): string {
+  let base = (baseUrl || "").trim().replace(/\/$/, "");
+  if (!base) return "";
+  base = base.replace(/\/models$/i, "");
+  if (/\/rerank$/i.test(base)) return base;
+  return `${base}/rerank`;
+}
+
 /** Normalize stored AION_EMBEDDING_URL (POST target). */
 export function embeddingServiceUrlFromProbeBase(baseUrl: string): string {
   const base = (baseUrl || "").trim().replace(/\/$/, "");
@@ -195,6 +222,17 @@ export function embeddingServiceUrlFromProbeBase(baseUrl: string): string {
   return `${base}/embeddings`;
 }
 
+
+function probeErrorMessage(errData: unknown): string {
+  const detail = (errData as { detail?: unknown } | null)?.detail;
+  if (typeof detail === "string" && detail.trim()) return detail;
+  if (detail && typeof detail === "object") {
+    const d = detail as { message?: unknown; code?: unknown };
+    if (typeof d.message === "string" && d.message.trim()) return d.message;
+    if (typeof d.code === "string" && d.code.trim()) return d.code;
+  }
+  return "Connection test failed.";
+}
 
 export async function runModelProbe(
   apiFetchFn: (input: string, init?: RequestInit) => Promise<Response>,
@@ -209,9 +247,58 @@ export async function runModelProbe(
   });
   if (!res.ok) {
     const errData = await res.json().catch(() => ({}));
-    throw new Error(
-      typeof errData.detail === "string" ? errData.detail : "Connection test failed.",
-    );
+    throw new Error(probeErrorMessage(errData));
+  }
+  return (await res.json()) as LlmProbeResponse;
+}
+
+/**
+ * Probe the global reranker service (GET /models) with URL + optional API key.
+ * The backend reuses the saved AION_RERANK_API_KEY when the field is masked.
+ */
+export async function runRerankSettingsProbe(
+  apiFetchFn: (input: string, init?: RequestInit) => Promise<Response>,
+  apiBaseUrl: string,
+  body: { base_url: string; api_key?: string | null },
+): Promise<LlmProbeResponse> {
+  const res = await apiFetchFn(`${apiBaseUrl}/admin/settings/rerank-probe`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const errData = await res.json().catch(() => ({}));
+    throw new Error(probeErrorMessage(errData));
+  }
+  return (await res.json()) as LlmProbeResponse;
+}
+
+/**
+ * Probe GET /models for one per-dataset override card. Sending ``api_key``
+ * as ``"***"`` (or omitting it) lets the backend use the stored key.
+ */
+export async function runDatasetModelProbe(
+  apiFetchFn: (input: string, init?: RequestInit) => Promise<Response>,
+  apiBaseUrl: string,
+  datasetId: string,
+  body: {
+    section: "embedding" | "rerank" | "ocr";
+    base_url: string;
+    provider?: string | null;
+    api_key?: string | null;
+  },
+): Promise<LlmProbeResponse> {
+  const res = await apiFetchFn(
+    `${apiBaseUrl}/admin/datasets/${encodeURIComponent(datasetId)}/model-settings/probe`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    },
+  );
+  if (!res.ok) {
+    const errData = await res.json().catch(() => ({}));
+    throw new Error(probeErrorMessage(errData));
   }
   return (await res.json()) as LlmProbeResponse;
 }

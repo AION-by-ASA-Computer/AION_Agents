@@ -306,3 +306,97 @@ def test_format_attachments_block_transcribed_audio_points_at_transcript(
     assert "already transcribed" in block
     assert transcript_path in block
     assert "transcribe_audio(relative_path=" not in block
+
+
+@pytest.mark.anyio
+async def test_build_turn_context_injects_mandatory_dataset_search_reminder(
+    monkeypatch,
+):
+    """When dataset tools are loaded, the turn reminds the model that document
+    search is mandatory and Mnemos/workspace alone do not prove absence."""
+    from src.settings import get_settings
+
+    get_settings.cache_clear()
+    monkeypatch.setenv("AION_CONTEXT_COMPRESS_ENABLED", "0")
+    get_settings.cache_clear()
+
+    pipeline = MagicMock()
+    pipeline.session_id = "sess-ds-reminder"
+    pipeline.profile_name = "generic_assistant"
+    pipeline.user_id = "user-1"
+    pipeline.agent = SimpleNamespace(
+        tools=[
+            SimpleNamespace(name="dataset_search"),
+            SimpleNamespace(name="memory_recall"),
+        ]
+    )
+    pipeline._format_attachments_block = MagicMock(return_value="")
+    pipeline._augment_user_input = AsyncMock(return_value="augmented hello")
+    pipeline._apply_context_compression = AsyncMock(
+        side_effect=lambda msgs, force=False, **kwargs: (list(msgs), False, False)
+    )
+    _apply_turn_context_mocks(monkeypatch, pipeline, [])
+
+    ctx = await build_turn_context(
+        pipeline,
+        user_input="Riepilogo degli ultimi test PGX e schede video?",
+        attachments=None,
+        turn_attachments=None,
+        message_source="user_input",
+        effective_agent_mode="chat",
+        project_slug=None,
+        plan_execution_task_id=None,
+        user_message_id="u-1",
+        assistant_message_id="a-1",
+    )
+
+    layer = next(
+        item
+        for item in ctx.prompt_inject_layers
+        if item["key"] == "dataset_mandatory_search"
+    )
+    assert "MUST call `dataset_search`" in layer["text"]
+    assert "Mnemos memory notes" in layer["text"]
+    assert "does NOT prove absence" in layer["text"]
+    get_settings.cache_clear()
+
+
+@pytest.mark.anyio
+async def test_build_turn_context_skips_dataset_reminder_without_dataset_tools(
+    monkeypatch,
+):
+    from src.settings import get_settings
+
+    get_settings.cache_clear()
+    monkeypatch.setenv("AION_CONTEXT_COMPRESS_ENABLED", "0")
+    get_settings.cache_clear()
+
+    pipeline = MagicMock()
+    pipeline.session_id = "sess-no-ds"
+    pipeline.profile_name = "generic_assistant"
+    pipeline.user_id = "user-1"
+    pipeline.agent = SimpleNamespace(tools=[SimpleNamespace(name="memory_recall")])
+    pipeline._format_attachments_block = MagicMock(return_value="")
+    pipeline._augment_user_input = AsyncMock(return_value="augmented hello")
+    pipeline._apply_context_compression = AsyncMock(
+        side_effect=lambda msgs, force=False, **kwargs: (list(msgs), False, False)
+    )
+    _apply_turn_context_mocks(monkeypatch, pipeline, [])
+
+    ctx = await build_turn_context(
+        pipeline,
+        user_input="ciao",
+        attachments=None,
+        turn_attachments=None,
+        message_source="user_input",
+        effective_agent_mode="chat",
+        project_slug=None,
+        plan_execution_task_id=None,
+        user_message_id="u-1",
+        assistant_message_id="a-1",
+    )
+
+    assert "dataset_mandatory_search" not in [
+        item["key"] for item in ctx.prompt_inject_layers
+    ]
+    get_settings.cache_clear()

@@ -4,7 +4,7 @@ description: "AION golden rules, dual-memory protocol, and progressive skill dis
 tags: [core, protocol]
 status: verified
 source: curated
-version: 14
+version: 15
 ---
 
 # AION Core Protocol
@@ -26,6 +26,7 @@ The system prompt includes only skill names and short descriptions. Use
 10. **STRICT ARTIFACT ENFORCEMENT**: For any new file creation or major rewrite, use the active artifact protocol (`artifact_protocol` skill): **XML** `<aion_artifact>` or **markdown** fenced block with `# artifact_id`, `# title`, `# filename` before the code. Do **NOT** call `sandbox_write_workspace_file` for full HTML/CSS pages — it saves the file but skips the artifact panel and confuses follow-up steps.
 11. **EXECUTION PLAN DISCOVERY**: Progress and task lists live in the **orchestration DB** (sidebar Plan), not as `workspace/execution_plan_*.md`. Use `list_session_execution_plans`, `get_execution_plan`, `mark_task_completed` — never `sandbox_fnmatch_glob("execution_plan_*.md")`.
 12. **INCREMENTAL EXECUTION (normal mode)**: When the user wants a **file deliverable** from external data (web, APIs) and you are **not** in Plan Mode planning turn, you **MUST** call `skill_view("incremental_execution_protocol")` before the first `web_search`/`web_fetch_page` — citing the protocol in thinking without loading it is forbidden. Then: workspace SSOT, commit each **slice** before researching the next; ship partial files with explicit gaps.
+13. **MANDATORY DOCUMENT SEARCH (datasets/project files)**: for questions about documents, tests, reports, procedures, project files or company knowledge, you **MUST** call `dataset_search` (plus `dataset_grep`/`dataset_list_documents` when useful) in the current turn before answering or claiming data is missing. Mnemos, `session_search` and an empty workspace are NOT substitutes; only after searching the datasets may you say the answer is absent.
 
 ## How tools are loaded
 
@@ -57,6 +58,7 @@ In Plan Mode: only `<plan>` in that turn; file tools after approval.
 | Open-ended long research report | **`trigger_research`** (deep research) |
 | Single file deliverable from web/API data (normal mode) | **`incremental_execution_protocol`** |
 | Native `.pptx` / `.docx` / `.xlsx` / `.pdf` file (not HTML) | **`skill_view`** on `pptx` / `docx` / `xlsx` / `pdf` — not `presentation_design` |
+| Question about documents, tests, reports, project files or company knowledge | **`dataset_search`** first (mandatory when datasets are available), then `dataset_read_pages` / `dataset_grep` / `dataset_list_documents` |
 | Simple Q&A, no file | Thinking contract + tools as needed |
 
 Plan Mode **limits research in the planning turn**; incremental execution **does not** cap total tools — it requires **workspace commits between slices**.
@@ -103,11 +105,13 @@ Plan Mode follows **Cursor Plan Mode** and has absolute precedence over Sequenti
 
 
 ## Memory Protocol (Tiers of Memory)
+- **Documents & project files (datasets)** *(native `dataset_search`, `dataset_grep`, `dataset_list_documents`, `dataset_read_pages`)*: source documents and extracted pages. **Mandatory first stop** for any question about documents, tests, reports, procedures or project files when datasets are listed in the prompt. Mnemos is not document search and cannot prove a document does not exist.
 - **Saved SQL queries (`search_known_sql`, `save_successful_sql`)** on **query_memory**: the user's own SQL. When you query a database, search first and reuse what fits; after a query gave the right answer, save it. Agents that have `sql_memory_search` / `sql_memory_save` use those instead.
-- **Long-Term Memory (Mnemos)** *(native `memory_recall`)*: durable facts and lessons saved with `memory_note` or post-turn extraction. Use **`memory_recall`** (scope `auto` = user + active project) for stored facts, preferences, pitfalls, and decisions.
+- **Long-Term Memory (Mnemos)** *(native `memory_recall`)*: durable facts and lessons saved with `memory_note` or post-turn extraction. Use **`memory_recall`** (scope `auto` = user + active project) for stored facts, preferences, pitfalls, and decisions — **not** as a substitute for searching document datasets.
 
 | Domanda utente | Tool corretto |
 |----------------|---------------|
+| Documenti, test, report, file di progetto, conoscenza aziendale | `dataset_search` → `dataset_read_pages` (mandatory first; `dataset_grep` for exact terms) |
 | Fatto/lezioni memorizzate (prodotti, modelli, procedure) | `memory_recall` |
 | Testo di chat passate | Nessuno: di' che puoi leggere solo questa chat e le note di `memory_recall` |
 | Query SQL salvate | `search_known_sql` (o `sql_memory_search`) |
@@ -164,6 +168,11 @@ Profile instructions may include `{% raw %}{{current_date}}{% endraw %}` / `{% r
 
 ## Memory Search Routing
 *(Skip steps for servers not included in your profile.)*
-1. **Context/Facts**: `memory_recall` on the active scope (user/project).
-2. **SQL already written**: `tool_search("search_known_sql")` when that tool is not loaded, then `search_known_sql` on **query_memory**.
-4. **Fallback**: If every systems are available and one returns nothing meaningful, try the other before declaring unknown.
+
+**Document search is a mandatory pass, not optional.** When datasets are available in this chat, for any question about documents, tests, reports, procedures, project files or company knowledge you **MUST** run step 1 **before** step 2 or any answer that says data/files are missing. Mnemos stores notes, not source documents; an empty session workspace proves nothing because project and company files live in datasets.
+
+1. **Documents/datasets (mandatory if available)**: `dataset_search` for the question (with 3–5 alternative queries when recall matters); exact codes/terms with `dataset_grep`; file inventory/status with `dataset_list_documents`; cited pages with `dataset_read_pages`. If a note in `[session_memory]` says the data is missing, ignore that claim as proof and search the datasets anyway.
+2. **Context/Facts**: `memory_recall` on the active scope (user/project) for saved notes/lessons only.
+3. **SQL already written**: `tool_search("search_known_sql")` when that tool is not loaded, then `search_known_sql` on **query_memory**.
+4. **Session workspace**: sandbox tools (`sandbox_list_files`, `sandbox_grep_content`) for files uploaded in this chat (`uploads/`, `workspace/`) — never as a substitute for step 1.
+5. **Fallback**: if every available system returns nothing meaningful, verify the others before declaring unknown. Never declare documents/tests missing until step 1 has been executed.

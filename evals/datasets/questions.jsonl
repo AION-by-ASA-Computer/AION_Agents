@@ -1,0 +1,54 @@
+{"id": "acquisti-1", "question": "Richiesta acquisto: La richiesta di acquisto passa dal gestionale ERP.", "expected_file": "acquisti.md", "expected_page": 1, "language": "it"}
+{"id": "acquisti-1-en", "question": "Richiesta acquisto (acquisti policy): richiesta acquisto passa gestionale", "expected_file": "acquisti.md", "expected_page": 1, "language": "en"}
+{"id": "acquisti-2", "question": "Approvazione: Gli acquisti oltre 5.000 euro richiedono due approvazioni.", "expected_file": "acquisti.md", "expected_page": 2, "language": "it"}
+{"id": "acquisti-2-en", "question": "Approvazione (acquisti policy): acquisti oltre 5.000 richiedono approvazioni", "expected_file": "acquisti.md", "expected_page": 2, "language": "en"}
+{"id": "assistenza-1", "question": "SLA: Il tempo di prima risposta per i ticket critici è di 1 ora.", "expected_file": "assistenza.md", "expected_page": 1, "language": "it"}
+{"id": "assistenza-1-en", "question": "SLA (assistenza policy): tempo prima risposta ticket critici", "expected_file": "assistenza.md", "expected_page": 1, "language": "en"}
+{"id": "assistenza-2", "question": "Priorità: La priorità P1 indica un blocco totale del servizio.", "expected_file": "assistenza.md", "expected_page": 2, "language": "it"}
+{"id": "assistenza-2-en", "question": "Priorità (assistenza policy): priorità indica blocco totale servizio", "expected_file": "assistenza.md", "expected_page": 2, "language": "en"}
+{"id": "backup-1", "question": "Frequenza: I backup completi vengono eseguiti ogni domenica alle 02:00.", "expected_file": "backup.md", "expected_page": 1, "language": "it"}
+{"id": "backup-1-en", "question": "Frequenza (backup policy): backup completi vengono eseguiti domenica 02:00", "expected_file": "backup.md", "expected_page": 1, "language": "en"}
+{"id": "backup-2", "question": "Ritenzione: Le copie vengono conservate per 35 giorni.", "expected_file": "backup.md", "expected_page": 2, "language": "it"}
+{"id": "backup-2-en", "question": "Ritenzione (backup policy): copie vengono conservate giorni", "expected_file": "backup.md", "expected_page": 2, "language": "en"}
+{"id": "ferie-1", "question": "Richiesta ferie: Le ferie si richiedono con 10 giorni di preavviso sul portale HR.", "expected_file": "ferie.md", "expected_page": 1, "language": "it"}
+{"id": "ferie-1-en", "question": "Richiesta ferie (ferie policy): ferie richiedono giorni preavviso portale", "expected_file": "ferie.md", "expected_page": 1, "language": "en"}
+{"id": "ferie-2", "question": "Maturazione: Ogni dipendente matura 2,5 giorni di ferie al mese.", "expected_file": "ferie.md", "expected_page": 2, "language": "it"}
+{"id": "ferie-2-en", "question": "Maturazione (ferie policy): dipendente matura giorni ferie mese", "expected_file": "ferie.md", "expected_page": 2, "language": "en"}
+{"id": "inventario-1", "question": "Registro: Tutti i computer devono essere registrati nell inventario CMDB.", "expected_file": "inventario.md", "expected_page": 1, "language": "it"}
+{"id": "inventario-1-en", "question": "Registro (inventario policy): Tutti computer devono essere registrati inventario CMDB", "expected_file": "inventario.md", "expected_page": 1, "language": "en"}
+{"id": "inventario-2", "question": "Etichetta: Ogni asset ha un etichetta con numero di serie.", "expected_file": "inventario.md", "expected_page": 2, "language": "it"}
+{"id": "inventario-2-en", "question": "Etichetta (inventario policy): asset etichetta numero serie", "expected_file": "inventario.md", "expected_page": 2, "language": "en"}
+{"id": "onboarding-1", "question": "Primo giorno: Il primo giorno ritirare il badge e il laptop dall ufficio IT.", "expected_file": "onboarding.md", "expected_page": 1, "language": "it"}
+{"id": "onboarding-1-en", "question": "Primo giorno (onboarding policy): primo giorno ritirare badge laptop ufficio", "expected_file": "onboarding.md", "expected_page": 1, "language": "en"}
+{"id": "onboarding-2", "question": "Formazione: La formazione sicurezza è obbligatoria nelle prime 2 settimane.", "expected_file": "onboarding.md", "expected_page": 2, "language": "it"}
+{"id": "onboarding-2-en", "question": "Formazione (onboarding policy): formazione sicurezza obbligatoria nelle prime settimane", "expected_file": "onboarding.md", "expected_page": 2, "language": "en"}
+{"id": "privacy-1", "question": "GDPR: Il trattamento dei dati personali segue il Regolamento GDPR UE 2016/679.", "expected_file": "privacy.md", "expected_page": 1, "language": "it"}
+{"id": "privacy-1-en", "question": "GDPR (privacy policy): trattamento personali segue Regolamento 2016/679", "expected_file": "privacy.md", "expected_page": 1, "language": "en"}
+{"id": "privacy-2", "question": "Consenso: Il consenso va raccolto in modo esplicito e documentato.", "expected_file": "privacy.md", "expected_page": 2, "language": "it"}
+{"id": "privacy-2-en", "question": "Consenso (privacy policy): consenso raccolto esplicito documentato", "expected_file": "privacy.md", "expected_page": 2, "language": "en"}
+{"id": "qualita-1", "question": "Procedure: Le procedure qualità seguono la norma ISO 9001.", "expected_file": "qualita.md", "expected_page": 1, "language": "it"}
+{"id": "qualita-1-en", "question": "Procedure (qualita policy): procedure qualità seguono norma 9001", "expected_file": "qualita.md", "expected_page": 1, "language": "en"}
+{"id": "qualita-2", "question": "Audit: Gli audit interni si svolgono semestralmente.", "expected_file": "qualita.md", "expected_page": 2, "language": "it"}
+{"id": "qualita-2-en", "question": "Audit (qualita policy): audit interni svolgono semestralmente", "expected_file": "qualita.md", "expected_page": 2, "language": "en"}
+{"id": "rimborsi-1", "question": "Invio ricevuta: Le ricevute di spesa vanno inviate entro 30 giorni.", "expected_file": "rimborsi.md", "expected_page": 1, "language": "it"}
+{"id": "rimborsi-1-en", "question": "Invio ricevuta (rimborsi policy): ricevute spesa vanno inviate entro giorni", "expected_file": "rimborsi.md", "expected_page": 1, "language": "en"}
+{"id": "rimborsi-2", "question": "Limiti pasto: Il limite per il pranzo è di 15 euro.", "expected_file": "rimborsi.md", "expected_page": 2, "language": "it"}
+{"id": "rimborsi-2-en", "question": "Limiti pasto (rimborsi policy): limite pranzo euro", "expected_file": "rimborsi.md", "expected_page": 2, "language": "en"}
+{"id": "sicurezza-1", "question": "Password: Le password devono avere almeno 14 caratteri e essere cambiate ogni 180 giorni.", "expected_file": "sicurezza.md", "expected_page": 1, "language": "it"}
+{"id": "sicurezza-1-en", "question": "Password (sicurezza policy): password devono avere almeno caratteri essere cambiate giorni", "expected_file": "sicurezza.md", "expected_page": 1, "language": "en"}
+{"id": "sicurezza-2", "question": "Phishing: Segnalare ogni email sospetta al team sicurezza con il pulsante Phish Alert.", "expected_file": "sicurezza.md", "expected_page": 2, "language": "it"}
+{"id": "sicurezza-2-en", "question": "Phishing (sicurezza policy): Segnalare email sospetta sicurezza pulsante Phish Alert", "expected_file": "sicurezza.md", "expected_page": 2, "language": "en"}
+{"id": "viaggi-1", "question": "Prenotazione: I viaggi si prenotano tramite l agenzia aziendale interna.", "expected_file": "viaggi.md", "expected_page": 1, "language": "it"}
+{"id": "viaggi-1-en", "question": "Prenotazione (viaggi policy): viaggi prenotano tramite agenzia aziendale interna", "expected_file": "viaggi.md", "expected_page": 1, "language": "en"}
+{"id": "viaggi-2", "question": "Aereo: La classe economy è la regola per i voli europei.", "expected_file": "viaggi.md", "expected_page": 2, "language": "it"}
+{"id": "viaggi-2-en", "question": "Aereo (viaggi policy): classe economy regola europei", "expected_file": "viaggi.md", "expected_page": 2, "language": "en"}
+{"id": "vpn-1", "question": "Installazione: Installare il client VPN aziendale dal portale software.", "expected_file": "vpn.md", "expected_page": 1, "language": "it"}
+{"id": "vpn-1-en", "question": "Installazione (vpn policy): Installare client aziendale portale software", "expected_file": "vpn.md", "expected_page": 1, "language": "en"}
+{"id": "vpn-2", "question": "Accesso: L accesso richiede autenticazione a due fattori MFA.", "expected_file": "vpn.md", "expected_page": 2, "language": "it"}
+{"id": "vpn-2-en", "question": "Accesso (vpn policy): accesso richiede autenticazione fattori", "expected_file": "vpn.md", "expected_page": 2, "language": "en"}
+{"id": "acquisti-3-en", "question": "Fornitori (acquisti policy): fornitore essere valutato inserito albo", "expected_file": "acquisti.md", "expected_page": 3, "language": "en"}
+{"id": "acquisti-4-en", "question": "Ordine (acquisti policy): ordine acquisto obbligatorio prima della consegna", "expected_file": "acquisti.md", "expected_page": 4, "language": "en"}
+{"id": "acquisti-5-en", "question": "Fattura (acquisti policy): fattura elettronica registrata entro giorni", "expected_file": "acquisti.md", "expected_page": 5, "language": "en"}
+{"id": "assistenza-3-en", "question": "Escalation (assistenza policy): escalation secondo livello avviene", "expected_file": "assistenza.md", "expected_page": 3, "language": "en"}
+{"id": "assistenza-4-en", "question": "Chiusura (assistenza policy): ticket chiude conferma cliente", "expected_file": "assistenza.md", "expected_page": 4, "language": "en"}
+{"id": "assistenza-5-en", "question": "Orari (assistenza policy): supporto attivo lunedì venerdì 8-18", "expected_file": "assistenza.md", "expected_page": 5, "language": "en"}

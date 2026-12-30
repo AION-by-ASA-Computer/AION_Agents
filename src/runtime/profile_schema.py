@@ -20,6 +20,20 @@ except ImportError:  # pragma: no cover
         return lambda f: f
 
 
+def _parse_bool(raw: object, default: bool) -> bool:
+    """Boolean YAML value with a permissive fallback for legacy strings."""
+    if isinstance(raw, bool):
+        return raw
+    if raw is None:
+        return default
+    text = str(raw).strip().lower()
+    if text in ("1", "true", "yes", "on"):
+        return True
+    if text in ("0", "false", "no", "off"):
+        return False
+    return default
+
+
 class ProfileSchema(BaseModel):
     name: str = Field(min_length=1)
     description: str = ""
@@ -39,6 +53,10 @@ class ProfileSchema(BaseModel):
     # See src/runtime/profile_llm.py.
     llm_provider: Optional[str] = None
     reasoning_level: Optional[str] = None
+    # "Cita fonti originali": when true the dataset prompt asks the agent to
+    # cite original files/pages in answers (clickable in chat-ui). Default true
+    # for backward compatibility with existing profiles.
+    cite_original_sources: bool = True
 
     @field_validator("name")
     @classmethod
@@ -84,6 +102,7 @@ class ProfileSchema(BaseModel):
             subagents=normalize_subagent_slugs(data.get("subagents"), self_slug=slug),
             llm_provider=llm_defaults.provider,
             reasoning_level=llm_defaults.reasoning,
+            cite_original_sources=_parse_bool(data.get("cite_original_sources"), True),
         )
 
 

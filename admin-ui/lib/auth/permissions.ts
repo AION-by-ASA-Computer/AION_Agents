@@ -5,6 +5,7 @@
  * name kept from Phase 5). A granted permission is full access to what it
  * covers (`src/access/admin_areas.py`, route table = source of truth):
  * - `profiles`          page Profili (only the manageable profiles)
+ * - `datasets`          page Dataset (library datasets and their documents)
  * - `plugins`           page Plugin (only the manageable plugins; installing and
  *                       removing them is super-admin only)
  * - `skills`, `mcp`     given before plugins: the same page, only the skills or
@@ -35,6 +36,7 @@
 
 export type AdminArea =
   | "profiles"
+  | "datasets"
   | "plugins"
   | "skills"
   | "mcp"
@@ -52,6 +54,7 @@ export type AreaLevel = "read" | "write";
 /** Every admin permission, in the backend order (`AREAS` in `src/access/admin_areas.py`). */
 export const ADMIN_AREAS: AdminArea[] = [
   "profiles",
+  "datasets",
   "plugins",
   "skills",
   "mcp",

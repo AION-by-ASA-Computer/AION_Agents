@@ -47,10 +47,13 @@ Each agent has its own folder:
 ```text
 config/profiles/<slug>/
 ├── <slug>.yaml          # the profile
-├── SOUL.md              # optional, see SOUL / MEMORY / USER
-├── docs/                # knowledge documents uploaded by an admin (originals)
-└── derived/docs/<doc>/  # their extracted text: pages/pNNNN.txt + manifest.json
+└── SOUL.md              # optional, see SOUL / MEMORY / USER
 ```
+
+Knowledge documents were replaced by **Datasets** (see
+[Datasets](../datasets/overview.md)); legacy `docs/` and `derived/` folders may
+still exist on disk for one release for rollback/migration but are no longer
+read or mounted.
 
 Older installs had flat files (`config/profiles/<slug>.yaml`). They are moved
 into the folder automatically at startup and by `scripts/sync_config.py`
@@ -219,52 +222,23 @@ revision `y3v4b5t053`).
 
 ---
 
-## Agent knowledge documents
+## Agent datasets
 
-An admin can attach company documents to a **global** agent (admin-ui →
-**Agents** → **Documenti**): procedures, how data is laid out, how a
-department works. Every chat that uses the agent can read them, whoever the
-user, as long as the user may use the agent (the usual
-[group rules](../security/groups-and-permissions.md)). Personal agents have no
-documents.
+An admin links one or more **Datasets** to a global agent in the agent editor
+(**Agenti → Dataset** tab, `GET/PUT /admin/profiles/{slug}/datasets`); the
+same dataset can be shared by several agents without re-indexing. Every chat
+that uses the agent can search its datasets with the native `dataset_*` tools
+and, when the dataset allows it (`show_original_documents`), view originals in the citation viewer; when `users_can_download` is enabled, download the originals from the
+chat-ui files panel (`GET /v1/agents/{slug}/datasets*`).
 
-- **Upload**: the original goes to `config/profiles/<slug>/docs/`; its text is
-  extracted in the background into `derived/docs/<doc>/pages/`, with the same
-  pipeline, child process and limits as [project documents](../clients/projects.md)
-  (`project_settings`: types, size, count, space, pages). One extraction runs
-  at a time, shared with projects.
-- **In the chat**: the system prompt lists the documents (name, path, state);
-  the agent reads them with the sandbox read tools under the read-only prefix
-  `agent/` (`agent/docs/...`, `agent/derived/docs/<doc>/pages/pNNNN.txt`).
-  Only `docs/` and `derived/` are exposed: the YAML and `SOUL.md` never are,
-  and nothing under `agent/` is writable. A new, deleted or newly extracted
-  document applies from the next turn.
-- **Users**: chat-ui lists the documents in the **File** tab of the right
-  panel (**Agent files**) and lets users download the originals. Upload,
-  retry and delete are admin only.
-- **Deleting the agent** deletes its documents and extracted text.
-
-| API | Who | Purpose |
-|---|---|---|
-| `GET/POST /admin/profiles/{slug}/documents` | admin area `profiles` | List (with usage and limits) / upload |
-| `GET /admin/profiles/{slug}/documents/{id}/download` | admin area `profiles` | Original file |
-| `POST /admin/profiles/{slug}/documents/{id}/retry` | admin area `profiles` | Extract again |
-| `DELETE /admin/profiles/{slug}/documents/{id}` | admin area `profiles` | Delete |
-| `GET /v1/agents/{slug}/documents` | users allowed to use the agent | Read-only list (404 otherwise) |
-| `GET /v1/agents/{slug}/documents/{id}/download` | users allowed to use the agent | Original file |
-
-Uploading and deleting need write access to the agent (`src/access/manage.py`).
-Code: `src/agent_documents.py`, `src/api/admin_agent_documents.py`,
-`src/api/v1/agent_documents.py`, table `agent_documents` (Alembic revision
-`b6d7c8a055`).
-
-**Docker / sandbox.** `config/` is bind-mounted (`./config:/app/config`), so
-documents persist on the host and survive upgrades. Sandbox containers mount
-only `docs/` and `derived/` of the agent, read-only, at `/agent/docs` and
-`/agent/derived` (`AION_AGENT_ROOT=/agent`). The host path is derived from
-`AION_SANDBOX_HOST_DATA_DIR` (its parent is the checkout, so `<checkout>/config`).
-If you move profiles with `AION_PROFILES_WRITE_DIR` to a folder that is not
-bind-mounted from the host, Podman cannot mount the documents.
+There is no per-agent document folder or `agent/` sandbox prefix anymore:
+files live in `data/datasets/<dataset_id>/`, are indexed in Qdrant and are
+read through the dataset tools. The system prompt only gets a short block
+with each linked dataset's name, description and file count (never the file
+list); uploading a file does not rebuild the cached agent. Deleting an agent
+removes only its dataset links, never the datasets themselves. See
+[Datasets overview](../datasets/overview.md) and the
+[API contract](../datasets/api-contract.md).
 
 ---
 

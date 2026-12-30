@@ -433,6 +433,12 @@ def _wizard_core(state: Dict[str, str]) -> Dict[str, str]:
     else:
         state["AION_CHAT_PASSWORD_AUTH"] = "0"
 
+    if not (state.get("AION_QDRANT_API_KEY") or "").strip():
+        state["AION_QDRANT_API_KEY"] = secrets.token_hex(32)
+        print(
+            "  → AION_QDRANT_API_KEY generato (64 caratteri hex) per il sidecar Qdrant."
+        )
+
     print("\n=== Reasoning (default se il client non invia il campo) ===\n")
     eff_default = state.get("AION_DEFAULT_REASONING_EFFORT", "").strip().lower()
     if eff_default not in ("min", "medium", "max"):

@@ -246,6 +246,10 @@ async def update_conversation_visibility(
     """
     _require_unified()
     row, access = await _owner_conversation(conv_id, user_id)
+    from src.projects.overview import is_overview_metadata
+
+    if is_overview_metadata(row.metadata_json):
+        raise HTTPException(409, detail={"code": "overview_chat_private"})
     target = (body.visibility or "").strip().lower()
     if target not in VISIBILITIES:
         raise HTTPException(422, detail={"code": "invalid_visibility"})
@@ -337,6 +341,8 @@ async def create_share_link(
     """
     _require_unified()
     row, _access = await _owner_conversation(conv_id, user_id)
+    if not _access.can_share:  # project assistant chats are never published
+        raise HTTPException(409, detail={"code": "overview_chat_private"})
     body = body or ShareLinkCreateBody()
     days = body.expires_in_days or 0
     expires_at = _now() + timedelta(days=days) if days > 0 else None

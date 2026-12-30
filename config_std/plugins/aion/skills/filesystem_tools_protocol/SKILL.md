@@ -11,10 +11,18 @@ version: 6
 
 Tools marked **search** are not in the initial tool list. Call `tool_search` with the exact name, then call the tool on the next step. Tools marked **loaded** are already callable.
 
+## Documents and project files are NOT in the session sandbox
+
+`sandbox_*` tools (`sandbox_list_files`, `sandbox_grep_content`, `sandbox_read_text_file`, ...) only see the current chat session files (`uploads/`, `workspace/`, `derived/`). They do **not** see agent datasets or the shared project files.
+
+If datasets are available in this chat (`dataset_search`, `dataset_grep`, `dataset_list_documents`, `dataset_read_pages`, `dataset_fetch_file`), **you MUST search them** for any question about documents, tests, reports, procedures or project files **before** saying nothing was found. An empty `uploads/` or `workspace/` is expected and is not proof that documents are missing. Preferred path: `dataset_search` first; `dataset_grep` for exact codes/terms; `dataset_list_documents` for the file inventory/status; `dataset_read_pages` for the extracted text; `dataset_fetch_file` only when you need the original file for sandbox processing.
+
 ## When to use each filesystem tool
 
 | Scenario | Recommended tool |
 |----------|------------------|
+| Search project/company documents, tests or project files | **`dataset_search`** (mandatory when datasets are available) / `dataset_grep` / `dataset_list_documents` — **not** `sandbox_grep_content` |
+| Read extracted pages of a dataset document | **`dataset_read_pages`** (then `dataset_fetch_file` only for the original) |
 | Create a new file | **loaded** `sandbox_write_workspace_file` — read first if the file may already exist |
 | Append to a large JSON/CSV in chunks | **search** `sandbox_append_workspace_file` — when one write would truncate tool JSON |
 | Small targeted change on existing file | **loaded** `sandbox_edit_workspace_file` — always `relative_path`, `old_string`, `new_string` (optional `replace_all`) |

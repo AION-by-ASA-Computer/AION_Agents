@@ -11,6 +11,8 @@
 
 import { FolderKanban } from "lucide-react";
 
+import { colorOf, colorStyle } from "@/components/poster/look";
+import "@/components/poster/styles";
 import { cn } from "@/lib/cn";
 import { getLocale } from "@/lib/i18n/i18n-store";
 
@@ -63,20 +65,34 @@ export function initials(name: string): string {
 }
 
 /**
- * Monogram of a project: its initials on the primary tint, or the folder icon
- * while the name is not known yet. `size` follows the place it is shown in.
+ * Small poster mark of a project: the same paper sheets and colour as its
+ * poster (`ProjectSheets`), sized for the sidebar and memory dock. The folder
+ * icon is shown while the name is not known yet.
  */
-export function ProjectMark({ name, size = "md" }: { name?: string | null; size?: "sm" | "md" | "lg" }) {
-  const box = { sm: "h-9 w-9 rounded-xl text-xs", md: "h-11 w-11 rounded-2xl text-sm", lg: "h-14 w-14 rounded-2xl text-base" }[size];
+export function ProjectMark({
+  name,
+  color,
+  slug,
+  size = "md",
+}: {
+  name?: string | null;
+  color?: string | null;
+  slug?: string | null;
+  size?: "xs" | "sm" | "md" | "lg";
+}) {
+  const style = colorStyle(colorOf(color, slug || name || "project"));
+  const label = name?.trim();
   return (
-    <div
-      aria-hidden
-      className={cn(
-        "flex shrink-0 items-center justify-center border border-primary/20 bg-primary/10 font-bold tracking-tight text-primary",
-        box,
+    <div aria-hidden style={style} className={cn("po-mark", `po-mark-${size}`)}>
+      {label ? (
+        <span className="po-sheets">
+          <i />
+          <i />
+          <i>{initials(label)}</i>
+        </span>
+      ) : (
+        <FolderKanban className="m-auto h-4 w-4" />
       )}
-    >
-      {name ? initials(name) : <FolderKanban className="h-4 w-4" />}
     </div>
   );
 }

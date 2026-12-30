@@ -37,7 +37,14 @@ from sqlalchemy import func, select
 
 from src.api.auth_login import ChatAuthIdentity, require_admin_role
 from src.data.engine import get_async_session_maker
-from src.data.models import Conversation, Project, ProjectDocument, ProjectMember, User
+from src.data.models import (
+    Conversation,
+    Dataset,
+    DatasetDocument,
+    Project,
+    ProjectMember,
+    User,
+)
 from src.projects import service
 from src.projects import settings as project_settings
 
@@ -66,13 +73,13 @@ class AdminProjectPatch(BaseModel):
 class AdminMemberAdd(BaseModel):
     user_id: str = Field(..., min_length=1, max_length=64)
     # Role in the project: ``member`` (default) or ``admin`` (co-manager).
-    role: Literal["member", "admin"] = "member"
+    role: Literal["member", "admin", "maintainer"] = "member"
 
 
 class AdminMemberRole(BaseModel):
     """Body of the role change: promote to ``admin`` or demote to ``member``."""
 
-    role: Literal["member", "admin"]
+    role: Literal["member", "admin", "maintainer"]
 
 
 class AdminOwnerTransfer(BaseModel):
@@ -80,16 +87,13 @@ class AdminOwnerTransfer(BaseModel):
 
 
 class AdminProjectSettingsPatch(BaseModel):
-    """Limits of ``project_settings``; omitted fields are left unchanged."""
+    """Limits of ``project_settings``; omitted fields are left unchanged.
 
-    max_document_mb: Optional[int] = Field(default=None, ge=1)
-    max_documents: Optional[int] = Field(default=None, ge=1)
-    max_storage_mb: Optional[int] = Field(default=None, ge=1)
-    max_pages: Optional[int] = Field(default=None, ge=1)
+    Document/dataset limits are in ``/admin/dataset-settings`` (plan §6.2).
+    """
+
     max_members: Optional[int] = Field(default=None, ge=1)
     max_soul_chars: Optional[int] = Field(default=None, ge=1)
-    # Allowed extensions (``pdf``, ``docx``…); empty list = defaults.
-    allowed_types: Optional[List[str]] = None
 
 
 # --- helpers --------------------------------------------------------------------------
@@ -137,12 +141,18 @@ async def _summaries(projects: List[Project]) -> List[Dict[str, Any]]:
             for pid, n, size in (
                 await session.execute(
                     select(
-                        ProjectDocument.project_id,
-                        func.count(ProjectDocument.id),
-                        func.coalesce(func.sum(ProjectDocument.size_bytes), 0),
+                        Dataset.project_id,
+                        func.count(DatasetDocument.id),
+                        func.coalesce(func.sum(DatasetDocument.size_bytes), 0),
                     )
-                    .where(ProjectDocument.project_id.in_(ids))
-                    .group_by(ProjectDocument.project_id)
+                    .join(DatasetDocument, DatasetDocument.dataset_id == Dataset.id)
+                    .where(
+                        Dataset.project_id.in_(ids),
+                        Dataset.kind == "project",
+                        Dataset.deleted_at.is_(None),
+                        DatasetDocument.status != "deleting",
+                    )
+                    .group_by(Dataset.project_id)
                 )
             ).all():
                 docs[pid] = (int(n or 0), int(size or 0))

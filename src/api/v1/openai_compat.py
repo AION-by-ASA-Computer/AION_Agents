@@ -586,6 +586,17 @@ async def chat_completions(
         profile_slug=profile_slug,
         llm_provider_name=provider,
     )
+    # Fails closed: if the membership check cannot run, the request errors.
+    from src.projects.workspace import project_for_turn
+
+    _project, _project_err = await project_for_turn(conversation_id, uid)
+    if _project_err:
+        return _error(
+            403,
+            _project_err,
+            "permission_error",
+            code="project_access_denied",
+        )
 
     from src.agent_pipeline import AgentPipeline
     from src.main import get_agent, set_event_loop

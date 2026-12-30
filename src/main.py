@@ -1058,7 +1058,21 @@ async def build_all_tools(
     # it, which enforces delegation depth 1. See docs/agents/subagents.md.
     from .runtime.subagent_orchestrator import is_subagent_session
 
-    if getattr(profile, "subagents", None) and not is_subagent_session(session_id):
+    # Project assistant chat: it gets the read-only project chat tools and no
+    # delegation (a child session would not inherit its privacy rules).
+    from .projects.overview import is_overview_session
+
+    is_overview = await is_overview_session(session_id)
+    if is_overview:
+        from .runtime.project_chat_tools import build_project_chat_tools
+
+        all_tools.extend(build_project_chat_tools(session_id))
+
+    if (
+        getattr(profile, "subagents", None)
+        and not is_overview
+        and not is_subagent_session(session_id)
+    ):
         try:
             from .runtime.native_tools.factory_table import (
                 build_delegate_to_agent_tool,
@@ -1079,6 +1093,15 @@ async def build_all_tools(
     from .runtime.native_tools import load_native_tools
 
     all_tools.extend(load_native_tools(profile, session_id, user_id))
+
+    # Dataset tools (plan §14.2): only when the session has a linked dataset
+    # or belongs to a project; resident, never deferred behind tool_search.
+    try:
+        from .runtime.dataset_tools import load_dataset_tools
+
+        all_tools.extend(await load_dataset_tools(profile, session_id, user_id))
+    except Exception as exc:  # noqa: BLE001 - never break agent build
+        logger.warning("dataset tools not built for %s: %s", profile.slug, exc)
 
     from .runtime.settlement_tool_registry import build_settlement_tools
 
@@ -1144,6 +1167,13 @@ async def build_all_tools(
         session_id[:8] + "..." if len(session_id) > 8 else session_id,
         getattr(profile, "name", "?"),
     )
+
+    # Last step, after every merge above (cron, plans, memory, datasets, ...):
+    # the project assistant keeps read tools only.
+    if is_overview:
+        from .projects.overview import ASSISTANT_TOOL_NAMES
+
+        all_tools = [t for t in all_tools if t.name in ASSISTANT_TOOL_NAMES]
 
     return all_tools
 
@@ -1266,6 +1296,13 @@ async def get_agent(
             raise ProfileNotFoundError(profile.slug, denied.allowed) from None
         profile = effective_private_profile(profile, owner_principal)
 
+    # Project assistant chat: always the same built-in agent, not the one the
+    # member would use in an ordinary chat (src/projects/overview.py).
+    from .projects.overview import assistant_profile, is_overview_session
+
+    if await is_overview_session(session_id):
+        profile = assistant_profile(profile)
+
     # LLM provider of the turn: the request wins; without one the profile's
     # default ("Modelli LLM") applies, else the system default (None). The
     # chat-ui sentinel ``__default__`` forces the system default. Resolved
@@ -1291,8 +1328,8 @@ async def get_agent(
     # the cache key so an edit of SOUL.md or a new / ready document applies
     # from the next turn (PLAN_projects.md §6).
     project_prompt, project_prompt_sig = "", ""
+    _wp = None
     if workspace_slug:
-        from .projects.documents import list_documents as _list_project_docs
         from .projects.service import get_project as _get_project
         from .projects.workspace import build_project_prompt
 
@@ -1303,31 +1340,53 @@ async def get_agent(
                 # slug is the fallback for rows whose name is still empty.
                 _wp.name or _wp.slug,
                 _wp.slug,
-                await _list_project_docs(_wp.id),
             )
-    # Agent knowledge documents (global agents only, src/agent_documents.py):
-    # bind the read-only agent/ root of this session before any MCP worker or
-    # sandbox spawns (they get AION_AGENT_ROOT / the /agent mounts), and list
-    # the documents in the prompt. The list hash joins the cache key so a new,
-    # deleted or newly extracted document applies from the next turn.
-    agent_docs_prompt, agent_docs_sig = "", ""
+    # Datasets block (plan §14.3): a short list of datasets permitted to the
+    # session (linked to this agent plus the hidden project dataset) with name,
+    # description and number of files. There is NO file list in the prompt.
+    # The cache key uses the link signature only: uploading a file does not
+    # rebuild the cached agent, tools read document state at call time.
+    dataset_prompt, dataset_sig = "", ""
     try:
-        from . import agent_documents as _agent_docs
-        from .session_workspace import bind_session_agent
+        from .datasets import access as _ds_access
+        from .datasets import service as _ds_service
 
-        if _agent_docs.is_global_agent(profile.slug):
-            _agent_root = _agent_docs.ensure_agent_dirs(profile.slug)
-            bind_session_agent(session_id, _agent_root)
-            _adocs = await _agent_docs.list_documents(profile.slug)
-            agent_docs_prompt = _agent_docs.documents_prompt(_adocs)
-            agent_docs_sig = _agent_docs.documents_signature(_adocs)
-        else:
-            bind_session_agent(session_id, None)
-    except ValueError:
-        # Invalid session id / slug: no agent documents for this chat.
-        pass
-    except Exception as exc:  # noqa: BLE001 - documents must never break a chat
-        logger.warning("agent documents of %s not loaded: %s", profile.slug, exc)
+        if not _ds_service.datasets_enabled():
+            raise RuntimeError("datasets_disabled")
+        _items: list = []
+        for _ds in await _ds_access.linked_agent_datasets(profile.slug, tenant_id):
+            _count, _ = await _ds_service.usage(_ds.id)
+            _items.append((_ds, _count, "agent"))
+        if _wp is not None:
+            _pds = await _ds_access.project_dataset(_wp.id, tenant_id)
+            if _pds is not None:
+                _count, _ = await _ds_service.usage(_pds.id)
+                _items.append((_pds, _count, "project"))
+        dataset_prompt = await _ds_access.datasets_prompt_block(
+            _items,
+            cite_original_sources=bool(getattr(profile, "cite_original_sources", True)),
+        )
+        import hashlib as _hashlib
+
+        _raw_sig = "|".join(
+            f"{scope}:{ds.id}:{ds.name}:{ds.description or ''}"
+            for ds, _count, scope in _items
+        )
+        dataset_sig = (
+            _hashlib.sha256(_raw_sig.encode("utf-8")).hexdigest()[:16]
+            if _raw_sig
+            else ""
+        )
+    except Exception as exc:  # noqa: BLE001 - datasets must never break a chat
+        if str(exc) != "datasets_disabled":
+            logger.warning("datasets of %s not loaded: %s", profile.slug, exc)
+    # Project assistant chat: extra instructions, and no memory deletion.
+    from .projects.overview import overview_prompt
+
+    if await is_overview_session(session_id):
+        project_prompt += overview_prompt()
+        project_prompt_sig += "+overview"
+        forget_allowed = False
     set_memory_forget_allowed(session_id, user_id, forget_allowed)
 
     from src.runtime.user_language import load_user_ui_language
@@ -1350,6 +1409,8 @@ async def get_agent(
         # catalog) depends on it, so an edit must rebuild the agent.
         + "|sub:"
         + ",".join(getattr(profile, "subagents", None) or [])
+        + "|cite-orig:"
+        + ("1" if getattr(profile, "cite_original_sources", True) else "0")
     )
     # Resolved list (globs + runtime system skills such as ``delegation``), so an
     # edit to any skill body the prompt actually inlines rebuilds the agent.
@@ -1388,7 +1449,7 @@ async def get_agent(
         f"\0{gen_cache_sig}\0{skills_hash}\0{skill_prompt_mode}\0{critical_sig}"
         f"\0{user_lang or ''}\0{resolved_agent_mode}\0{llm_provider_name or ''}"
         f"\0fg:{int(forget_allowed)}\0prj:{workspace_slug or ''}:{project_prompt_sig}"
-        f"\0adocs:{agent_docs_sig}"
+        f"\0ds:{dataset_sig}"
     )
     build_waiter: Optional[asyncio.Future] = None
     build_leader = False
@@ -1440,9 +1501,9 @@ async def get_agent(
             gen_kw=gen_kw,
             skill_prompt_mode=skill_prompt_mode,
             llm_provider_name=llm_provider_name,
-            # Project section, then the agent knowledge documents list: both
-            # go right after the profile's own instructions.
-            project_prompt=project_prompt + agent_docs_prompt,
+            # Project section, then the datasets block: both go right after
+            # the profile's own instructions.
+            project_prompt=project_prompt + dataset_prompt,
             phases={
                 "t0": build_t0,
                 "profile_ms": int(round((time.perf_counter() - build_t0) * 1000)),
@@ -1857,7 +1918,11 @@ async def _finish_get_agent_build(
     )
 
     deferred_pool: list = []
-    if defer_tool_groups_enabled():
+    # No deferral (and so no ``tool_search``) for the project assistant: its tool
+    # set is fixed and must not be extendable at run time.
+    from .projects.overview import is_overview_session
+
+    if defer_tool_groups_enabled() and not await is_overview_session(session_id):
         tools, deferred_pool = partition_resident_tools(tools)
         # Pool scoped to this profile: the same chat session may also build
         # agents for other profiles (default warm-up), whose deferred tools

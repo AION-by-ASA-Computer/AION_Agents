@@ -67,6 +67,7 @@ ACTIONS = (ACTION_ALLOW, ACTION_DENY)
 # the "Autorizzazioni" tab of the admin-ui.
 EDITABLE_RESOURCE_TYPES = (
     "profile",
+    "dataset",
     "plugin",
     # Older rules on single items (see the module docstring).
     "skill",

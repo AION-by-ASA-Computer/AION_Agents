@@ -79,7 +79,7 @@ export interface GroupDetail extends Group {
 }
 
 /** Resource types a group can have rules for (`EDITABLE_RESOURCE_TYPES` in `src/access/store.py`). */
-export const RESOURCE_TYPES = ["profile", "plugin", "skill", "mcp_server", "native_tool_group", "admin_section", "chat_feature"] as const;
+export const RESOURCE_TYPES = ["profile", "dataset", "plugin", "skill", "mcp_server", "native_tool_group", "admin_section", "chat_feature"] as const;
 export type ResourceType = (typeof RESOURCE_TYPES)[number];
 
 /**
@@ -93,6 +93,7 @@ export type ResourceType = (typeof RESOURCE_TYPES)[number];
  */
 export const TABS: { id: string; types: ResourceType[] }[] = [
   { id: "profile", types: ["profile"] },
+  { id: "dataset", types: ["dataset"] },
   { id: "plugin", types: ["plugin", "native_tool_group"] },
   { id: "authz", types: ["admin_section", "chat_feature"] },
 ];
@@ -120,6 +121,9 @@ export const AUTHZ_SECTIONS: { id: string; rows: AuthzRow[] }[] = [
     id: "agents",
     rows: [
       { id: "profiles", admin: "profiles", chat: "private_profiles" },
+      { id: "datasets", admin: "datasets" },
+      { id: "skills", admin: "skills" },
+      { id: "mcp", admin: "mcp" },
       { id: "plugins", admin: "plugins" },
       { id: "skills", admin: "skills", legacy: true },
       { id: "mcp", admin: "mcp", legacy: true },
@@ -177,7 +181,7 @@ export interface ResourceOption {
 export type Catalog = Record<ResourceType, ResourceOption[]>;
 
 /** Empty catalogue, used until `GET /admin/access/catalog` answers. */
-export const EMPTY_CATALOG: Catalog = { profile: [], plugin: [], skill: [], mcp_server: [], native_tool_group: [], admin_section: [], chat_feature: [] };
+export const EMPTY_CATALOG: Catalog = { profile: [], dataset: [], plugin: [], skill: [], mcp_server: [], native_tool_group: [], admin_section: [], chat_feature: [] };
 
 /**
  * Options of one type as shown to the admin. Admin permissions and chat

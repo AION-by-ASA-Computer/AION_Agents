@@ -6,10 +6,11 @@
  * and styled with the same tab bar.
  *
  * Five tabs, in this order:
- * - "Documenti": `DocumentsSection` (panel variant): large drop zone for the
- *   owner, then the uploaded documents with the extraction spinner.
+ * - "File": `DocumentsSection` (panel variant): large drop zone for the owner,
+ *   admins and maintainers (`can_manage_files`), then the project files with
+ *   folders, processing state, preview, retry/move/rename/delete.
  * - "Istruzioni": `ProjectInstructions`: rendered SOUL.md; the owner opens
- *   `SoulEditorDialog` to edit it, members only read.
+ *   `SoulEditorDialog` to edit it; maintainers and members only read.
  * - "Memoria": the shared project notes (`ProjectMemoryNotesPanel`, project
  *   scope): members correct, the owner adds / deletes (D9, enforced by the
  *   backend through `can_edit`).

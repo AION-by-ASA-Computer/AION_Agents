@@ -9,13 +9,14 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Crown, LogOut, ShieldCheck, ShieldOff, UserMinus, Users } from "lucide-react";
+import { Crown, LogOut, ShieldCheck, UserMinus, Users, Wrench } from "lucide-react";
 
 import { ModalShell } from "@/components/my-profiles/ModalShell";
 import {
   listMembers,
   removeMember,
   setMemberRole,
+  type AssignableProjectRole,
   type Project,
   type ProjectMember,
 } from "@/lib/api/projects";
@@ -89,9 +90,9 @@ export function MembersSection({
     }
   };
 
-  // Promote to admin / demote to member (never the owner, never oneself:
-  // an admin steps down by leaving or by asking another manager).
-  const changeRole = async (memberId: string, role: "admin" | "member") => {
+  // Change the role between member, maintainer and admin (never the owner,
+  // never oneself: a manager steps down by leaving or by asking another manager).
+  const changeRole = async (memberId: string, role: AssignableProjectRole) => {
     setError(null);
     try {
       await setMemberRole(userId, project.slug, memberId, role, token);
@@ -115,9 +116,10 @@ export function MembersSection({
     }
   };
 
-  // Owner first, then admins, then members; alphabetical inside each group.
+  // Owner first, then admins, maintainers and members; alphabetical inside each group.
   const sorted = useMemo(() => {
-    const rank = (m: ProjectMember) => (m.is_owner ? 0 : m.role === "admin" ? 1 : 2);
+    const rank = (m: ProjectMember) =>
+      m.is_owner ? 0 : m.role === "admin" ? 1 : m.role === "maintainer" ? 2 : 3;
     return [...(members ?? [])].sort(
       (a, b) =>
         rank(a) - rank(b) ||
@@ -183,30 +185,30 @@ export function MembersSection({
                         <ShieldCheck className="h-3 w-3" aria-hidden />
                         {t("projects_ws.role_admin")}
                       </span>
+                    ) : m.role === "maintainer" ? (
+                      <span
+                        title={t("projects_ws.role_maintainer")}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-full bg-sky-500/15 px-2 py-0.5 text-[10px] font-semibold text-sky-700 dark:text-sky-300"
+                      >
+                        <Wrench className="h-3 w-3" aria-hidden />
+                        {t("projects_ws.role_maintainer")}
+                      </span>
                     ) : null}
                     {project.can_manage && !m.is_me ? (
-                      <div className="flex shrink-0 items-center opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
-                        {m.role === "admin" ? (
-                          <button
-                            type="button"
-                            className={cn(iconBtn, "h-8 w-8")}
-                            title={t("projects_ws.make_member")}
-                            aria-label={`${t("projects_ws.make_member")}: ${name}`}
-                            onClick={() => void changeRole(m.user_id, "member")}
-                          >
-                            <ShieldOff className="h-4 w-4" aria-hidden />
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            className={cn(iconBtn, "h-8 w-8")}
-                            title={t("projects_ws.make_admin")}
-                            aria-label={`${t("projects_ws.make_admin")}: ${name}`}
-                            onClick={() => void changeRole(m.user_id, "admin")}
-                          >
-                            <ShieldCheck className="h-4 w-4" aria-hidden />
-                          </button>
-                        )}
+                      <div className="flex shrink-0 items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
+                        <select
+                          value={m.role}
+                          aria-label={t("projects_ws.change_role")}
+                          title={t("projects_ws.change_role")}
+                          onChange={(e) =>
+                            void changeRole(m.user_id, e.target.value as AssignableProjectRole)
+                          }
+                          className="focus-ring cursor-pointer rounded-lg border border-border/70 bg-background px-1.5 py-1 text-[11px] font-medium text-foreground outline-none hover:bg-muted dark:border-white/15 dark:bg-zinc-900"
+                        >
+                          <option value="member">{t("projects_ws.role_member")}</option>
+                          <option value="maintainer">{t("projects_ws.role_maintainer")}</option>
+                          <option value="admin">{t("projects_ws.role_admin")}</option>
+                        </select>
                         <button
                           type="button"
                           className={cn(iconBtn, "h-8 w-8 hover:text-destructive")}

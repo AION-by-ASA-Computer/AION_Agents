@@ -27,7 +27,7 @@ import { AuthAlert, AuthHeading, AuthShell, SsoProviderIcon } from "@/components
 import { RestartOverlay } from "@/components/RestartOverlay";
 import { inputCls, outlineBtn, solidBtn } from "@/components/ui/classes";
 import { Select } from "@/components/ui/Select";
-import { ChoiceList, Field, Group, ModelField, Mono, Note, ProbeBar, Switch } from "@/components/settings/ui";
+import { ChoiceList, Field, FieldGrid, Group, ModelField, Mono, Note, ProbeBar, Switch } from "@/components/settings/ui";
 import {
   embeddingProviderToProbeProvider,
   embeddingServiceUrlFromProbeBase,
@@ -38,9 +38,11 @@ import {
   modelIdsFromProbe,
   pickDefaultModel,
   probeBaseUrlFromOcrServiceUrl,
+  probeBaseUrlFromRerankServiceUrl,
   probeBaseUrlFromServiceUrl,
   providerNeedsBaseUrl,
   providerSupportsProbe,
+  rerankServiceUrlFromProbeBase,
   runModelProbe,
   slugFromModelId,
   validateMaxChatTokens,
@@ -48,7 +50,7 @@ import {
 
 type OcrMode = "remote" | "local";
 
-type Step = "llm" | "embeddings" | "ocr" | "search" | "policy" | "sso" | "review";
+type Step = "llm" | "embeddings" | "ocr" | "rerank" | "search" | "policy" | "sso" | "review";
 
 const monoInputCls = cn(inputCls, "font-mono text-[13px]");
 const fieldGridCls = "grid grid-cols-1 gap-x-5 gap-y-5 md:grid-cols-2";
@@ -120,6 +122,18 @@ export default function FirstSetupPage() {
   const [ocrConnectionTested, setOcrConnectionTested] = useState(false);
   const [ocrDiscoveredModelIds, setOcrDiscoveredModelIds] = useState<string[]>([]);
   const [ocrManualModelEntry, setOcrManualModelEntry] = useState(false);
+
+  // --- Step 3b: Reranker (optional) State ---
+  // Same flow as embeddings: paste service URL (with or without /v1/models or
+  // /v1/rerank), optional API key, probe GET /models to discover the list and
+  // pick a model. Empty URL keeps RRF order without a reranker.
+  const [rerankForm, setRerankForm] = useState({ base_url: "", model: "", api_key: "" });
+  const [showRerankKey, setShowRerankKey] = useState(false);
+  const [rerankProbing, setRerankProbing] = useState(false);
+  const [rerankProbeLatencyMs, setRerankProbeLatencyMs] = useState<number | null>(null);
+  const [rerankConnectionTested, setRerankConnectionTested] = useState(false);
+  const [rerankDiscoveredModelIds, setRerankDiscoveredModelIds] = useState<string[]>([]);
+  const [rerankManualModelEntry, setRerankManualModelEntry] = useState(false);
 
   // --- Step 4: Web Search State ---
   const [searchForm, setSearchForm] = useState({
@@ -339,6 +353,66 @@ export default function FirstSetupPage() {
     }
   };
 
+  const resetRerankProbeState = () => {
+    setRerankProbeLatencyMs(null);
+    setRerankConnectionTested(false);
+    setRerankDiscoveredModelIds([]);
+    setRerankManualModelEntry(false);
+    setRerankForm((prev) => ({ ...prev, model: "" }));
+  };
+
+  /** Probe GET /models on the reranker service and fill the model picker. */
+  const probeRerankConnection = async (): Promise<{
+    ok: boolean;
+    model: string;
+    manual: boolean;
+  }> => {
+    const probeBase = probeBaseUrlFromRerankServiceUrl(rerankForm.base_url);
+    if (!probeBase) {
+      setError("Reranker service URL is required to test the connection.");
+      return { ok: false, model: "", manual: false };
+    }
+    if (!/^https?:\/\//i.test(probeBase)) {
+      setError("Reranker service URL must start with http:// or https://");
+      return { ok: false, model: "", manual: false };
+    }
+    setRerankProbing(true);
+    setError(null);
+    setRerankProbeLatencyMs(null);
+    try {
+      // The API key is optional: send null when empty so self-hosted servers
+      // without auth work without a fictitious key.
+      const result = await runModelProbe(apiFetch, apiBase(), {
+        provider: "openai",
+        api_base_url: probeBase,
+        api_key: rerankForm.api_key.trim() || null,
+      });
+      const allIds = modelIdsFromProbe(result);
+      const rerankIds = filterModelsForKind(allIds, "rerank");
+      const picked = rerankIds.length > 0 ? pickDefaultModel(allIds, "rerank") : "";
+      const manual = rerankIds.length === 0;
+      setRerankDiscoveredModelIds(rerankIds);
+      setRerankConnectionTested(true);
+      setRerankProbeLatencyMs(result.latency_ms);
+      setRerankForm((prev) => ({
+        ...prev,
+        base_url: rerankServiceUrlFromProbeBase(result.base_url || probeBase),
+        model: picked,
+      }));
+      setRerankManualModelEntry(manual);
+      if (result.warning) {
+        setError(result.warning);
+      }
+      return { ok: true, model: picked, manual };
+    } catch (err) {
+      resetRerankProbeState();
+      setError(err instanceof Error ? err.message : "Reranker connection test failed.");
+      return { ok: false, model: "", manual: false };
+    } finally {
+      setRerankProbing(false);
+    }
+  };
+
   const resetOcrProbeState = () => {
     setOcrProbeResult(null);
     setOcrProbeLatencyMs(null);
@@ -490,6 +564,10 @@ export default function FirstSetupPage() {
           AION_OCR_MAX_TOKENS: ocrMode === "remote" ? String(ocrForm.max_tokens || 8192) : "",
           AION_OCR_TIMEOUT: ocrMode === "remote" ? String(ocrForm.timeout || 120) : "",
           AION_OCR_MAX_IMAGE_BYTES: ocrMode === "remote" ? String(ocrForm.max_image_bytes || 20971520) : "",
+          // Reranker (optional; empty = RRF order without threshold)
+          AION_RERANK_BASE_URL: rerankForm.base_url.trim(),
+          AION_RERANK_MODEL: rerankForm.model.trim(),
+          AION_RERANK_API_KEY: rerankForm.api_key.trim(),
           // Web Search
           AION_WEB_SEARCH_TAVILY_ENABLED: searchForm.tavily_enabled ? "1" : "0",
           AION_TAVILY_API_KEY: searchForm.tavily_key.trim() || "",
@@ -556,7 +634,7 @@ export default function FirstSetupPage() {
   const handleSave = () => executeSave(false);
   const handleSkip = () => executeSave(true);
 
-  const stepsOrder: Step[] = ["llm", "embeddings", "ocr", "search", "policy", "sso", "review"];
+  const stepsOrder: Step[] = ["llm", "embeddings", "ocr", "rerank", "search", "policy", "sso", "review"];
 
   const handleNext = async () => {
     setError(null);
@@ -660,6 +738,38 @@ export default function FirstSetupPage() {
           setError("OCR Max Image Bytes must be a positive integer.");
           return;
         }
+      }
+      const idx = stepsOrder.indexOf(currentStep);
+      setCurrentStep(stepsOrder[idx + 1]);
+      return;
+    }
+
+    if (currentStep === "rerank") {
+      const hasUrl = Boolean(rerankForm.base_url.trim());
+      if (!hasUrl) {
+        if (rerankForm.model.trim()) {
+          setError("Inserisci l'URL del reranker oppure svuota il modello.");
+          return;
+        }
+        const idx = stepsOrder.indexOf(currentStep);
+        setCurrentStep(stepsOrder[idx + 1]);
+        return;
+      }
+      let model = rerankForm.model.trim();
+      let manualEntry = rerankManualModelEntry;
+      if (!rerankConnectionTested) {
+        const probed = await probeRerankConnection();
+        if (!probed.ok) return;
+        model = probed.model;
+        manualEntry = probed.manual;
+      }
+      if (!model) {
+        setError(
+          manualEntry
+            ? "Inserisci il nome del modello del reranker: l'endpoint non ha restituito modelli."
+            : "Seleziona un modello del reranker dall'elenco scoperto dal test di connessione.",
+        );
+        return;
       }
       const idx = stepsOrder.indexOf(currentStep);
       setCurrentStep(stepsOrder[idx + 1]);
@@ -1191,6 +1301,94 @@ export default function FirstSetupPage() {
             </div>
           )}
 
+          {/* Step 3b: Reranker (optional) */}
+          {currentStep === "rerank" && (
+            <div className="flex flex-col gap-6">
+              <StepHeader
+                icon={<Sparkles className="h-5 w-5" aria-hidden />}
+                title="Reranker (optional)"
+                description="Optional cross-encoder reranker. Leave the URL empty to skip it: datasets use RRF order without a score threshold."
+              />
+              <Group
+                title="Reranker endpoint"
+                description="Enter URL and API key, test the connection to discover models, then pick a model from the list."
+              >
+                <FieldGrid>
+                  <Field
+                    label="Reranker URL"
+                    env="AION_RERANK_BASE_URL"
+                    wide
+                    hint={
+                      <>
+                        Accepts <Mono>/v1/rerank</Mono> or <Mono>/v1/models</Mono>; the connection test calls{" "}
+                        <Mono>GET /models</Mono>.
+                      </>
+                    }
+                  >
+                    <input
+                      type="text"
+                      value={rerankForm.base_url}
+                      onChange={(e) => {
+                        setRerankForm((prev) => ({ ...prev, base_url: e.target.value }));
+                        resetRerankProbeState();
+                      }}
+                      placeholder="http://vllm.example.local:8000/reranker/v1/models"
+                      className={monoInputCls}
+                    />
+                  </Field>
+                  <Field
+                    label="Reranker API Key"
+                    env="AION_RERANK_API_KEY"
+                    wide
+                    hint="Optional: leave empty if the server does not require authentication."
+                  >
+                    <SecretField
+                      shown={showRerankKey}
+                      onToggle={() => setShowRerankKey(!showRerankKey)}
+                      value={rerankForm.api_key}
+                      onChange={(v) => {
+                        setRerankForm((prev) => ({ ...prev, api_key: v }));
+                        resetRerankProbeState();
+                      }}
+                      placeholder="Optional — leave empty if no auth"
+                    />
+                  </Field>
+
+                  <ProbeBar
+                    probing={rerankProbing}
+                    onProbe={() => void probeRerankConnection()}
+                    label="Test connection & discover models"
+                    ok={rerankConnectionTested && rerankProbeLatencyMs != null}
+                    okText={`Connection OK · ${rerankProbeLatencyMs}ms${
+                      rerankDiscoveredModelIds.length > 0
+                        ? ` · ${rerankDiscoveredModelIds.length} reranker models`
+                        : " · enter model manually"
+                    }`}
+                  />
+
+                  <ModelField
+                    label="Reranker model (auto-discovered)"
+                    manualLabel="Reranker model (manual)"
+                    tested={rerankConnectionTested}
+                    manual={rerankManualModelEntry}
+                    ids={rerankDiscoveredModelIds}
+                    value={rerankForm.model}
+                    onChange={(v) => setRerankForm((prev) => ({ ...prev, model: v }))}
+                    hintBefore="Test the reranker endpoint to discover available models and pick one from the list."
+                    manualPlaceholder="e.g. qwen3-reranker"
+                    hint={
+                      rerankManualModelEntry ? (
+                        <span className="text-warning">
+                          No models were returned by GET /models — enter the reranker model id manually.
+                        </span>
+                      ) : undefined
+                    }
+                  />
+                </FieldGrid>
+              </Group>
+            </div>
+          )}
+
           {/* Step 4: Web Search */}
           {currentStep === "search" && (
             <div className="flex flex-col gap-6">
@@ -1433,6 +1631,17 @@ export default function FirstSetupPage() {
                     {ocrMode === "remote"
                       ? `${ocrForm.base_url || "—"} · model: ${ocrForm.model || "—"}`
                       : "pymupdf4llm + pytesseract (no AION_OCR_* env vars)"}
+                  </span>
+                </ReviewItem>
+
+                <ReviewItem label="Reranker">
+                  <span className="font-semibold">
+                    {rerankForm.base_url.trim() && rerankForm.model.trim() ? "External reranker" : "RRF order (no reranker)"}
+                  </span>
+                  <span className="break-all font-mono text-xs text-muted-foreground">
+                    {rerankForm.base_url.trim() && rerankForm.model.trim()
+                      ? `${rerankForm.base_url} · model: ${rerankForm.model}`
+                      : "No threshold; warnings in tool output"}
                   </span>
                 </ReviewItem>
 

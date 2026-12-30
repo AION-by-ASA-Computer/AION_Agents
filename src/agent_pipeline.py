@@ -1078,6 +1078,11 @@ class AgentPipeline:
             _flush_project = session_project_slug(self.session_id)
         except ValueError:
             _flush_project = None
+        # Project assistant: facts from private chats never reach the shared memory.
+        from src.projects.overview import is_overview_session
+
+        if await is_overview_session(self.session_id):
+            _flush_project = None
         await ltm_orchestrator.precompact_flush(
             self.session_id,
             self.user_id,
@@ -4109,6 +4114,11 @@ class AgentPipeline:
                 # already flows back into the parent turn, which runs this
                 # step itself.
                 if _msg_src != "subagent":
+                    # Project assistant turns are built from chats that may be
+                    # private: personal memory only, no skill distillation.
+                    from src.projects.overview import is_overview_session
+
+                    _is_overview = await is_overview_session(self.session_id)
                     try:
                         loop.create_task(
                             ltm_orchestrator.extract_and_persist(
@@ -4117,7 +4127,7 @@ class AgentPipeline:
                                 user_input,
                                 final_text,
                                 mode="turn",
-                                active_project=_qm_project,
+                                active_project=None if _is_overview else _qm_project,
                                 profile_slug=self.profile_name,
                                 user_message_id=user_message_id,
                                 assistant_message_id=assistant_message_id,

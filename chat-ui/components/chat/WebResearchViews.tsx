@@ -13,6 +13,8 @@ import type { ToolStepStatus } from "@/lib/sse/types";
 import { cn } from "@/lib/cn";
 import type { WebSourceCard } from "@/lib/sse/types";
 import { ShimmerText } from "@/components/chat/ShimmerText";
+import { DatasetToolCard } from "@/components/chat/DatasetToolCard";
+import { isDatasetTool } from "@/lib/sse/datasetToolParse";
 import { useT } from "@/lib/i18n/use-t";
 
 function webHostLabel(url: string): string {
@@ -396,6 +398,22 @@ export function AssistantToolStepBlock({
       <ToolCardShell isError={isError}>
         {header}
       </ToolCardShell>
+    );
+  }
+
+  // Native dataset tools (`dataset_*`): structured card, never the raw JSON.
+  if (isDatasetTool(name) && toolsView !== "hidden") {
+    return (
+      <DatasetToolCard
+        name={name}
+        input={input}
+        output={output}
+        isError={isError}
+        status={status}
+        toolsView={toolsView === "full" ? "full" : "partial"}
+        tokens_in={tokens_in}
+        tokens_out={tokens_out}
+      />
     );
   }
 

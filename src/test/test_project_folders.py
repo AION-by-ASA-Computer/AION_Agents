@@ -9,10 +9,11 @@ Covers:
 - ``prime_session_root`` (``src.projects.sessions``): binding from
   ``conversations.project_id``, classic chats untouched, legacy metadata
   ignored;
-- the read-only ``project/`` context: the ``context/`` folder (``SOUL.md``,
-  ``docs/``, ``derived/``), readable, never writable, never ``sessions/`` of
-  other chats, no traversal; recursive walks skip ``sessions/``; the legacy
-  layout (files at the project root) is moved into ``context/``;
+- the read-only ``project/`` context: the ``context/`` folder now exposes
+  only ``SOUL.md`` (project files moved to the hidden dataset with the
+  ``dataset_*`` tools, plan §19), readable, never writable, never
+  ``sessions/`` of other chats, no traversal; the legacy layout (files at the
+  project root) is moved into ``context/`` for the migration;
 - env handed to MCP workers and the sandbox (``AION_SESSION_ROOT``,
   ``AION_PROJECT_ROOT``), read-only ``/project`` container mount of
   ``context/`` only (never the folder holding the other chats) and read-only
@@ -55,9 +56,12 @@ def _project_with_docs(slug: str = "alpha") -> Path:
     ``context/``) and another member's chat; returns the project root."""
     root = sw.ensure_project_dirs(slug)
     ctx = root / "context"
+    # Legacy extracted folders may still exist on disk for one release; they
+    # must stay invisible to the sandbox (plan §18/§19).
+    (ctx / "docs").mkdir(exist_ok=True)
+    (ctx / "derived" / "manual").mkdir(parents=True, exist_ok=True)
     (ctx / "SOUL.md").write_text("Answer in Italian.", encoding="utf-8")
     (ctx / "docs" / "manual.txt").write_text("hello project", encoding="utf-8")
-    (ctx / "derived" / "manual").mkdir()
     (ctx / "derived" / "manual" / "p0001.txt").write_text("page one", encoding="utf-8")
     other = root / "sessions" / OTHER / "uploads"
     other.mkdir(parents=True)
@@ -121,18 +125,24 @@ def test_invalid_ids_and_slugs_are_refused(data_dir):
 
 
 def test_project_context_is_readable(data_dir):
-    """``project/`` maps to SOUL.md, docs/ and derived/ of ``context/``."""
+    """``project/`` exposes only ``SOUL.md``; legacy docs/derived stay hidden
+    from the sandbox (plan §19)."""
     root = _project_with_docs()
     sw.bind_session_project(SID, "alpha")
     assert sw.session_project_root(SID) == (root / "context").resolve()
-    p = sw.resolve_for_read(SID, "project/docs/manual.txt", must_exist=True)
-    assert p == (root / "context" / "docs" / "manual.txt").resolve()
+    soul = sw.resolve_for_read(SID, "project/SOUL.md", must_exist=True)
+    assert soul == (root / "context" / "SOUL.md").resolve()
     assert sw.resolve_for_read(SID, "project/SOUL.md").read_text(encoding="utf-8")
-    assert sw.display_relative_path(SID, p) == "project/docs/manual.txt"
+    assert sw.display_relative_path(SID, soul) == "project/SOUL.md"
     names = {r["relative_path"] for r in sw.list_dir(SID, "project")}
     assert names == {"project/SOUL.md"}
-    names = {r["relative_path"] for r in sw.list_dir(SID, "project/docs")}
-    assert names == {"project/docs/manual.txt"}
+    # Legacy folders are still on disk (rollback/migration) but not reachable.
+    assert (root / "context" / "docs" / "manual.txt").is_file()
+    for rel in ("project/docs", "project/docs/manual.txt", "project/derived"):
+        with pytest.raises(ValueError):
+            sw.resolve_for_read(SID, rel, must_exist=True)
+        with pytest.raises(ValueError):
+            sw.list_dir(SID, rel)
 
 
 @pytest.mark.parametrize(
@@ -141,6 +151,7 @@ def test_project_context_is_readable(data_dir):
         "project/sessions/chat-9999-zzzz/uploads/secret.txt",
         "project/../sessions/x",
         "project/docs/../../sessions",
+        "project/docs/manual.txt",
         "project/notes.txt",
     ],
 )
@@ -170,12 +181,13 @@ def test_classic_chat_project_folder_is_ordinary(data_dir):
 
 
 def test_recursive_walk_skips_other_chats(data_dir):
-    """``expand_read_root("project")`` returns docs/ and derived/ only."""
+    """``expand_read_root("project")`` only walks readable project entries;
+    legacy docs/derived and other chats' sessions/ are never exposed."""
     root = _project_with_docs()
     sw.bind_session_project(SID, "alpha")
     folders = [folder for _, folder, _ in sw.expand_read_root(SID, "project")]
+    assert folders == []
     ctx = root / "context"
-    assert set(folders) == {(ctx / "docs").resolve(), (ctx / "derived").resolve()}
     for _, folder, prefix in sw.expand_read_root(SID, "project"):
         assert prefix == "project/"
         assert all("sessions" not in f.parts for f in folder.rglob("*"))
@@ -224,9 +236,9 @@ def test_worker_env_resolves_like_the_backend(data_dir, monkeypatch):
     for key, value in env.items():
         monkeypatch.setenv(key, value)
     assert sw.session_root(SID) == backend_root
-    assert sw.resolve_for_read(SID, "project/docs/manual.txt", must_exist=True)
+    assert sw.resolve_for_read(SID, "project/SOUL.md", must_exist=True)
     with pytest.raises(ValueError):
-        sw.safe_resolve(SID, "project/docs/manual.txt")
+        sw.safe_resolve(SID, "project/SOUL.md")
 
 
 def test_container_mounts_project_read_only(data_dir):
@@ -278,8 +290,8 @@ def test_container_runtime_mounts_context_not_project_root(data_dir, monkeypatch
 
 
 def test_subprocess_confinement_reads_project_only(data_dir):
-    """Sandbox subprocesses may read the project's ``context/`` (SOUL.md,
-    docs/, derived/), nothing else of the project, and never write there."""
+    """Sandbox subprocesses may read the project's ``context/`` (SOUL.md),
+    nothing else of the project, and never write there."""
     from src.security.session_confinement import collect_confinement_paths
     from src.security.session_runner import project_read_paths
 
@@ -311,7 +323,7 @@ def test_legacy_project_layout_moves_into_context(data_dir):
     ctx = root / "context"
     assert (ctx / "SOUL.md").read_text(encoding="utf-8") == "Be brief."
     assert (ctx / "docs" / "manual.txt").is_file()
-    assert (ctx / "derived").is_dir()
+    assert not (sw.ensure_project_dirs("alpha") / "context" / "derived").exists()
     assert not (root / "SOUL.md").exists() and not (root / "docs").exists()
     assert (root / "sessions" / OTHER).is_dir()
     sw.ensure_project_dirs("alpha")  # idempotent
@@ -373,7 +385,8 @@ async def test_prime_binds_only_project_id(data_dir, monkeypatch, tmp_path):
     await _conversation(OTHER, meta='{"sql_query_project": "alpha"}')
     assert await prime_session_root(SID) == "alpha"
     assert sw.session_root(SID).parent.parent.name == "alpha"
-    assert (data_dir / "projects" / "alpha" / "context" / "docs").is_dir()
+    assert (data_dir / "projects" / "alpha" / "context").is_dir()
+    assert not (data_dir / "projects" / "alpha" / "context" / "docs").exists()
     assert await prime_session_root(OTHER) is None
     assert sw.session_root(OTHER) == (data_dir / "sessions" / OTHER).resolve()
     assert sw.session_binding(OTHER) == (True, None)

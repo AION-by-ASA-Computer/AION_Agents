@@ -62,6 +62,12 @@ function ProjectPoster({ project, wide, index, onMenu }: { project: Project; wid
             <span>{t("projects_ws.owned_by", { name: project.owner?.display_name || project.owner?.identifier || "—" })}</span>
           </span>
         ) : null}
+        {/* Roles that can do more than a member are named on the poster. */}
+        {project.role === "admin" || project.role === "maintainer" ? (
+          <span>
+            <span>{t(`projects_ws.role_${project.role}`)}</span>
+          </span>
+        ) : null}
         <span title={t("projects_ws.card_chats")}>
           <MessageSquare aria-label={t("projects_ws.card_chats")} />
           {project.chats_count ?? 0}

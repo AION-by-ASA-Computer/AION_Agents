@@ -34,6 +34,11 @@ _CONTENT_TOOLS = frozenset(
         "skill_view",
         "skill_search",
         "skill_list",
+        "dataset_search",
+        "dataset_read_pages",
+        "dataset_list_documents",
+        "dataset_grep",
+        "dataset_fetch_file",
     }
 )
 

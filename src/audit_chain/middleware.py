@@ -44,8 +44,15 @@ CHAT_ACTIONS: Dict[Tuple[str, str], str] = {
     ("src.api.v1.projects", "patch_project"): "project.update",
     ("src.api.v1.projects", "delete_project"): "project.delete",
     ("src.api.v1.projects", "put_soul"): "project.soul_update",
-    ("src.api.v1.projects", "upload_document"): "project.document_add",
-    ("src.api.v1.projects", "delete_document"): "project.document_delete",
+    # Project files now live in the hidden project dataset (plan §16/§19):
+    # the old upload_document/delete_document endpoints were removed and
+    # replaced by upload_project_file/delete_project_file.
+    ("src.api.v1.projects", "upload_project_file"): "project.document_add",
+    ("src.api.v1.projects", "delete_project_file"): "project.document_delete",
+    (
+        "src.api.v1.projects",
+        "put_project_model_settings",
+    ): "project.model_settings_update",
     ("src.api.v1.projects", "add_member"): "project.member_add",
     ("src.api.v1.projects", "set_member_role"): "project.member_role",
     ("src.api.v1.projects", "remove_member"): "project.member_remove",

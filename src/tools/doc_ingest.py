@@ -111,8 +111,8 @@ async def ingest_document(
     empty and reported in ``empty_pages``.
 
     ``on_page(page_no, last_page)`` (optional) is called after each page of the
-    range is on disk, written or already there: the project documents worker
-    (``src.projects.extraction``) reports it as progress.
+    range is on disk, written or already there: the dataset parser child
+    (``src.datasets.parsers.pdf``) reports it as progress.
     """
     started = clock()
 

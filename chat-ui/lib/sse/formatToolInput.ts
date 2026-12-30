@@ -29,7 +29,19 @@ export function toolInputPreview(input: unknown): string {
   }
   if (typeof input !== "object") return "";
   const obj = input as Record<string, unknown>;
-  const keys = ["query", "relative_path", "url", "name", "path", "file"];
+  const keys = [
+    "query",
+    "question",
+    "pattern",
+    "relative_path",
+    "url",
+    "name",
+    "name_contains",
+    "path",
+    "file",
+    "document_id",
+    "folder",
+  ];
   const parts: string[] = [];
   for (const k of keys) {
     if (obj[k] != null && String(obj[k]).trim()) {

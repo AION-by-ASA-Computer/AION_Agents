@@ -1,7 +1,7 @@
 from fastapi import APIRouter
 
 from . import (
-    agent_documents,
+    agent_datasets,
     chat,
     connections,
     conversations,
@@ -58,8 +58,8 @@ api_v1_router.include_router(me_access.router)
 api_v1_router.include_router(me_profiles.router, prefix=me_profiles.PREFIX)
 # Same endpoints under the user-facing name (/v1/me/agents), additive alias.
 api_v1_router.include_router(me_profiles.router, prefix=me_profiles.AGENTS_PREFIX)
-# /v1/agents/{slug}/documents*: read-only knowledge documents of an agent.
-api_v1_router.include_router(agent_documents.router)
+# /v1/agents/{slug}/datasets*: read-only datasets/files of an agent (plan §15.2).
+api_v1_router.include_router(agent_datasets.router)
 api_v1_router.include_router(whatsapp.router)
 api_v1_router.include_router(voice.router)
 api_v1_router.include_router(me_telegram.router)

@@ -18,7 +18,7 @@ from typing import Any, Dict
 
 from fastapi import APIRouter, Depends
 
-from src.access.catalog import resource_ids
+from src.access.catalog import resource_ids_async
 from src.access.mcp_filter import configurable_mcp_servers
 from src.access.policy import chat_features, filter_allowed
 from src.access.principal import load_principal_for
@@ -40,7 +40,7 @@ async def get_my_access(
         limited = principal.allowed_ids(rt) is not None
         out[rt] = {
             "limited": limited,
-            "allowed": filter_allowed(principal, rt, resource_ids(rt))
+            "allowed": filter_allowed(principal, rt, await resource_ids_async(rt))
             if limited
             else None,
         }

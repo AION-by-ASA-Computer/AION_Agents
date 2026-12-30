@@ -74,7 +74,7 @@ from .admin_profile_memory import router as admin_profile_memory_router
 from .cron_admin import router as cron_admin_router
 from .admin_query_memory import router as admin_query_memory_router
 from .admin_projects import router as admin_projects_router
-from .admin_agent_documents import router as admin_agent_documents_router
+from .admin_datasets import router as admin_datasets_router
 from .llm_providers import router as llm_providers_router
 from .metrics_api import router as metrics_router
 from .version_check import router as version_check_router
@@ -263,6 +263,8 @@ class ProfileUpdate(BaseModel):
     # (``model_fields_set``); null clears it (= system default).
     llm_provider: Optional[str] = None
     reasoning_level: Optional[str] = None
+    # "Cita fonti originali" checkbox in the agent's Dataset tab.
+    cite_original_sources: Optional[bool] = None
 
 
 class SkillUpdate(BaseModel):
@@ -334,7 +336,7 @@ router.include_router(admin_query_memory_router)
 # /admin/projects*, /admin/project-settings: page Progetti (projects phase 6).
 router.include_router(admin_projects_router)
 # /admin/profiles/{slug}/documents*: knowledge documents of global agents.
-router.include_router(admin_agent_documents_router)
+router.include_router(admin_datasets_router)
 router.include_router(llm_providers_router)
 router.include_router(metrics_router)
 router.include_router(version_check_router)
@@ -784,6 +786,7 @@ def _profile_to_dict(p: Any) -> Dict[str, Any]:
         # Flat form of the YAML ``llm`` block (see src/runtime/profile_llm.py).
         "llm_provider": getattr(p, "llm_provider", None),
         "reasoning_level": getattr(p, "reasoning_level", None),
+        "cite_original_sources": bool(getattr(p, "cite_original_sources", True)),
     }
     file_path = profile_manager.profile_yaml_path(p.slug)
     if file_path.is_file():
@@ -976,6 +979,8 @@ async def save_profile(
                 data.pop(key, None)
             else:
                 data[key] = getattr(p, key)
+    if "cite_original_sources" in p.model_fields_set:
+        data["cite_original_sources"] = bool(p.cite_original_sources)
     # "Modelli LLM": update the YAML ``llm`` block only for the fields sent, so
     # older clients that don't know them never wipe an existing default.
     if {"llm_provider", "reasoning_level"} & p.model_fields_set:
@@ -1020,11 +1025,10 @@ async def delete_profile(
         raise HTTPException(status_code=404, detail="Agent not found")
     slug = p.slug
     await manage.ensure_can_manage(auth, manage.RT_PROFILE, slug)
-    # Knowledge documents first (rows, originals, extracted text), so the
-    # agent folder is empty and removed together with the YAML.
-    from src import agent_documents
+    # Datasets stay; only the links of the deleted agent go (plan §6.9).
+    from src.datasets import service as dataset_service
 
-    await agent_documents.delete_all_documents(slug)
+    await dataset_service.delete_agent_datasets(slug)
     if not profile_manager.delete_profile(name):
         raise HTTPException(status_code=404, detail="Agent not found")
     await manage.forget(manage.RT_PROFILE, slug)
@@ -4853,7 +4857,7 @@ async def create_user(
         # Choosing groups needs the "groups" permission (Phase 6).
         await escalation.ensure_can_assign_groups(auth, group_ids)
     if raw_rules:
-        _validate_rules(raw_rules)
+        await _validate_rules(raw_rules)
         # Personal rules need the "groups" permission too (target checks run
         # again on the new row in ``apply_user_rules``).
         await escalation.ensure_can_set_user_rules(auth, "")

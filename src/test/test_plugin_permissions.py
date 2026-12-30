@@ -176,9 +176,9 @@ async def test_plugin_rules_are_validated(monkeypatch, tmp_path):
 
     await _setup(monkeypatch, tmp_path)
     _admin()
-    assert _validate_rules({"plugin": RuleIn(allow=["kit"], deny=[])})
+    assert await _validate_rules({"plugin": RuleIn(allow=["kit"], deny=[])})
     with pytest.raises(HTTPException):
-        _validate_rules({"plugin": RuleIn(allow=["nope"], deny=[])})
+        await _validate_rules({"plugin": RuleIn(allow=["nope"], deny=[])})
 
 
 @pytest.mark.anyio

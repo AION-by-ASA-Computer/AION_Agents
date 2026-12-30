@@ -93,20 +93,16 @@ async def write_soul(project: Project, text: str) -> str:
     return clean
 
 
-def build_project_prompt(
-    name: str, slug: str, documents: Optional[List[Any]] = None
-) -> Tuple[str, str]:
+def build_project_prompt(name: str, slug: str) -> Tuple[str, str]:
     """System-prompt section of a project chat and its short hash.
 
-    The section tells the agent it works inside a shared project, where the
-    read-only project context lives (``project/``) and adds ``SOUL.md`` and
-    the list of project documents (``documents``: ``ProjectDocument`` rows,
-    rendered by ``src.projects.documents.documents_prompt``; their status is
-    part of the hash, so a document becoming ready applies from the next turn).
-    ``SOUL.md`` is written by the project owner, not by the system: it is
+    Tells the agent it works inside a shared project and adds ``SOUL.md``.
+    Project files are no longer listed here: they live in the hidden project
+    dataset and enter the prompt only as the short dataset block
+    (``src/datasets/access.py``), keeping the agent cache stable while files
+    change (plan §14.3). ``SOUL.md`` is written by the project owner: it is
     delimited and framed as instructions on tone, format and focus that never
-    override the system rules (another person wrote it). The hash goes into
-    the agent cache key.
+    override the system rules.
     """
     soul = read_soul(slug).strip()
     lines = [
@@ -117,8 +113,12 @@ def build_project_prompt(
         "chats in the same project; facts about the project (not about a single "
         "user) belong to the project memory.",
         "The project context is readable, never writable, with the sandbox read tools "
-        "under the prefix `project/` (`project/SOUL.md`, `project/docs/`, "
-        "`project/derived/`).",
+        "under the prefix `project/` (`project/SOUL.md`).",
+        "Project files (documents, tests, reports uploaded by the team) live in the "
+        "hidden project dataset, not in `project/` or the session workspace. For any "
+        "question about project files or documents you MUST search that dataset with "
+        "`dataset_search` (and `dataset_grep` / `dataset_list_documents` when useful) "
+        "before answering; an empty workspace is not evidence that files are missing.",
     ]
     if soul:
         lines += [
@@ -130,10 +130,6 @@ def build_project_prompt(
             soul,
             "</project_instructions>",
         ]
-    if documents:
-        from src.projects.documents import documents_prompt
-
-        lines.append(documents_prompt(documents))
     section = "\n".join(lines)
     digest = hashlib.sha256(section.encode("utf-8")).hexdigest()[:16]
     return section, digest

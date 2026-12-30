@@ -300,9 +300,9 @@ def build_session_env(
     if session_id:
         env["AION_CHAT_SESSION_ID"] = session_id
         # Project chats: where the read-only project context is
-        # (data/projects/<slug>/context/: SOUL.md, docs/, derived/; never the
-        # sibling sessions/). Readable only: the confinement adds it to the
-        # read list, never to the write list (PLAN_projects.md §5).
+        # (data/projects/<slug>/context/: SOUL.md; project files are now read
+        # with the dataset tools; never the sibling sessions/). Readable only:
+        # the confinement adds it to the read list, never to the write list.
         try:
             from src.session_workspace import session_project_root
 
@@ -311,16 +311,6 @@ def build_session_env(
             project_root = None
         if project_root is not None:
             env["AION_PROJECT_ROOT"] = str(project_root)
-        # Agent knowledge documents (config/profiles/<slug>/docs|derived):
-        # read-only too, same rule as the project context.
-        try:
-            from src.session_workspace import session_agent_root
-
-            agent_root = session_agent_root(session_id)
-        except ValueError:
-            agent_root = None
-        if agent_root is not None:
-            env["AION_AGENT_ROOT"] = str(agent_root)
 
     if extra:
         for key, val in extra.items():

@@ -40,7 +40,11 @@ import { ProjectMark } from "@/components/projects/project-ui";
 export type MemoryView = "overview" | "query" | "notes" | "user";
 
 /** Workspace project of the open chat (slug for the API, name for the header). */
-export type MemoryDockProject = { slug: string; name: string };
+export type MemoryDockProject = {
+  slug: string;
+  name: string;
+  color?: string | null;
+};
 
 type Props = {
   userId: string;
@@ -317,7 +321,7 @@ function ProjectContext({ project, caption }: { project: MemoryDockProject; capt
       title={t("projects_ws.open_project")}
       className="focus-ring group flex min-w-0 flex-1 items-center gap-2.5 rounded-xl px-1.5 py-1 transition-colors hover:bg-card/80"
     >
-      <ProjectMark name={project.name} size="sm" />
+      <ProjectMark name={project.name} color={project.color} slug={project.slug} size="sm" />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[13px] font-semibold leading-tight text-foreground">
           {project.name}

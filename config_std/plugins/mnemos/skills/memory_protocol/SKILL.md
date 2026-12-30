@@ -21,6 +21,14 @@ version: 2
   più volte (anche nello stesso turno); il server serializza gli insert.
 - **memory_forget(note_id)** — solo su richiesta esplicita di correzione/cancellazione.
 
+## Documenti e dataset (passaggio obbligatorio)
+
+- **Mnemos contiene note, non i documenti sorgente.** Se la chat ha dataset disponibili (blocco `### Datasets available to this chat` oppure tool `dataset_search`, `dataset_grep`, `dataset_list_documents`, `dataset_read_pages`), per qualsiasi domanda su documenti, test, report, procedure, file di progetto o conoscenza aziendale **DEVI** cercare prima nei dataset con `dataset_search` (e `dataset_grep` / `dataset_list_documents` quando utili), nello stesso turno.
+- `memory_recall` da solo **non dimostra** che un'informazione manchi: una nota Mnemos può essere incompleta, datata o creata da una sessione precedente in cui i documenti non erano stati cercati. Non fidarti di note che dicono «nessun risultato» / «dati non trovati»: verifica sempre nei dataset.
+- Un `uploads/` o `workspace/` vuoto non significa che non esistano documenti: i file di progetto e aziendali vivono nei dataset, non nella sessione.
+- Puoi dire che i dati non sono presenti solo dopo aver eseguito la ricerca nei dataset (o se nessun dataset è disponibile nella chat), indicando quali dataset/ricerche hai controllato.
+- Non salvare in Mnemos note di assenza («non ci sono risultati/documenti») se non dopo aver verificato tutti i dataset e le fonti disponibili.
+
 ## Scope
 
 - **Chat classica**: c'è solo la memoria personale (`user`) dell'utente che scrive
