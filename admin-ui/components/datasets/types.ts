@@ -287,7 +287,7 @@ export interface MigrationStatus {
   documents_failed: number;
   documents_missing_source: number;
   datasets: number;
-  errors: string[];
+  errors: (string | { key: string; code: string })[];
   configuration_missing: boolean;
 }
 

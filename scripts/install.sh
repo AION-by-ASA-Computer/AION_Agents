@@ -815,6 +815,11 @@ print(json.dumps({
             # Volume for DB/projects + host bind mounts as in the GHCR stack.
             BACKUP_DATA_MOUNTS+=(-v "${VOLUME_NAME}:/app/data:ro")
             [ -d "$PWD/data/sessions" ] && BACKUP_DATA_MOUNTS+=(-v "$PWD/data/sessions:/app/data/sessions:ro")
+            # Only once the running stack keeps projects on the host; before
+            # that they are in the volume and this mount would hide them.
+            if grep -q "aion_data:/mnt/aion_volume" docker-compose.ghcr.yml && [ -d "$PWD/data/projects" ]; then
+                BACKUP_DATA_MOUNTS+=(-v "$PWD/data/projects:/app/data/projects:ro")
+            fi
             BACKUP_DATA_MOUNTS+=(-v "$PWD/data/_backups:/app/data/_backups:rw")
         else
             BACKUP_DATA_MOUNTS+=(-v "$PWD/data:/app/data:ro" -v "$PWD/data/_backups:/app/data/_backups:rw")
@@ -976,11 +981,12 @@ print(json.dumps({
         echo "[hop] docker compose up -d..."
         _compose_up_stack
 
-        # 7f. Health check: 36 × 5s = 3 minuti max
+        # 7f. Health check: 96 × 5s = 8 minuti max. Un avvio a freddo richiede
+        #     circa 3,5 minuti, di più al primo avvio dopo una migrazione.
         echo "[hop] Health check backend..."
         _progress phase=health
         HOP_HEALTHY=0
-        for i in {1..36}; do
+        for i in {1..96}; do
             HEALTH_STATUS_CHK=$(docker compose -f docker-compose.ghcr.yml ps --format json \
                 | grep -i '"Service":"backend"' \
                 | grep -io '"Health":"healthy"' || true)
@@ -1230,11 +1236,6 @@ do_migrate() {
             _env_set AION_PROJECTS_HOST_DIR "./data/projects"
             _env_set AION_PROJECTS_MOUNT_TARGET "/app/data/projects"
             _env_set AION_PROJECTS_MOUNT_MODE "rw"
-        elif [ -z "$(_env_get AION_PROJECTS_MOUNT_TARGET)" ]; then
-            # Already on GHCR images: files left by an earlier source build are
-            # copied into the volume, never overwriting newer ones.
-            docker run --rm -v "${MG_VOLUME}:/volume" -v "$PWD/data/projects:/host:ro" alpine \
-                sh -c 'mkdir -p /volume/projects && cp -an /host/. /volume/projects/'
         fi
     fi
     [ -n "$(_env_get AION_SANDBOX_HOST_DATA_DIR)" ] || _env_set AION_SANDBOX_HOST_DATA_DIR "$PWD/data"

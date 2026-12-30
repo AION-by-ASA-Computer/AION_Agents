@@ -69,9 +69,9 @@ step 8.
   credentials) lives in the `aion_data` volume, with the same `AION_DB_URL` in
   both files.
 - The bind mounts `./.env`, `./config`, `./mcp_servers`, `./data/sessions`,
-  `./data/db_test` are identical. `./data/projects` is mounted only by the
-  source compose: set `AION_PROJECTS_HOST_DIR=./data/projects` and
-  `AION_PROJECTS_MOUNT_TARGET=/app/data/projects` in `.env` to keep it.
+  `./data/db_test` and `./data/projects` are identical. Project files that an
+  older GHCR release kept in the `aion_data` volume are copied into
+  `./data/projects` at the first start.
 
 Only the images (the code) change. The differences you need to handle are
 covered in the steps below: MCP overlay, Alembic version/migrations, override

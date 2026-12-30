@@ -97,6 +97,12 @@ def builtin_profile() -> EmbeddingProfile:
     )
 
 
+# Value shipped in .env.example. Installations that never configured an endpoint
+# still carry it, and it cannot work as written (no scheme, and inside the
+# container "localhost" is the backend itself).
+_TEMPLATE_PLACEHOLDER_URL = "localhost:11434/v1/embeddings"
+
+
 def current_settings_profile() -> EmbeddingProfile:
     """Profile currently configured in AION Settings (read at every call).
 
@@ -107,8 +113,16 @@ def current_settings_profile() -> EmbeddingProfile:
     url = _env("AION_EMBEDDING_URL")
     model = _env("AION_EMBEDDING_MODEL")
     key = _env("AION_EMBEDDINGS_API_KEY")
-    if provider in (BUILTIN_PROVIDER, "local", "fastembed") or not url or not model:
+    if (
+        provider in (BUILTIN_PROVIDER, "local", "fastembed")
+        or not url
+        or not model
+        or url == _TEMPLATE_PLACEHOLDER_URL
+    ):
         return builtin_profile()
+    # "host:port/path" is accepted elsewhere in AION; datasets need a scheme.
+    if "://" not in url:
+        url = f"http://{url}"
     if provider in ("gemini",):
         provider = "google"
     return EmbeddingProfile(

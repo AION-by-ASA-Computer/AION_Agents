@@ -3,6 +3,11 @@
 # Controlled by AION_SYNC_ON_BOOT (default 1). Set to 0 to skip (debug only).
 set -e
 
+# Project files written into the data volume by older releases are copied to the
+# host folder now mounted over it. Runs before anything can write there, and a
+# failure stops the boot (set -e) rather than start with half of the files.
+python scripts/move_projects_to_host.py
+
 if [ "${AION_SYNC_ON_BOOT:-1}" = "1" ]; then
   # The sync replaces the shipped agents nobody edited: keep those that work with a
   # server the new version no longer has. If the check fails, replace none.

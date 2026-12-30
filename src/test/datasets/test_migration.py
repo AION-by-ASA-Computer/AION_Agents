@@ -164,3 +164,28 @@ async def test_legacy_migration_idempotent_reuses_pages_and_reports_missing(
                 ).mappings()
             )
         assert len(all_docs) == 2
+
+        # The missing original shows up later (e.g. project folder moved back):
+        # the next run migrates that document and clears it from the banner.
+        found = pdf_bytes(1)
+        (profiles / "sre" / "docs" / "perso.pdf").write_bytes(found)
+        async with get_async_session_maker()() as session:
+            row = (
+                (
+                    await session.execute(
+                        AgentDocument.__table__.select().where(
+                            AgentDocument.stored_name == "perso.pdf"
+                        )
+                    )
+                )
+                .mappings()
+                .first()
+            )
+            legacy = await session.get(AgentDocument, row["id"])
+            legacy.sha256 = hashlib.sha256(found).hexdigest()
+            await session.commit()
+        state3 = await migrate_existing_documents()
+        assert (
+            state3["documents_missing_source"] == state1["documents_missing_source"] - 1
+        )
+        assert not [e for e in state3["errors"] if e["code"] == "file_missing"]

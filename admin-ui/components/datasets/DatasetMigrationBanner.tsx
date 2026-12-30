@@ -74,7 +74,8 @@ export function DatasetMigrationBanner({
               </summary>
               <ul className="mt-1.5 list-disc space-y-1 pl-5 text-xs text-muted-foreground">
                 {status.errors.slice(-5).map((e, i) => (
-                  <li key={i} className="break-words">{e}</li>
+                  // The API sends {key, code}; rendering the object itself crashed the page.
+                  <li key={i} className="break-words">{typeof e === "string" ? e : `${e.code} (${e.key})`}</li>
                 ))}
               </ul>
             </details>
