@@ -215,3 +215,41 @@ async def test_overview_chat_stays_restricted(monkeypatch, tmp_path):
     async with get_async_session_maker()() as session:
         row = await session.get(Conversation, assistant)
     assert overview.is_overview_metadata(row.metadata_json)
+
+
+@pytest.mark.anyio
+async def test_a2a_refuses_a_project_session_without_access(monkeypatch, tmp_path):
+    """``/a2a/invoke`` on a project session checks the caller's access, like
+    the other chat entry points (regression: the check used to be skipped)."""
+    from fastapi import HTTPException
+
+    from src.api import a2a_server
+
+    async def _denied(*_args):
+        return None, "no access"
+
+    async def _allow(*_args, **_kwargs):
+        return "aion_std"
+
+    async def _no_claim(*_args):
+        return None
+
+    async def _agent(*_args, **_kwargs):
+        raise AssertionError("the agent must not be built")
+
+    monkeypatch.setattr(a2a_server, "project_for_turn", _denied)
+    monkeypatch.setattr(a2a_server, "enforce_auth_profile_access", _allow)
+    monkeypatch.setattr(a2a_server, "claim_conversation_for_write", _no_claim)
+    monkeypatch.setattr(a2a_server, "effective_user_id", lambda _auth: "anna")
+    monkeypatch.setattr(a2a_server, "get_agent", _agent)
+    with pytest.raises(HTTPException) as refused:
+        await a2a_server.invoke_agent(
+            a2a_server.A2AMessage(
+                method="agent.ask",
+                params={"prompt": "x", "session_id": "a2a_0123456789"},
+                id="1",
+            ),
+            x_aion_origin=None,
+            auth=SimpleNamespace(via="token", user_row_id="anna"),
+        )
+    assert refused.value.status_code == 403

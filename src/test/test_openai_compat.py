@@ -156,6 +156,11 @@ def client(monkeypatch):
     monkeypatch.setattr("src.api.v1.openai_compat._session_has_history", no_history)
     monkeypatch.setattr("src.api.v1.openai_compat._ensure_conversation", ensure)
     monkeypatch.setattr("src.api.v1.openai_compat._turn_runtime", runtime)
+
+    async def project_access(*_args):
+        return None, None  # classic chat: these tests run without a database
+
+    monkeypatch.setattr("src.projects.workspace.project_for_turn", project_access)
     monkeypatch.setattr("src.main.get_agent", get_agent)
     monkeypatch.setattr("src.agent_pipeline.AgentPipeline", _FakePipeline)
     monkeypatch.setattr(

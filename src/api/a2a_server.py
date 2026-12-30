@@ -5,6 +5,7 @@ from ..a2a.agent_card import get_agent_card
 from ..main import get_agent
 from ..agent_pipeline import AgentPipeline
 from ..identity import sanitize_user_id
+from ..projects.workspace import project_for_turn
 from ..session_workspace import normalize_session_id
 from .auth.scopes import Scope
 from .auth_login import ChatAuthIdentity, require_chat_scope
@@ -64,19 +65,15 @@ async def invoke_agent(
     else:
         user_id = effective_user_id(auth)
     await claim_conversation_for_write(session_id, user_id)
-    try:
-        from .projects.workspace import project_for_turn
-
-        _project, _project_err = await project_for_turn(session_id, user_id)
-        if _project_err:
-            raise HTTPException(
-                status_code=403,
-                detail={"code": "project_access_denied", "message": _project_err},
-            )
-    except HTTPException:
-        raise
-    except Exception:
-        pass
+    # Same per-turn check as the other entry points: a session that belongs to a
+    # project (and so reads its files) needs the caller to still have access.
+    # No ``except``: if the check cannot run, the call must fail.
+    _, project_error = await project_for_turn(session_id, auth.user_row_id or user_id)
+    if project_error:
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "project_access_denied", "message": project_error},
+        )
 
     try:
         # 1. Get the agent instance
