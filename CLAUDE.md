@@ -514,11 +514,8 @@ projects/members/access rule, `settings.py` per-tenant limits in
 `q5n6t7l045`). Admins (`service.is_manager` / `can_manage`) manage like the
 owner; only the owner (`can_own`) deletes or transfers the project.
 Access = super-admin OR (chat feature `projects` AND member); only existing,
-active, human users can be invited. Context documents (phase 3):
-`src/projects/documents.py` (table `project_documents`, limits of
-`project_settings`, background extraction into
-`context/derived/docs/<doc>/pages/`, list in the project prompt), API
-`/v1/projects/{slug}/documents*` (owner uploads/deletes, members read). Memory (phase 4):
+active, human users can be invited. Project files are a hidden
+dataset (see *Datasets* below). Memory (phase 4):
 the project of a turn comes **only** from `conversations.project_id`
 (`prime_session_root`); no request field selects it. Classic chats have only personal (+ `global`) Mnemos
 memory; project chats add `project:<slug>`. Notes record `author` and
@@ -562,23 +559,15 @@ Desktop, CSS kept aligned with it; graphics only, no Desktop logic). `color`/`sy
 created and edited only in `components/my-profiles/AgentEditorDialog.tsx`, saved once at the end.
 See `docs/clients/chat-ui.md`.
 
-### Agent folders and knowledge documents
+### Agent folders
 
 Users see profiles as **agents** (UI, docs, `/agents` + `agent` aliases in the
 API); code, DB, env vars and `/admin/profiles*` keep "profile". Each global
 profile lives in its own folder `config/profiles/<slug>/` (`<slug>.yaml`,
 `SOUL.md`, `docs/`, `derived/docs/<doc>/pages/`); flat `<slug>.yaml` files are
 migrated by `src/runtime/profile_layout.py` (ProfileManager, `sync_config.py`).
-Admins attach knowledge documents to a global agent (admin-ui → Agenti →
-Documenti, `/admin/profiles/{slug}/documents*` in
-`src/api/admin_agent_documents.py`); logic in `src/agent_documents.py` (table
-`agent_documents`, migration `b6d7c8a055`), reusing the project extraction
-pipeline and `project_settings` limits. Every chat of the agent reads them under
-the read-only prefix `agent/` (`session_workspace.bind_session_agent` in
-`get_agent`, `AION_AGENT_ROOT`, container mounts `/agent/docs|derived:ro`,
-Landlock read paths); the list joins the system prompt and the agent cache key.
-Users allowed to use the agent list / download them (`/v1/agents/{slug}/documents*`,
-chat-ui `AgentFilesSection`). See `docs/configuration/profiles.md`.
+Knowledge files are not part of the folder: agents are linked to *Datasets*
+(below). See `docs/configuration/profiles.md`.
 
 ### Datasets (RAG knowledge base)
 
