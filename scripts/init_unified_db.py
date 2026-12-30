@@ -40,7 +40,9 @@ async def main():
         print("      Bootstrap completed.")
 
         print("[3/4] Running incremental migrations (Alembic)...")
-        run_migrations()
+        # Strict: a failed migration must end this script with exit code 1, so
+        # upgrade_core.py stops instead of reporting a DB that was not migrated.
+        run_migrations(strict=True)
         print("      Migrations completed.")
 
         from src.data.bootstrap import patch_sqlite_schema_drift

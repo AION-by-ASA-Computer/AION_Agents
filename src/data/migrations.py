@@ -69,8 +69,14 @@ def _needs_stamp_baseline(sync_url: str) -> bool:
         return False
 
 
-def run_migrations() -> None:
-    """Esegue le migrazioni Alembic all'avvio.
+def run_migrations(*, strict: bool = False) -> None:
+    """Apply the pending Alembic migrations.
+
+    ``strict`` decides what a failure does. The backend startup and the setup
+    wizard keep the default (``False``): the error is logged and they go on.
+    ``scripts/init_unified_db.py``, hence ``upgrade-aion.sh``, passes ``True`` so
+    the error reaches the caller: otherwise an upgrade reports success while
+    the DB is still on an older revision.
 
     Strategia:
     1. Converte ``AION_DB_URL`` da async a sync (Alembic e' sincrono).
@@ -82,6 +88,8 @@ def run_migrations() -> None:
         base_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "../.."))
         ini_path = os.path.join(base_path, "alembic.ini")
         if not os.path.exists(ini_path):
+            if strict:
+                raise FileNotFoundError(f"alembic.ini not found: {ini_path}")
             logger.warning("alembic.ini non trovato in %s. Skip migrazioni.", ini_path)
             return
 
@@ -119,3 +127,5 @@ def run_migrations() -> None:
         logger.info("DB aggiornato correttamente.")
     except Exception as e:  # noqa: BLE001
         logger.error("Errore durante le migrazioni Alembic: %s", e)
+        if strict:
+            raise
