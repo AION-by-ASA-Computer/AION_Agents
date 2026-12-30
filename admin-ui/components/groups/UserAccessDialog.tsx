@@ -7,7 +7,7 @@
  * - Groups: toggle chips (optional: a user may be in no group). Super-admins
  *   and service accounts get a single explanatory line instead, because rules
  *   never apply to them.
- * - Permissions, per tab (Profili · Skill · MCP · Autorizzazioni): every
+ * - Permissions, per tab (Agenti · Plugin · Autorizzazioni): every
  *   object of the catalogue with a Vietato | Eredita | Concesso control for
  *   the personal rule, the outcome of the groups under the name ("Concesso da
  *   Vendite") and the resulting state as the row tint. When the personal rule
@@ -34,7 +34,7 @@ import { SearchField } from "@/components/ui/SearchField";
 import { Tag } from "@/components/ui/Tag";
 import { ghostBtn, solidBtn } from "@/components/ui/classes";
 import { GroupPicker } from "./GroupPicker";
-import { EmptyNote, StateControl, StateTile, TabBar } from "./RulesTabs";
+import { EmptyNote, MixedNote, StateControl, StateTile, TabBar } from "./RulesTabs";
 import { STATE_ICON, TYPE_ICON } from "./icons";
 import { AuthzIntro, AuthzTable, authzSections, type AuthzType } from "./AuthzTable";
 import {
@@ -46,7 +46,9 @@ import {
   optionsFor,
   RESOURCE_TYPES,
   rulesPayload,
+  ruleView,
   TABS,
+  withRule,
   type Catalog,
   type EffectiveAccessResponse,
   type EffectiveItem,
@@ -191,14 +193,7 @@ export function UserAccessDialog({
   const dirty = groupsDirty || editedTypes.length > 0;
   const noRules = !!data && (data.superadmin || !!data.service_account);
 
-  const setRule = (rt: ResourceType, id: string, s: RuleState) =>
-    setPersonal((prev) => {
-      if (!prev) return prev;
-      const next = { ...prev[rt] };
-      if (s === "none") delete next[id];
-      else next[id] = s;
-      return { ...prev, [rt]: next };
-    });
+  const setRule = (rt: ResourceType, id: string, s: RuleState) => setPersonal((prev) => prev && withRule(prev, rt, [id], s, catalog).rules);
 
   const save = async () => {
     if (!personal) return;
@@ -231,9 +226,10 @@ export function UserAccessDialog({
 
   /** Resulting state of one object: personal rule first, else the groups. */
   const view = (rt: ResourceType, id: string) => {
-    const p: RuleState = personal?.[rt][id] ?? "none";
+    const option = catalog[rt].find((o) => o.id === id) ?? { id, name: id };
+    const { state: p, mixed } = personal ? ruleView(personal, rt, option) : { state: "none" as const, mixed: false };
     const g = outcomes?.[rt].get(id) ?? NO_GROUPS;
-    return { p, g, eff: effectiveState(p, g.state), over: isOverride(p, g.state) };
+    return { p, mixed, g, eff: effectiveState(p, g.state), over: isOverride(p, g.state) };
   };
 
   /** Usable (green) / denied (red) counts of a tab, as the user would get them. */
@@ -241,7 +237,7 @@ export function UserAccessDialog({
     let allow = 0;
     let deny = 0;
     for (const rt of tab.types)
-      for (const o of catalog[rt]) {
+      for (const o of optionsFor(catalog, rt, t)) {
         const e = view(rt, o.id).eff;
         if (e === "allow") allow++;
         else if (e === "deny") deny++;
@@ -251,7 +247,7 @@ export function UserAccessDialog({
   /** An object "is set" when a personal rule or a group rule mentions it. */
   const isSet = (rt: ResourceType, id: string) => {
     const v = view(rt, id);
-    return v.p !== "none" || v.g.state !== "none";
+    return v.p !== "none" || v.mixed || v.g.state !== "none";
   };
 
   const active = TABS.find((x) => x.id === activeTab) ?? TABS[0];
@@ -330,8 +326,11 @@ export function UserAccessDialog({
                   ) : (
                     active.types.map((rt) => {
                       const q = query.trim().toLowerCase();
-                      const rows = optionsFor(catalog, rt, t).filter((o) => (!onlySet || isSet(rt, o.id)) && (!q || [o.id, o.name, o.description].some((v) => (v || "").toLowerCase().includes(q))));
-                      return <PersonalSection key={rt} rt={rt} rows={rows} total={catalog[rt].length} showTitle={active.types.length > 1} view={view} onSet={setRule} readOnly={readOnly} t={t} />;
+                      const options = optionsFor(catalog, rt, t);
+                      // Native tools outside every plugin: usually none.
+                      if (rt === "native_tool_group" && options.length === 0) return null;
+                      const rows = options.filter((o) => (!onlySet || isSet(rt, o.id)) && (!q || [o.id, o.name, o.description].some((v) => (v || "").toLowerCase().includes(q))));
+                      return <PersonalSection key={rt} rt={rt} rows={rows} total={options.length} showTitle={active.types.length > 1} view={view} onSet={setRule} readOnly={readOnly} t={t} />;
                     })
                   )}
                 </div>
@@ -357,7 +356,7 @@ export function UserAccessDialog({
   );
 }
 
-type ViewFn = (rt: ResourceType, id: string) => { p: RuleState; g: GroupOutcome; eff: RuleState; over: boolean };
+type ViewFn = (rt: ResourceType, id: string) => { p: RuleState; mixed: boolean; g: GroupOutcome; eff: RuleState; over: boolean };
 
 /** One resource type of a list tab: a row per catalogue object (after search / filter). */
 function PersonalSection({
@@ -414,6 +413,7 @@ function PersonalSection({
                       <RuleSourceTag p={v.p} over={v.over} t={t} />
                     </span>
                     <GroupOutcomeLine outcome={v.g} struck={v.over} t={t} />
+                    {v.mixed && <MixedNote t={t} />}
                   </span>
                 </span>
                 <StateControl value={v.p} onChange={(s) => onSet(rt, o.id, s)} label={o.name} disabled={readOnly} inherit className="sm:w-[16.5rem]" t={t} />
@@ -449,7 +449,8 @@ function PersonalAuthz({
   readOnly: boolean;
   t: T;
 }) {
-  const sections = authzSections(catalog, t, query, onlySet ? (r) => !!((r.admin && isSet("admin_section", r.admin.id)) || (r.chat && isSet("chat_feature", r.chat.id))) : undefined);
+  // Rows of older permissions appear only while they have a rule.
+  const sections = authzSections(catalog, t, query, (r) => !(onlySet || r.legacy) || !!((r.admin && isSet("admin_section", r.admin.id)) || (r.chat && isSet("chat_feature", r.chat.id))));
   if (sections.length === 0) return <EmptyNote text={t(`${k}.editor.no_match`)} />;
   return (
     <div className="flex flex-col gap-3">
@@ -483,7 +484,8 @@ function PersonalAuthz({
 
 /**
  * What the groups alone decide, under the object's name: "Concesso da
- * Vendite", "Vietato da Stagisti" or "Nessun gruppo lo concede". Struck
+ * Vendite", "Concesso in parte da Vendite" (plugins with older rules on single
+ * parts), "Vietato da Stagisti" or "Nessun gruppo lo concede". Struck
  * through when a personal rule reverses it, so the override reads as a
  * correction of something visible rather than a silent change.
  */
@@ -495,7 +497,9 @@ function GroupOutcomeLine({ outcome, struck, t }: { outcome: GroupOutcome; struc
       ? t(`${k}.access.allowed_by`, { groups: outcome.allowedBy.join(", ") })
       : outcome.state === "denied"
         ? t(`${k}.access.denied_by`, { groups: outcome.deniedBy.join(", ") })
-        : t(`${k}.access.groups_none`);
+        : outcome.state === "partial"
+          ? t(`${k}.access.partial_by`, { groups: outcome.allowedBy.join(", ") })
+          : t(`${k}.access.groups_none`);
   return (
     <span
       className={cn(

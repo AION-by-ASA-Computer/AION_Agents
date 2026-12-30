@@ -1,0 +1,15 @@
+{
+  "order": 0,
+  "name": {
+    "it": "AION",
+    "en": "AION"
+  },
+  "description": {
+    "it": "Tutto il necessario per lavorare in chat: file, documenti Office e PDF, grafici e automazioni.",
+    "en": "Everything needed to work in the chat: files, Office and PDF documents, charts and automations."
+  },
+  "always_on": [
+    "cron",
+    "orchestration"
+  ]
+}

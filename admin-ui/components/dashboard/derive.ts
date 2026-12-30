@@ -327,7 +327,7 @@ export function deriveDashboard(d: DashboardData, t: T, locale: string) {
               ? t(`${k}.nodes.mcp_other_more`, { names: shown, count: otherMcp.length - 3 })
               : shown,
         status: otherMcpStatus,
-        href: "/hub",
+        href: "/plugins",
         statusLabel: statusLabel(otherMcpStatus),
       }
     : null;
@@ -427,11 +427,11 @@ export function deriveDashboard(d: DashboardData, t: T, locale: string) {
       label: t(`${k}.map.col_tools`),
       nodes: [
         node("memory", FolderKanban, "/projects", s?.total_projects, t(`${k}.nodes.memory_detail`)),
-        node("skills", Sparkles, "/skills", s?.total_skills, t(`${k}.nodes.skills_detail`)),
+        node("skills", Sparkles, "/plugins", s?.total_skills, t(`${k}.nodes.skills_detail`)),
         node(
           "mcp",
           Server,
-          "/hub",
+          "/plugins",
           s?.installed_mcp,
           d.metrics
             ? mcpErrorCount > 0
@@ -475,7 +475,7 @@ export function deriveDashboard(d: DashboardData, t: T, locale: string) {
           value: null,
           detail: sandboxDetail,
           status: sandboxStatus,
-          href: "/hub",
+          href: "/plugins",
           statusLabel: statusLabel(sandboxStatus),
         },
         ...(otherMcpNode ? [otherMcpNode] : []),

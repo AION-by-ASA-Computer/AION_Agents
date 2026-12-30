@@ -54,7 +54,7 @@ The `credential_mode` field in the `mcp_server_configs` table defines how creden
 | Value | Meaning | Registry `env` | Credentials |
 |-------|---------|----------------|-------------|
 | **`none`** | No credentials needed. The server works without secrets or uses non-sensitive global variables. | `${VAR}` placeholders resolved from `os.environ` | No user form |
-| **`org_shared`** | Credentials shared by the organization. The admin sets the values in the MCP Hub and they are injected via the backend `.env`. | `${VAR}` placeholders resolved from `os.environ` | "Managed by the organization" message in chat-ui |
+| **`org_shared`** | Credentials shared by the organization. The admin sets the values in the Plugins page and they are injected via the backend `.env`. | `${VAR}` placeholders resolved from `os.environ` | "Managed by the organization" message in chat-ui |
 | **`per_user`** | Each user sets their own personal credentials in chat-ui. Values are encrypted (AES-256-GCM) and isolated per `(user_id, tenant_id, server_slug, credential_key)`. | `${AION_USER_*}` placeholders resolved from the per-user credential store | Credential form in chat-ui → `/integrations` |
 
 The mode is inferred automatically in `src/mcp_integration_sync.py` by looking at the placeholders in the registry environment variables:
@@ -74,7 +74,7 @@ A `credential_fields` entry (in the connector catalog) can declare `write_only: 
 
 ## Unified Hub (admin) {#hub-unificato-admin}
 
-Admin configuration happens in **one place only**: the **MCP Hub** (`/hub` → Edit configuration). See [MCP Hub install wizard](hub-wizard.md) for the full flow.
+Admin configuration happens in **one place only**: the **Plugins** page (`/plugins`). See [Plugins](../configuration/plugins.md) for plugins and [MCP Hub install wizard](hub-wizard.md) for servers installed before them.
 
 | `credential_mode` | Admin in the Hub | Registry `env` | Chat-ui |
 |-------------------|------------------|----------------|---------|
@@ -93,8 +93,6 @@ alembic upgrade head
 ./.venv/bin/python scripts/sync_mcp_integration_from_catalog.py
 ```
 
-Advisor profile: `mcp_integration_advisor` (chat-ui `?profile=mcp_integration_advisor&context=<slug>`).
-
 ## Data model
 
 - **`mcp_server_configs`** — chat policy (`credential_mode`, `is_enabled_for_users`, schema from the catalog, `aion_connector_id`).
@@ -109,7 +107,7 @@ Advisor profile: `mcp_integration_advisor` (chat-ui `?profile=mcp_integration_ad
 
 ## UI
 
-- **Admin UI** — **MCP Hub** (`/hub`): installation, registry env, user policy and credential mode. The "MCP policy (Hub)" entry focuses on integrations.
+- **Admin UI** — **Plugins** (`/plugins`): installation, registry env, user policy and credential mode. The "MCP policy (Hub)" entry focuses on integrations.
 - **Chat UI** — "My integrations" (`/integrations`): form only for `credential_mode=per_user`; `org_shared` shows a message with no inputs.
 
 ## Operations
@@ -145,10 +143,13 @@ Losing `AION_CREDENTIAL_ENCRYPTION_KEY` makes the encrypted values unrecoverable
 
 ## End-to-end example: email (IMAP/SMTP)
 
+AION no longer includes this server (use Gmail or Microsoft 365): the example shows how a
+server with per-user credentials is put together.
+
 Templates live in `config_std/`; the runtime reads `config/` (see `scripts/sync_config.py`).
 
 1. **Registry** (`config/mcp_registry.local.yaml`): server `email-mcp-server` with `command: bun`, `args: [run, mcp_servers/email-mcp-server/index.ts]`, `aion_connector_id: email_imap`, env with `${AION_USER_EMAIL_MCP_SERVER__*}`.
-2. **Profile** (`config/profiles/generic_assistant.yaml`): add `email-mcp-server` to `mcp_servers` and the `email_imap_mcp` skill.
+2. **Profile** (`config/profiles/generic_assistant.yaml`): add `email-mcp-server` to `mcp_servers`.
 3. **Hub**: AI wizard or Edit → `credential_mode=per_user` → Apply suggested env → enable in chat. Run the **probe** (`POST /admin/mcp/{slug}/probe`) to check `search_emails`, `send_email`, `list_folders`.
 4. **Chat-ui**: My integrations → fill in `EMAIL_USER`, `EMAIL_PASSWORD`, `IMAP_*`, `SMTP_*`.
 5. **Env**: `AION_MCP_USER_CREDENTIALS=1` and `AION_CREDENTIAL_ENCRYPTION_KEY` in the backend `.env`.

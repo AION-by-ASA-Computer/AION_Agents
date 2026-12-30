@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * "Modelli LLM" tab of the private profile editor (chat-ui → I miei profili).
+ * "Modello" step of the personal agent editor (`AgentEditorDialog`).
  *
  * Same content as the admin-ui profile editor tab: the base model (LLM
  * provider) and the reasoning level the profile's chats start with. The

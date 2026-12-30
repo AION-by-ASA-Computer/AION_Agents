@@ -41,6 +41,7 @@ from sqlalchemy import select
 
 from src.access import escalation, store
 from src.access.catalog import resource_catalog, resource_ids
+from src.access.plugin_rules import ITEM_TYPES, PLUGIN, group_outcomes
 from src.access.principal import load_principal
 from src.api.auth_login import ChatAuthIdentity, require_admin_role
 from src.data.audit import record_admin_action
@@ -579,6 +580,26 @@ async def get_personal_overrides() -> Dict[str, Any]:
     return {"items": await store.personal_overrides(_tenant_id())}
 
 
+def _plugin_outcomes(
+    group_rules: Dict[str, Dict[str, Any]], groups: List[store.GroupInfo]
+) -> Dict[str, Dict[str, Any]]:
+    """``group_outcomes`` for the groups of a user, from their stored rules."""
+    from src.plugins.catalog import plugin_catalog
+
+    return group_outcomes(
+        {
+            g.name: {
+                (rt, rid): action
+                for rt, rule in group_rules[g.id].items()
+                for action in store.ACTIONS
+                for rid in rule.get(action, [])
+            }
+            for g in groups
+        },
+        plugin_catalog(),
+    )
+
+
 @router.get("/users/{user_id}/effective-access")
 async def get_effective_access(user_id: str) -> Dict[str, Any]:
     """What the user may use, per resource type, and which rule decides it.
@@ -592,8 +613,8 @@ async def get_effective_access(user_id: str) -> Dict[str, Any]:
     - ``source``: ``personal`` (a personal rule decides) or ``groups``;
     - ``personal``: ``allow`` / ``deny`` / ``null`` (inherit from groups);
     - ``groups_state``: outcome of the groups alone (``allowed`` /
-      ``denied`` / ``none``) and the group names (``allowed_by`` /
-      ``denied_by``);
+      ``denied`` / ``none``, for plugins also ``partial``: only some parts)
+      and the group names (``allowed_by`` / ``denied_by``);
     - ``overrides``: true when the personal rule reverses the groups.
 
     Ids nobody mentions are not usable and are not listed. ``superadmin`` and
@@ -627,9 +648,18 @@ async def get_effective_access(user_id: str) -> Dict[str, Any]:
         for action in store.ACTIONS:
             for rid in mine.get(action, []):
                 entry(rid)["personal"] = action
+        # Groups may still hold older rules on the parts of a plugin: say what
+        # they decide about the whole plugin.
+        whole = _plugin_outcomes(group_rules, groups) if rt == "plugin" else {}
+        for pid, found in whole.items():
+            entry(pid).update(
+                allowed_by=found["allowed_by"], denied_by=found["denied_by"]
+            )
         for e in items.values():
             e["groups_state"] = (
-                "denied"
+                whole[e["id"]]["state"]
+                if e["id"] in whole
+                else "denied"
                 if e["denied_by"]
                 else ("allowed" if e["allowed_by"] else "none")
             )
@@ -644,10 +674,15 @@ async def get_effective_access(user_id: str) -> Dict[str, Any]:
             # The personal rule reverses what the groups alone would decide.
             e["overrides"] = (
                 bool(e["personal"])
-                and e["groups_state"] != "none"
+                and e["groups_state"] in ("allowed", "denied")
                 and e["state"] != e["groups_state"]
             )
         allowed = principal.allowed_ids(rt)
+        if rt in (PLUGIN, *ITEM_TYPES) and allowed is not None:
+            # Rules on plugins and older rules on their parts decide together:
+            # the final outcome is the one computed for the user.
+            for e in items.values():
+                e["state"] = "allowed" if e["id"] in allowed else "denied"
         out[rt] = {
             "allowed": list(allowed) if allowed is not None else None,
             "items": list(items.values()),

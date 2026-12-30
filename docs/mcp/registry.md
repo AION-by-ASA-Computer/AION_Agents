@@ -59,7 +59,7 @@ graph TD
 
 | File | Contents | Versioned | Purpose |
 |------|----------|-----------|---------|
-| `mcp_registry.yaml` | Standard servers (prometheus, grafana, etc.) | Template in `config_std/` | Copied to `config/` on first sync; **not** overwritten by `sync_config.py --force`. New slugs from the template are added by `scripts/merge_mcp_registry_from_std.py` (setup, upgrade, Docker entrypoint, `dev-api.sh`) |
+| `mcp_registry.yaml` | Standard servers (session_sandbox, ocr, charts, etc.) | Template in `config_std/` | Copied to `config/` on first sync; **not** overwritten by `sync_config.py --force`. New slugs from the template are added by `scripts/merge_mcp_registry_from_std.py` (setup, upgrade, Docker entrypoint, `dev-api.sh`) |
 | `mcp_registry.local.yaml` | Flat overlay (AION style) | No | Deployment-specific (e.g. `toolbox-mysql`) |
 | `mcp_registry.local.json` | Standard overlay `{ "mcpServers": { ... } }` | No | Same merge as `.local.yaml`; Claude/Cursor/VS Code format |
 
@@ -93,7 +93,7 @@ mcp_servers:
       DEBUG: "1"
 
 _removed:
-  - legacy_rag  # Removes this server from the base
+  - geocoding  # Removes this server from the base
 ```
 
 ---
@@ -326,23 +326,20 @@ python -m src.mcp_import -i claude_desktop_config.json -o config/mcp_registry.lo
 
 ## Servers shipped with the repository
 
+`prometheus`, `grafana` and `code` are no longer shipped; the examples on this page still use the first two to show the format. See [Servers no longer shipped](../configuration/plugins.md#servers-no-longer-shipped).
+
 ### stdio servers (run locally)
 
 | Server | Directory | Purpose |
 |--------|-----------|---------|
-| `prometheus` | `mcp_servers/prometheus/` | Query Prometheus metrics |
-| `grafana` | `mcp_servers/grafana/` | Access Grafana dashboards |
-| `charts` | `mcp_servers/charts/` | Interactive chart generator (Line, Area, Bar) |
-| `memory` | `mcp_servers/query_memory/` | Session search (FTS) |
+| `charts` | `mcp_servers/charts/` | Draws the rows given by the agent as line, area or bar charts |
+| `query_memory` | `mcp_servers/query_memory/` | The user's saved SQL queries: search, save, list, delete |
 | `mempalace` | — (Python package) | Hierarchical long-term memory (facts & context) |
 | `skills_hub` | `mcp_servers/skills_hub/` | Skill search, list, view |
-| `code` | `mcp_servers/code_executor/` | Execute code in a sandbox |
 | `session_sandbox` | `mcp_servers/session_sandbox/` | Session workspace operations |
 | `ocr` | `mcp_servers/ocr_mcp/` | OCR + document ingest (`doc_ingest`, `ocr_file`, **`pdf_evidence_crop`**) |
 | `stt` | `mcp_servers/stt_mcp/` | Speech-to-text of session audio (`transcribe_audio`), remote Whisper or local faster-whisper — see [Speech-to-text](speech-to-text.md) |
 | `geocoding` | `mcp_servers/geocoding/` | Forward/reverse geocoding via OpenStreetMap Nominatim (`geocode_place`, `reverse_geocode`) |
-| `promo_render` | `mcp_servers/promo_render/` | Promotional graphics React/HTML → PNG |
-| `agent_db` | `mcp_servers/agent_db/` | Agent SQLite database for structured memory |
 
 **`session_sandbox`:** `sandbox_list_files`, `sandbox_read_text_file`, **`sandbox_write_workspace_file`** (only `workspace/`), **`sandbox_edit_workspace_file`** (surgical replace), **`sandbox_apply_patch`** (OpenCode-style multi-file hunks), **`sandbox_install_npm_packages`** / **`sandbox_install_python_packages`** (session venv; gated by `AION_SANDBOX_ALLOW_*`; `AION_SANDBOX_NPM_MAX_PACKAGES` caps npm installs), `sandbox_run_python_file` (`workspace/*.py`), **`sandbox_run_node_file`** (`workspace/*.js` for docx-js; requires Node / `AION_NODE_PATH`). `sandbox_execute_python` is **permanently disabled**: write a file and run it instead. Subprocess **cwd = session root**; Python comes from the session `.venv` when `AION_SANDBOX_AUTO_VENV=1`. Isolation: **`AION_SANDBOX_BACKEND=subprocess`** (Landlock confinement when `AION_SANDBOX_SUBPROCESS_CONFINE=1`) in development, **`container`** (one Podman container per session, see [Session isolation](../security/session-isolation.md)) in production. File delivery is tool-first (no `<aion_artifact>` in the chat stream); see [Agent pipeline](../api-and-runtime/agent-pipeline.md#tool-first-file-delivery-opencode-style).
 

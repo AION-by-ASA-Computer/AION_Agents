@@ -1,16 +1,32 @@
-"""Registry skill Markdown con frontmatter, curated + generated (Hermes FASE A)."""
+"""Registry of the Markdown skills, whatever plugin they come from.
+
+Loaded in this order, each layer able to replace the previous one:
+
+1. **shipped**: ``config_std/plugins/*/skills`` (read-only);
+2. **older**: ``config/skills``, from before plugins; moved into plugins of the
+   organisation at boot (``scripts/skills_to_plugins.py``), still read if present;
+3. **own**: ``config/plugins/*/skills``, the organisation's plugins;
+4. **generated**: ``data/skills/generated``, drafts waiting for approval.
+
+A copy replaces a shipped skill only with a **higher** version: installations
+keep stale copies of the skills AION used to sync into ``config/skills``. A draft
+never replaces an approved skill.
+
+Skills of installed plugins (``src/plugins``) come last, as ``<plugin>__<skill>``;
+they are read-only here.
+"""
 
 from __future__ import annotations
 
-import logging
 import json
+import logging
 import os
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 import frontmatter
 
-from .runtime.profile_schema import is_system_skill
+from .runtime.profile_schema import OBSOLETE_SKILLS, is_system_skill
 
 logger = logging.getLogger("aion.skills")
 
@@ -19,12 +35,12 @@ _SKILL_PACKAGE_COMPANIONS: Dict[str, tuple[str, ...]] = {}
 
 
 class SkillRegistry:
-    """Carica skill da config/skills e da data/skills/generated con merge per versione."""
+    """Skills by name; see the module for the folders and which copy wins."""
 
     def __init__(
         self,
         curated_dir: str = "config/skills",
-        curated_fallback_dir: str = "config_std/skills",
+        curated_fallback_dir: str = "config_std/plugins",
         generated_dir: Optional[str] = None,
     ):
         self._root = Path(__file__).resolve().parent.parent
@@ -41,9 +57,20 @@ class SkillRegistry:
         self._hidden: set[str] = set()
         self.load_all()
 
+    @property
+    def own_dir(self) -> Path:
+        """Plugins of the organisation: ``config/plugins``, next to the older
+        ``config/skills``."""
+        return self.curated_dir.parent / "plugins"
+
     def _compute_dirs_mtime(self) -> float:
         mtimes: List[float] = []
-        for d in (self.curated_fallback_dir, self.curated_dir, self.generated_dir):
+        for d in (
+            self.curated_fallback_dir,
+            self.curated_dir,
+            self.own_dir,
+            self.generated_dir,
+        ):
             if not d.exists():
                 continue
             try:
@@ -55,7 +82,13 @@ class SkillRegistry:
                     mtimes.append(f.stat().st_mtime)
                 except OSError:
                     pass
-        return max(mtimes) if mtimes else 0.0
+        # A skill removed from one of the organisation's plugins changes only this.
+        mtimes += [p.stat().st_mtime for p in self.own_dir.glob("*/skills")]
+        # Plugin files never change in place: the registry file is enough.
+        from .plugins.store import registry_mtime
+
+        mtimes.append(registry_mtime())
+        return max(mtimes)
 
     def reload_if_stale(self, *, force: bool = False) -> None:
         current = self._compute_dirs_mtime()
@@ -90,11 +123,52 @@ class SkillRegistry:
     def load_all(self) -> None:
         self._hidden = self._read_hidden()
         self._skills.clear()
-        # Load curated fallback first, then local curated overrides.
         self._load_dir(self.curated_fallback_dir, source="curated")
         self._load_dir(self.curated_dir, source="curated")
+        self._load_dir(self.own_dir, source="curated")
         if self.generated_dir.exists():
             self._load_dir(self.generated_dir, source="generated")
+        self._load_plugins()
+
+    def _load_plugins(self) -> None:
+        """Add the skills of installed plugins.
+
+        Loaded last and always under ``<plugin>__<skill>``, whatever name the
+        frontmatter claims: a plugin can never replace one of AION's protocols.
+        """
+        from .plugins import store
+        from .plugins.manifest import parse_skill_text
+
+        for slug, skill, file in store.skill_files():
+            try:
+                _, body = parse_skill_text(
+                    file.read_text(encoding="utf-8-sig", errors="replace")
+                )
+            except OSError as e:
+                logger.error("Plugin skill load failed %s: %s", file, e)
+                continue
+            meta = self._default_meta(slug)
+            meta.update(
+                title=skill.title,
+                description=skill.description or skill.title,
+                source="plugin",
+            )
+            self._skills[slug] = {"meta": meta, "body": body, "path": str(file)}
+        self._dir_mtime = self._compute_dirs_mtime()
+
+    def is_shipped(self, name: str) -> bool:
+        """True when the copy in use is the one shipped with AION (read-only)."""
+        path = (self._skills.get(name) or {}).get("path")
+        return bool(path) and self._is_shipped_path(Path(path))
+
+    def _is_shipped_path(self, path: Path) -> bool:
+        return self.curated_fallback_dir.resolve() in path.resolve().parents
+
+    def is_plugin_skill(self, name: str) -> bool:
+        """True for a skill owned by an installed plugin (not editable)."""
+        return ((self._skills.get(name) or {}).get("meta") or {}).get(
+            "source"
+        ) == "plugin"
 
     def _default_meta(self, stem: str) -> Dict[str, Any]:
         return {
@@ -108,12 +182,40 @@ class SkillRegistry:
         }
 
     def _load_dir(self, d: Path, source: str) -> None:
+        """Add the skills of ``d``; the module says which copy wins."""
+        for slug, skill in self.read_dir(d, source):
+            existing = self._skills.get(slug)
+            if existing:
+                old, new = existing["meta"], skill["meta"]
+                current = int(old.get("version", 1))
+                if current > new["version"]:
+                    continue
+                if current == new["version"] and self.is_shipped(slug):
+                    continue
+                if new["status"] == "draft" and old.get("status") != "draft":
+                    continue
+            self._skills[slug] = skill
+
+    def read_dir(self, d: Path, source: str) -> Iterator[Tuple[str, Dict[str, Any]]]:
+        """``(name, skill)`` of every skill file under ``d``, also when another
+        one has the same name."""
         if not d.exists():
             return
+        from .plugins.shipped import shipped_ids
+
+        # Copies of shipped plugins made by the scripts of another version.
+        copies = shipped_ids() if d == self.own_dir else frozenset()
         # Supporto per Skill Packages: cartelle con SKILL.md o file .md singoli
         for f in sorted(d.rglob("*.md")):
             # Se è in una sottocartella, deve chiamarsi SKILL.md o skill.md per essere la radice
             if f.parent != d and f.name.lower() not in ["skill.md", "index.md"]:
+                continue
+            top, *inner = f.relative_to(d).parts
+            if d == self.own_dir and (
+                top in copies
+                or top.startswith(".")
+                or inner[:1] == ["servers"]  # the code of a server, never a skill
+            ):
                 continue
 
             # Se è un file flat (es. docx.md) e sotto d esiste una cartella pacchetto
@@ -129,7 +231,10 @@ class SkillRegistry:
                 post = frontmatter.loads(f.read_text(encoding="utf-8"))
                 meta_raw = dict(post.metadata) if post.metadata else {}
                 body = post.content or ""
-                slug = meta_raw.get("name") or f.stem
+                # A package without a name is called like its folder.
+                slug = meta_raw.get("name") or (
+                    f.stem if f.parent == d else f.parent.name
+                )
                 # Runtime-managed skills (``SYSTEM_SKILLS``, e.g. ``delegation``)
                 # come only from the shipped dir: a local or generated copy (old
                 # admin edits, stale v1 files) is ignored and they cannot be
@@ -137,7 +242,7 @@ class SkillRegistry:
                 if is_system_skill(slug):
                     if d.resolve() != self.curated_fallback_dir.resolve():
                         continue
-                elif slug in self._hidden:
+                elif slug in self._hidden or slug in OBSOLETE_SKILLS:
                     continue
                 version = int(meta_raw.get("version", 1))
                 base = self._default_meta(slug)
@@ -152,13 +257,11 @@ class SkillRegistry:
                         "parent": meta_raw.get("parent"),
                     }
                 )
-                existing = self._skills.get(slug)
-                if existing and int(existing["meta"].get("version", 1)) > version:
-                    continue
-                self._skills[slug] = {"meta": base, "body": body, "path": str(f)}
+                skill = {"meta": base, "body": body, "path": str(f)}
             except Exception as e:
                 logger.error("Skill load failed %s: %s", f, e)
-        self._dir_mtime = self._compute_dirs_mtime()
+                continue
+            yield slug, skill
 
     def skill_exists(self, name: str) -> bool:
         return name in self._skills
@@ -234,8 +337,19 @@ class SkillRegistry:
         """``<package>/scripts`` when present on disk.
 
         If the loaded skill path is a thin override under ``config/skills/`` (e.g. only
-        an older ``SKILL.md``), fall back to ``config_std/skills/<name>/scripts``.
+        an older ``SKILL.md``), fall back to the shipped package.
+        A package replaced by a newer single-file skill (the document skills of
+        older installations) keeps its scripts to itself.
         """
+        path = self.get_skill_path(name)
+        if self.is_shipped(name) and path and path.name == "SKILL.md":
+            # Never the scripts of an older package with the same name.
+            shipped = path.parent / "scripts"
+            return shipped if shipped.is_dir() else None
+        if path and path.name.lower() not in ("skill.md", "index.md"):
+            old = self.curated_dir / name
+            if (old / "SKILL.md").is_file() or (old / "skill.md").is_file():
+                return None
         root = self.get_skill_package_root(name)
         if root:
             scripts = root / "scripts"
@@ -264,12 +378,43 @@ class SkillRegistry:
             # Shipped skills stay on disk (config_std is synced from the repo); just hide them.
             self.hide(name)
             return True
-        if path.exists():
+        if self.own_dir.resolve() in path.parents:
+            from .plugins import own
+
+            own.remove_skill(self.own_dir, path)
+        elif path.exists():
             path.unlink()
         self.load_all()
         if name in self._skills:  # a shipped copy is still on disk
             self.hide(name)
         return True
+
+    def write_skill(self, name: str, text: str) -> Path:
+        """Save a skill of the organisation and return its file.
+
+        An existing one changes where it is; a new one gets a plugin of its own,
+        and so does the approval or the edit of a learned skill, which leaves the
+        folder of the drafts. The caller refuses shipped and installed skills.
+        """
+        from .plugins import own
+
+        path = self.get_skill_path(name)
+        if path and any(
+            d.resolve() in path.resolve().parents
+            for d in (self.curated_dir, self.own_dir)
+        ):
+            path.write_text(text, encoding="utf-8")
+            self.load_all()
+            return path
+        learned = path if path and self._is_generated(path) else None
+        pid = own.create(self.own_dir, own.display_name(name), "", {name: text})
+        if learned:
+            learned.unlink()
+        self.load_all()
+        return self.own_dir / pid / "skills" / own.skill_folder_name(name) / "SKILL.md"
+
+    def _is_generated(self, path: Path) -> bool:
+        return self.generated_dir.resolve() in path.resolve().parents
 
     def search(
         self,

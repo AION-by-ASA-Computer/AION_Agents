@@ -10,7 +10,7 @@ A **custom MCP server** is a small program written by your company's developers 
 
 :::info In short
 1. Your developers write a Python MCP server and zip it with a small `aion-mcp.yaml` file that describes it.
-2. An administrator uploads the zip in **admin panel → MCP Hub → Upload MCP**.
+2. An administrator uploads the zip in **admin panel → Plugin → Aggiungi → Server MCP sviluppato da voi** (*MCP server you developed*).
 3. AION installs its dependencies and test-starts it in an isolated container, then shows the tools it found.
 4. The administrator installs and activates it, enters credentials (or lets each user enter their own) and adds it to the agent profiles.
 :::
@@ -20,7 +20,7 @@ A **custom MCP server** is a small program written by your company's developers 
 | Role | What they do | Where |
 |---|---|---|
 | **Developer** | Writes `server.py`, fills in `aion-mcp.yaml`, tests locally, zips the folder. | Own PC — see [Develop a custom MCP server](./custom-mcp-development.md) |
-| **Administrator** | Enables the feature, uploads and activates the package, sets credentials and allowed network addresses, assigns it to profiles, publishes new versions. | Admin panel → **Settings → MCPs**, **MCP Hub**, **Settings → Network** |
+| **Administrator** | Enables the feature, uploads and activates the package, sets credentials and allowed network addresses, assigns it to profiles, publishes new versions. | Admin panel → **Settings → MCPs**, **Plugin**, **Settings → Network** |
 | **End user** | Uses the new tools in the chat. If the server needs personal credentials, enters them once in **Integrations**. | Chat app |
 
 Uploading and managing custom servers is reserved to administrators: end users cannot import code into AION.
@@ -29,7 +29,7 @@ Uploading and managing custom servers is reserved to administrators: end users c
 
 ```mermaid
 flowchart LR
-    DEV["Developer<br/>server.py + aion-mcp.yaml"] -->|zip| UP["Upload<br/>(MCP Hub)"]
+    DEV["Developer<br/>server.py + aion-mcp.yaml"] -->|zip| UP["Upload<br/>(Plugins page)"]
     UP --> CHK["Package check<br/>files, manifest, variables"]
     CHK --> VER["Verification in a container<br/>install dependencies, test start, list tools"]
     VER --> ACT["Activation<br/>(administrator)"]
@@ -41,11 +41,11 @@ flowchart LR
 
 ### 1. Enable the feature
 
-Open **Settings → MCPs** and turn on **Upload enabled**. The **Upload MCP** button appears in the MCP Hub. The change applies immediately, without restarting AION.
+Open **Settings → MCPs** and turn on **Upload enabled**. The item **Server MCP sviluppato da voi** appears in the **Aggiungi** menu of the Plugins page. The change applies immediately, without restarting AION.
 
 ### 2. Upload the package
 
-In **MCP Hub → Upload MCP**, drop the file you received from the developers:
+In **Plugin → Aggiungi → Server MCP sviluppato da voi**, drop the file you received from the developers:
 
 - a **`.zip`** containing `server.py` and `aion-mcp.yaml` (recommended), or
 - a single **`.py`** file: in this case AION asks you to fill in the server details (name, slug, version, credentials) in a form, because there is no manifest.
@@ -69,7 +69,7 @@ Press **Install and activate**. Only now AION:
 
 1. installs exactly the library versions that were checked, in an isolated container;
 2. starts the server once without credentials and asks it for its tools (test start);
-3. if the test start works, activates it as a regular connector of the MCP Hub and opens its configuration.
+3. if the test start works, activates it as a regular connector of the Plugins page and opens its configuration.
 
 You can follow each step in the same window. If a step fails, nothing is activated: the window shows the error and the log, and you can **Retry the installation** or discard the upload.
 
@@ -125,7 +125,7 @@ api.example.com                    # every port of that host
 
 - Everything not listed is blocked, AION included. DNS is blocked too: names are resolved by AION when the container starts, so a name not in the list cannot be reached.
 - Wildcards (`*.example.com`) are not supported; at most 50 entries per server.
-- The developers propose the list in the manifest (`network:`); the administrator can change it in **MCP Hub → Configure → Reachable addresses**.
+- The developers propose the list in the manifest (`network:`); the administrator can change it in **Plugin → the server → Configure → Reachable addresses**.
 
 ### Company certificates
 
@@ -165,7 +165,7 @@ mcp_servers/custom/
 └── .deps/<key>/            installed libraries, shared between servers with identical requirements
 ```
 
-Back them up together with the data volume. Deleting a custom server from the MCP Hub also removes its files, versions and stored configuration, and the libraries installed for it: a library folder shared with another server (same `requirements.txt`) is kept until no server uses it. Discarding an upload frees the libraries of a failed installation in the same way.
+Back them up together with the data volume. Deleting a custom server from the Plugins page also removes its files, versions and stored configuration, and the libraries installed for it: a library folder shared with another server (same `requirements.txt`) is kept until no server uses it. Discarding an upload frees the libraries of a failed installation in the same way.
 
 ## Admin API
 

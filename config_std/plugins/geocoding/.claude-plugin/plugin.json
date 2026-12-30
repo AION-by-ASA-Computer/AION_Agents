@@ -1,0 +1,10 @@
+{
+  "name": "geocoding",
+  "displayName": "Maps and addresses",
+  "version": "1.0.0",
+  "description": "Finds the coordinates of an address and the address of a point, with OpenStreetMap.",
+  "author": {
+    "name": "AION",
+    "url": "https://aion-asa.com"
+  }
+}

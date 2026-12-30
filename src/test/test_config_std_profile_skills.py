@@ -29,7 +29,7 @@ def test_long_document_protocol_skill_exists():
     reg = SkillRegistry()
     reg.reload()
     assert reg.get_skill_full("long_document_protocol"), (
-        "config_std/skills/long_document_protocol.md must be loadable"
+        "long_document_protocol must be loadable"
     )
 
 
@@ -38,11 +38,7 @@ def test_profiles_with_ocr_declare_long_document_protocol():
 
     Without it the model falls back to ocr_file on the whole PDF, which times out.
     """
-    # Image-only workflows do not need the multi-page protocol.
-    exempt = {"graphic_designer.yaml"}
     for path, data in _profiles():
-        if path.name in exempt:
-            continue
         if "ocr" not in (data.get("mcp_servers") or []):
             continue
         assert "long_document_protocol" in (data.get("skills") or []), (
@@ -61,7 +57,7 @@ def test_config_std_profile_skills_resolve():
         for skill in data.get("skills") or []:
             if skill == "artifact_protocol":
                 assert _artifact_skill_loaded(reg), (
-                    "artifact_protocol skill file must exist in config_std/skills"
+                    "artifact_protocol skill file must be shipped"
                 )
                 continue
             assert reg.get_skill_full(skill), (

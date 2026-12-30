@@ -1,0 +1,10 @@
+{
+  "name": "mnemos",
+  "displayName": "AION Mnemos",
+  "version": "1.0.0",
+  "description": "Long-term memory: the agent remembers facts, preferences and decisions from one chat to the next.",
+  "author": {
+    "name": "AION",
+    "url": "https://aion-asa.com"
+  }
+}

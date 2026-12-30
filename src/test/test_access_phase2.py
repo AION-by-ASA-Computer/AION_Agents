@@ -80,7 +80,7 @@ async def test_skill_rules_allow_and_deny(monkeypatch, tmp_path):
     ]
     assert can(anna, "use", "skill", "sql_join")
     assert not can(anna, "use", "skill", "web_search")
-    assert not can(anna, "use", "mcp_server", "grafana")
+    assert not can(anna, "use", "mcp_server", "charts")
     bruno = await load_principal(BRUNO)
     assert filter_allowed(bruno, "skill", names) == ["sql_select"]
 
@@ -119,11 +119,11 @@ async def test_admin_rules_validate_against_catalogue(monkeypatch, tmp_path):
     native = resource_ids("native_tool_group")[0]
     ok = {
         "skill": api.RuleIn(allow=[skill]),
-        "mcp_server": api.RuleIn(allow=["grafana"], deny=["odoo"]),
+        "mcp_server": api.RuleIn(allow=["charts"], deny=["geocoding"]),
         "native_tool_group": api.RuleIn(deny=[native]),
     }
     res = await api.set_group_rules(g["id"], api.RulesUpdate(rules=ok), auth=auth)
-    assert res["rules"]["mcp_server"] == {"allow": ["grafana"], "deny": ["odoo"]}
+    assert res["rules"]["mcp_server"] == {"allow": ["charts"], "deny": ["geocoding"]}
     assert res["rules"]["native_tool_group"] == {"allow": [], "deny": [native]}
 
     for bad, code in (
@@ -141,7 +141,7 @@ async def test_admin_rules_validate_against_catalogue(monkeypatch, tmp_path):
     # The member sees the result in the effective-access view.
     await api.set_group_members(g["id"], api.MembersUpdate(user_ids=[ANNA]), auth=auth)
     eff = (await api.get_effective_access(ANNA))["access"]
-    assert eff["mcp_server"]["allowed"] == ["grafana"]
+    assert eff["mcp_server"]["allowed"] == ["charts"]
     assert eff["profile"] == {"allowed": [], "items": []}
 
 
@@ -154,7 +154,7 @@ async def test_admin_access_catalog_lists_every_editable_type(monkeypatch, tmp_p
     types = (await api.get_access_catalog())["types"]
     assert set(types) == set(store.EDITABLE_RESOURCE_TYPES)
     assert any(x["id"] == PROFILE for x in types["profile"])
-    assert any(x["id"] == "grafana" for x in types["mcp_server"])
+    assert any(x["id"] == "charts" for x in types["mcp_server"])
     assert all({"id", "name", "description"} <= set(x) for x in types["skill"])
     # Phase 6: fine-grained admin permissions and chat-ui features, in the
     # order of the "Autorizzazioni" tab.
@@ -181,9 +181,9 @@ async def test_integrations_follow_mcp_rules(monkeypatch, tmp_path):
     """List, activation and credentials honour the allowed MCP servers plus
     the servers of usable profiles; switching off is always possible."""
     await _setup(monkeypatch, tmp_path)
-    await _add_mcp_configs(["grafana", "odoo", "plane", "query_memory"])
+    await _add_mcp_configs(["charts", "geocoding", "stt", "query_memory"])
     g = await _group("data", [ANNA], allow=[PROFILE])
-    await store.set_rules(g.id, {"mcp_server": {"allow": ["odoo"]}})
+    await store.set_rules(g.id, {"mcp_server": {"allow": ["geocoding"]}})
     from src.api.v1 import mcp_integrations as api
 
     api.clear_integrations_cache()
@@ -193,7 +193,7 @@ async def test_integrations_follow_mcp_rules(monkeypatch, tmp_path):
         i["server_slug"]
         for i in (await api.list_available_integrations(anna))["integrations"]
     }
-    assert listed == {"odoo", "query_memory"}
+    assert listed == {"geocoding", "query_memory"}
     # Bruno has no group rule at all: nothing to set up.
     listed_b = {
         i["server_slug"]
@@ -203,33 +203,33 @@ async def test_integrations_follow_mcp_rules(monkeypatch, tmp_path):
 
     with pytest.raises(HTTPException) as exc:
         await api.patch_integration_preference(
-            "grafana", api.PreferenceBody(is_active=True), auth=anna
+            "charts", api.PreferenceBody(is_active=True), auth=anna
         )
     assert exc.value.status_code == 403
     assert exc.value.detail["code"] == "mcp_server_not_allowed"
     # Switching off is always possible, allowed servers can be switched on.
     await api.patch_integration_preference(
-        "grafana", api.PreferenceBody(is_active=False), auth=anna
+        "charts", api.PreferenceBody(is_active=False), auth=anna
     )
     await api.patch_integration_preference(
-        "odoo", api.PreferenceBody(is_active=True), auth=anna
+        "geocoding", api.PreferenceBody(is_active=True), auth=anna
     )
 
     monkeypatch.setenv("AION_MCP_USER_CREDENTIALS", "1")
     with pytest.raises(HTTPException) as exc:
         await api.save_credentials(
-            api.CredentialSetBody(server_slug="plane", credentials={"K": "v"}),
+            api.CredentialSetBody(server_slug="stt", credentials={"K": "v"}),
             auth=anna,
         )
     assert exc.value.status_code == 403
 
     # A rule change shows up at once (the scope is part of the cache key).
-    await store.set_rules(g.id, {"mcp_server": {"allow": ["odoo", "plane"]}})
+    await store.set_rules(g.id, {"mcp_server": {"allow": ["geocoding", "stt"]}})
     listed = {
         i["server_slug"]
         for i in (await api.list_available_integrations(anna))["integrations"]
     }
-    assert listed == {"odoo", "plane", "query_memory"}
+    assert listed == {"geocoding", "stt", "query_memory"}
 
 
 @pytest.mark.anyio
@@ -237,15 +237,15 @@ async def test_me_access_view(monkeypatch, tmp_path):
     """``/v1/me/access`` lists the usable ids for the client."""
     await _setup(monkeypatch, tmp_path)
     g = await _group("sre", [ANNA], allow=[PROFILE])
-    await store.set_rules(g.id, {"mcp_server": {"allow": ["grafana"]}})
+    await store.set_rules(g.id, {"mcp_server": {"allow": ["charts"]}})
     from src.api.v1.me_access import get_my_access
 
     mine = await get_my_access(_chat(ANNA, "anna"))
     assert mine["groups"] == ["sre"]
     acc = mine["access"]
     assert acc["profile"] == {"limited": True, "allowed": [PROFILE]}
-    assert acc["mcp_server"]["allowed"] == ["grafana"]
-    assert set(acc["mcp_server"]["configurable"]) == PROFILE_MCP | {"grafana"}
+    assert acc["mcp_server"]["allowed"] == ["charts"]
+    assert set(acc["mcp_server"]["configurable"]) == PROFILE_MCP | {"charts"}
     assert acc["skill"] == {"limited": True, "allowed": []}
 
 

@@ -29,15 +29,17 @@ import { SearchField } from "@/components/ui/SearchField";
 import { DeleteDialog, LeaveDialog } from "@/components/ui/ConfirmDialogs";
 import { SkillPreview } from "@/components/skills/SkillPreview";
 import { PickerList, type PickerItem } from "@/components/profiles/PickerList";
-import { NATIVE_TOOL_BUNDLES, profileSlug, useProfiles } from "@/components/profiles/useProfiles";
+import { PluginPicker } from "@/components/profiles/PluginPicker";
+import { nativeName, nativeText, PARTS, searchPlugins, usage } from "@/components/plugins/logic";
+import { profileSlug, useProfiles } from "@/components/profiles/useProfiles";
 import { ProfileLlmSection } from "@/components/profiles/ProfileLlmSection";
 import { ProfileDocumentsSection } from "@/components/profiles/ProfileDocumentsSection";
 import { useAdminAccess, useCanWrite } from "@/lib/auth/admin-access";
 import { canUseResource } from "@/lib/auth/permissions";
 
-type Tab = "instructions" | "skills" | "tools" | "subagents" | "llm" | "documents";
+type Tab = "instructions" | "plugins" | "subagents" | "llm" | "documents";
 
-/** All / attached segmented control shared by the skills and tools pickers. */
+/** All / attached segmented control shared by the plugin and sub-agent pickers. */
 function AttachedFilter({
   value,
   onChange,
@@ -82,8 +84,8 @@ export default function ProfilesPage() {
   // Users without the "profiles" permission never reach this page (AppShell gate); the
   // check stays so the editor is locked if the permission is revoked meanwhile.
   const canWrite = useCanWrite("profiles");
-  // Profile editor anti-escalation (Phase 6): a delegated user may add only the skills,
-  // MCP servers and native tool groups they may use themself; items already in the
+  // Profile editor anti-escalation (Phase 6): a delegated user may add only the plugins
+  // and native tool groups they may use themself; items already in the
   // profile stay listed. Super-admins (and admin auth off) are never limited.
   const me = useAdminAccess();
   const offered = (rt: "skill" | "mcp_server" | "native_tool_group", id: string, on: boolean) => on || canUseResource(me, rt, id);
@@ -91,11 +93,9 @@ export default function ProfilesPage() {
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState<Tab>("instructions");
   const [editing, setEditing] = useState(false); // mobile: editor replaces the list
-  const [skillQuery, setSkillQuery] = useState("");
-  const [attachedOnly, setAttachedOnly] = useState(false);
   const [toolQuery, setToolQuery] = useState("");
   const [toolsAttachedOnly, setToolsAttachedOnly] = useState(false);
-  // Search + attached filter of the "Sub-agent" tab, separate from the tools tab.
+  // Search + attached filter of the "Sub-agent" tab, separate from the plugin tab.
   const [subagentQuery, setSubagentQuery] = useState("");
   const [subagentsAttachedOnly, setSubagentsAttachedOnly] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
@@ -167,70 +167,45 @@ export default function ProfilesPage() {
     return p.profiles.filter((x) => x.name.toLowerCase().includes(q) || (x.description || "").toLowerCase().includes(q));
   }, [p.profiles, query]);
 
-  const skillItems: PickerItem[] = useMemo(() => {
-    if (!selected) return [];
-    const q = skillQuery.trim().toLowerCase();
-    const map = { ...p.skills };
-    for (const name of selected.skills) {
-      if (!map[name]) {
-        map[name] = { description: t(`${k}.skills.no_description`), tags: [] };
-      }
-    }
-    return Object.entries(map)
-      .filter(([name, info]) => {
-        if (!offered("skill", name, selected.skills.includes(name))) return false;
-        if (attachedOnly && !selected.skills.includes(name)) return false;
-        if (!q) return true;
-        return (
-          name.toLowerCase().includes(q) ||
-          (info.description || "").toLowerCase().includes(q) ||
-          (info.tags || []).some((tag) => tag.toLowerCase().includes(q))
-        );
-      })
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([name, info]) => ({
-        id: name,
-        description: info.description || t(`${k}.skills.no_description`),
-        on: selected.skills.includes(name),
-        critical: selected.critical_skills.includes(name),
-      }));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected, p.skills, skillQuery, attachedOnly, t, me]);
-
   const toolMatches = (id: string, desc: string, on: boolean) => {
     if (toolsAttachedOnly && !on) return false;
     const q = toolQuery.trim().toLowerCase();
     return !q || id.toLowerCase().includes(q) || desc.toLowerCase().includes(q);
   };
 
-  const nativeItems: PickerItem[] = useMemo(() => {
+  // Plugins with the parts the caller may add; those already on stay visible.
+  const { plugins } = p;
+  const offeredPlugins = useMemo(() => {
     if (!selected) return [];
-    return NATIVE_TOOL_BUNDLES.map((id) => ({
-      id,
-      description: p.mcpDescriptions[id] || t(`${k}.tools.native_${id}`),
-      on: selected.native_tool_groups.includes(id),
-    })).filter((it) => offered("native_tool_group", it.id, it.on) && toolMatches(it.id, it.description, it.on));
+    return plugins
+      .map((x) => ({
+        ...x,
+        skills: x.skills.filter((id) => offered("skill", id, usage(selected, x, id) === "on")),
+        mcp_servers: x.mcp_servers.filter((id) => offered("mcp_server", id, usage(selected, x, id) === "on")),
+        native_tool_groups: x.native_tool_groups.filter((id) => offered("native_tool_group", id, usage(selected, x, id) === "on")),
+      }))
+      .filter((x) => PARTS.some((key) => x[key].length > 0));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected, p.mcpDescriptions, toolQuery, toolsAttachedOnly, t, me]);
+  }, [selected, plugins, me]);
+  const usedPlugins = selected ? offeredPlugins.filter((x) => usage(selected, x) !== "off") : [];
+  const shownPlugins = searchPlugins(toolsAttachedOnly ? usedPlugins : offeredPlugins, toolQuery);
 
-  const mcpItems: PickerItem[] = useMemo(() => {
-    if (!selected) return [];
-    return Object.keys(p.mcpDescriptions)
-      .filter((id) => !NATIVE_TOOL_BUNDLES.includes(id))
-      .sort()
-      .map((id) => {
-        const on = selected.mcp_servers.includes(id);
-        const waiting = p.mcpAwaitingSetup(id);
-        return {
-          id,
-          description: p.mcpDescriptions[id] || t(`${k}.tools.no_description`),
-          on,
-          blockedLabel: waiting ? t(`${k}.tools.setup_needed`) : undefined,
-        };
-      })
-      .filter((it) => offered("mcp_server", it.id, it.on) && (!it.blockedLabel || it.on) && toolMatches(it.id, it.description, it.on));
+  // What the agent holds outside those plugins (something removed, or that the
+  // caller cannot see): listed so that it can be taken away.
+  const others = useMemo(() => {
+    if (!selected) return { skills: [], servers: [], native: [] };
+    const rows = (ids: string[], covered: Set<string>, text: (id: string) => string | undefined): PickerItem[] =>
+      ids
+        .filter((id) => !covered.has(id))
+        .map((id) => ({ id, description: text(id) || t(`${k}.plugins.others_hint`), on: true }))
+        .filter((it) => toolMatches(it.id, it.description, true));
+    return {
+      skills: rows(selected.skills, new Set(offeredPlugins.flatMap((x) => x.skills)), (id) => p.skills[id]?.description),
+      servers: rows(selected.mcp_servers, new Set(offeredPlugins.flatMap((x) => x.mcp_servers)), (id) => p.mcpDescriptions[id]),
+      native: rows(selected.native_tool_groups, new Set(offeredPlugins.flatMap((x) => x.native_tool_groups)), (id) => nativeText(id, t)).map((it) => ({ ...it, label: nativeName(it.id, t) })),
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected, p.mcpDescriptions, p.mcpAwaitingSetup, toolQuery, toolsAttachedOnly, t, me]);
+  }, [selected, offeredPlugins, p.skills, p.mcpDescriptions, toolQuery, toolsAttachedOnly, t]);
 
   // Sub-agent catalog: every other profile, with its description as the
   // preview of what the parent agent will see in the `delegate_to_agent` tool.
@@ -272,7 +247,7 @@ export default function ProfilesPage() {
   const hasBlockedMcp = !!selected && selected.mcp_servers.some((s) => p.mcpAwaitingSetup(s));
 
   const runWizard = async () => {
-    if (await p.generate(wizardPrompt)) {
+    if (await p.generate(wizardPrompt, (type, id) => offered(type, id, false))) {
       setWizardOpen(false);
       setWizardPrompt("");
       setTab("instructions");
@@ -281,7 +256,7 @@ export default function ProfilesPage() {
   };
 
   const runRefine = async () => {
-    if (await p.refine(aiPrompt)) setAiPrompt("");
+    if (await p.refine(aiPrompt, (type, id) => offered(type, id, false))) setAiPrompt("");
   };
 
   const remove = async () => {
@@ -299,12 +274,7 @@ export default function ProfilesPage() {
 
   const tabs: { id: Tab; label: string; count?: number }[] = [
     { id: "instructions", label: t(`${k}.editor.tab_instructions`) },
-    { id: "skills", label: t(`${k}.editor.tab_skills`), count: selected?.skills.length },
-    {
-      id: "tools",
-      label: t(`${k}.editor.tab_tools`),
-      count: selected ? selected.mcp_servers.length + selected.native_tool_groups.length : undefined,
-    },
+    { id: "plugins", label: t(`${k}.editor.tab_plugins`), count: selected && p.pluginsState === "ready" ? usedPlugins.length : undefined },
     { id: "subagents", label: t(`${k}.editor.tab_subagents`), count: selected?.subagents.length },
     { id: "llm", label: t(`${k}.editor.tab_llm`) },
     // Knowledge documents every chat of the agent can read (src/agent_documents.py).
@@ -330,7 +300,7 @@ export default function ProfilesPage() {
               <Wand2 className="h-3.5 w-3.5" aria-hidden />
               {t(`${k}.ai_create`)}
             </button>
-            <button type="button" className={solidBtn} onClick={() => open(p.createBlank)}>
+            <button type="button" className={solidBtn} onClick={() => open(() => p.createBlank((type, id) => offered(type, id, false)))}>
               <Plus className="h-4 w-4" aria-hidden />
               {t(`${k}.new`)}
             </button>
@@ -344,7 +314,7 @@ export default function ProfilesPage() {
           <p className="mt-1.5 max-w-[46ch] text-sm text-muted-foreground">{t(`${k}.empty.body`)}</p>
           {canWrite && (
           <div className="mt-6 flex flex-wrap justify-center gap-2">
-            <button type="button" className={solidBtn} onClick={() => open(p.createBlank)}>
+            <button type="button" className={solidBtn} onClick={() => open(() => p.createBlank((type, id) => offered(type, id, false)))}>
               <Plus className="h-4 w-4" aria-hidden />
               {t(`${k}.new`)}
             </button>
@@ -408,8 +378,8 @@ export default function ProfilesPage() {
                             )}
                           </div>
                           <div className="mt-0.5 truncate text-xs text-muted-foreground tabular-nums">
-                            {plural("meta_skills", row.skills.length)} · {plural("meta_tools", row.mcp_servers.length + row.native_tool_groups.length)}
-                            {(row.subagents?.length ?? 0) > 0 && <> · {plural("meta_subagents", row.subagents.length)}</>}
+                            {p.pluginsState === "ready" && <>{plural("meta_plugins", plugins.filter((x) => usage(row, x) !== "off").length)}</>}
+                            {(row.subagents?.length ?? 0) > 0 && <>{p.pluginsState === "ready" && " · "}{plural("meta_subagents", row.subagents.length)}</>}
                           </div>
                         </button>
                       </li>
@@ -607,9 +577,9 @@ export default function ProfilesPage() {
                     </form>
                   )}
 
-                  {/* lg+: the panel takes the card's remaining height and scrolls the skills/tools pickers;
+                  {/* lg+: the panel takes the card's remaining height and scrolls the plugin picker;
                       as a flex column it also lets the instructions editor (fill mode) stretch to that height.
-                      The skills / tools / sub-agent wrappers are `shrink-0`: otherwise, as flex items of this
+                      The plugin / sub-agent wrappers are `shrink-0`: otherwise, as flex items of this
                       fixed-height column, they shrink to the panel height and the pickers (overflow-hidden)
                       clip the rows past the first screen instead of letting the panel scroll. */}
                   <div
@@ -630,41 +600,7 @@ export default function ProfilesPage() {
                       />
                     )}
 
-                    {tab === "skills" && (
-                      <div className="flex shrink-0 flex-col gap-4">
-                        <div className="flex flex-col gap-2 sm:flex-row">
-                          <div className="flex-1">
-                            <SearchField value={skillQuery} onChange={setSkillQuery} placeholder={t(`${k}.skills.search`)} className="bg-background" />
-                          </div>
-                          <AttachedFilter
-                            value={attachedOnly}
-                            onChange={setAttachedOnly}
-                            ariaLabel={t(`${k}.skills.filter_aria`)}
-                            allLabel={t(`${k}.skills.filter_all`)}
-                            attachedLabel={t(`${k}.skills.filter_attached`)}
-                          />
-                        </div>
-                        {skillItems.length > 0 ? (
-                          <>
-                            <PickerList
-                              items={skillItems}
-                              onToggle={p.toggleSkill}
-                              onCritical={p.toggleCritical}
-                              onPreview={setPreviewSkill}
-                              readOnly={!canWrite}
-                              previewLabel={t(`${k}.skills.preview`)}
-                              criticalOn={t(`${k}.skills.critical_on`)}
-                              criticalOff={t(`${k}.skills.critical_off`)}
-                            />
-                            {canWrite && <p className="px-1 text-xs text-muted-foreground">{t(`${k}.skills.critical_hint`)}</p>}
-                          </>
-                        ) : (
-                          <p className="py-10 text-center text-sm text-muted-foreground">{t(`${k}.skills.none`)}</p>
-                        )}
-                      </div>
-                    )}
-
-                    {tab === "tools" && (
+                    {tab === "plugins" && (
                       <div className="flex shrink-0 flex-col gap-5">
                         <div className="flex flex-col gap-2 sm:flex-row">
                           <div className="flex-1">
@@ -682,25 +618,49 @@ export default function ProfilesPage() {
                           <div className="flex items-start gap-3 rounded-2xl bg-warning/10 px-4 py-3 text-sm" role="alert">
                             <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden />
                             <span className="flex-1">{t(`${k}.tools.setup_banner`)}</span>
-                            <Link href="/hub" className="focus-ring inline-flex shrink-0 items-center gap-1 rounded-lg font-medium underline underline-offset-4">
+                            <Link href="/plugins" className="focus-ring inline-flex shrink-0 items-center gap-1 rounded-lg font-medium underline underline-offset-4">
                               {t(`${k}.tools.manage_hub`)}
                               <ArrowUpRight className="h-3.5 w-3.5" aria-hidden />
                             </Link>
                           </div>
                         )}
-                        {nativeItems.length > 0 && (
+                        {p.pluginsState === "error" && (
+                          <div className="flex items-center gap-3 rounded-2xl bg-warning/10 px-4 py-3 text-sm" role="alert">
+                            <TriangleAlert className="h-4 w-4 shrink-0 text-warning" aria-hidden />
+                            <span className="flex-1">{t(`${k}.plugins.load_error`)}</span>
+                            <button type="button" onClick={() => void p.loadPlugins()} className="focus-ring shrink-0 rounded-lg font-medium underline underline-offset-4">
+                              {t(`${k}.plugins.retry`)}
+                            </button>
+                          </div>
+                        )}
+                        {shownPlugins.length > 0 && (
                           <section className="flex flex-col gap-2">
-                            <h3 className="px-1 text-sm font-semibold">{t(`${k}.tools.builtin`)}</h3>
-                            <PickerList items={nativeItems} onToggle={p.toggleNative} readOnly={!canWrite} />
+                            <h3 className="px-1 text-sm font-semibold">{t(`${k}.plugins.title`)}</h3>
+                            <PluginPicker
+                              plugins={shownPlugins}
+                              agent={selected}
+                              skills={p.skills}
+                              descriptions={p.mcpDescriptions}
+                              awaitingSetup={p.mcpAwaitingSetup}
+                              readOnly={!canWrite}
+                              onToggle={p.togglePlugin}
+                              onSkill={p.toggleSkill}
+                              onCritical={p.toggleCritical}
+                              onServer={p.toggleMcp}
+                              onNative={p.toggleNative}
+                              onPreview={setPreviewSkill}
+                            />
                           </section>
                         )}
-                        {mcpItems.length > 0 && (
+                        {p.pluginsState === "ready" && others.skills.length + others.servers.length + others.native.length > 0 && (
                           <section className="flex flex-col gap-2">
-                            <h3 className="px-1 text-sm font-semibold">{t(`${k}.tools.mcp`)}</h3>
-                            <PickerList items={mcpItems} onToggle={p.toggleMcp} readOnly={!canWrite} />
+                            <h3 className="px-1 text-sm font-semibold">{t(`${k}.plugins.others`)}</h3>
+                            {others.skills.length > 0 && <PickerList items={others.skills} onToggle={p.toggleSkill} readOnly={!canWrite} />}
+                            {others.servers.length > 0 && <PickerList items={others.servers} onToggle={p.toggleMcp} readOnly={!canWrite} />}
+                            {others.native.length > 0 && <PickerList items={others.native} onToggle={p.toggleNative} readOnly={!canWrite} />}
                           </section>
                         )}
-                        {nativeItems.length === 0 && mcpItems.length === 0 && (
+                        {p.pluginsState === "ready" && shownPlugins.length + others.skills.length + others.servers.length + others.native.length === 0 && (
                           <p className="py-10 text-center text-sm text-muted-foreground">{t(`${k}.tools.none`)}</p>
                         )}
                       </div>
@@ -732,7 +692,7 @@ export default function ProfilesPage() {
                               />
                             </div>
                             {subagentItems.length > 0 ? (
-                              <PickerList items={subagentItems} onToggle={p.toggleSubagent} />
+                              <PickerList items={subagentItems} onToggle={p.toggleSubagent} readOnly={!canWrite} />
                             ) : (
                               <p className="py-10 text-center text-sm text-muted-foreground">{t(`${k}.subagents.none`)}</p>
                             )}

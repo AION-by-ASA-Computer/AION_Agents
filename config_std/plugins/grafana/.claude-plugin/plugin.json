@@ -1,0 +1,10 @@
+{
+  "name": "grafana",
+  "displayName": "Grafana",
+  "version": "1.0.0",
+  "description": "Grafana dashboards and annotations.",
+  "author": {
+    "name": "AION",
+    "url": "https://aion-asa.com"
+  }
+}

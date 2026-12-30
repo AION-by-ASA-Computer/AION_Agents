@@ -14,7 +14,7 @@ Some typical uses:
 
 - **Ask questions about documents**: attach a PDF, Word or Excel file and ask for a summary, a comparison or the figures in a table. Scanned documents are read with OCR (text recognition).
 - **Produce documents**: ask for a report, a Word document, a chart or a presentation; the result is a file you can download.
-- **Work with company systems**: read and write files on Windows shares, work with Microsoft 365, query databases, check Prometheus/Grafana monitoring, and any other system connected by the administrator.
+- **Work with company systems**: read and write files on Windows shares, work with Microsoft 365, query databases, and any other system connected by the administrator.
 - **Search the web** for up-to-date information, or run a longer **deep research** on a topic.
 - **Automate**: schedule recurring tasks, or call the agent from scripts, n8n workflows and other applications through the [API](../api-guide/overview.md).
 - **Chat from your phone** through [WhatsApp](../integrations/whatsapp.md) or [Telegram](../telegram/RUNBOOK.md), if your company enables them.

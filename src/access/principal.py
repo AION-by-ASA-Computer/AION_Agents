@@ -31,7 +31,14 @@ import logging
 import os
 import time
 from dataclasses import dataclass, field
-from typing import Dict, FrozenSet, List, Optional, Tuple
+from typing import Any, Dict, FrozenSet, List, NamedTuple, Optional, Sequence, Tuple
+
+from src.access.plugin_rules import (
+    ITEM_TYPES,
+    PLUGIN,
+    apply_plugin_rules,
+    usable_plugins,
+)
 
 logger = logging.getLogger("aion.access.principal")
 
@@ -65,6 +72,16 @@ def _cache_ttl() -> float:
         return max(0.0, float(os.getenv("AION_ACCESS_CACHE_TTL_SEC", "15")))
     except ValueError:
         return 15.0
+
+
+class RuleRow(NamedTuple):
+    """One rule, detached from the database session."""
+
+    subject_type: str
+    subject_id: str
+    resource_type: str
+    resource_id: str
+    action: str
 
 
 @dataclass(frozen=True)
@@ -246,6 +263,43 @@ def combine_rules(
     return out
 
 
+def _expand_plugin_rules(
+    rows: Sequence[Any],
+) -> Tuple[List[RuleRow], List[Any]]:
+    """Rule rows with the ones on plugins turned into rules on their parts
+    (``src/access/plugin_rules.py``), and the plugin catalogue used.
+
+    When the catalogue cannot be read, a user with plugin rules gets no skill,
+    MCP server or native tool: an unreadable ``deny`` must not open anything.
+    """
+    plain = [
+        RuleRow(r.subject_type, r.subject_id, r.resource_type, r.resource_id, r.action)
+        for r in rows
+    ]
+    if not any(r.resource_type in (PLUGIN, *ITEM_TYPES) for r in plain):
+        return plain, []
+    try:
+        from src.plugins.catalog import plugin_catalog
+
+        catalog = plugin_catalog()
+    except Exception:
+        logger.exception("plugin catalogue unavailable")
+        if any(r.resource_type == PLUGIN for r in plain):
+            plain = [r for r in plain if r.resource_type not in (PLUGIN, *ITEM_TYPES)]
+        return plain, []
+    subjects: Dict[Tuple[str, str], Dict[Tuple[str, str], str]] = {}
+    for r in plain:
+        rules = subjects.setdefault((r.subject_type, r.subject_id), {})
+        # A stray duplicate resolves to deny, the safer reading.
+        if rules.get((r.resource_type, r.resource_id)) != "deny":
+            rules[r.resource_type, r.resource_id] = r.action
+    return [
+        RuleRow(*subject, *key, action)
+        for subject, rules in subjects.items()
+        for key, action in apply_plugin_rules(rules, catalog).items()
+    ], catalog
+
+
 async def _load_from_db(user_row_id: str, tenant: str) -> Principal:
     """Read the user row, its groups and both levels of rules.
 
@@ -329,13 +383,15 @@ async def _load_from_db(user_row_id: str, tenant: str) -> Principal:
             group_rows, grant_rows = [], []
         group_ids = [g[0] for g in group_rows]
 
+    grant_rows, catalog = _expand_plugin_rules(grant_rows)
     # Split the rows by level. Group rules in membership order, then rule order.
     order = {gid: i for i, gid in enumerate(group_ids)}
     group_allow: Dict[str, List[str]] = {}
     group_deny: Dict[str, List[str]] = {}
     personal: Dict[str, Dict[str, str]] = {}
     group_grants = [g for g in grant_rows if g.subject_type == SUBJECT_GROUP]
-    for g in sorted(group_grants, key=lambda r: (order.get(r.subject_id, 0), r.id)):
+    # Stable sort: the rows of one group keep their rule order.
+    for g in sorted(group_grants, key=lambda r: order.get(r.subject_id, 0)):
         bucket = group_allow if g.action == "allow" else group_deny
         ids = bucket.setdefault(g.resource_type, [])
         if g.resource_id not in ids:
@@ -349,6 +405,8 @@ async def _load_from_db(user_row_id: str, tenant: str) -> Principal:
         if rules.get(g.resource_id) != "deny":
             rules[g.resource_id] = g.action
     effective = combine_rules(group_allow, group_deny, personal)
+    # A plugin is usable when all its parts are, whichever rules allowed them.
+    effective["plugin"] = usable_plugins(effective, catalog)
     return Principal(
         **user_fields,
         tenant_id=user_tenant,

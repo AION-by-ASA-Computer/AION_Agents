@@ -67,7 +67,7 @@ class ProfileSchema(BaseModel):
         elif cs is None:
             critical_skills = None
         else:
-            critical_skills = strip_system_skills(cs)
+            critical_skills = clean_skills(cs)
         from src.runtime.profile_llm import parse_yaml_llm_block
 
         llm_defaults = parse_yaml_llm_block(data.get("llm"))
@@ -75,7 +75,7 @@ class ProfileSchema(BaseModel):
             name=str(data.get("name") or slug),
             description=str(data.get("description") or ""),
             instructions=str(data.get("instructions") or ""),
-            skills=strip_system_skills(data.get("skills")),
+            skills=clean_skills(data.get("skills")),
             mcp_servers=_drop_retired_mcp_servers(data.get("mcp_servers"), slug),
             critical_skills=critical_skills,
             native_tool_groups=list(data.get("native_tool_groups") or []),
@@ -88,7 +88,7 @@ class ProfileSchema(BaseModel):
 
 
 # Skill that teaches the parent agent when and how to call ``delegate_to_agent``
-# (config_std/skills/delegation.md).
+# (config_std/plugins/aion/skills/delegation/SKILL.md).
 DELEGATION_SKILL = "delegation"
 
 # "System" skills are owned by the runtime, never by admins: their presence in a
@@ -105,6 +105,36 @@ def is_system_skill(name: Any) -> bool:
     return str(name or "").strip() in SYSTEM_SKILLS
 
 
+# Skills of older versions whose agents now get another one: the three variants of
+# the file delivery protocol became one. Agents saved with the old names are not
+# rewritten, the name is translated every time they are loaded.
+REPLACED_SKILLS = {
+    "artifact_protocol_markdown": "artifact_protocol",
+    "artifact_protocol_tool": "artifact_protocol",
+    "artifact_protocol_xml": "artifact_protocol",
+}
+
+# Names that are not skills any more. Copies left in ``config/skills`` are never
+# loaded, whatever their text or version, and ``scripts/retire_mcp_servers.py``
+# archives them. The ``ltm_*`` ones were instructions Mnemos uses by itself: they
+# are now in ``config_std/plugins/mnemos/prompts`` (``src/memory/mnemos/prompts.py``).
+OBSOLETE_SKILLS = frozenset(
+    {
+        *REPLACED_SKILLS,
+        "ltm_digest_compression",
+        "ltm_extraction",
+        "ltm_note_extraction",
+    }
+)
+
+
+def clean_skills(raw: Any) -> List[str]:
+    """Skill list of a saved agent as this version understands it: old names
+    translated (without duplicates), runtime-managed skills left out."""
+    names = (REPLACED_SKILLS.get(str(s), s) for s in strip_system_skills(raw))
+    return list(dict.fromkeys(names))
+
+
 def strip_system_skills(raw: Any) -> List[str]:
     """Return a profile skill list without the runtime-managed skills.
 
@@ -118,7 +148,8 @@ def strip_system_skills(raw: Any) -> List[str]:
 # MCP slugs that no longer exist as servers. ``aion_subagents`` was replaced by
 # the native ``delegate_to_agent`` tool driven by the ``subagents`` key; an old
 # YAML that still lists it must load without "server not found" noise.
-RETIRED_PROFILE_MCP_SERVERS = frozenset({"aion_subagents"})
+# ``promo_render`` was removed: it needed a browser the Docker image never had.
+RETIRED_PROFILE_MCP_SERVERS = frozenset({"aion_subagents", "promo_render"})
 
 
 def _drop_retired_mcp_servers(raw: Any, slug: str) -> List[str]:
@@ -127,8 +158,8 @@ def _drop_retired_mcp_servers(raw: Any, slug: str) -> List[str]:
     kept = [s for s in servers if s not in RETIRED_PROFILE_MCP_SERVERS]
     if len(kept) != len(servers):
         logger.warning(
-            "Profile %s: ignoring retired MCP server(s) %s; use the 'subagents' "
-            "key for delegation (docs/agents/subagents.md)",
+            "Profile %s: ignoring retired MCP server(s) %s (delegation: use the "
+            "'subagents' key, docs/agents/subagents.md)",
             slug,
             sorted(set(servers) - set(kept)),
         )

@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "geocoding": {
+      "command": "python",
+      "args": [
+        "-u",
+        "${CLAUDE_PLUGIN_ROOT}/servers/geocoding/server.py"
+      ]
+    }
+  }
+}

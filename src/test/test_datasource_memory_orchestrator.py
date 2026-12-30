@@ -13,14 +13,14 @@ from src.runtime.hooks import HookContext
 
 
 @pytest.mark.anyio
-async def test_orchestrator_injects_active_project(monkeypatch):
+async def test_orchestrator_injects_active_project(monkeypatch, sql_agent):
     monkeypatch.setenv("AION_DATASOURCE_MEMORY_ORCHESTRATOR", "1")
     ctx = HookContext(
         event="pre_turn",
         tenant_id="default",
         conversation_id="sess-1",
         user_id="u1",
-        profile="postgres_metadata_assistant",
+        profile="sql_assistant",
         payload={
             "user_input": "show sales",
             # Project of the chat (conversations.project_id), phase 4.

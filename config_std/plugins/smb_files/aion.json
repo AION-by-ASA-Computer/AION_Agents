@@ -1,0 +1,11 @@
+{
+  "order": 6,
+  "name": {
+    "it": "File server Windows",
+    "en": "Windows file server"
+  },
+  "description": {
+    "it": "Legge e scrive i file delle cartelle condivise con le credenziali di chi usa la chat.",
+    "en": "Reads and writes files in shared folders with the credentials of the person chatting."
+  }
+}

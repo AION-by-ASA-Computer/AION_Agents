@@ -36,13 +36,15 @@ snapshot.
 | Session and project files | `data/sessions/`, `data/projects/` (host bind mount for `data/sessions`) | User uploads, workspaces and `derived/` extracted text (kept so restored documents remain searchable without reprocessing). Can be turned off per installation (`Aion → Backup → Include session and project files`) for smaller backups; restore merges and never deletes existing files. |
 | Profile state and memories | `data/profiles/` (`MEMORY.md`, `USER.md`), `data/skills/generated/`, `data/plugins/` | Not rebuildable. |
 | Projects and research artefacts | `data/projects/*/context/` (documents, `SOUL.md`), `data/deep_research/`, `data/plan_execution/` | Project documents are owner-uploaded and not rebuildable. |
-| Runtime configuration | `config/`, `config_proprietary/` (when present), `mcp_servers/custom/` (custom uploaded MCP servers), `.env`, `data/runtime.env` | Runtime customizations and secrets. `.env` holds `AION_CREDENTIAL_ENCRYPTION_KEY`: without it restored credentials cannot be decrypted. |
+| Runtime configuration | `config/`, `config_proprietary/` (when present), the servers of `mcp_servers/` that the image does not contain (yours, those uploaded from the panel, those AION no longer ships), `.env`, `data/runtime.env` | Runtime customizations and secrets. `.env` holds `AION_CREDENTIAL_ENCRYPTION_KEY`: without it restored credentials cannot be decrypted. |
+| Plugins | `config/plugins/` (yours: skills and server code), `data/agent_plugins/` (installed from a marketplace), `config/mcp_registry*.yaml` | The plugins shipped with AION are in the image and are not copied. |
 | Other small data | Remaining top-level entries of `AION_DATA_DIR` (e.g. `eval_datasets`, `elements`) | Enumerated and included individually. |
 
 **Always excluded** (regenerable or operational noise): `data/_backups/` (the
 restic repository/legacy archives themselves), `data/cache/`, `data/models/`,
 `data/chroma_embedding_cache/`, `data/diagnostics/` (LLM call audits),
 `data/eval_runs/`, `data/logs/`, `data/profiling/`, `data/updater/`,
+`data/agent_plugins/staging/`, `node_modules` and virtual environments of the servers in `mcp_servers/`,
 `data/users/*/mcp_home`, `__pycache__`, `.DS_Store`. **Redis** (queues, approval waits) and
 **Caddy** TLS state are not backed up: Redis holds transient state and Caddy
 renews certificates automatically.
@@ -212,7 +214,12 @@ recovery — pass `--no-safety-snapshot` to skip it entirely. Any other safety
 snapshot failure (for example disk full) still aborts before touching data.
 Restore **merges** files into existing folders instead of replacing them: files
 created after the snapshot are kept and a partial backup (without sessions)
-never deletes live session files. Symlinks — including broken ones — are
+never deletes live session files. Plugins need one step more, because a skill
+is known by its name: what the backup has in **another place** (moved to another
+plugin since, or still in `config/skills/` in a backup older than plugins) is
+moved to `data/retired/<time>/restore/`, so the restored copy is the one in use.
+The command lists what it moved. A backup older than plugins is converted again
+at the next start. Symlinks — including broken ones — are
 restored as symlinks and never dereferenced into copies of their targets; on
 the destination path symlinks are never followed, they are removed/replaced so
 a malicious link cannot redirect a restore outside its target. **Stop the
@@ -246,6 +253,11 @@ unless `--force` is explicitly passed (not needed when the backend is stopped).
      ghcr.io/aion-by-asa-computer/aion-backend:latest \
      scripts/aion_restore.py --snapshot latest
    ```
+
+   If the projects are in a folder of the host (always with `docker-compose.yml`;
+   with the GHCR stack when `AION_PROJECTS_HOST_DIR` is set in `.env`), add
+   `-v "$PWD/data/projects:/app/data/projects"` with that folder. Without it their
+   documents are restored in the volume, where the backend does not read them.
 
    Check the volume name with `docker volume ls | grep aion_data` if the
    compose project was renamed. The script reads the backup configuration from

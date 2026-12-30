@@ -57,7 +57,6 @@ from .runtime.profile_schema import (
     ProfileValidationReport,
     validate_profile_references,
 )
-from .runtime.skill_alias import resolve_skill_alias  # noqa: F401 — P2.4
 from .skill_registry import skill_registry
 
 
@@ -344,9 +343,7 @@ class AgentProfile:
         if mode == "full":
             parts.append("\n## Skills and rules")
             for skill_name in active_skills:
-                actual_name = resolve_skill_alias(skill_name)
-
-                body = skill_registry.get_skill_full(actual_name)
+                body = skill_registry.get_skill_full(skill_name)
                 if body:
                     parts.append(body)
         else:
@@ -356,17 +353,9 @@ class AgentProfile:
             inlined_critical: set[str] = set()
             for skill_name in active_skills:
                 if skill_name in critical_skills:
-                    actual_name = resolve_skill_alias(skill_name)
-
-                    body = skill_registry.get_skill_full(actual_name)
+                    body = skill_registry.get_skill_full(skill_name)
                     if body:
-                        # Display it as 'artifact_protocol' to the agent for consistency
-                        display_name = (
-                            "artifact_protocol"
-                            if skill_name == "artifact_protocol"
-                            else skill_name
-                        )
-                        parts.append(f"\n### Protocol rules ({display_name})\n{body}")
+                        parts.append(f"\n### Protocol rules ({skill_name})\n{body}")
                         inlined_critical.add(skill_name)
 
             for skill_name in sorted(critical_skills - inlined_critical):

@@ -28,6 +28,7 @@ from ..agent_profile import (
 from ..skill_registry import skill_registry
 from ..mcp_manager import mcp_manager
 from ..mcp_custom.paths import is_custom_config
+from ..plugins.servers import is_plugin_config
 from ..security.checker import AIONAntivirus
 from ..marketplaces.market_adapters import hub_aggregator, npx_invoke_args
 import json
@@ -63,8 +64,9 @@ except ImportError:
     pass
 from ..agent_pipeline import AgentPipeline
 from ..main import get_agent, set_event_loop
-from .auth_login import ChatAuthIdentity, require_admin_role
+from .auth_login import ChatAuthIdentity, admin_caller_areas, require_admin_role
 from ..access import manage
+from ..access.admin_areas import AREA_PROFILES, LEVEL_WRITE
 from .settings_api import router as settings_router
 from .admin_telegram import router as admin_telegram_router
 from .ltm_admin import router as ltm_admin_router
@@ -84,6 +86,13 @@ from .admin_extensions import router as admin_extensions_router
 from .admin_service_accounts import router as admin_service_accounts_router
 from .admin_apps import router as admin_apps_router
 from .admin_custom_mcp import router as admin_custom_mcp_router
+from .admin_plugins import _errors as admin_plugins_errors
+from .admin_plugins import _managed as ensure_plugin_managed
+from .admin_plugins import router as admin_plugins_router
+from ..plugins import compose
+from ..plugins import own as plugin_own
+from ..plugins import store as plugin_store
+from ..plugins.errors import PluginError
 from .admin_audit_chain import router as admin_audit_chain_router
 from .admin_network import router as admin_network_router
 from ..runtime.redis_client import redis_status
@@ -260,6 +269,8 @@ class SkillUpdate(BaseModel):
     name: str
     content: str
     metadata: Optional[Dict[str, Any]] = None
+    # New skill only: the plugin it is added to (a plugin of its own without).
+    plugin: Optional[str] = None
 
 
 class RegistryUpdate(BaseModel):
@@ -337,6 +348,8 @@ router.include_router(admin_apps_router)
 router.include_router(admin_extensions_router)
 # /admin/mcp-custom: customer-built MCP servers uploaded from the MCP Hub.
 router.include_router(admin_custom_mcp_router)
+# Plugins page: installed plugins, marketplaces, installs (src/plugins).
+router.include_router(admin_plugins_router)
 # /admin/audit-chain*: tamper-evident activity log (page Registro attività).
 router.include_router(admin_audit_chain_router)
 # /admin/network: company CA and network summary of the jails (Settings -> Network).
@@ -345,6 +358,19 @@ router.include_router(admin_network_router)
 
 def _project_root() -> Path:
     return Path(__file__).resolve().parents[2]
+
+
+def _renamed(path: Path, new_name: str) -> Path:
+    """Real path of ``path`` called ``new_name``, in the same folder.
+
+    400 when the name would lead to another folder. ``realpath`` + ``startswith``
+    is the guard CodeQL recognises (``py/path-injection``).
+    """
+    parent = os.path.realpath(path.parent)
+    full = os.path.realpath(os.path.join(parent, new_name))
+    if not full.startswith(parent + os.sep) or os.path.dirname(full) != parent:
+        raise HTTPException(status_code=400, detail="Invalid name")
+    return Path(full)
 
 
 def _is_under_dir(path: Path, ancestor: Path) -> bool:
@@ -1089,6 +1115,34 @@ def _reject_system_skill(name: Any, *, write: bool) -> None:
     raise HTTPException(status_code=404, detail="Skill not found")
 
 
+def _reject_plugin_skill(name: str, *, shipped: bool = False) -> None:
+    """409 on a write to a skill of an installed plugin: its files change only
+    by updating the plugin (``/admin/plugins``). ``shipped`` refuses AION's own
+    skills too: a changed text would be lost at the next update. A skill the
+    organisation imported itself can be edited (``shipped``: a write of the text),
+    not renamed or deleted alone."""
+    if shipped and plugin_store.editable_skill(name):
+        return
+    if skill_registry.is_plugin_skill(name) or (
+        shipped and skill_registry.is_shipped(name)
+    ):
+        raise HTTPException(status_code=409, detail="plugin_managed")
+
+
+def _reject_plugin_server(server_slug: str) -> None:
+    """409 when an older MCP endpoint would change a server of an installed
+    plugin: command, credentials and removal belong to ``/admin/plugins``."""
+    mcp_manager.load_registry()
+    if is_plugin_config(mcp_manager._registry.get(server_slug)):
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error": "plugin_managed",
+                "message": f"'{server_slug}' belongs to a plugin: manage it there.",
+            },
+        )
+
+
 @router.get("/skills")
 async def list_skills(
     status: Optional[str] = Query(None),
@@ -1099,7 +1153,7 @@ async def list_skills(
     Phase 6: delegated users (``skills`` permission, not super-admin) get only
     the skills they may manage (``src/access/manage.py``).
     """
-    from ..learning.skill_view_metrics import view_counts
+    from ..runtime.skill_view_metrics import view_counts
 
     skill_registry.reload_if_stale()
     scope = await manage.manageable_ids(auth, manage.RT_SKILL)
@@ -1131,7 +1185,7 @@ async def list_skills(
 async def promote_skill(
     name: str, auth: ChatAuthIdentity = Depends(require_admin_role)
 ):
-    """Promote generated draft skill to verified (in-place frontmatter).
+    """Approve a learned skill: it becomes a plugin of the organisation.
 
     The promoter is recorded as its creator, so a delegated user keeps
     managing the skill once it is no longer a draft.
@@ -1150,8 +1204,9 @@ async def promote_skill(
     meta["status"] = "verified"
     meta.setdefault("source", meta.get("source") or "generated")
     post.metadata = meta
-    path.write_text(frontmatter.dumps(post), encoding="utf-8")
-    skill_registry.reload()
+    meta["name"] = name
+    if not skill_registry.is_shipped(name):  # already approved otherwise
+        skill_registry.write_skill(name, frontmatter.dumps(post))
     await manage.record_created(auth, manage.RT_SKILL, name)
     return {"status": "verified", "name": name}
 
@@ -1173,9 +1228,10 @@ async def rename_skill(
     from ..runtime.profile_sync_state import record_profile_after_admin_save
 
     await manage.ensure_can_manage(auth, manage.RT_SKILL, name)
+    _reject_plugin_skill(name)
 
     new = body.new_name.strip().lower().replace(" ", "_")
-    if not _SKILL_SLUG_RE.match(new):
+    if not _SKILL_SLUG_RE.fullmatch(new):
         raise HTTPException(
             status_code=400,
             detail="Invalid name: use lowercase letters, digits, '_' or '-'.",
@@ -1209,20 +1265,11 @@ async def rename_skill(
         and path.parent.resolve() not in roots
     )
     if from_fallback:
-        # Shipped skills are read-only: copy into the writable dir; the old name gets hidden below.
-        new_file = (skill_registry.curated_dir / f"{new}.md").resolve()
-        if new_file.parent != skill_registry.curated_dir.resolve():
-            raise HTTPException(status_code=400, detail="Invalid name")
-        if new_file.exists():
-            raise HTTPException(
-                status_code=409, detail=f"'{new_file.name}' already exists on disk"
-            )
-        new_file.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(path, new_file)
+        # Shipped skills are read-only: copy into a plugin of the organisation;
+        # the old name gets hidden below.
+        new_file = skill_registry.write_skill(new, path.read_text(encoding="utf-8"))
     elif is_package:
-        dest_dir = path.parent.with_name(new).resolve()
-        if dest_dir.parent != path.parent.resolve().parent:
-            raise HTTPException(status_code=400, detail="Invalid name")
+        dest_dir = _renamed(path.parent, new)
         if dest_dir.exists():
             raise HTTPException(
                 status_code=409, detail=f"'{dest_dir.name}' already exists on disk"
@@ -1230,9 +1277,7 @@ async def rename_skill(
         path.parent.rename(dest_dir)
         new_file = dest_dir / path.name
     else:
-        new_file = path.with_name(f"{new}.md").resolve()
-        if new_file.parent != path.resolve().parent:
-            raise HTTPException(status_code=400, detail="Invalid name")
+        new_file = _renamed(path, f"{new}.md")
         if new_file.exists():
             raise HTTPException(
                 status_code=409, detail=f"'{new_file.name}' already exists on disk"
@@ -1249,6 +1294,8 @@ async def rename_skill(
     if skill_registry.skill_exists(name):
         # A shipped copy (config_std) still defines the old name: hide it so it's a rename, not a copy.
         skill_registry.hide(name)
+
+    plugin_own.rename_linked_skill(skill_registry.own_dir, name, new)
 
     updated: List[str] = []
     profile_manager.load_all()
@@ -1308,31 +1355,17 @@ async def save_skill(
     created by the caller (``src/access/manage.py``).
     """
     _reject_system_skill(s.name, write=True)
+    _reject_plugin_skill(s.name, shipped=True)
     is_new = not skill_registry.skill_exists(s.name)
+    if s.plugin:
+        # Whoever manages the whole plugin may add to it; never over another skill.
+        with admin_plugins_errors():
+            await ensure_plugin_managed(auth, s.plugin)
+            if not is_new:
+                raise PluginError("skill_exists", f"'{s.name}' already exists")
     if not is_new:
         await manage.ensure_can_manage(auth, manage.RT_SKILL, s.name)
     skill_registry.unhide(s.name)
-    existing_path = skill_registry.get_skill_path(s.name)
-    if existing_path:
-        rel_path = None
-        for base_dir in (
-            skill_registry.curated_dir,
-            skill_registry.curated_fallback_dir,
-            skill_registry.generated_dir,
-        ):
-            try:
-                rel_path = existing_path.relative_to(base_dir)
-                break
-            except ValueError:
-                continue
-        if rel_path:
-            file_path = skill_registry.curated_dir / rel_path
-        else:
-            file_path = skill_registry.curated_dir / f"{s.name}.md"
-    else:
-        file_path = skill_registry.curated_dir / f"{s.name}.md"
-
-    os.makedirs(file_path.parent, exist_ok=True)
 
     # Parse potential existing frontmatter in the input content
     try:
@@ -1361,6 +1394,10 @@ async def save_skill(
     _reject_system_skill(merged_meta.get("name"), write=True)
 
     # Ensure minimal keys
+    imported = None if is_new else plugin_store.find_skill(s.name)
+    if imported:
+        # The plugin knows it by its short name, the agents by ``<plugin>__<name>``.
+        merged_meta["name"] = imported[1].name
     if "name" not in merged_meta:
         merged_meta["name"] = s.name
     if "description" not in merged_meta:
@@ -1380,10 +1417,26 @@ async def save_skill(
     new_post = frontmatter.Post(content=content_body, **merged_meta)
     serialized = frontmatter.dumps(new_post)
 
-    with open(file_path, "w", encoding="utf-8") as f:
-        f.write(serialized)
-
-    skill_registry.reload()
+    if imported:
+        await asyncio.to_thread(plugin_store.write_skill, s.name, serialized)
+        skill_registry.reload()
+    elif s.plugin:
+        # The registry loads a skill under the name in its text.
+        new_post.metadata["name"] = s.name
+        serialized = frontmatter.dumps(new_post)
+        # Agents that have the whole plugin get the new skill only when the
+        # caller may also edit agents.
+        areas = await admin_caller_areas(auth)
+        with admin_plugins_errors():
+            await compose.add_skill(
+                s.plugin,
+                s.name,
+                serialized,
+                actor=getattr(auth, "identifier", None) or "admin",
+                agents=areas is None or areas.get(AREA_PROFILES) == LEVEL_WRITE,
+            )
+    else:
+        skill_registry.write_skill(s.name, serialized)
     if is_new:
         await manage.record_created(auth, manage.RT_SKILL, s.name)
     return {"status": "success"}
@@ -1395,6 +1448,7 @@ async def delete_skill(name: str, auth: ChatAuthIdentity = Depends(require_admin
 
     await manage.ensure_can_manage(auth, manage.RT_SKILL, name)
     _reject_system_skill(name, write=True)
+    _reject_plugin_skill(name)
 
     # Ricarica e verifica utilizzo nei profili
     profile_manager.load_all()
@@ -1412,6 +1466,9 @@ async def delete_skill(name: str, auth: ChatAuthIdentity = Depends(require_admin
                 "profiles": referencing_profiles,
             },
         )
+
+    with admin_plugins_errors():
+        compose.ensure_not_linked(skills=[name])
 
     if not skill_registry.delete_skill(name):
         raise HTTPException(status_code=404, detail="Skill not found")
@@ -1857,7 +1914,9 @@ async def admin_update_mcp_integration(
     mcp_manager.load_registry()
     # Customer-built servers: credential mode/schema belong to aion-mcp.yaml, the UI
     # can only toggle availability and user options (src/mcp_custom/integration.py).
-    if is_custom_config(mcp_manager._registry.get(server_slug)):
+    # The same holds for the servers of plugins, whose settings are in the plugin.
+    reg_cfg = mcp_manager._registry.get(server_slug)
+    if is_custom_config(reg_cfg) or is_plugin_config(reg_cfg):
         body = body.model_copy(
             update={
                 "credential_mode": None,
@@ -1865,7 +1924,10 @@ async def admin_update_mcp_integration(
                 "credential_schema": None,
                 "schema_override": False,
                 "apply_suggested_env": False,
-                "oauth_config": None,
+                # A plugin may need the organisation's own OAuth client.
+                "oauth_config": body.oauth_config
+                if is_plugin_config(reg_cfg)
+                else None,
             }
         )
     async with get_async_session_maker()() as session:
@@ -2655,7 +2717,7 @@ async def admin_apply_suggested_env(
         raise HTTPException(
             status_code=400, detail="credential_mode must be per_user or org_shared"
         )
-    mcp_manager.load_registry()
+    _reject_plugin_server(server_slug)
     if is_custom_config(mcp_manager._registry.get(server_slug)):
         # The env of a custom server is built at activation from its manifest; a
         # "suggested env" would overwrite it with heuristics.
@@ -3089,13 +3151,14 @@ async def _clear_custom_org_credentials(
 def _reject_custom_slug_overwrite(server_slug: str) -> None:
     """409 when an install endpoint would replace a customer-built (custom) server.
 
-    Zero-install, remote and script installs write the registry entry from scratch:
-    on a custom slug they would drop the ``aion_custom`` block and re-launch the
-    server as an npx/uvx package (the bug seen when the zero-install wizard was
+        Zero-install, remote and script installs write the registry entry from scratch:
+        on a custom slug they would drop the ``aion_custom`` block and re-launch the
+        server as an npx/uvx package (the bug seen when the zero-install wizard was
     opened right after a custom upload). Custom servers are updated only by
-    uploading a new version (``/admin/mcp-custom``).
+        uploading a new version (``/admin/mcp-custom``). Servers of plugins are
+        refused for the same reason.
     """
-    mcp_manager.load_registry()
+    _reject_plugin_server(server_slug)
     if is_custom_config(mcp_manager._registry.get(server_slug)):
         raise HTTPException(
             status_code=409,
@@ -4179,6 +4242,7 @@ async def update_mcp_config(
     await manage.ensure_can_manage(auth, manage.RT_MCP, name)
     if name not in mcp_manager._registry:
         raise HTTPException(status_code=404, detail="MCP not found")
+    _reject_plugin_server(name)
 
     update_data = config.model_dump(exclude_unset=True)
     # Modalità che admin-ui salva subito dopo: non va scritta nel registry.
@@ -4408,6 +4472,7 @@ async def delete_mcp(
         raise HTTPException(
             status_code=400, detail="Impossibile eliminare i moduli MCP di sistema."
         )
+    _reject_plugin_server(name)
     # Preinstalled catalog connectors (Gmail, ...) are always present: the
     # startup bootstrap would reinstall them anyway (src/mcp_preinstalled.py).
     from ..mcp_preinstalled import preinstalled_connector_for_server
@@ -4434,8 +4499,12 @@ async def delete_mcp(
             },
         )
 
+    with admin_plugins_errors():
+        compose.ensure_not_linked(slugs=[name])
+
     cfg = copy.deepcopy(mcp_manager._registry.get(name) or {})
     in_registry = mcp_manager.delete_server(name)
+    plugin_own.forget_server(skill_registry.own_dir, name)
     if in_registry:
         _remove_market_mcp_artifacts(name, cfg)
 
@@ -4474,9 +4543,14 @@ async def delete_mcp(
 
         try:
             cleanup["files"] = await asyncio.to_thread(remove_custom_artifacts, name)
-        except Exception as exc:
+        except Exception:
+            # The reason (server paths) stays in the log, not in the response.
             logger.exception("Removing files of custom MCP '%s' failed", name)
-            cleanup["files"] = {"removed": [], "failed": [name], "error": str(exc)}
+            cleanup["files"] = {
+                "removed": [],
+                "failed": [name],
+                "error": "could not delete the files: see the server log",
+            }
         await record_removal(
             auth.identifier or auth.user_row_id or "admin",
             name,

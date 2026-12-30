@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "stt": {
+      "command": "python",
+      "args": [
+        "-u",
+        "${CLAUDE_PLUGIN_ROOT}/servers/stt_mcp/server.py"
+      ]
+    }
+  }
+}

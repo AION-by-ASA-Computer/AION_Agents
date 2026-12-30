@@ -35,13 +35,16 @@ export type MyProfile = {
   /** Stored items the user may no longer use (revoked by an admin): ignored at runtime, dropped on the next save. */
   unavailable: Record<ProfilePart, string[]>;
   updated_at?: string | null;
+  /** Card look, ids from `lib/look.ts`; `null` = never chosen, derived from the slug. */
+  color?: string | null;
+  symbol?: string | null;
 };
 
-/** Editable fields sent on create / update. The LLM fields are optional:
+/** Editable fields sent on create / update. The LLM and look fields are optional:
  * when omitted the backend keeps the stored values (partial update). */
 export type MyProfileInput = Pick<
   MyProfile,
-  "name" | "description" | "instructions" | ProfilePart | "llm_provider" | "reasoning_level"
+  "name" | "description" | "instructions" | ProfilePart | "llm_provider" | "reasoning_level" | "color" | "symbol"
 >;
 
 /** Reasoning levels a profile may set (`off` = thinking disabled). */
@@ -77,7 +80,57 @@ export type MyProfilesList = {
 
 /** One item the user may add (skill, MCP server or native tool group). */
 export type BuildingBlock = { id: string; name: string; description?: string };
-export type BuildingBlocks = Record<ProfilePart, BuildingBlock[]>;
+/** A plugin with the parts the user may add (their ids, as profiles store them). */
+export type PluginBlock = BuildingBlock & {
+  i18n?: {
+    name?: Record<string, string>;
+    description?: Record<string, string>;
+  };
+} & Record<ProfilePart, string[]>;
+export type BuildingBlocks = Record<ProfilePart, BuildingBlock[]> & {
+  /** What the editor shows, with the native tools outside every plugin (`looseTools`). */
+  plugins: PluginBlock[];
+};
+
+/** Plugins a profile uses, entirely or in part. */
+export const pluginsOf = (
+  profile: Pick<MyProfile, ProfilePart>,
+  plugins: PluginBlock[],
+) =>
+  plugins.filter((p) =>
+    PROFILE_PARTS.some((part) => p[part].some((i) => profile[part].includes(i))),
+  );
+
+/**
+ * What a profile loses when `plugin` is turned off. A part can be in several
+ * plugins: it stays when another plugin, wholly on and with something more than
+ * this one, needs it. When that would keep everything, all goes: a switch must do
+ * something. Same rule as `parts_to_remove` in `src/plugins/catalog.py`.
+ */
+export function partsToRemove(
+  profile: Pick<MyProfile, ProfilePart>,
+  plugin: PluginBlock,
+  plugins: PluginBlock[],
+): Record<ProfilePart, string[]> {
+  type Parts = Record<ProfilePart, string[]>;
+  const within = (a: Parts, b: Parts) =>
+    PROFILE_PARTS.every((part) => a[part].every((i) => b[part].includes(i)));
+  const needing = plugins.filter(
+    (p) => p.id !== plugin.id && within(p, profile) && !within(p, plugin),
+  );
+  const keep = (part: ProfilePart) =>
+    plugin[part].filter((i) => !needing.some((p) => p[part].includes(i)));
+  const gone: Parts = {
+    skills: keep("skills"),
+    mcp_servers: keep("mcp_servers"),
+    native_tool_groups: keep("native_tool_groups"),
+  };
+  return PROFILE_PARTS.some((part) => gone[part].length) ? gone : plugin;
+}
+
+/** Ids of native tools not held by any plugin: rows of their own in the editor. */
+export const looseTools = (ids: string[], plugins: PluginBlock[]) =>
+  ids.filter((id) => !plugins.some((p) => p.native_tool_groups.includes(id)));
 
 /** Error with the backend `detail.code` (e.g. `items_not_allowed`, `private_profiles_limit`). */
 export class MyProfilesError extends Error {
@@ -186,6 +239,19 @@ export async function duplicateProfile(
       method: "POST",
       headers: jsonHeaders(userId, token),
       body: JSON.stringify({ name }),
+    }),
+  );
+}
+
+/** The same copy as an unsaved draft: the editor starts a new agent from it. */
+export async function fetchCopyDraft(
+  userId: string,
+  sourceSlug: string,
+  token?: string | null,
+): Promise<MyProfileInput> {
+  return check(
+    await fetch(`${base()}/${encodeURIComponent(sourceSlug)}/copy-draft`, {
+      headers: baseUserHeaders(userId, token),
     }),
   );
 }

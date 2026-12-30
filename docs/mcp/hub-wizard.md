@@ -6,6 +6,10 @@ description: Guided flow to install MCP servers from the marketplace, let the AI
 
 # MCP Hub install wizard
 
+:::info Replaced by plugins
+New MCP servers are installed as [plugins](../configuration/plugins.md) from the **Plugins** page, which replaces the MCP Hub: the marketplace and the install wizard described here are no longer in the admin panel. The endpoints and the credential modes below still apply to servers installed before plugins and to scripts.
+:::
+
 The **MCP Hub** (`/hub` in the Admin UI) is where administrators manage the whole life cycle of MCP (Model Context Protocol) servers, the connectors that give the AION agent new tools. Its **install wizard** guides you from "I found a connector in the marketplace" to "users can use it in chat": it installs the server, works out which credentials it needs, lets you review the result and then rolls it out. This page is for administrators; the end of the page also explains what users see afterwards.
 
 ## Wizard overview
@@ -53,8 +57,6 @@ As soon as installation is complete, the system automatically runs:
 - `suggested_env`: map of variables to add to the registry
 - `warnings`: any warnings
 - `steps_markdown`: a plain-language checklist
-
-The administrator can also start a **chat with the `mcp_integration_advisor` profile** for a deeper, interactive analysis.
 
 ## Phase 3: Admin review
 
@@ -111,7 +113,6 @@ Click **"Complete installation"** to confirm (`POST /admin/market/install-zero`)
 ### For agent profiles
 
 - Add the server `slug` to the profiles that should use it (in `config/profiles/*.yaml`, field `mcp_servers`).
-- The `mcp_integration_advisor` profile can help with configuration.
 
 ## Environment variables used by the wizard
 
@@ -153,4 +154,3 @@ AION_MCP_USER_HOME_ISOLATION=1
 - **Backend wizard API:** `src/api/admin.py` → `/admin/market/config`, `/admin/market/analyze-github`, `/admin/market/probe-candidate`, `/admin/market/install-zero`
 - **Sync logic:** `src/mcp_integration_sync.py` (mode and schema inference)
 - **Discovery:** `src/mcp_credential_discovery.py` — **Optional catalog:** `config/mcp_connector_catalog.yaml`
-- **Advisor profile:** `config_std/profiles/mcp_integration_advisor.yaml`

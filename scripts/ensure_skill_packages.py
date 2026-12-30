@@ -1,12 +1,12 @@
 """
-Sync skill packages from config_std/ to config/ and sync MCP servers.
+Sync config_std/ to config/, the proprietary skill packages and the MCP servers.
 
 Called from setup_core.py and upgrade_core.py:
-  1. sync_config.py (safe) then --skills-only --force → config/
-  2. sync_mcp_servers.py (--force optional)
+  1. sync_config.py (safe) → config/
+  2. sync_proprietary_config.py, where those packages exist
+  3. sync_mcp_servers.py (--force optional)
 
-To promote local packages from config/skills/ into config_std/ (maintainer only):
-  python scripts/sync_local_skill_packages_to_std.py
+Skills shipped with AION need no copy: they are read from config_std/plugins/.
 """
 
 from __future__ import annotations
@@ -39,12 +39,6 @@ def ensure_skill_packages(
         rc = _run([py_exec, str(SYNC_CONFIG)], dry_run=dry_run)
         if rc != 0:
             return rc
-        rc = _run(
-            [py_exec, str(SYNC_CONFIG), "--skills-only", "--force"],
-            dry_run=dry_run,
-        )
-        if rc != 0:
-            print("[warn] sync_config --skills-only --force failed", file=sys.stderr)
 
     if SYNC_PROPRIETARY.is_file():
         rc = _run([py_exec, str(SYNC_PROPRIETARY), "--force"], dry_run=dry_run)

@@ -485,9 +485,7 @@ class SessionSandboxExecutor:
         extra_args = list(extra_args or [])
         rel = relative_path.strip().replace("\\", "/").lstrip("/")
         if not rel.startswith("workspace/"):
-            return (
-                "Error: only run scripts under workspace/, es. workspace/create_doc.js"
-            )
+            return "Error: only run scripts under workspace/, es. workspace/script.js"
         if not rel.lower().endswith((".js", ".mjs", ".cjs")):
             if rel.lower().endswith(".py"):
                 return (
@@ -559,17 +557,11 @@ class SessionSandboxExecutor:
             elif "unknown-layout" in low or "unknown layout" in low:
                 hint = (
                     '\nHINT: pres.layout must be a string literal, e.g. pres.layout = "LAYOUT_WIDE". '
-                    'Never pptxgen.LAYOUT_* or pres.layout(). See skill_view("pptx") canvas contract.'
+                    "Never pptxgen.LAYOUT_* or pres.layout()."
                 )
             elif "addbg" in low and "not a function" in low:
-                hint = (
-                    '\nHINT: slide.addBg() does not exist — use slide.background = { color: "RRGGBB" } '
-                    "or setSlideBg() from scripts/pptxgenjs/canvas.js."
-                )
+                hint = '\nHINT: slide.addBg() does not exist — use slide.background = { color: "RRGGBB" }.'
             elif "createslide" in low and "not a function" in low:
-                hint = (
-                    "\nHINT: use pres.addSlide(), not createSlide(). "
-                    "Run node scripts/pptxgenjs/lint_deck_script.js on the builder first."
-                )
+                hint = "\nHINT: use pres.addSlide(), not createSlide()."
             return f"Error:\n{combined}{hint}"
         return f"OK\n{combined}"

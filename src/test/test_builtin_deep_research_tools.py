@@ -37,7 +37,7 @@ async def _tool_names_for(
     monkeypatch.setattr("src.research.handler.deep_research_enabled", lambda: True)
 
     profile = SimpleNamespace(
-        name="mysql_metadata_assistant",
+        name="sql_assistant",
         mcp_servers=mcp_servers or [],
         native_tool_groups=groups,
     )

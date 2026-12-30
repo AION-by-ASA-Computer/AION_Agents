@@ -16,7 +16,7 @@ The main purpose is evidence: if a customer installs a custom MCP server whose l
 |---|---|
 | `mcp_custom.vulnerabilities_accepted` | An admin installs a custom MCP after ticking the acceptance of responsibility. Contains the disclaimer text shown (and its SHA-256, language and version), the package SHA-256, the exact libraries to install, the vulnerabilities, the user, IP address and browser. **Written before anything is installed: if it cannot be written, nothing is installed.** |
 | `mcp_custom.activate`, `mcp_custom.delete`, `mcp_custom.network` | A custom MCP goes live, is deleted, or its network addresses change. |
-| `admin.change` | Any other successful change in the admin panel (`POST`/`PUT`/`PATCH`/`DELETE` under `/admin/*`): settings, LLM providers, permissions and groups, users, MCP Hub, branding, channels… The event holds the route, its parameters and the result, never the request body. |
+| `admin.change` | Any other successful change in the admin panel (`POST`/`PUT`/`PATCH`/`DELETE` under `/admin/*`): settings, LLM providers, permissions and groups, users, plugins, branding, channels… The event holds the route, its parameters and the result, never the request body. |
 | Detailed admin events | Where the code records an explicit event (service accounts, SMB, SMTP, branding, groups and rules, sign-in mode…), it replaces the generic `admin.change` of that request. |
 | `user_profile.*` | A user creates, edits, duplicates or deletes a private profile from the chat. |
 | `project.*` | A user creates, edits or deletes a project, changes its instructions or documents, adds or removes members, changes a role or transfers ownership. |

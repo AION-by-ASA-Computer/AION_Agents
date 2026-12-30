@@ -1196,6 +1196,8 @@ export type ScheduledJobRow = {
   enabled: boolean;
   next_run_at?: string | null;
   last_run?: { status?: string; started_at?: string } | null;
+  /** Colour of its poster, id from `lib/look.ts`; null = never chosen, derived from the name. */
+  color?: string | null;
 };
 
 export type ScheduledRunRow = {
@@ -1291,9 +1293,10 @@ export async function createCronJob(
     enabled?: boolean;
     /** Create the job inside this project (fixed at creation); omit for a personal job. */
     project_slug?: string;
+    color?: string | null;
   },
   token?: string | null,
-): Promise<ScheduledJobRow | null> {
+): Promise<ScheduledJobRow> {
   const r = await fetch(`${apiBase()}/v1/cron-jobs`, {
     method: "POST",
     headers: jsonHeaders(userId, token),
@@ -1305,24 +1308,8 @@ export async function createCronJob(
   return r.json();
 }
 
-export async function patchCronJob(
-  userId: string,
-  jobId: string,
-  patch: Record<string, unknown>,
-  token?: string | null,
-): Promise<ScheduledJobRow | null> {
-  const r = await fetch(`${apiBase()}/v1/cron-jobs/${encodeURIComponent(jobId)}`, {
-    method: "PATCH",
-    headers: jsonHeaders(userId, token),
-    body: JSON.stringify(patch),
-  });
-  if (!r.ok) return null;
-  return r.json();
-}
-
 /**
- * Same as `patchCronJob` but throws a `CronApiError` on failure, so callers
- * can show why (e.g. `403 project_access_lost` when resuming a project job
+ * Update a job. Throws a `CronApiError` on failure, so callers can show why (e.g. `403 project_access_lost` when resuming a project job
  * whose project the user can no longer enter).
  */
 export async function patchCronJobOrThrow(
@@ -1340,31 +1327,33 @@ export async function patchCronJobOrThrow(
   return r.json();
 }
 
+/** Delete a job; throws a `CronApiError` on failure. */
 export async function deleteCronJob(
   userId: string,
   jobId: string,
   token?: string | null,
-): Promise<boolean> {
+): Promise<void> {
   const r = await fetch(`${apiBase()}/v1/cron-jobs/${encodeURIComponent(jobId)}`, {
     method: "DELETE",
     headers: jsonHeaders(userId, token),
   });
-  return r.ok;
+  if (!r.ok) throw await cronApiError(r);
 }
 
+/** Start a run in the background (it shows up among the runs a little later); throws a `CronApiError` on failure. */
 export async function runCronJobNow(
   userId: string,
   jobId: string,
   token?: string | null,
-): Promise<Record<string, unknown> | null> {
+): Promise<void> {
   const r = await fetch(`${apiBase()}/v1/cron-jobs/${encodeURIComponent(jobId)}/run-now`, {
     method: "POST",
     headers: jsonHeaders(userId, token),
   });
-  if (!r.ok) return null;
-  return r.json();
+  if (!r.ok) throw await cronApiError(r);
 }
 
+/** Latest runs of a job, newest first; throws a `CronApiError` on failure. */
 export async function listCronJobRuns(
   userId: string,
   jobId: string,
@@ -1373,7 +1362,7 @@ export async function listCronJobRuns(
   const r = await fetch(`${apiBase()}/v1/cron-jobs/${encodeURIComponent(jobId)}/runs`, {
     headers: jsonHeaders(userId, token),
   });
-  if (!r.ok) return [];
+  if (!r.ok) throw await cronApiError(r);
   const j = (await r.json()) as { runs?: ScheduledRunRow[] };
   return j.runs || [];
 }
@@ -1585,6 +1574,8 @@ export type ConversationSharingDetails = {
     name: string;
     role?: string;
     can_manage?: boolean;
+    /** Id from `lib/look.ts`; null = derived from the slug. */
+    color?: string | null;
     can_own?: boolean;
     default_chat_visibility?: "private" | "project";
   } | null;

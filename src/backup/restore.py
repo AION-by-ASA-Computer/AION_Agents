@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Optional
 
 from . import archive_crypto, inventory, restic
 from .config import BackupConfig, backups_dir, data_dir, repo_root
+from .plugin_parts import set_aside_moved_parts
 from .engine import (
     BackupAlreadyRunning,
     BackupLock,
@@ -300,6 +301,7 @@ def restore_legacy_archive(
                     "archive": str(archive),
                     "safety_snapshot": safety,
                 }
+                summary["set_aside"] = set_aside_moved_parts(tmp_root / "config", root)
                 files = dirs = sqlite_n = 0
                 tag = time.strftime("%Y%m%d_%H%M%S")
                 for m in sorted(members, key=lambda x: (not x.isdir(), x.name)):
@@ -411,6 +413,15 @@ def _apply_entries(
 ) -> Dict[str, Any]:
     tag = time.strftime("%Y%m%d_%H%M%S")
     summary: Dict[str, Any] = {"files": 0, "dirs": 0, "sqlite": 0, "entries": []}
+    if not dry_run:
+        summary["set_aside"] = [
+            moved
+            for e in entries
+            if e.get("logical") == "config" and e.get("snapshot")
+            for moved in set_aside_moved_parts(
+                source_root / _safe_rel_path(str(e["snapshot"])), root
+            )
+        ]
     for entry in entries:
         kind = str(entry.get("kind") or "file")
         logical = str(entry.get("logical") or "")

@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "smb_files": {
+      "command": "python",
+      "args": [
+        "-u",
+        "${CLAUDE_PLUGIN_ROOT}/servers/smb_files/server.py"
+      ],
+      "env": {
+        "SMB_USERNAME": "${AION_USER_SMB_FILES__SMB_USERNAME}",
+        "SMB_PASSWORD": "${AION_USER_SMB_FILES__SMB_PASSWORD}",
+        "SMB_EXTRA_CREDENTIALS": "${AION_USER_SMB_FILES__*}"
+      }
+    }
+  }
+}

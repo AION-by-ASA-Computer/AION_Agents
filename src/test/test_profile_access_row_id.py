@@ -60,14 +60,14 @@ async def test_user_row_id_lookup(restricted_user) -> None:
 @pytest.mark.anyio
 async def test_get_agent_denies_profile_by_identifier(restricted_user) -> None:
     with pytest.raises(ProfileNotFoundError):
-        await get_agent("infra_sre", session_id="s-acc", user_id=IDENT)
+        await get_agent("orchestrator", session_id="s-acc", user_id=IDENT)
 
 
 @pytest.mark.anyio
 async def test_cron_rest_create_enforces_profile(restricted_user) -> None:
     auth = ChatAuthIdentity(user_row_id=ROW_ID, identifier=IDENT, via="chat_token")
     body = ScheduledJobCreate(
-        name="x", cron_expression="0 9 * * *", prompt="p", profile_slug="infra_sre"
+        name="x", cron_expression="0 9 * * *", prompt="p", profile_slug="orchestrator"
     )
     with pytest.raises(HTTPException) as exc:
         await cron_user.create_my_cron_job(body, uid=IDENT, auth=auth)
@@ -82,7 +82,12 @@ async def test_cron_tool_enforces_profile(restricted_user, monkeypatch) -> None:
 
     monkeypatch.setattr(cron_tools, "register_job", noop)
     msg = await cron_tools._create_scheduled_job(
-        "x", "0 9 * * *", "p", session_id="s1", user_id=IDENT, profile_slug="infra_sre"
+        "x",
+        "0 9 * * *",
+        "p",
+        session_id="s1",
+        user_id=IDENT,
+        profile_slug="orchestrator",
     )
     assert "not allowed" in msg
     assert await cron_db.count_jobs_for_user(IDENT) == 0
@@ -95,7 +100,7 @@ async def test_cron_tool_enforces_profile(restricted_user, monkeypatch) -> None:
     assert job["profile_slug"] == ALLOWED
 
     msg = await cron_tools._update_scheduled_job(
-        job["job_id"], IDENT, profile_slug="infra_sre"
+        job["job_id"], IDENT, profile_slug="orchestrator"
     )
     assert "not allowed" in msg
     assert (await cron_db.get_job(job["job_id"]))["profile_slug"] == ALLOWED

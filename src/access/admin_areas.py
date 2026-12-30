@@ -8,9 +8,12 @@ Phase 6):
 - ``profiles``          page Profili: create profiles and edit the ones the
                         user may use (tab Profili of the group rules) or
                         created (``src/access/manage.py``);
-- ``skills``            page Skill, same scoping as profiles;
-- ``mcp``               MCP Hub: configure the servers the user may use;
-                        installing / removing servers is super-admin only;
+- ``plugins``           page Plugin: configure the plugins the user may use
+                        (MCP servers and skills) and write skills;
+                        installing / removing plugins is super-admin only;
+- ``skills``, ``mcp``   older halves of ``plugins`` (skills only, MCP servers
+                        only). Existing rules stay valid; the admin-ui shows
+                        them only where they are in use;
 - ``projects``          page Progetti: every project of the tenant, its
                         members and (phase 6) the project limits
                         (``PLAN_projects.md``);
@@ -55,6 +58,7 @@ from dataclasses import dataclass
 from typing import Dict, Iterable, Optional, Tuple
 
 AREA_PROFILES = "profiles"
+AREA_PLUGINS = "plugins"
 AREA_SKILLS = "skills"
 AREA_MCP = "mcp"
 AREA_PROJECTS = "projects"
@@ -70,6 +74,7 @@ AREA_OBSERVABILITY = "observability"
 # Order = order of the rows in the admin-ui "Autorizzazioni" tab.
 AREAS: Tuple[str, ...] = (
     AREA_PROFILES,
+    AREA_PLUGINS,
     AREA_SKILLS,
     AREA_MCP,
     AREA_PROJECTS,
@@ -183,7 +188,10 @@ def _method_action(method: str) -> str:
 # action or None = from the method). First match wins; paths are relative to
 # the API root (``/admin/...``), path parameters matched by ``[^/]+``. When a
 # rule lists several permissions, any of them is enough (shared reads).
-_PR, _SK, _MC, _SC = AREA_PROFILES, AREA_SKILLS, AREA_MCP, AREA_SCHEDULES
+_PR, _SC = AREA_PROFILES, AREA_SCHEDULES
+# ``plugins`` covers both older permissions, each of which keeps its own half.
+_SK, _MC = (AREA_PLUGINS, AREA_SKILLS), (AREA_PLUGINS, AREA_MCP)
+_PL = (AREA_PLUGINS, AREA_SKILLS, AREA_MCP)
 _WA, _TG, _OB = AREA_WHATSAPP, AREA_TELEGRAM, AREA_OBSERVABILITY
 _PJ = AREA_PROJECTS
 _AC, _GR, _SI, _SA, _ST = (
@@ -197,6 +205,8 @@ _SUPER = KIND_SUPERADMIN
 _RULES: Tuple[
     Tuple[Optional[Tuple[str, ...]], str, str, Tuple[str, ...], Optional[str]], ...
 ] = (
+    # Tokens of external apps: never delegable.
+    (None, r"/admin/apps(/.*)?", _SUPER, (), None),
     # Never delegable: one-click update of the whole stack.
     (None, r"/admin/update(/.*)?", _SUPER, (), None),
     # Backup configuration can export the database/.env to an arbitrary
@@ -220,6 +230,20 @@ _RULES: Tuple[
     (("POST",), r"/admin/mcp/integrity/repair(-all)?", _SUPER, (), None),
     (("DELETE",), r"/admin/mcp/[^/]+", _SUPER, (), None),
     (None, r"/admin/market(/.*)?", _SUPER, (), None),
+    # Plugins (src/api/admin_plugins.py): marketplaces, previews and installs
+    # bring third-party code in, removing one deletes the users' credentials.
+    (None, r"/admin/plugin-market(/.*)?", _SUPER, (), None),
+    (("DELETE",), r"/admin/plugins/[^/]+", _SUPER, (), None),
+    # Assembling a plugin decides which servers its agents and users get.
+    (("POST",), r"/admin/plugins", _SUPER, (), None),
+    (("PUT",), r"/admin/plugins/[^/]+/content", _SUPER, (), None),
+    # Plugin list and icons: the Plugin page and the agent editor.
+    (("GET",), r"/admin/plugins", KIND_AREA, (*_PL, _PR), LEVEL_READ),
+    (("POST",), r"/admin/plugins/icons", KIND_AREA, (*_PL, _PR), LEVEL_READ),
+    (("GET",), r"/admin/plugins/[^/]+(/.*)?", KIND_AREA, _PL, None),
+    # Changing which agents use a plugin edits the agents.
+    (("PUT",), r"/admin/plugins/[^/]+/agents/[^/]+", KIND_AREA, (_PR,), None),
+    (None, r"/admin/plugins/[^/]+(/.*)?", KIND_AREA, _MC, None),
     # Uploading / activating custom MCP servers is super-admin only (like market install).
     (None, r"/admin/mcp-custom/uploads(/.*)?", _SUPER, (), None),
     # Removing an integration deletes the users' data of that server.
@@ -252,15 +276,15 @@ _RULES: Tuple[
     (("POST",), r"/admin/mcp/scan", KIND_PANEL, (), None),
     # --- explicit overrides (before the prefix rules) ---
     # Reading an MCP secret value is a write-level operation of the Hub.
-    (("GET",), r"/admin/mcp/[^/]+/secret/[^/]+", KIND_AREA, (_MC,), LEVEL_WRITE),
+    (("GET",), r"/admin/mcp/[^/]+/secret/[^/]+", KIND_AREA, _MC, LEVEL_WRITE),
     # Starting a diagnostics run is an action even if exposed as GET (SSE).
     (("GET",), r"/admin/diagnostics/run-tests", KIND_AREA, (_OB,), LEVEL_WRITE),
-    # Catalogues read by the profile editor (profiles) and by the Hub (mcp).
+    # Catalogues read by the profile editor (profiles) and by the Plugin page.
     (
         ("GET",),
         r"/admin/(registry|native-tools|mcp-integrations|mcp/connector-catalog)(/.*)?",
         KIND_AREA,
-        (_PR, _MC),
+        (_PR, *_MC),
         LEVEL_READ,
     ),
     # Runtime settings: read by the dashboard, Hub, Metrics, Scheduled jobs and
@@ -275,9 +299,9 @@ _RULES: Tuple[
     # WhatsApp bindings, Metrics / Diagnostics filters), so open to every
     # panel user. Single profiles are scoped in the endpoints.
     (("GET",), r"/admin/profiles", KIND_PANEL, (), LEVEL_READ),
-    # Skill list: the Skills page (manageable skills) and the skill picker of
+    # Skill list: the Plugin page (manageable skills) and the skill picker of
     # the profile editor (the UI keeps only the skills the user may use).
-    (("GET",), r"/admin/skills", KIND_AREA, (_SK, _PR), LEVEL_READ),
+    (("GET",), r"/admin/skills", KIND_AREA, (*_SK, _PR), LEVEL_READ),
     # User list (not single users): Accounts tab, group members picker,
     # Metrics user filter.
     (("GET",), r"/admin/users", KIND_AREA, (_AC, _GR, _OB), LEVEL_READ),
@@ -312,12 +336,12 @@ _RULES: Tuple[
     (None, r"/admin/service-accounts(/.*)?", KIND_AREA, (_SA,), None),
     # --- agents (per-item scoping in the endpoints, src/access/manage.py) ---
     (None, r"/admin/(profiles|subagents)(/.*)?", KIND_AREA, (_PR,), None),
-    (None, r"/admin/skills(/.*)?", KIND_AREA, (_SK,), None),
+    (None, r"/admin/skills(/.*)?", KIND_AREA, _SK, None),
     (
         None,
         r"/admin/(mcp|mcp-custom|mcp-integrations|registry)(/.*)?",
         KIND_AREA,
-        (_MC,),
+        _MC,
         None,
     ),
     (None, r"/admin/cron-jobs(/.*)?", KIND_AREA, (_SC,), None),

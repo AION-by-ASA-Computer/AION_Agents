@@ -1,0 +1,178 @@
+/*
+ * Look and motion of the Plugins page (gallery, detail pages, "Add" menu), ported from AION Desktop.
+ *
+ * Kept in one file so the screen has a single, consistent entrance: elements start visible (no opacity 0
+ * default), and every animation is opt-in under `prefers-reduced-motion: no-preference`.
+ * Imported by: `PluginsPage.tsx`. Narrow rules follow the page's width (`@container`), not the window's.
+ */
+
+@keyframes plugins-rise {
+  from {
+    transform: translateY(6px);
+    opacity: 0.4;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+@keyframes plugins-menu-in {
+  from {
+    transform: translateY(-4px) scale(0.98);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+/* The large logo of a detail page slides into its corner, continuing the move it has on hover in the gallery. */
+@keyframes plugins-ghost-in {
+  from {
+    transform: translateX(-36px);
+    opacity: 0.05;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pl-hero .pl-ghost {
+    animation: plugins-ghost-in 600ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  /* Switching between gallery and a plugin's detail page: a short settle, not a slide. */
+  .plugins-view {
+    animation: plugins-rise 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .plugins-menu {
+    animation: plugins-menu-in 160ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+}
+
+/* ---------- gallery boxes (`Gallery.tsx`) ---------- */
+
+/* Header and tile button: filled, no outline, so the page has no boxes inside boxes. */
+.pl-btn, .pl-all {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px; white-space: nowrap; cursor: pointer;
+  font-size: 13px; font-weight: 600; color: hsl(var(--foreground)); transition: background-color 0.15s;
+}
+.pl-btn { height: 32px; padding: 0 14px; border-radius: 10px; background: hsl(var(--foreground) / 0.09); }
+.pl-btn:hover { background: hsl(var(--foreground) / 0.16); }
+.pl-btn:disabled { opacity: 0.55; cursor: default; }
+.pl-btn.tall { height: 36px; border-radius: 12px; font-size: 13.5px; }
+.pl-btn.pri { background: hsl(var(--foreground)); color: hsl(var(--background)); }
+.pl-btn.pri:hover { background: hsl(var(--foreground) / 0.86); }
+.pl-btn svg, .pl-all svg { width: 16px; height: 16px; flex: none; }
+.pl-all { flex: none; height: 32px; padding: 0 10px 0 13px; border-radius: 10px; }
+.pl-all:hover { background: hsl(var(--foreground) / 0.07); }
+.pl-all svg { transition: transform 0.45s cubic-bezier(0.16, 1, 0.3, 1); }
+.pl-all:hover svg { transform: translateX(3px); }
+
+/* An icon alone, and an action that removes something (same danger text as the Agents page). */
+.pl-btn.sq { width: 32px; padding: 0; }
+.pl-btn.del:hover { background: hsl(var(--destructive) / 0.14); color: hsl(0 70% 42%); }
+html[data-theme='dark'] .pl-btn.del:hover, :root:not([data-theme]) .pl-btn.del:hover { color: hsl(0 85% 72%); }
+
+/* Installed: one tinted shelf holding compact rows. */
+.pl-shelf {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 8px; border-radius: 20px;
+  background: hsl(var(--foreground) / 0.05);
+}
+.pl-row {
+  display: flex; align-items: center; gap: 12px; width: 100%; height: 100%; padding: 11px 12px; border-radius: 13px;
+  text-align: left; cursor: pointer; transition: background-color 0.15s;
+}
+.pl-row:hover { background: hsl(var(--foreground) / 0.07); }
+/* The agents that use the plugin, in their own colours, slightly overlapped. */
+.pl-marks { display: flex; flex: none; }
+.pl-marks > span {
+  display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 7px;
+  background: hsl(var(--f)); color: #fff;
+}
+.pl-marks > span + span { margin-left: -5px; }
+.pl-marks svg { width: 13px; height: 13px; }
+/* "+N": the agents with no room for their symbol. Opaque, because it overlaps the last one. */
+.pl-marks > .more {
+  width: auto; min-width: 22px; padding: 0 5px; font-size: 11px; font-weight: 650; font-variant-numeric: tabular-nums;
+  background: color-mix(in srgb, hsl(var(--foreground)) 20%, hsl(var(--background))); color: hsl(var(--foreground));
+}
+
+/* To discover: large boxes with no border. */
+.pl-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.pl-box {
+  position: relative; isolation: isolate; overflow: hidden; display: flex; flex-direction: column; min-width: 0;
+  min-height: 218px; padding: 20px; border-radius: 20px; background: hsl(var(--foreground) / 0.035);
+  transition: background-color 0.2s;
+}
+.pl-box:hover { background: hsl(var(--foreground) / 0.065); }
+.pl-logo { display: block; width: fit-content; transform-origin: 0 100%; transition: transform 0.45s cubic-bezier(0.16, 1, 0.3, 1); }
+.pl-box:hover .pl-logo { transform: scale(1.06); }
+/* The logo again, large and cropped by the corner: the tile it normally sits on is taken away. Many icons are a full
+   square of colour, so the mask fades them out towards the text instead of showing the square's edges. */
+.pl-ghost {
+  position: absolute; z-index: -1; top: -30px; right: -26px; width: 150px; height: 150px; opacity: 0.12;
+  pointer-events: none; transition: transform 0.45s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.45s;
+  mask-image: linear-gradient(to bottom left, #000 40%, transparent 72%);
+}
+.pl-ghost > span { width: 100%; height: 100%; background: none; box-shadow: none; border-radius: 0; font-size: 130px; }
+.pl-ghost > span > svg { width: 100%; height: 100%; }
+.pl-box:hover .pl-ghost { transform: translateX(-10px); opacity: 0.22; }
+
+/* ---------- detail pages (`parts.tsx`) ---------- */
+
+/* The panel at the top of a page: the box of the gallery, grown to the width of the page. */
+.pl-hero { position: relative; isolation: isolate; overflow: hidden; padding: 28px 30px; border-radius: 24px; background: hsl(var(--foreground) / 0.045); }
+.pl-hero .pl-ghost { top: -58px; right: -44px; width: 300px; height: 300px; opacity: 0.16; }
+.pl-hero .pl-ghost > span { font-size: 260px; }
+/* Any other content of a page sits on one plain surface; rows inside it are divided by a line, never boxed again. */
+.pl-panel { border-radius: 20px; background: hsl(var(--foreground) / 0.035); }
+/* As many columns as fit; a single box takes the whole row. */
+.pl-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 12px; }
+/* One of a few exclusive choices. The chosen one is lighter and outlined, besides its filled radio. */
+.pl-choice {
+  display: flex; align-items: flex-start; gap: 12px; padding: 16px 18px; border-radius: 20px; cursor: pointer;
+  background: hsl(var(--foreground) / 0.035); transition: background-color 0.15s, box-shadow 0.15s;
+}
+.pl-choice:hover { background: hsl(var(--foreground) / 0.065); }
+.pl-choice:has(:checked) { background: hsl(var(--foreground) / 0.08); box-shadow: inset 0 0 0 1.5px hsl(var(--foreground) / 0.45); }
+.pl-choice:has(:focus-visible) { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
+.pl-choice input { outline: 0; }
+
+/* A click anywhere on the box opens it: the hit area of the title is stretched, other buttons sit above it. */
+.pl-hit { cursor: pointer; }
+.pl-hit::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
+.pl-box .pl-hit::after, .pl-skill .pl-hit::after { border-radius: 20px; }
+.pl-hit:focus-visible { outline: 0; }
+.pl-hit:focus-visible::after { outline: 2px solid hsl(var(--ring)); outline-offset: -2px; }
+.pl-btn:focus-visible, .pl-all:focus-visible, .pl-row:focus-visible, .pl-agent:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
+
+/* ---------- agents (`AgentPicker.tsx`) ---------- */
+.pl-skill { position: relative; padding: 18px 20px; border-radius: 20px; background: hsl(var(--foreground) / 0.035); transition: background-color 0.2s; }
+.pl-skill:hover { background: hsl(var(--foreground) / 0.055); }
+/* One agent under a skill: quiet when it does not use it, in the agent's colour when it does. */
+.pl-agent {
+  position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 11px 0 5px;
+  border-radius: 10px; font-size: 13px; font-weight: 550; cursor: pointer; color: hsl(var(--muted-foreground));
+  background: hsl(var(--foreground) / 0.07); transition: background-color 0.15s, color 0.15s;
+}
+.pl-agent:hover { background: hsl(var(--foreground) / 0.13); color: hsl(var(--foreground)); }
+.pl-agent[aria-pressed='true'] { background: hsl(var(--f)); color: #fff; }
+.pl-agent:disabled { cursor: default; }
+.pl-agent.more { padding: 0 11px; background: transparent; }
+.pl-agent.more:hover { background: hsl(var(--foreground) / 0.07); }
+.pl-agent-mark { display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; }
+.pl-agent-mark svg { width: 15px; height: 15px; }
+
+@container (max-width: 960px) {
+  .pl-shelf, .pl-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 600px) {
+  .pl-shelf, .pl-grid { grid-template-columns: minmax(0, 1fr); }
+  .pl-box { min-height: 0; }
+  .pl-hero { padding: 22px 20px; }
+  .pl-hero .pl-ghost { width: 200px; height: 200px; top: -40px; right: -36px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pl-logo, .pl-ghost, .pl-all svg { transition: none; }
+  .pl-box:hover .pl-logo, .pl-box:hover .pl-ghost, .pl-all:hover svg { transform: none; }
+}

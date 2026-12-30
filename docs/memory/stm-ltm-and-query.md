@@ -37,7 +37,7 @@ flowchart LR
 **Responsibilities:**
 - Store messages of the current conversation
 - Provide immediate context for each agent turn
-- Support FTS5 (full-text search) searches for `session_search`
+- Support FTS5 (full-text search) searches over the stored messages
 
 **Why STM:**
 - **Fast:** SQLite in-memory or WAL mode, O(1) queries for retrieve
@@ -57,7 +57,6 @@ When the environment variable `AION_UNIFIED_DB=1` (active by default), the histo
 This "Bridge" component is instantiated by the global manager `ChatHistoryManager` (`src/api/history.py`) and is actively used by:
 - **`src/agent_pipeline.py`**: at the beginning of the turn to read the historical session messages (`get_window`) and during/at the end of the turn to record user/assistant messages (`add_message`/`upsert_message_content`) and individual steps executed by tools (`add_step`).
 - **`src/memory/stm_consolidator.py`**: to periodically retrieve messages not yet promoted to LTM (`fetch_unpromoted_rows`) and mark them as promoted (`mark_promoted`) after semantic extraction.
-- **MCP server `query_memory` (`session_search`)**: to query the FTS5 index managed by the bridge and perform quick searches in the conversation history (`fts_search_blocking`).
 
 ### LTM (long-term memory)
 
@@ -110,7 +109,9 @@ Mnemos embeddings are described in [Mnemos Long-Term Memory](./mnemos.md).
 **Trade-off:** QueryMemory sacrifices generality for domain-specific precision. Optimized
 exclusively for the Prometheus/PromQL domain. Average latency of 100–300ms for embedding calculation.
 
-**Exposed MCP tools (`query_memory` server):**
+**MCP tools.** AION no longer ships the Prometheus server, so the `query_memory` server offers these
+tools only where a server with `prometheus` in its name is still registered
+(`config_std/plugins/sql_query_memory/servers/query_memory/promql.py`):
 | Tool | Scope |
 |------|-------|
 | `search_known_query` | Search for similar PromQL queries before generating a new one |
@@ -118,7 +119,6 @@ exclusively for the Prometheus/PromQL domain. Average latency of 100–300ms for
 | `mark_query_as_successful` | Increment the success counter of a query in the cache |
 | `update_memory_entry` | Update an existing PromQL entry in the cache |
 | `delete_memory_entry` | Permanently delete a PromQL entry from the cache |
-| `session_search` | Search in the conversation history via FTS5 and generate a summary (RAG) |
 
 ### QueryMemory SQL — Postgres SELECT Cache
 
@@ -138,22 +138,21 @@ exclusively for the Prometheus/PromQL domain. Average latency of 100–300ms for
 **Migration `t8q9w0o048_personal_sql_queries`:** the old shared queries of a memory project (`user_scope_key = __shared__`) were copied to every member and the owner of that project (skipping duplicates by fingerprint), then deleted; every row lost its `project_id` (now nullable); `database_key` stays NULL on old rows. There is no project or drawer selection any more, in chat-ui, cron jobs or the API.
 
 **Tools for SQL QueryMemory:**
-SQL QueryMemory management offers two integration channels depending on the agent profile: **Native in-process Tools** (recommended for lower latency) or **MCP Tools** provided by the `query_memory` server.
+There are two sets of tools. Both are in the *SQL query memory* plugin. An agent with only its server has the four simple ones of `query_memory`: search before writing a query, save the one that worked, list, delete. An agent dedicated to a database has the *SQL query memory* plugin, with the **native tools** and a search at every question; the duplicates of the server are then hidden. Users edit and verify their queries in the chat-ui panel.
 
 | MCP Tool | Native Tool | Type / Use |
 |----------|-------------|------------|
 | `search_known_sql` | `sql_memory_search` | Search the user's validated SQL queries (databases of the active profile) before generating a new one |
-| `save_successful_sql` | `sql_memory_save` | Save a working SQL SELECT for the user, tagged with the database of the last successful SQL execution of the turn |
-| `mark_sql_query_successful`| - | Increment the success counter of an SQL query |
+| `save_successful_sql` | `sql_memory_save` | Save a working SQL SELECT for the user. The native tool tags it with the database of the last successful execution of the turn; the MCP tool tags it only when the agent reaches exactly one database, otherwise the database stays unknown |
 | `list_saved_sql` | `sql_memory_list_saved` | List the user's saved SQL queries |
-| `update_sql_memory_entry` | `sql_memory_update` | Update request, SQL query, or verification status of one of the user's entries |
+| - | `sql_memory_update` | Update request, SQL query, or verification status of one of the user's entries |
 | `delete_sql_memory_entry` | `sql_memory_delete` | Delete one of the user's saved SQL queries |
 
 No tool takes a project argument. `sql_memory_list_projects` and the MCP `list_sql_projects` were removed.
 
 **Pipeline:** `pre_turn` (inject suggestions) and `post_tool` (optional auto-learn) hooks in `src/runtime/query_memory_hooks.py`.  
 **API:** `GET /v1/query-memory/queries?profile=&q=&verified_only=&limit=` returns the caller's own queries (`profile` filters by the databases of that profile); `PATCH` / `DELETE /v1/query-memory/queries/{id}` and `POST .../{id}/use` act only on the caller's own rows (`404` otherwise). Admin: `GET /admin/query-memory/queries?owner=&q=&limit=` lists the queries of every user with their owner (super-admin debug), and `POST .../{id}/verify` / `DELETE .../{id}` act on any row. The legacy `/v1/query-memory/projects*` routes stay until projects phase 6.  
-**Profiles:** `postgres_metadata_assistant`, `mysql_metadata_assistant` + skill `datasource_memory_protocol`.
+**Agents:** any agent connected to a database, with the *SQL query memory* plugin (native group `sql_query_memory`) and the skill `datasource_memory_protocol`.
 
 Variables: `AION_SQL_QM_*` in `.env.example`.
 
@@ -202,7 +201,7 @@ Stable business facts → **KG** + `wing_aion_system` / `wing_user_*`, not in `w
 
 | MemPalace Hook (Claude Code) | AION |
 |------------------------------|------|
-| `mempal_save_hook` (Stop, ~every N messages) | `ltm_orchestrator.extract_and_persist` **after** each assistant response (`AION_LTM_EXTRACT=1`, skill `ltm_extraction`) |
+| `mempal_save_hook` (Stop, ~every N messages) | `ltm_orchestrator.extract_and_persist` **after** each assistant response (`AION_LTM_EXTRACT=1`, prompt `ltm_note_extraction`) |
 | `mempal_precompact_hook` (PreCompact) | `ltm_orchestrator.precompact_flush` before STM compression |
 | `mempalace wake-up` | `wake_up` at start of turn (context header) |
 | Chat agent tool | `mempalace_kg_add` / `mempalace_add_drawer` when the user asks "remember" or after a verified lesson — **no regex catcher** server-side |
@@ -215,7 +214,7 @@ LTM extraction uses the `ACTIVE_SQL_QUERY_PROJECT` context when present. Server 
 
 **One-shot bootstrap:** `python scripts/bootstrap_db_navigation_mempalace.py --project default` (option `--dry-run`) imports `db_navigation_map.md` into the wing.
 
-**Skill:** `datasource_memory_protocol` (SQL + navigation), `mempalace_protocol` (wings/LTM for generic profiles), `ltm_extraction` (internal). The `db_navigation_map` skill remains a read-only seed in git (bootstrap ops, not on the metadata profile).
+**Skill:** `datasource_memory_protocol` (SQL + navigation), `mempalace_protocol` (wings/LTM for generic profiles), the prompt `ltm_note_extraction` (internal). The `db_navigation_map` skill remains a read-only seed in git (bootstrap ops, not on the metadata profile).
 
 Variables: `AION_MEMPALACE_NAV_*`, `AION_LTM_MIN_IMPORTANCE`, `AION_AGENT_MIN_REASONING_CHARS_WITHOUT_TOOL` in `.env.example`.
 
@@ -238,7 +237,7 @@ flowchart LR
 
 | Question / Request | Correct system | Tool |
 |---------------------|-----------------|------|
-| "What did we say yesterday?" | STM / FTS (session_search) | `session_search` |
+| "What did we say yesterday?" | Not available to agents: the user reopens the chat from the sidebar | - |
 | "Remember my preference X?" / "remember it" (fact) | LTM post-turn + in-turn tool | `memory_note` (agent, `scope=user`); `extract_and_persist` after the turn |
 | "How do I connect table A and B?" (Postgres) | Mnemos notes (project notes in a project chat) | `memory_recall` |
 | "What is the SELECT for X?" (Postgres) | SQL QueryMemory | `sql_memory_search` |
@@ -327,7 +326,6 @@ sequenceDiagram
 - You work with Prometheus metrics and want to avoid syntax errors
 
 **Do NOT use QueryMemory when:**
-- You are looking for past conversations → use `session_search` (STM/FTS)
 - You are looking for user facts or preferences → use `memory_recall` (LTM)
 - You are looking for anything other than a Prometheus/PromQL query
 
@@ -438,7 +436,7 @@ A single SQLite database cannot satisfy all requirements:
 | `src/query_memory.py` | QueryMemory PromQL operations |
 | `src/memory/sql_query_memory/` | QueryMemory SQL (Postgres) |
 | `src/runtime/sql_query_memory_tools.py` | Native in-process tools for SQL QueryMemory |
-| `mcp_servers_std/query_memory/server.py` | MCP server for PromQL and SQL QueryMemory, plus `session_search` |
+| `config_std/plugins/sql_query_memory/servers/query_memory/server.py` | MCP server for SQL QueryMemory (`promql.py`: PromQL cache of older installations) |
 | `src/runtime/query_memory_hooks.py` | Pre-turn and post-tool hooks for SQL QueryMemory |
 | `src/memory/mnemos/` | Mnemos LTM backend (notes, recall, dream cycle) |
 | `src/runtime/mnemos_tools.py` | Native `memory_recall` / `memory_note` / `memory_forget` tools |
@@ -448,7 +446,7 @@ A single SQLite database cannot satisfy all requirements:
 
 ## Related skills
 
-- `ltm_extraction.md` / `ltm_note_extraction.md` - Schema for LTM extraction
+- `prompts/ltm_note_extraction.md` of the plugin AION Mnemos - Schema for LTM extraction (not a skill)
 - `memory_protocol.md` - Protocol for using Mnemos LTM
 - `sql_query_memory_protocol.md` - SQL QueryMemory protocol (Postgres)
 - `datasource_memory_protocol.md` - Two-layer protocol for SQL QueryMemory and Mnemos navigation notes

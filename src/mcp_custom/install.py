@@ -568,6 +568,16 @@ async def activate(
                 "vulnerabilities_accepted": acceptance is not None,
             },
         )
+        if staged.plugin:
+            from ..plugins import compose
+
+            try:
+                await compose.add_server(
+                    staged.plugin, slug, actor=actor, new=previous is None
+                )
+            except Exception:
+                # The server works, as a plugin of its own: the target is gone.
+                logger.exception("'%s' not added to plugin %s", slug, staged.plugin)
         logger.info(
             "Custom MCP '%s' %s -> %s activated by %s",
             slug,

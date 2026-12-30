@@ -17,7 +17,7 @@ def test_resolve_pool_key_user_vs_session(monkeypatch):
     monkeypatch.setenv("AION_MCP_USER_POOL", "1")
     mgr = MCPManager()
     sid = "conv-abc"
-    mgr._session_ctx[sid] = ("postgres_metadata_assistant", "alice", "default")
+    mgr._session_ctx[sid] = ("sql_assistant", "alice", "default")
 
     user_key_sandbox = mgr._resolve_pool_key(sid, "session_sandbox")
     assert user_key_sandbox == (sid, "session_sandbox")

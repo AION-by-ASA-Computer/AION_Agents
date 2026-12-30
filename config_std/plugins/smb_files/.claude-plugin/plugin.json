@@ -1,0 +1,10 @@
+{
+  "name": "smb-files",
+  "displayName": "Windows file server",
+  "version": "1.0.0",
+  "description": "Reads and writes files in shared folders with the credentials of the person chatting.",
+  "author": {
+    "name": "AION",
+    "url": "https://aion-asa.com"
+  }
+}

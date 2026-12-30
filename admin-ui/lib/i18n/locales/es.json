@@ -2,8 +2,6 @@
   "admin_nav": {
     "dashboard": "Resumen",
     "profiles": "Agentes",
-    "skills": "Habilidades",
-    "hub": "Hub MCP",
     "projects": "Proyectos",
     "schedules": "Tareas programadas",
     "metrics": "Métricas",
@@ -39,7 +37,8 @@
     "no_access_title": "No tienes acceso a esta sección",
     "no_access_body": "Pide a un administrador el permiso para esta sección del panel.",
     "read_only": "Solo lectura: puedes consultar esta sección pero no modificarla.",
-    "audit": "Registro de actividad"
+    "audit": "Registro de actividad",
+    "plugins": "Plugins"
   },
   "admin_dashboard": {
     "title": "Resumen",
@@ -262,6 +261,8 @@
     }
   },
   "admin_profiles": {
+    "new_description": "Agente a medida",
+    "new_instructions": "Eres un asistente experto. Ayuda al usuario con las tareas que te encargue, de forma clara y precisa.",
     "title": "Agentes",
     "subtitle": "Cada agente reúne un perfil (sus instrucciones), skills y herramientas.",
     "new": "Nuevo agente",
@@ -275,13 +276,11 @@
       "empty_search": "Ningún agente coincide con la búsqueda.",
       "draft": "Nuevo agente",
       "unsaved": "Sin guardar",
-      "meta_skills_one": "{{count}} skill",
-      "meta_skills_other": "{{count}} skills",
-      "meta_tools_one": "{{count}} herramienta",
-      "meta_tools_other": "{{count}} herramientas",
       "meta_subagents_one": "{{count}} subagente",
       "meta_subagents_other": "{{count}} subagentes",
-      "back": "Todos los agentes"
+      "back": "Todos los agentes",
+      "meta_plugins_one": "{{count}} plugin",
+      "meta_plugins_other": "{{count}} plugins"
     },
     "empty": {
       "title": "Aún no hay agentes",
@@ -298,8 +297,6 @@
       "description_placeholder": "Para qué sirve este agente",
       "tabs_aria": "Secciones del agente",
       "tab_instructions": "Instrucciones",
-      "tab_skills": "Skills",
-      "tab_tools": "Herramientas",
       "tab_subagents": "Subagentes",
       "instructions_placeholder": "Eres un asistente experto que…",
       "save": "Guardar",
@@ -312,7 +309,8 @@
       "delete": "Eliminar agente",
       "discard_draft": "Descartar borrador",
       "tab_llm": "Modelos LLM",
-      "tab_documents": "Documentos"
+      "tab_documents": "Documentos",
+      "tab_plugins": "Plugins"
     },
     "ai": {
       "toggle": "Refinar con IA",
@@ -321,11 +319,6 @@
       "applying": "Aplicando…"
     },
     "skills": {
-      "search": "Buscar skills por nombre, etiqueta o descripción",
-      "filter_aria": "Filtrar skills",
-      "filter_all": "Todas",
-      "filter_attached": "Asociadas",
-      "none": "Ninguna skill coincide con la búsqueda.",
       "critical_on": "Crítica: siempre activa",
       "critical_off": "Marcar como crítica",
       "critical_hint": "Las skills críticas permanecen activas en cada conversación.",
@@ -337,17 +330,16 @@
       "preview_empty": "Esta skill no tiene contenido."
     },
     "tools": {
-      "search": "Buscar herramientas",
-      "builtin": "Integradas",
-      "mcp": "Servidores MCP",
-      "none": "Ninguna herramienta coincide con la búsqueda.",
+      "search": "Buscar plugins y herramientas",
+      "none": "Ningún plugin o herramienta coincide con la búsqueda.",
       "setup_needed": "Requiere configuración",
       "setup_banner": "Algunos servidores MCP asociados aún necesitan credenciales OAuth y se quitarán al guardar.",
-      "manage_hub": "Abrir MCP Hub",
+      "manage_hub": "Abrir Plugins",
       "no_description": "Sin descripción.",
       "native_web_research": "Búsqueda web y lectura de páginas.",
       "native_deep_research": "Investigación web autónoma en varios pasos.",
       "native_mnemos": "Memoria a largo plazo: recordar, anotar, olvidar.",
+      "native_sql_query_memory": "Recuerda las consultas SQL que funcionaron y las reutiliza.",
       "filter_aria": "Filtrar herramientas",
       "filter_all": "Todos",
       "filter_attached": "Asociados"
@@ -383,13 +375,14 @@
     "toast": {
       "backend_error": "No se pudo conectar con el backend: {{error}}",
       "load_error": "No se pudo cargar el agente: {{error}}",
+      "name_taken": "Ya existe un agente llamado «{{name}}»: elige otro nombre.",
       "name_required": "Ponle un nombre al agente antes de guardar.",
       "saved": "Agente guardado.",
       "saved_without_mcp": "Agente guardado. Servidores MCP quitados por falta de configuración: {{servers}}.",
       "deleted": "Agente eliminado.",
       "delete_error": "Error al eliminar: {{error}}",
       "save_error": "Error al guardar: {{error}}",
-      "mcp_needs_oauth": "Este servidor MCP necesita credenciales OAuth en MCP Hub antes de poder asociarse.",
+      "mcp_needs_oauth": "Antes hacen falta las credenciales OAuth: configúralas en la página Plugins.",
       "export_error": "Error al exportar: {{error}}",
       "import_duplicate": "Ya existe un agente llamado «{{name}}». Guardar lo sobrescribirá.",
       "imported": "YAML cargado. Revísalo y guarda para confirmar.",
@@ -461,6 +454,15 @@
       "err_duplicate": "documento ya subido",
       "err_empty": "archivo vacío",
       "err_forbidden": "no puedes modificar este agente"
+    },
+    "plugins": {
+      "title": "Plugins",
+      "partial": "En parte",
+      "contents": "Qué contiene {{name}}",
+      "others": "Otros elementos asociados",
+      "load_error": "No se han podido cargar los plugins. Los del agente no han cambiado.",
+      "retry": "Reintentar",
+      "others_hint": "Ya no está instalado o está desactivado."
     }
   },
   "admin_skills": {
@@ -2800,7 +2802,7 @@
       "save": "Guardar configuración",
       "saving": "Guardando…",
       "saved": "Configuración del servidor de archivos guardada.",
-      "hub_missing": "Configuración guardada, pero el conector smb_files aún no está en el Hub: añádelo y actívalo allí.",
+      "hub_missing": "Configuración guardada, pero el conector smb_files aún no está activo: actívalo en la página Plugins.",
       "err_save": "No se pudo guardar la configuración del servidor de archivos.",
       "err_network": "Error de red. Inténtalo de nuevo.",
       "v_host": "Introduce el host del servidor de archivos.",
@@ -2969,7 +2971,7 @@
       "proxy": "Proxy de la empresa",
       "proxy_on": "Configurado",
       "proxy_off": "No configurado",
-      "jail_note": "Cada servidor MCP personalizado solo alcanza las direcciones de su propia lista (Hub MCP → Configurar); todo lo demás, AION incluido, está bloqueado. Sin lista el servidor no tiene red."
+      "jail_note": "Cada servidor MCP personalizado solo alcanza las direcciones de su propia lista (Plugins → el servidor → Configurar); todo lo demás, AION incluido, está bloqueado. Sin lista el servidor no tiene red."
     },
     "mcp": {
       "title": "Servidores MCP personalizados",
@@ -2977,7 +2979,7 @@
       "access": "Acceso",
       "access_hint": "Quién puede cargar servidores y cómo se instalan.",
       "enabled": "Carga habilitada",
-      "enabled_hint": "Muestra \"Cargar MCP\" en el Hub y permite instalar y gestionar servidores personalizados.",
+      "enabled_hint": "Muestra «Servidor MCP desarrollado por vosotros» en el menú Añadir de la página Plugins y permite instalar y gestionar servidores personalizados.",
       "force_disable": "Parada de emergencia",
       "force_disable_hint": "Mientras esté activo no se inicia ningún servidor personalizado; los que están en ejecución se detienen.",
       "source_builds": "Paquetes sin wheel",
@@ -3712,7 +3714,7 @@
   },
   "admin_groups": {
     "title": "Grupos",
-    "subtitle": "Cada usuario recibe los permisos de sus grupos: para cada agente, skill, MCP, herramienta o autorización un grupo concede, prohíbe o no dice nada. Entre grupos gana la prohibición; un permiso personal del usuario siempre se aplica.",
+    "subtitle": "Cada usuario recibe los permisos de sus grupos: para cada agente, plugin, herramienta o autorización un grupo concede, prohíbe o no dice nada. Entre grupos gana la prohibición; un permiso personal del usuario siempre se aplica.",
     "add": "Nuevo grupo",
     "loading": "Cargando grupos…",
     "error": "No se pudieron cargar los grupos.",
@@ -3801,6 +3803,10 @@
       "chat_feature": {
         "tab": "Autorizaciones",
         "title": "Chat"
+      },
+      "plugin": {
+        "tab": "Plugins",
+        "title": "Plugins"
       }
     },
     "access": {
@@ -3824,7 +3830,8 @@
       "override": "Anula los grupos",
       "override_hint": "El permiso personal invierte lo que deciden los grupos.",
       "personal": "Personal",
-      "personal_hint": "Permiso personal: vale aunque cambien los grupos."
+      "personal_hint": "Permiso personal: vale aunque cambien los grupos.",
+      "partial_by": "Permitido en parte por {{groups}}"
     },
     "delete": {
       "title": "¿Eliminar el grupo?",
@@ -3863,7 +3870,8 @@
       "no_match": "Sin resultados.",
       "deny_wins": "Denegado prevalece sobre Permitido de cualquier otro grupo del usuario.",
       "allowed_count": "{{count}} permitidos",
-      "denied_count": "{{count}} denegados"
+      "denied_count": "{{count}} denegados",
+      "mixed": "Solo algunas partes tienen reglas, escritas antes de los plugins. Lo que elijas aquí vale para todo el plugin."
     },
     "picker": {
       "no_groups": "No hay grupos.",
@@ -3915,12 +3923,12 @@
         "chat": "Crea y modifica sus propios agentes personalizados en el chat."
       },
       "skills": {
-        "name": "Skills",
-        "admin": "Crea skills y modifica solo las permitidas en la pestaña Skills (más las que ha creado)."
+        "name": "Solo skills (anterior)",
+        "admin": "Permiso anterior a los plugins: en la página Plugins gestiona solo las skills. Lo sustituye «Plugins»."
       },
       "mcp": {
-        "name": "MCP",
-        "admin": "MCP Hub: configura solo los servidores permitidos en la pestaña MCP. Instalar o quitar servidores queda para los super-admin."
+        "name": "Solo servidores MCP (anterior)",
+        "admin": "Permiso anterior a los plugins: en la página Plugins configura solo los servidores MCP. Lo sustituye «Plugins»."
       },
       "projects": {
         "name": "Proyectos",
@@ -3969,6 +3977,10 @@
       "api_keys": {
         "name": "Claves API",
         "chat": "Crear claves API personales desde los ajustes del chat."
+      },
+      "plugins": {
+        "name": "Plugins",
+        "admin": "Página Plugins: escribe skills y configura solo los plugins permitidos en la pestaña Plugins. Instalarlos o quitarlos queda para los super-admin."
       }
     },
     "default_badge": "Predeterminado",
@@ -4354,6 +4366,281 @@
     "op_families": {
       "data_bridge": "Puente de datos",
       "admin": "Panel de administración"
+    }
+  },
+  "admin_plugins": {
+    "title": "Plugins",
+    "lead": "Conecta los agentes a las aplicaciones de la empresa y dales nuevas capacidades. Cada agente usa solo los plugins que elijas.",
+    "search": "Buscar plugins y skills",
+    "search_empty": "Ningún plugin o skill contiene «{{q}}».",
+    "loading": "Cargando plugins…",
+    "breadcrumb": "Ruta",
+    "back": "Volver a los plugins",
+    "crumb": "Plugins",
+    "retry": "Reintentar",
+    "cancel": "Cancelar",
+    "close": "Cerrar",
+    "continue": "Continuar",
+    "details": "Detalles",
+    "install": "Instalar",
+    "update": "Actualizar",
+    "set_up": "Configurar",
+    "unavailable": "No disponible",
+    "installed_badge": "Instalado",
+    "builtin": "Incluido en AION",
+    "imported": "Importado",
+    "legacy": "Añadido antes de los plugins",
+    "own": "Añadido por vosotros",
+    "damaged": "Dañado",
+    "damaged_text": "Los archivos de este plugin faltan o no se pueden leer: no se usa ninguna parte. Reinstálalo o quítalo.",
+    "needs_setup": "Por configurar",
+    "show_all": "Mostrar todos",
+    "refresh": "Actualizar los catálogos",
+    "refreshed": "Catálogos actualizados.",
+    "refresh_failed": "Algunos catálogos no se han actualizado.",
+    "installed_done": "Plugin «{{name}}» instalado.",
+    "removed_done": "«{{name}}» eliminado.",
+    "skills_count_one": "{{count}} skill",
+    "skills_count_other": "{{count}} skills",
+    "plugins_count_one": "{{count}} plugin",
+    "plugins_count_other": "{{count}} plugins",
+    "installed": {
+      "title": "Instalados",
+      "own": "Añadidos por vosotros",
+      "others": "Incluidos en AION"
+    },
+    "verified": {
+      "title": "Verificados por AION",
+      "lead": "Integraciones elegidas y revisadas por AION.",
+      "badge": "Verificado por AION"
+    },
+    "market": {
+      "title": "Marketplace",
+      "lead": "Plugins públicos de la comunidad y de los fabricantes, más los de los marketplaces que añadas. AION no los verifica: los instalas y configuras tú.",
+      "loading": "Leyendo el catálogo…",
+      "none": "No hay catálogos disponibles. Actualízalos o añade un marketplace desde Fuentes.",
+      "categories": "Categorías",
+      "all": "Todos",
+      "more": "Mostrar más ({{count}})",
+      "trust": "AION no verifica los plugins del catálogo público: revisa qué contienen antes de instalarlos.",
+      "public_name": "Catálogo público",
+      "public_text": "Plugins públicos de la comunidad y de los fabricantes",
+      "refresh_failed": "No se ha podido actualizar {{name}}: {{error}}"
+    },
+    "agents": {
+      "title": "Agentes que lo usan",
+      "title_skill": "Agentes que usan esta skill",
+      "partial": "Este agente usa solo una parte",
+      "less": "Mostrar menos",
+      "more": "{{count}} más",
+      "none": "Ningún agente lo usa: elige al menos uno para activarlo.",
+      "hint": "Se aplica desde el próximo mensaje. Para dar a un agente una sola skill, abre esa skill.",
+      "hint_skill": "Se aplica desde el próximo mensaje y solo a esta skill.",
+      "count_one": "{{count}} agente",
+      "count_other": "{{count}} agentes",
+      "zero": "Ningún agente"
+    },
+    "skills": {
+      "title": "Skills",
+      "lead": "Instrucciones que el agente lee cuando la petición coincide. Abre una para leerla.",
+      "preview_lead": "Puedes leerlas antes de instalar el plugin."
+    },
+    "skill": {
+      "view": "Modo de lectura",
+      "source": "Código",
+      "text": "Texto",
+      "outline": "En esta página",
+      "loading": "Cargando la skill…",
+      "export": "Exportar",
+      "edit": "Editar"
+    },
+    "servers": {
+      "title": "Servidores MCP",
+      "lead": "Dan a los agentes herramientas para trabajar con otros sistemas.",
+      "preview_lead": "Es exactamente lo que se ejecutará o contactará.",
+      "local": "Se ejecuta en el servidor de AION",
+      "remote": "Servidor remoto",
+      "unsupported": "AION no puede usarlo: {{reason}}.",
+      "check": "Probar",
+      "tools": "Herramientas",
+      "oauth_client": "Aplicación OAuth de la empresa",
+      "always_on": "Activo para todos los agentes"
+    },
+    "native": {
+      "title": "Herramientas integradas",
+      "lead": "Funcionan dentro de AION, sin servidores que configurar.",
+      "mnemos": "Memoria a largo plazo",
+      "web_research": "Búsqueda web",
+      "deep_research": "Investigación profunda",
+      "sql_query_memory": "Memoria de consultas SQL"
+    },
+    "settings": {
+      "title": "Configuración",
+      "lead": "Valores que necesitan los servidores de este plugin. Los secretos se guardan cifrados y no se vuelven a mostrar.",
+      "mode": "Quién introduce las credenciales",
+      "per_user": "Cada usuario las suyas",
+      "per_user_hint": "Las introducen en el chat, en la página Integraciones.",
+      "org_shared": "Las mismas para todos",
+      "org_shared_hint": "Las introduces aquí: todos los usuarios usan el mismo acceso.",
+      "by_user": "Lo introduce cada usuario en el chat",
+      "missing": "Completa la configuración obligatoria: sin ella los servidores no arrancan.",
+      "required": "obligatorio",
+      "will_clear": "Se eliminará al guardar",
+      "keep": "Guardado: déjalo vacío para mantenerlo",
+      "not_set": "Sin definir",
+      "clear": "Quitar",
+      "save": "Guardar",
+      "saved": "Configuración guardada."
+    },
+    "add": {
+      "title": "Añadir",
+      "link": "Desde GitHub",
+      "link_hint": "El enlace al repositorio de un plugin",
+      "file": "Desde un archivo",
+      "file_hint": "Un plugin en .zip o una skill en .skill o .md",
+      "mcp": "Servidor MCP",
+      "mcp_hint": "Un servidor con nombre y configuración JSON",
+      "package": "Servidor MCP desarrollado por vosotros",
+      "package_hint": "Un paquete con el código, ejecutado en aislamiento",
+      "skill": "Nueva skill",
+      "skill_hint": "Escribe tú las instrucciones, también con ayuda de la IA",
+      "create": "Crear plugin",
+      "create_hint": "Combina skills y servidores MCP ya instalados"
+    },
+    "link": {
+      "lead": "Descarga un plugin de su repositorio. Verás qué contiene antes de instalarlo.",
+      "label": "Enlace al repositorio o a la carpeta del plugin",
+      "hint": "Sirve owner/repo, el enlace del repositorio o el de la carpeta (…/tree/main/plugins/nombre). El repositorio debe ser público."
+    },
+    "mcp": {
+      "lead": "Añade un servidor con nombre y configuración JSON. Lo revisas antes de instalarlo.",
+      "name": "Nombre",
+      "config": "Configuración (JSON)",
+      "hint": "Pega lo que muestra la documentación del servidor: uno remoto {\"url\": \"...\"}, uno local {\"command\": \"npx\", \"args\": [...]}, o un bloque con \"mcpServers\"."
+    },
+    "sources": {
+      "button": "Fuentes",
+      "title": "Fuentes de plugins",
+      "lead": "Los marketplaces de los que sale el catálogo",
+      "remove": "Dejar de seguir {{name}}",
+      "builtin": "Siempre activo",
+      "add_label": "Añadir un marketplace (repositorio de GitHub)",
+      "add": "Añadir",
+      "hint": "El repositorio debe contener .claude-plugin/marketplace.json, como los de Claude Code. Los plugins instalados se conservan aunque quites la fuente."
+    },
+    "preview": {
+      "title": "Instalar {{name}}",
+      "title_update": "Actualizar {{name}}",
+      "trust_title": "Revisa antes de instalar",
+      "trust": "Las skills son instrucciones que los agentes siguen, y los servidores MCP pueden ejecutar programas o contactar servicios externos. Instala solo plugins de confianza.",
+      "agents_lead": "Opcional: también puedes elegirlos después.",
+      "accept_local": "Acepto que los programas de este plugin se ejecuten en el servidor de AION sin contenedor, con acceso a sus archivos."
+    },
+    "warnings": {
+      "scripts": "Contiene scripts que los agentes pueden ejecutar.",
+      "mcp_local": "Un servidor ejecuta un programa en el servidor de AION.",
+      "ignored": "Partes que AION no usa: {{names}}.",
+      "replaces": "Sustituye a «{{names}}», ya instalado.",
+      "secrets_reset": "Estos servidores han cambiado y sus credenciales guardadas se borrarán: {{names}}."
+    },
+    "remove": {
+      "title": "¿Quitar el plugin?",
+      "body": "«{{name}}» se quitará junto con las credenciales guardadas para sus servidores. Si lo reinstalas tendrás que configurarlo de nuevo.",
+      "confirm": "Quitar plugin",
+      "linked": "Las skills y los servidores que pertenecen a otros plugins se quedan donde están."
+    },
+    "remove_skill": {
+      "title": "¿Eliminar la skill?",
+      "body": "La skill «{{name}}» se eliminará. Esta acción no se puede deshacer.",
+      "confirm": "Eliminar skill"
+    },
+    "verdict": {
+      "ready": "Funciona al momento",
+      "ready_text": "Una vez instalado, está listo para los agentes que elijas.",
+      "setup": "Por configurar",
+      "setup_text": "Tras la instalación necesita algunos valores, como una clave o un token.",
+      "unusable": "No funciona en AION",
+      "unusable_text": "No tiene skills y sus servidores MCP no se pueden usar aquí.",
+      "failed": "No se puede leer este plugin",
+      "checking": "Descargando el plugin para revisar qué contiene…",
+      "note_remote": "Usa un servicio en línea: puede pedir a los usuarios que inicien sesión.",
+      "note_local": "Ejecuta un programa en el servidor de AION."
+    },
+    "facts": {
+      "status": "Estado",
+      "not_installed": "Aún no instalado",
+      "catalog": "Catálogo",
+      "version": "Versión",
+      "source": "Origen",
+      "homepage": "Sitio web",
+      "plugin": "Plugin",
+      "skill_id": "Nombre interno",
+      "author": "Autor",
+      "service_by": "Servicio de",
+      "docs": "Documentación",
+      "ignored": "No usados por AION"
+    },
+    "unsupported_server": {
+      "transport": "este tipo de conexión no es compatible",
+      "loopback": "apunta al equipo en el que se ejecuta, no a un servicio accesible",
+      "other": "su configuración no es compatible",
+      "reserved_env": "define variables de entorno reservadas"
+    },
+    "unsupported_source": {
+      "command": "Este plugin se instala ejecutando un programa: AION no lo admite.",
+      "npm": "Este plugin se descarga de npm: AION aún no lo admite.",
+      "pip": "Este plugin se descarga de PyPI: AION aún no lo admite.",
+      "host": "Este plugin no está en GitHub: AION aún no lo admite.",
+      "name": "El nombre de este plugin no es válido en AION.",
+      "desktop": "Este plugin solo funciona en un ordenador personal, no en un servidor.",
+      "invalid": "La entrada del catálogo no es válida."
+    },
+    "errors": {
+      "download_failed": "Error de descarga: {{error}}",
+      "download_rate_limited": "Se ha alcanzado el límite de peticiones por hora de GitHub. Inténtalo más tarde.",
+      "download_too_large": "La descarga es demasiado grande.",
+      "marketplace_builtin": "Este marketplace está siempre activo.",
+      "marketplace_exists": "Ya sigues este marketplace.",
+      "marketplace_invalid": "Este repositorio no es un marketplace de plugins válido (.claude-plugin/marketplace.json falta o está dañado).",
+      "marketplace_not_found": "El catálogo de este marketplace no está disponible: actualízalo y reinténtalo.",
+      "plugin_empty": "No contiene skills ni servidores MCP que AION pueda usar.",
+      "plugin_in_use": "Aún lo usan estos agentes: {{agents}}. Quítalo antes de ellos.",
+      "plugin_invalid": "El plugin o su configuración no son válidos: {{error}}",
+      "plugin_not_found": "Plugin no encontrado: puede que se haya quitado o que la vista previa haya caducado.",
+      "plugin_too_large": "El plugin es demasiado grande o tiene demasiados archivos.",
+      "plugin_unsafe_mcp": "Instalación bloqueada: un servidor del plugin tiene una configuración no segura.",
+      "plugin_unsafe_path": "Instalación bloqueada: el plugin contiene rutas no seguras.",
+      "skill_not_found": "Skill no encontrada: puede que se haya eliminado.",
+      "source_invalid": "Enlace u origen no válido: se necesita un repositorio público de GitHub, con la rama y la carpeta indicadas.",
+      "source_unsupported": "Este plugin no se puede instalar en AION (su origen no es un repositorio de GitHub).",
+      "plugin_builtin": "Los plugins incluidos en AION no se pueden modificar.",
+      "plugin_linked": "También se usa en estos plugins: {{plugins}}. Quítalo primero de ellos.",
+      "skill_exists": "Ya existe una skill con este nombre.",
+      "plugin_import_stale": "Los archivos o el plugin instalado han cambiado tras la vista previa: vuelve a abrirla.",
+      "plugin_local_code_acceptance_required": "Para instalar debes aceptar que el plugin ejecute programas en el servidor.",
+      "plugin_server_conflict": "Un servidor de este plugin tiene el mismo nombre que otro existente: {{error}}",
+      "plugin_target_superadmin": "Solo un superadministrador puede cambiar direcciones, comandos y rutas."
+    },
+    "linked": "Pertenece a otro plugin",
+    "used_in": "Usado en {{names}}",
+    "into": {
+      "title": "{{what}} en «{{name}}»",
+      "agents": "Se añadirá a «{{name}}» y a los agentes que lo usan por completo.",
+      "done": "Añadido a «{{name}}»."
+    },
+    "compose": {
+      "edit": "Editar contenido",
+      "title_edit": "Contenido de «{{name}}»",
+      "lead": "Elige entre todas las skills y los servidores MCP instalados. Cada uno sigue también en su propio plugin.",
+      "description": "Descripción",
+      "search": "Buscar skills y servidores MCP",
+      "chosen": "{{count}} elegidos",
+      "fixed": "Parte básica del plugin",
+      "hint": "También se aplica a los agentes que usan todo el plugin. Una skill o un servidor que quites y no esté en otro sitio se convierte en un plugin propio.",
+      "created": "Plugin «{{name}}» creado.",
+      "saved": "«{{name}}» actualizado.",
+      "nothing": "El plugin está vacío: añade una skill o un servidor MCP.",
+      "create": "Crear"
     }
   }
 }

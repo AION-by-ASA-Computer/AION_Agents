@@ -138,16 +138,18 @@ type Props = {
    */
   onInstalled: (slug: string, config: Record<string, unknown>) => void;
   config: CustomMcpConfig | null;
+  /** Plugin the server is added to; it gets its own without. */
+  plugin?: string;
 };
 
 const labelCls = "text-sm font-medium";
 
-export function CustomMcpUploadModal({ open, onClose, onInstalled, config }: Props) {
+export function CustomMcpUploadModal({ open, onClose, onInstalled, config, plugin }: Props) {
   if (!open) return null;
-  return <CustomMcpUploadForm onClose={onClose} onInstalled={onInstalled} config={config} />;
+  return <CustomMcpUploadForm onClose={onClose} onInstalled={onInstalled} config={config} plugin={plugin} />;
 }
 
-function CustomMcpUploadForm({ onClose, onInstalled, config }: Omit<Props, "open">) {
+function CustomMcpUploadForm({ onClose, onInstalled, config, plugin }: Omit<Props, "open">) {
   const t = useT();
   const k = "admin_hub.custom_upload";
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -234,6 +236,7 @@ function CustomMcpUploadForm({ onClose, onInstalled, config }: Omit<Props, "open
     try {
       const formData = new FormData();
       formData.append("file", file);
+      if (plugin) formData.append("plugin", plugin);
       const res = await apiFetch(`${apiBase()}/admin/mcp-custom/uploads`, {
         method: "POST",
         body: formData,

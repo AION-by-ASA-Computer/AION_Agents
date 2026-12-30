@@ -8,30 +8,15 @@
 # Mappa di tutti i server MCP disponibili nel sistema.
 # Ogni chiave rappresenta il nome che verrà usato nei profili.
 
-prometheus:
-  command: "python"
-  args: ["-u", "prometheus/server.py"]
-  description: "Metriche Prometheus e Grafica"
-
 charts:
   command: "python"
   args: ["-u", "charts/server.py"]
   description: "Generatore di Grafici Interattivi (Line, Area, Bar)"
 
-grafana:
-  command: "python"
-  args: ["-u", "grafana/server.py"]
-  description: "Integrazione Grafana Annotations & Dashboards"
-
 query_memory:
   command: "python"
   args: ["-u", "query_memory/server.py"]
-  description: "QueryMemory (cache query SQL/PromQL, session search) per interrogazione e analisi dati"
-
-code:
-  command: "python"
-  args: ["-u", "code_executor/server.py"]
-  description: "Esecuzione di script Python sicuri"
+  description: "Memoria delle query SQL: salva quelle che hanno funzionato e le riusa"
 
 # khub_rag:
 #   type: "sse"
@@ -61,11 +46,6 @@ session_sandbox:
     image: "${AION_SANDBOX_CONTAINER_IMAGE:-aion/sandbox:latest}"
     network: none
 
-promo_render:
-  command: "python"
-  args: ["-u", "promo_render/server.py"]
-  description: "Grafiche promozionali React/HTML → PNG (stile chat-ui, Playwright)"
-
 skills_hub:
   command: "python"
   args: ["-u", "skills_hub/server.py"]
@@ -82,37 +62,6 @@ orchestration:
 cron:
   type: in_process
   description: "Built-in scheduled jobs (create_scheduled_job, …); richiede AION_CRON_ENABLED=1; merge in build_all_tools"
-
-plane:
-  command: uvx
-  args:
-  - --from
-  - plane-mcp-server==0.2.9
-  - plane-mcp-server
-  - stdio
-  env:
-    PLANE_API_KEY: ${PLANE_API_KEY}
-    PLANE_WORKSPACE_SLUG: ${PLANE_WORKSPACE_SLUG}
-    PLANE_BASE_URL: ${PLANE_BASE_URL}
-    PLANE_USE_LEGACY_ISSUES_ENDPOINT: ${PLANE_USE_LEGACY_ISSUES_ENDPOINT}
-
-mssql:
-  command: npx
-  args:
-  - --quiet
-  - -y
-  - '@piyapat/mssql-mcp-server'
-  description: "Server MCP MSSQL (Model Context Protocol) per interrogazione e introspezione SQL Server"
-  aion_connector_id: mssql
-  env:
-    MSSQL_SERVER: "${AION_USER_MSSQL__MSSQL_SERVER}"
-    MSSQL_PORT: "${AION_USER_MSSQL__MSSQL_PORT}"
-    MSSQL_DATABASE: "${AION_USER_MSSQL__MSSQL_DATABASE}"
-    MSSQL_USER: "${AION_USER_MSSQL__MSSQL_USER}"
-    MSSQL_PASSWORD: "${AION_USER_MSSQL__MSSQL_PASSWORD}"
-    MSSQL_ENCRYPT: "false"
-    MSSQL_TRUST_SERVER_CERTIFICATE: "true"
-    NODE_TLS_REJECT_UNAUTHORIZED: "0"
 
 smb_files:
   command: python

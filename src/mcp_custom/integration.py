@@ -1,10 +1,13 @@
-"""Credential policy of custom servers, read from their manifest.
+"""Credential policy of custom and plugin servers, read from their manifest.
 
 For catalog/marketplace servers AION *infers* the credential mode and schema
 (catalog rows, README/env discovery). For custom servers the manifest already
 declares them, so the existing discovery, preview and boot-sync code ask this
 module first. Without it the boot sync (``sync_all_mcp_server_configs_from_registry``)
 would overwrite the declared mode at every restart.
+
+Servers of installed plugins (``aion_plugin`` block, ``src/plugins/servers.py``)
+declare the same two facts in the same shape, so they follow the same path.
 
 Used by ``src/mcp_credential_discovery.py``, ``src/mcp_integration_sync.py`` and
 the admin endpoints that must not let the UI change a manifest-owned field.
@@ -22,9 +25,21 @@ def custom_meta(config: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     return config["aion_custom"] if is_custom_config(config) else None
 
 
+def _declared_meta(config: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Block holding the declared credentials: custom server or plugin server."""
+    from src.plugins.servers import is_plugin_config
+
+    return config["aion_plugin"] if is_plugin_config(config) else custom_meta(config)
+
+
+def declared_oauth(config: Optional[Dict[str, Any]]) -> bool:
+    """True for a plugin server whose users sign in with OAuth."""
+    return (_declared_meta(config) or {}).get("auth") == "oauth2"
+
+
 def custom_credential_mode(config: Optional[Dict[str, Any]]) -> Optional[str]:
     """Declared credential mode (``none``/``org_shared``/``per_user``) or None."""
-    meta = custom_meta(config)
+    meta = _declared_meta(config)
     if meta is None:
         return None
     mode = str(meta.get("credential_mode") or "none")
@@ -34,8 +49,8 @@ def custom_credential_mode(config: Optional[Dict[str, Any]]) -> Optional[str]:
 def custom_credential_schema(
     config: Optional[Dict[str, Any]],
 ) -> Optional[List[Dict[str, Any]]]:
-    """Declared credential schema (list of fields) or None for non-custom servers."""
-    meta = custom_meta(config)
+    """Declared credential schema (list of fields) or None for other servers."""
+    meta = _declared_meta(config)
     if meta is None:
         return None
     schema = meta.get("credential_schema")
@@ -56,13 +71,13 @@ def custom_secret_keys(config: Optional[Dict[str, Any]]) -> List[str]:
 
 
 def custom_display_meta(config: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-    """Display name/description/category for ``McpServerConfig`` rows of custom servers."""
-    meta = custom_meta(config)
+    """Display name/description/category for the ``McpServerConfig`` rows."""
+    meta = _declared_meta(config)
     if meta is None:
         return None
     return {
         "display_name": str(meta.get("name") or ""),
         "description": (config or {}).get("description"),
-        "category": "custom",
+        "category": "custom" if custom_meta(config) else "plugin",
         "aion_connector_id": None,
     }

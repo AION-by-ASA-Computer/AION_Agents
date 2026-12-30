@@ -186,7 +186,7 @@ class AionSettings(BaseSettings):
         ),
     )
     mcp_session_scoped_servers: str = Field(
-        "session_sandbox,promo_render,ocr,ocr_mcp,stt,skills_hub",
+        "session_sandbox,ocr,ocr_mcp,stt,skills_hub",
         description=(
             "Comma-separated MCP server names that get a dedicated worker per "
             "chat session (they read AION_CHAT_SESSION_ID at runtime)."
@@ -206,9 +206,6 @@ class AionSettings(BaseSettings):
     )
 
     # Skills (P2.10)
-    skill_distill_tool_log_max_chars: int = Field(
-        8000, description="Max chars of tool log included in skill distillation prompt."
-    )
     skill_view_metrics: bool = Field(
         True, description="Expose per-skill usage metrics in admin UI."
     )

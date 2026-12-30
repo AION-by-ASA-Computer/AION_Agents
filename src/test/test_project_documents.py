@@ -449,7 +449,7 @@ async def test_sandbox_reads_and_greps_documents(monkeypatch, tmp_path):
     assert hits == ["project/derived/docs/contratto/pages/p0002.txt"]
 
     import json
-    from mcp_servers_std.session_sandbox import server as sb
+    from mcp_servers.session_sandbox import server as sb
 
     manifest = json.loads(
         (
@@ -586,7 +586,7 @@ def test_worker_cli_protocol(tmp_path):
 def test_project_pdf_extraction_and_sandbox_tools(tmp_path, monkeypatch):
     """End-to-end check of project PDF extraction + sandbox read/grep/glob tools."""
     import json
-    from mcp_servers_std.session_sandbox import server as sb
+    from mcp_servers.session_sandbox import server as sb
     from src import session_workspace as sw
     from src.projects.extraction import STATUS_READY, extract_document
 

@@ -1,5 +1,10 @@
 "use client";
 
+/**
+ * Simple / advanced cron editor of the automation dialog (`ScheduleJobDialog`). The one-line text of a cron lives in
+ * `schedules-logic.ts` (`describeCronHuman`).
+ */
+
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AppSelect } from "@/components/ui/radix-select";
 import { cn } from "@/lib/cn";
@@ -25,13 +30,18 @@ type Props = {
   initialValue: string;
   onChange: (cronExpression: string) => void;
   timezone?: string;
+  /** Extra controls under the cron expression in the "Avanzato" tab (the dialog puts the time zone here). */
+  advancedExtra?: React.ReactNode;
   className?: string;
 };
 
-export function CronScheduleBuilder({ initialValue, onChange, timezone, className }: Props) {
+export function CronScheduleBuilder({ initialValue, onChange, timezone, advancedExtra, className }: Props) {
   const t = useT();
   const onChangeRef = useRef(onChange);
-  onChangeRef.current = onChange;
+  // Keep the latest callback for the effect below without re-running it when the parent re-renders.
+  useEffect(() => {
+    onChangeRef.current = onChange;
+  }, [onChange]);
 
   const [state, setState] = useState<ScheduleBuilderState>(() => parseCronExpression(initialValue));
   const [mode, setMode] = useState<"simple" | "advanced">(() =>
@@ -151,7 +161,7 @@ export function CronScheduleBuilder({ initialValue, onChange, timezone, classNam
       </div>
 
       {mode === "simple" ? (
-        <div className="space-y-4 rounded-2xl border border-border/70 dark:border-white/10 bg-muted/20 dark:bg-zinc-950/40 p-4">
+        <div className="space-y-4">
           <div>
             <label className="mb-1 block text-sm font-medium text-foreground">
               {t("schedulesPage.cron.freq_label")}
@@ -266,6 +276,7 @@ export function CronScheduleBuilder({ initialValue, onChange, timezone, classNam
             spellCheck={false}
           />
           <p className="text-xs text-muted-foreground">{t("schedulesPage.cron.advanced_hint")}</p>
+          {advancedExtra ? <div className="pt-2">{advancedExtra}</div> : null}
         </div>
       )}
 
@@ -289,21 +300,4 @@ export function CronScheduleBuilder({ initialValue, onChange, timezone, classNam
       </div>
     </div>
   );
-}
-
-export function describeCronHuman(
-  cronExpression: string,
-  tr: (key: string, vars?: Record<string, string | number>) => string,
-): string {
-  const st = parseCronExpression(cronExpression);
-  if (st.frequency === "custom") {
-    return cronExpression;
-  }
-  const key = `schedulesPage.cron.summary.${st.frequency}`;
-  return tr(key, {
-    time: formatTime24(st.hour, st.minute),
-    day: tr(`schedulesPage.cron.weekday.${st.dayOfWeek}`),
-    dom: st.dayOfMonth,
-    n: st.everyNMinutes,
-  });
 }

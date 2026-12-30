@@ -27,6 +27,8 @@ AION_YES=0
 AION_PROGRESS_FILE="${AION_PROGRESS_FILE:-}"
 # Upgrade: --plan calcola solo la catena di hop, la stampa in JSON ed esce.
 AION_PLAN_ONLY=0
+# Upgrade: --preview prova la versione di arrivo su una copia e dice cosa farebbe.
+AION_PREVIEW_ONLY=0
 # Radice del clone, risolta prima di qualsiasi cd (serve a --local).
 LOCAL_REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/.." 2>/dev/null && pwd || true)"
 
@@ -50,7 +52,9 @@ Subcommands:
   upgrade            Aggiorna un'installazione GHCR esistente (eseguire nella
                      directory dove vivono .env e docker-compose.ghcr.yml)
                      Opzioni extra: --plan (stampa la catena di hop in JSON ed
-                     esce), --progress-file <path> (stato JSON per l'admin-ui)
+                     esce), --progress-file <path> (stato JSON per l'admin-ui),
+                     --preview (mostra cosa diventa plugin, cosa resta e cosa
+                     viene tolto, senza aggiornare né modificare nulla)
   migrate            Passa un'installazione da git clone (build locale o
                      docker-compose.ghcr.yml avviato a mano) a quella gestita,
                      con il pulsante "Aggiorna ora". Eseguire nel clone.
@@ -86,6 +90,7 @@ while [[ $# -gt 0 ]]; do
         --local) USE_LOCAL=1; shift ;;
         --yes|-y) AION_YES=1; shift ;;
         --plan) AION_PLAN_ONLY=1; shift ;;
+        --preview) AION_PREVIEW_ONLY=1; shift ;;
         --dry-run) AION_DRY_RUN=1; shift ;;
         --progress-file) AION_PROGRESS_FILE="$2"; shift 2 ;;
         --help) usage ;;
@@ -500,6 +505,46 @@ _upgrade_exit_trap() {
     _progress_fail_if_running "$code"
 }
 
+# Nome del progetto Compose: prefisso del volume dei dati e della rete.
+_compose_project() {
+    docker compose -f docker-compose.ghcr.yml config --format json 2>/dev/null \
+        | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('name','aion-agent'))" \
+        2>/dev/null || echo "aion-agent"
+}
+
+# upgrade --preview: esegue scripts/preview_migration.py dell'immagine $1 con le
+# cartelle dell'installazione montate in sola lettura.
+_upgrade_preview() {
+    local image="$1" project network=()
+    project=$(_compose_project)
+    echo "[info] Scarico l'immagine $image per l'anteprima..."
+    docker pull "$image" >/dev/null 2>&1 || true
+    if ! docker image inspect "$image" >/dev/null 2>&1; then
+        echo "[error] Immagine $image non disponibile."
+        return 1
+    fi
+    local mounts=(-v "$PWD/.env:/app/.env:ro")
+    [ -d "$PWD/config" ] && mounts+=(-v "$PWD/config:/app/config:ro")
+    [ -d "$PWD/mcp_servers" ] && mounts+=(-v "$PWD/mcp_servers:/app/mcp_servers:ro")
+    if docker volume inspect "${project}_aion_data" >/dev/null 2>&1; then
+        mounts+=(-v "${project}_aion_data:/app/data:ro")
+    else
+        mounts+=(-v "$PWD/data:/app/data:ro")
+    fi
+    # Un database Postgres è raggiungibile solo dalla rete dello stack.
+    if docker network inspect "${project}_aion_net" >/dev/null 2>&1; then
+        network=(--network "${project}_aion_net")
+    fi
+    if ! docker run --rm --entrypoint python3 "${mounts[@]}" \
+        ${network[@]+"${network[@]}"} "$image" -c \
+        "import os; raise SystemExit(not os.path.isfile('scripts/preview_migration.py'))"; then
+        echo "[error] La versione ${image##*:} non prevede l'anteprima."
+        return 1
+    fi
+    docker run --rm --entrypoint python3 "${mounts[@]}" \
+        ${network[@]+"${network[@]}"} "$image" scripts/preview_migration.py
+}
+
 do_upgrade() {
     if [ "$AION_PLAN_ONLY" -eq 1 ]; then
         # --plan: lo stdout è riservato al JSON finale (letto dal sidecar
@@ -724,6 +769,12 @@ print(json.dumps({
 
     echo "[info] Versione target:     $TARGET_VERSION"
     echo "[info] Hop da attraversare: $HOP_CHAIN"
+
+    if [ "$AION_PREVIEW_ONLY" -eq 1 ]; then
+        trap - EXIT
+        _upgrade_preview "${BACKEND_IMAGE}:${TARGET_VERSION}"
+        exit $?
+    fi
     echo ""
     _progress "current=$CURRENT_VERSION" "target=$TARGET_VERSION" "chain=$HOP_CHAIN" hop_index=0 \
         "mode=$([ "$FINAL_LOCAL" = "1" ] && echo hybrid-local || echo github)"
@@ -752,9 +803,7 @@ print(json.dumps({
     _progress phase=backup
     mkdir -p data/_backups
     BACKUP_OK=0
-    COMPOSE_PROJECT=$(docker compose -f docker-compose.ghcr.yml config --format json 2>/dev/null \
-        | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('name','aion-agent'))" \
-        2>/dev/null || echo "aion-agent")
+    COMPOSE_PROJECT=$(_compose_project)
     VOLUME_NAME="${COMPOSE_PROJECT}_aion_data"
 
     if docker image inspect "${BACKEND_IMAGE}:${CURRENT_VERSION}" >/dev/null 2>&1; then
@@ -878,7 +927,7 @@ print(json.dumps({
         fi
 
         # 7c. Container usa e getta: migrazione dalla nuova immagine
-        #     Il container ha accesso al pieno stack Python + config_std/ + mcp_servers_std/
+        #     Il container ha accesso al pieno stack Python + config_std/
         #     Monta .env, config/, mcp_servers/, data/ in lettura/scrittura
         #     Al termine: AION_VERSION=<next> sarà già scritto nel .env montato
         echo "[hop] Eseguo container migrazione ${NEXT}..."
@@ -1110,7 +1159,7 @@ do_migrate() {
     # Source builds mount src/ and *_std/ from the clone: local edits do not exist in the images.
     if [ "$source" = "build" ] && command -v git >/dev/null 2>&1; then
         local edited
-        edited=$(git status --porcelain --untracked-files=no -- src config_std mcp_servers_std 2>/dev/null || true)
+        edited=$(git status --porcelain --untracked-files=no -- src config_std 2>/dev/null || true)
         if [ -n "$edited" ]; then
             echo "[warning] Modifiche locali al codice che le immagini non contengono:"
             echo "$edited" | head -n 10

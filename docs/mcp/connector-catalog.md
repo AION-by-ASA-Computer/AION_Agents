@@ -1,7 +1,7 @@
 ---
 sidebar_position: 2
 title: Connector catalog
-description: The curated YAML catalog of recommended MCP connectors, its admin endpoint, how it feeds the MCP Hub, and integrity checks for company integrations.
+description: The curated YAML catalog of recommended MCP connectors, its admin endpoint, how it feeds the Plugins page, and integrity checks for company integrations.
 ---
 
 # Connector catalog
@@ -16,7 +16,7 @@ The optional file **`config/mcp_connector_catalog.yaml`** lists curated integrat
 
 - `id`, `title`, `description`, `category`;
 - links to the vendor documentation (`official_doc_url`, `mcp_upstream_docs_url`);
-- **`registry_search_hint`**: the search string used by the "Search marketplace" button on the **Admin → MCP Hub** page;
+- **`registry_search_hint`**: the search string of the connector in the public MCP registries (used by the former MCP Hub);
 - **`example_registry_block`**: a commented snippet to copy into `config/mcp_registry.local.yaml` after you have audited the chosen package;
 - **`required_env` / `optional_env`**: variable **names** only (never secrets in git), for stdio connectors;
 - **`credential_fields`**: per-user fields (PAT, API key, …). Do **not** use `OAUTH_TOKEN` when `auth_type: oauth2` (the OAuth token is handled by the dedicated flow);
@@ -37,7 +37,7 @@ For a hosted MCP endpoint with OAuth login, a YAML declaration is enough:
   remote_url: https://mcp.example.com/mcp
   auth_type: oauth2          # enables OAuth in chat-ui, hides PAT/OAUTH_TOKEN
   oauth_provider: my_service # optional; default = id
-  featured_remote: true      # card in Admin → MCP Hub → Marketplace
+  featured_remote: true      # card in Admin → Plugin → Verificati da AION
   default_credential_mode: per_user
 ```
 
@@ -60,9 +60,9 @@ The list of curated connectors lives in [`config_std/mcp_connector_catalog.yaml`
 
 | Action | How |
 |--------|-----|
-| Install a catalog connector | `POST /admin/mcp/install-from-catalog?connector_id=...` or the **Install** button in the Hub |
+| Install a catalog connector | `POST /admin/mcp/install-from-catalog?connector_id=...` or the **Install** button in the Plugins page |
 | Validate a remote URL before installing | `POST /admin/mcp/probe-remote` with `{ "url": "..." }` |
-| Install a custom remote MCP server | `POST /admin/market/install-remote` (**Remote** dialog in the Hub) |
+| Install a custom remote MCP server | `POST /admin/market/install-remote` (from the admin panel: Plugins → Add → MCP server) |
 
 ## API
 
@@ -74,7 +74,7 @@ Implementation: [`src/mcp_connector_catalog.py`](../../src/mcp_connector_catalog
 
 ## UI and DB policy
 
-[`admin-ui/app/hub/page.tsx`](../../admin-ui/app/hub/page.tsx): **Recommended connectors**, marketplace installation and, in the *Edit configuration* dialog, the **User availability** section (`credential_mode`, schema from the catalog, suggested env).
+The Plugins page ([`admin-ui/components/plugins/`](../../admin-ui/components/plugins/PluginsPage.tsx)) lists the featured connectors under **Verificati da AION** (*Verified by AION*) when no plugin covers them yet. Their configuration dialog has the **User availability** section (`credential_mode`, schema from the catalog, suggested env).
 
 Flow: catalog → registry (`aion_connector_id`) → sync to [`mcp_server_configs`](user-isolation-and-credentials.md#hub-unificato-admin) → chat-ui for `per_user`.
 

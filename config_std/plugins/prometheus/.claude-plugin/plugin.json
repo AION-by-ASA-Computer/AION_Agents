@@ -1,0 +1,10 @@
+{
+  "name": "prometheus",
+  "displayName": "Prometheus",
+  "version": "1.0.0",
+  "description": "Prometheus metrics, with ready-made queries and the infrastructure review guide.",
+  "author": {
+    "name": "AION",
+    "url": "https://aion-asa.com"
+  }
+}

@@ -12,7 +12,7 @@ export type ProfileMemorySource = {
   skills?: string[] | null;
 };
 
-/** Skill that teaches the agent when/how to use Mnemos (`config/skills/memory_protocol.md`). */
+/** Skill that teaches the agent when/how to use Mnemos (plugin AION Mnemos). */
 export const MEMORY_PROTOCOL_SKILL = "memory_protocol";
 
 function normServers(servers?: string[] | null): string[] {

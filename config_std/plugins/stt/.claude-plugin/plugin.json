@@ -1,0 +1,10 @@
+{
+  "name": "stt",
+  "displayName": "Audio transcription",
+  "version": "1.0.0",
+  "description": "Transcribes recordings and voice messages.",
+  "author": {
+    "name": "AION",
+    "url": "https://aion-asa.com"
+  }
+}

@@ -24,7 +24,7 @@ from src.access.principal import load_principal
 ADMIN = "row-admin"
 ANNA = "row-anna"
 BRUNO = "row-bruno"
-P1, P2, P3 = "coding_workspace", "infra_sre", "data_agent"
+P1, P2, P3 = "coding_workspace", "orchestrator", "data_agent"
 
 
 async def _setup(monkeypatch, tmp_path):

@@ -10,7 +10,7 @@
 # Hot reload:
 #   - backend: uvicorn --reload via bind-mount di src/
 #   - chat-ui: next dev via bind-mount di chat-ui/
-#   - config/MCP: git pull su config_std/ + mcp_servers_std/, poi restart backend
+#   - config/MCP: git pull su config_std/, poi restart backend
 #
 # Samba di test (opzionale, per il connettore MCP `smb_files`, vedi PLAN_win_server_mcp.md):
 #   docker compose -f docker-compose.dev.yml --profile smb up samba samba2
@@ -77,7 +77,6 @@ services:
       - ./scripts:/app/scripts
       - ./releases:/app/releases:ro
       - ./config_std:/app/config_std:ro
-      - ./mcp_servers_std:/app/mcp_servers_std:ro
       - ./config:/app/config
       - ./mcp_servers:/app/mcp_servers
       - ./data:/app/data

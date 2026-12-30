@@ -1,24 +1,10 @@
-"""P2 Sprint 4 — skill distill, search draft filter, admin promote."""
+"""P2 Sprint 4 — search draft filter, admin promote."""
 
 from pathlib import Path
 
 import frontmatter
 
-from src.learning.skill_distiller import SkillDistiller
 from src.skill_registry import SkillRegistry
-
-
-def test_skill_distill_includes_tool_calls():
-    d = SkillDistiller()
-    log = [
-        {"type": "tool_start", "name": "web_search", "arguments": {"q": "test"}},
-        {"type": "tool_end", "name": "web_search", "output": "ok"},
-        {"type": "tool_error", "name": "grep_search", "error": "timeout"},
-    ]
-    section = d._format_tool_calls_log(log)
-    assert "START web_search" in section
-    assert "END web_search" in section
-    assert "ERROR grep_search" in section
 
 
 def test_skill_search_excludes_draft(tmp_path: Path):

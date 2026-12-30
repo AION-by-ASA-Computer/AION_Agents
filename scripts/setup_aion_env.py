@@ -876,38 +876,6 @@ def run_advanced(state: Dict[str, str]) -> Dict[str, str]:
         else "0"
     )
 
-    print("\n--- Learning (skill distill, patch, nudge) ---\n")
-    state["AION_SKILL_DISTILL_ENABLED"] = (
-        "1"
-        if _prompt_yesno(
-            "Abilitare AION_SKILL_DISTILL_ENABLED?",
-            state.get("AION_SKILL_DISTILL_ENABLED", "0") == "1",
-        )
-        else "0"
-    )
-    print(
-        "  NOTA: L'abilitazione alla scrittura/cancellazione dinamica di skill (AION_SKILL_WRITE_ENABLED)"
-    )
-    print(
-        "        è gestita direttamente a livello di registry MCP in config/mcp_registry.yaml"
-    )
-    print("        sotto la voce 'skills_hub'.")
-    state["AION_SKILL_PATCH_ENABLED"] = (
-        "1"
-        if _prompt_yesno(
-            "Abilitare AION_SKILL_PATCH_ENABLED?",
-            state.get("AION_SKILL_PATCH_ENABLED", "0") == "1",
-        )
-        else "0"
-    )
-    state["AION_NUDGE_ENABLED"] = (
-        "1"
-        if _prompt_yesno(
-            "Abilitare AION_NUDGE_ENABLED?", state.get("AION_NUDGE_ENABLED", "0") == "1"
-        )
-        else "0"
-    )
-
     print("\n--- Observability / Telemetry ---\n")
     state["AION_ENV"] = _prompt_choice(
         "Etichetta ambiente (AION_ENV):",
@@ -1362,7 +1330,7 @@ def main() -> int:
         )
         print(
             "  2) Avanzata — come (1) + timeout, STM, OCR, MCP, ricerca web (allowlist/enforce), DB/Redis, PII, plugin, approval, "
-            "compressor, skill/nudge, API key\n"
+            "compressor, API key\n"
         )
         c = input("Scegli [1/2] (default 1): ").strip() or "1"
         state = run_advanced(state) if c == "2" else run_simple(state)

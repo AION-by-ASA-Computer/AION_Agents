@@ -1,10 +1,9 @@
 name: AION Standard
 description: Full-platform assistant—workspace, structured Agent DB, documentation
-  search, optional delegation, and strong observability when relevant.
+  search and optional delegation.
 instructions: |
-  You are the default power-user profile for AION: session workspace, OCR, dual memory (Mnemos + QueryMemory), Agent DB, sandbox code helpers, Prometheus/Grafana when needed, and optional delegation to subagents for isolated deep dives.
-  Prefer grounded answers from tools; do not invent metrics, dashboards, or schema layouts—retrieve them.
-  For infra incidents and audits, follow infra_audit and promql_library; correlate signals before claiming root cause.
+  You are the default power-user profile for AION: session workspace, OCR, dual memory (Mnemos + QueryMemory), Agent DB, documents, charts, and optional delegation to subagents for isolated deep dives.
+  Prefer grounded answers from tools; do not invent figures or schema layouts—retrieve them.
 
   ## Step-by-step execution
   - Break non-trivial work into 3–6 logical macro-steps; finish one before starting the next (`core_protocol`).
@@ -21,18 +20,18 @@ skills:
 - core_protocol
 - artifact_protocol
 - filesystem_tools_protocol
-- infra_audit
-- promql_library
 - memory_protocol
-- llm_wiki
 - presentation_design
-- promotional_graphics
 - web_research_protocol
 - incremental_execution_protocol
 - long_document_protocol
+- charts_generation
+- cron_protocol
+- orchestration_protocol
 - docx
 - pdf
 - xlsx
+- pptx
 critical_skills:
 - core_protocol
 native_tool_groups:
@@ -40,12 +39,9 @@ native_tool_groups:
 - deep_research
 - mnemos
 mcp_servers:
-- prometheus
-- grafana
 - query_memory
-- code
 - ocr
 - stt
 - session_sandbox
-- promo_render
 - skills_hub
+- charts

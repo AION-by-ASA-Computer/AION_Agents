@@ -1,0 +1,20 @@
+{
+  "mcpServers": {
+    "ms365": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@softeria/ms-365-mcp-server",
+        "--org-mode",
+        "--read-only",
+        "--preset",
+        "mail,calendar,files,tasks"
+      ],
+      "env": {
+        "MS365_MCP_OAUTH_TOKEN": "${OAUTH_TOKEN}",
+        "MS365_MCP_TENANT_ID": "common",
+        "MS365_MCP_ORG_MODE": "true"
+      }
+    }
+  }
+}

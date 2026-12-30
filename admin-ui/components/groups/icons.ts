@@ -10,6 +10,7 @@
 import {
   Ban,
   BarChart3,
+  Blocks,
   Bot,
   Check,
   Clock,
@@ -38,11 +39,12 @@ import type { ResourceType, RuleState } from "./shared";
 export const STATE_ICON: Record<RuleState, LucideIcon> = { deny: Ban, none: Minus, allow: Check };
 
 /** Icon of each tab of the editor (`TABS` ids). */
-export const TAB_ICON: Record<string, LucideIcon> = { profile: Bot, skill: Sparkles, mcp: Server, authz: KeyRound };
+export const TAB_ICON: Record<string, LucideIcon> = { profile: Bot, plugin: Blocks, authz: KeyRound };
 
 /** Icon of the objects of each resource type in the list tabs. */
 export const TYPE_ICON: Record<ResourceType, LucideIcon> = {
   profile: Bot,
+  plugin: Blocks,
   skill: Sparkles,
   mcp_server: Server,
   native_tool_group: Wrench,
@@ -59,6 +61,7 @@ export const SECTION_ICON: Record<string, LucideIcon> = { agents: Bot, channels:
 /** Icon of each row of the "Autorizzazioni" table (`AUTHZ_SECTIONS` row ids). */
 export const ROW_ICON: Record<string, LucideIcon> = {
   profiles: Bot,
+  plugins: Blocks,
   skills: Sparkles,
   mcp: Server,
   schedules: Clock,

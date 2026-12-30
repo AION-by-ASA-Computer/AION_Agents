@@ -6,7 +6,7 @@ description: How the preinstalled Gmail connector works, how an administrator ac
 
 # Gmail connector (preinstalled)
 
-Gmail is **preinstalled**: every AION installation already has it in Admin → MCP Hub. The
+Gmail is **preinstalled**: every AION installation already has it in Admin → Plugin. The
 administrator never clicks *Install*; they only configure it with an OAuth app of their own
 company, then users connect their own mailbox from the chat.
 
@@ -16,7 +16,7 @@ directly over HTTP so that users can approve sensitive actions from a card in th
 
 ## Activate it (administrator)
 
-Open Admin → MCP Hub, find **Gmail (Google)** (status *Needs setup*) and click **Configure**.
+Open Admin → Plugin, find **Gmail (Google)** (status *Needs setup*) and click **Configure**.
 The dialog contains a step-by-step guide; in short:
 
 1. In Google Cloud, create or pick a project.

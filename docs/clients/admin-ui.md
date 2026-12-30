@@ -82,7 +82,7 @@ flowchart TD
 
 **Features:**
 - Real-time summary view of system metrics.
-- Count of active agents, registered skills, and installed MCP servers.
+- Count of active agents, skills and MCP servers.
 - Visualization of the global system security score.
 - Log of the latest system health checks.
 
@@ -162,7 +162,7 @@ An agent is a profile (its instructions) plus skills, MCP servers and an optiona
 - Modify existing agents: the **Instructions** tab edits the agent's profile (system instructions), plus description and parameters.
 - Export individual agents to YAML or all in bulk to a ZIP archive.
 - Import agents via YAML profile files with schema validation.
-- Associate MCP servers and enable/disable skills for each agent.
+- Turn [plugins](../configuration/plugins.md) and native tools on or off for each agent.
 - Attach **knowledge documents** in the **Documenti** tab: company documents
   (procedures, how data is laid out…) that every chat of the agent can read,
   whoever the user, as long as they may use the agent. The text is extracted
@@ -184,35 +184,26 @@ An agent is a profile (its instructions) plus skills, MCP servers and an optiona
 - **MCP Error & Failure Diagnostics:** Chronological log of recent MCP errors with server origin, tool name, agent, local timestamp, and full error details.
 - **Prometheus Dual-Mode Indicator:** Real-time badge indicating whether telemetry is being aggregated via Prometheus backend query APIs or via in-process fallback buffers.
 
-### 5. Skill Management
+### 5. Plugins
 
-**Path:** `/skills`
-
-**Features:**
-- View registered skills in the system (with usage metrics).
-- Create new skills by directly editing Markdown code with YAML frontmatter metadata.
-- Promote skills generated from drafts ("draft") to verified ("verified").
-- Remove skills (preventing the deletion of those currently in use by active agents).
-
-### 6. MCP Hub (unified)
-
-**Path:** `/hub`.
+**Path:** `/plugins` (the former `/skills` and `/hub` open it).
 
 **Features:**
-- Install servers from the marketplace and connector catalog.
-- **Guided wizard:** installation → AI analysis → admin review → deployment (see [MCP Hub Wizard](../mcp/hub-wizard.md)).
-- Configure registry (`command`, `env`, `aion_connector_id`).
-- **User availability:** chat enablement, `credential_mode` (`none` | `org_shared` | `per_user`), schema preview from the catalog, application of suggested `${AION_USER_*}` env.
-- Advisor: "Ask the assistant" button (`POST /admin/mcp-integrations/advise`) or `mcp_integration_advisor` chat agent.
-- **Probe** (`POST /admin/mcp/{slug}/probe`): verifies MCP handshake and tool list after install/config.
+- Browse what is installed, the integrations verified by AION and the public marketplaces; install, update and remove plugins.
+- Add a plugin from a GitHub link, a file or an MCP configuration, always with a preview of what it contains.
+- Choose which agents use a plugin, or a single skill of it.
+- Write skills in Markdown and promote the ones generated as drafts.
+- Fill in the settings and credentials of a plugin, test its MCP servers and see their tools.
 
-**Post-install checklist (e.g. email):**
+See [Plugins](../configuration/plugins.md).
 
-1. Wizard or Edit → correct `credential_mode` → **Apply suggested env**.
-2. Enable chat for users.
-3. **PROBE** on the installed card (≥1 tool, e.g. `search_emails`).
-4. Agent (profile YAML): `mcp_servers` includes the slug + MCP skill (e.g. `email_imap_mcp` in `config/profiles/`).
-5. Chat-ui: user credentials if `per_user`.
+### 6. MCP servers installed before plugins
+
+They are on the same page, marked **Aggiunto prima dei plugin** (*Added before plugins*), and keep the configuration they had before:
+
+- Registry (`command`, `env`, `aion_connector_id`).
+- **User availability:** chat enablement, `credential_mode` (`none` | `org_shared` | `per_user`), credential fields, suggested `${AION_USER_*}` env.
+- **Probe** (`POST /admin/mcp/{slug}/probe`): verifies MCP handshake and tool list.
 
 ### 7. Chat privacy (no conversation access)
 
@@ -498,8 +489,8 @@ admin-ui/
 │   ├── users/              # User Management
 │   ├── profiles/           # Agent Management
 │   ├── metrics/            # Evaluation & Agent Metrics
-│   ├── skills/             # Skill Management
-│   ├── hub/                # MCP Hub (marketplace and wizard)
+│   ├── plugins/            # Plugins: MCP servers and skills together
+│   ├── skills/, hub/       # Redirects to /plugins (former Skill page and MCP Hub)
 │   ├── schedules/          # Scheduled Cron Jobs
 │   ├── projects/           # Projects and their members
 │   ├── memory/             # Redirect to /projects (former Memoria page)
@@ -599,4 +590,4 @@ chown -R $USER admin-ui/public/reports
 - [Chat UI](./chat-ui.md) - Main chat user interface
 - [Identity and Chat Auth](../security/identity-and-chat-auth.md) - Authentication and authorization
 - [Agent profiles](../configuration/profiles.md) - Management and configuration of agents and their profiles
-- [Hermes features](../learning/hermes-features.md) - Administrative operations for learning features
+- [Optional agent features](../learning/hermes-features.md) - Context compression and skills written in chat

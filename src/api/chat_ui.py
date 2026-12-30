@@ -1147,6 +1147,9 @@ async def get_conversation_chat_ui(
                     "id": project_row.id,
                     "slug": project_row.slug,
                     "name": project_row.name or project_row.slug,
+                    # Colour of the project's stamp in the chat header (null =
+                    # derived from the slug by the client).
+                    "color": project_row.color,
                     "role": (
                         "superadmin"
                         if principal.is_superadmin

@@ -34,6 +34,8 @@ export interface AuthzViewRow {
   name: string;
   admin?: AuthzCell;
   chat?: AuthzCell;
+  /** Older permission (`AUTHZ_SECTIONS`): callers show it only where it is in use. */
+  legacy?: boolean;
 }
 
 /** A section of rows with its translated title. */
@@ -69,6 +71,7 @@ export function authzSections(catalog: Catalog, t: T, query = "", keep?: (row: A
       const row: AuthzViewRow = {
         key: r.id,
         name: t(`${k}.authz.${r.id}.name`),
+        legacy: r.legacy,
       };
       if (r.admin && known.admin_section.has(r.admin)) {
         mapped.admin_section.add(r.admin);

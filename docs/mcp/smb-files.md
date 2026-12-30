@@ -24,7 +24,7 @@ cover networking, security and internals for IT and developers.
 
 | Who | What they do | Where | How often |
 |-----|--------------|-------|-----------|
-| Admin | Adds the file servers (alias, host, allowed shares, credential set) and the limits; enables the connector | admin-ui → Settings → **File server** + **MCP Hub** | Once (and for each new server) |
+| Admin | Adds the file servers (alias, host, allowed shares, credential set) and the limits; enables the connector | admin-ui → Settings → **File server** + **Plugin** | Once (and for each new server) |
 | User | Enters `DOMAIN\user` and Windows password, one pair per domain/credential set | chat-ui → **My integrations** | Once (and after every password change) |
 | User | Asks the agent to search, read or save files | chat | Any time |
 
@@ -72,7 +72,7 @@ In the backend `.env`: `AION_MCP_USER_CREDENTIALS=1` and `AION_CREDENTIAL_ENCRYP
 
 | Field | Meaning |
 |-------|---------|
-| Enabled | Connector on/off switch; mirrored on the `smb_files` entry in the MCP Hub |
+| Enabled | Connector on/off switch; mirrored on the `smb_files` entry in the Plugins page |
 | Read / write limits (MB) | Maximum size per file (default 25 MB, max 500) |
 | Local block duration (minutes) | See [Account-lockout protection](#protezione-dal-blocco-account) (default 30, min 5) |
 
@@ -128,7 +128,7 @@ credentials already saved by users stay valid.
 
 ### 3. Enable the connector
 
-`smb_files` is **not** in the default profiles. In the **MCP Hub**, enable it for users and add it
+`smb_files` is **not** in the default profiles. In the **Plugins** page, enable it for users and add it
 to `mcp_servers:` in the profiles that should use it (e.g. `generic_assistant`).
 
 ## User setup
@@ -234,7 +234,7 @@ chat-ui (My integrations)                  admin-ui (Settings → File server)
         ▼                                            ▼
  user_mcp_credentials (AES-256-GCM)          smb_settings (global) + smb_servers (N per tenant)
         │ env at spawn                               │ read by the MCP server (cache TTL 30 s)
-        └──────────────► mcp_servers_std/smb_files/server.py (FastMCP, thin)
+        └──────────────► config_std/plugins/smb_files/servers/smb_files/server.py (FastMCP, thin)
                                └─► src/tools/smb_files/* (testable logic) ─► smbprotocol ─► \\server\share (TCP 445)
 ```
 
@@ -257,7 +257,7 @@ chat-ui (My integrations)                  admin-ui (Settings → File server)
   the SMB connection is opened inside each tool, and the tool schema does not depend on credentials.
 
 Code: logic in `src/tools/smb_files/` (`paths`, `credentials`, `auth_guard`, `client`, `extract`,
-`ops`, `probe`, `settings_store`), MCP wrapper in `mcp_servers_std/smb_files/server.py`, admin API
+`ops`, `probe`, `settings_store`), MCP wrapper in `config_std/plugins/smb_files/servers/smb_files/server.py`, admin API
 in `src/api/admin_smb.py`, UI in `admin-ui/components/settings/SmbSection.tsx` and
 `SmbServerCard.tsx`, dynamic credential fields in `src/runtime/dynamic_credential_fields.py`.
 

@@ -1,6 +1,6 @@
 """Which profiles, skills and MCP servers a delegated admin may manage (Phase 6).
 
-The admin permissions ``profiles``, ``skills`` and ``mcp``
+The admin permissions ``profiles`` and ``plugins`` (older: ``skills``, ``mcp``)
 (``src/access/admin_areas.py``) open the matching admin pages, but a user who
 is not a super-admin may only change the **manageable** items:
 
@@ -8,7 +8,7 @@ is not a super-admin may only change the **manageable** items:
                        Skill, MCP of the group rules)
                      ∪ ids they created from the admin panel
                        (``managed_resources``, profiles and skills only)
-                     ∪ draft skills (for ``skill``: the distiller's drafts are
+                     ∪ draft skills (for ``skill``: waiting drafts are
                        there to be reviewed by whoever manages skills).
 
 MCP servers are never "created" by a delegated user: installing and removing
@@ -46,6 +46,7 @@ logger = logging.getLogger("aion.access.manage")
 RT_PROFILE = "profile"
 RT_SKILL = "skill"
 RT_MCP = "mcp_server"
+RT_PLUGIN = "plugin"
 
 
 def _tenant() -> str:
@@ -96,7 +97,7 @@ async def created_by(user_row_id: Optional[str], resource_type: str) -> Set[str]
 
 
 def _draft_skills() -> Set[str]:
-    """Names of the distiller's draft skills (reviewable by skill managers)."""
+    """Names of the draft skills waiting for approval (skill managers review them)."""
     from src.skill_registry import skill_registry
 
     skill_registry.reload_if_stale()

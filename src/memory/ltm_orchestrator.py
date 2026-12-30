@@ -3,9 +3,9 @@ import os
 import re
 from typing import Optional
 
-from ..skill_registry import skill_registry
 from .llm_extract import complete_json_async
 from .mnemos.orchestrator import mnemos_orchestrator
+from .mnemos.prompts import prompt_text
 from .mnemos.scope import default_tenant_id, sanitize_project_slug
 
 logger = logging.getLogger("aion.memory.ltm")
@@ -93,9 +93,6 @@ class LTMOrchestrator:
             profile_slug=profile_slug,
         )
 
-    def _extraction_skill_text(self) -> str:
-        return skill_registry.get_skill("ltm_note_extraction") or ""
-
     async def extract_and_persist(
         self,
         session_id: str,
@@ -128,7 +125,7 @@ class LTMOrchestrator:
                     profile_slug,
                 )
                 return
-        system = self._extraction_skill_text()
+        system = prompt_text("ltm_note_extraction")
         if not system:
             system = "Rispondi solo con JSON valido secondo lo schema LTM note."
         ctx_prefix = ""

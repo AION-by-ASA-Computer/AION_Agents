@@ -81,7 +81,7 @@ def test_profile_with_subagents_gets_skill_inlined():
     """Sub-agents => delegation is active and inlined in full, even with explicit critical_skills."""
     p = _profile(
         skills=["pdf"],
-        subagents=["graphic_designer"],
+        subagents=["research_docs"],
         critical_skills=["core_protocol"],
     )
     assert p.resolved_skills()[-1] == DELEGATION_SKILL
