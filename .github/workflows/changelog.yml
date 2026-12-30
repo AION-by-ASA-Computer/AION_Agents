@@ -34,7 +34,7 @@ jobs:
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
         run: |
-          # The files API, not `gh pr diff`: GitHub refuses diffs over 20,000 lines.
-          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files" \
+          # Not `gh pr diff`: GitHub refuses it above 300 files; this list goes up to 3000
+          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files?per_page=100" \
             --jq '.[].filename' > "$RUNNER_TEMP/changed.txt"
           python3 scripts/release_notes.py check --changed-files "$RUNNER_TEMP/changed.txt"

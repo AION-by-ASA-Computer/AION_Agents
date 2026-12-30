@@ -7,7 +7,6 @@ import os
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from src.skill_registry import skill_registry
 
 from .compress import schedule_compress
 from .format import format_wake_block
@@ -179,9 +178,6 @@ class MnemosOrchestrator:
 
     async def forget(self, note_id: int, *, hard: bool = False) -> bool:
         return await store.forget_note(note_id, hard=hard)
-
-    def _extraction_skill_text(self) -> str:
-        return skill_registry.get_skill("ltm_note_extraction") or ""
 
     async def apply_extraction(
         self,

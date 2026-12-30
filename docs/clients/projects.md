@@ -18,7 +18,7 @@ projects work for users and how they are built, for developers.
 ## Project settings and members
 
 Project settings are not a modal: clicking the gear in the project page
-header (or the gear next to the project badge in any project chat) opens the
+header (or the gear next to the project stamp in any project chat) opens the
 right sidebar. Owner and admins find the **Impostazioni** panel there (name,
 description, default visibility of new chats; the owner also has the danger
 zone to delete the project) next to the **Membri** tab, so managing members
@@ -74,14 +74,14 @@ invited. Service accounts cannot join a project.
 
 1. Click **Progetti** in the sidebar, next to **Integrazioni**,
    **Automazioni** and **I miei agenti** (*My agents*).
-2. Click **Nuovo progetto**, enter a name and an optional description. The
+2. Click **Nuovo progetto**, enter a name, a colour and an optional description. The
    address of the project (its *slug*) is derived from the name and never
    changes.
 3. The project page has a right panel, like the one of a chat, with five
    tabs: **Documenti**, **Istruzioni**, **Memoria**, **Membri** and
    **Automazioni** (the last one only with the **Job pianificati**
    permission). It is open
-   by default on wide screens; the panel button in the header (or its **X**)
+   by default on wide screens; the panel button in the coloured header (or its **X**)
    shows and hides it.
 4. In **Documenti**, drop files on the upload area or click it to choose
    them (owner and admins). The uploaded documents are listed below, with a spinner
@@ -99,26 +99,27 @@ invited. Service accounts cannot join a project.
    shield button makes them admin or member again, and the remove button
    takes them out of the project. Members can leave the project from the same
    tab.
-7. In **Automazioni**, click **Nuova** to schedule a recurring prompt that
+7. In **Automazioni**, click **Nuova automazione** to schedule a recurring prompt that
    runs inside the project: see [Project automations](#project-automations).
-8. To start working, click **New chat** at the top of the project page: an
-   empty project chat opens at `/c/<id>`, with the usual composer (agent,
-   files, mode, voice). Under it, **Ask the project** answers questions about
+8. To start working, write in **New chat** at the top of the project page: it is
+   the usual composer (agent, files, mode, voice), and sending opens the new
+   project chat at `/c/<id>`. Under it, **Ask the project** answers questions about
    the existing chats: see [Ask the project](#ask-the-project).
 
 The project list splits **I tuoi progetti** (you own them) from **Condivisi
-con te**, most recently used first. Each card shows who owns the project,
+con te**, most recently used first. Each coloured card shows who owns the project,
 what it is about (its description, or the start of its instructions), your
 chats, its documents and members, and the last activity; the latest project
-of each group is a wider card. A search box appears once there are many
-projects.
+of each group is a wider card. **Nuova chat** opens the project ready to type;
+the **…** menu has the settings and, for the owner, the deletion. A search box
+appears once there are many projects.
 
 On the project page, **Le tue chat** shows your chats of the project with
 your project folders, exactly like the **Progetti** section of the sidebar:
 create, rename and delete folders, drag chats between folders (or use
 **Cartella** in a chat's **⋯** menu), rename and delete chats. Changes made
-on the page or in the sidebar show up in both. Inside a project chat, a badge
-with the project name sits next to the chat title and links back to the
+on the page or in the sidebar show up in both. Inside a project chat, a small
+stamp with the colour, initials and name of the project sits next to the chat title and links back to the
 project page.
 
 In the sidebar, the **Progetti** section shows your 3 most recently used
@@ -286,8 +287,8 @@ your automations of that project.
 - **Runs**: each run is a chat of the project (in
   `data/projects/<slug>/sessions/`), listed in **Le tue chat** on the project
   page with a calendar icon (hover it for the automation's name). Like the
-  scheduled chats outside projects, they are not listed in the sidebar. With **Sessione fissa** every run
-  continues the same chat; with **Nuova sessione** each run opens a new one.
+  scheduled chats outside projects, they are not listed in the sidebar. The automation decides whether every run
+  continues the same chat or opens a new one.
 - **Automatic pause**: if you leave the project, are removed, or lose the
   **Progetti** or **Job pianificati** permission, your automations of the
   project are paused. The card says why, and the run history shows a
@@ -298,7 +299,7 @@ your automations of that project.
 
 ## Project settings
 
-The owner and the admins change name and description from the gear button
+The owner and the admins change name, description and colour from the gear button
 (**Impostazioni del progetto**). Deleting a project, in the danger zone of the
 same dialog (shown to the owner only), deletes its instructions, documents, memory and the chats of every member,
 after typing the project name. This cannot be undone.
@@ -417,9 +418,9 @@ project admins unless it says **owner only**.
 | Method and path | Who | What |
 |---|---|---|
 | `GET /v1/projects` | user | Projects the caller owns or belongs to, with `last_activity_at` (the caller's latest chat in the project, or the project's update) |
-| `POST /v1/projects` | user | Create (`name`, `description`); the caller becomes owner |
-| `GET /v1/projects/{slug}` | member | Detail with the caller's `role` (`owner`, `admin`, `maintainer`, `member`), `can_manage`, `can_manage_files` and `can_own` |
-| `PATCH /v1/projects/{slug}` | owner | Rename / describe |
+| `POST /v1/projects` | user | Create (`name`, `description`, optional `color`); the caller becomes owner |
+| `GET /v1/projects/{slug}` | member | Detail with the caller's `role` (`owner`, `admin`, `maintainer`, `member`), `can_manage`, `can_manage_files` and `can_own` (may delete / transfer) |
+| `PATCH /v1/projects/{slug}` | owner | Change `name`, `description`, `color`, `default_chat_visibility` |
 | `DELETE /v1/projects/{slug}` | owner only | Delete the project and everything it owns |
 | `GET` / `PUT /v1/projects/{slug}/soul` | member reads, owner writes | Instructions (`422 project_soul_too_long` over the limit) |
 | `GET /v1/projects/{slug}/files` | member | Files with status/pages, plus `usage`, `limits` and `can_manage_files` |
@@ -480,6 +481,8 @@ for the sidebar), and `GET /chat-ui/conversations/{id}` returns `project`
 
 The assistant on the project page is `ChatWorkspace` in **embedded** mode: the
 conversation and composer only, without touching the shell header, side panel
-or URL. **New chat** (page and sidebar) creates the row with
-`POST …/conversations` and a browser-chosen `id`, then opens `/c/<id>`. Chats
+or URL. **New chat** on the page is `ChatWorkspace` in **launcher** mode: only
+the composer, which creates the chat (`POST …/conversations` with a
+browser-chosen `id`) before the first upload or at send, then hands the turn to
+`/c/<id>`. The **+** of the sidebar creates an empty chat the same way. Chats
 with no message are not listed on the project page or in the sidebar.

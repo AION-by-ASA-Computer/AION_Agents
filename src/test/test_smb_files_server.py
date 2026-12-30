@@ -1,6 +1,6 @@
 """Tests for the ``smb_files`` MCP server (phase 2) and its registration.
 
-The FastMCP server is loaded straight from ``mcp_servers_std/`` and driven with
+The FastMCP server is loaded straight from its plugin and driven with
 an in-memory ``fastmcp.Client``: no stdio process, no DB, no SMB network.
 """
 
@@ -26,7 +26,7 @@ _REPO = Path(__file__).resolve().parents[2]
 
 _spec = importlib.util.spec_from_file_location(
     "smb_files_server_under_test",
-    _REPO / "mcp_servers_std" / "smb_files" / "server.py",
+    _REPO / "config_std/plugins/smb_files/servers/smb_files/server.py",
 )
 assert _spec and _spec.loader
 smb_server = importlib.util.module_from_spec(_spec)

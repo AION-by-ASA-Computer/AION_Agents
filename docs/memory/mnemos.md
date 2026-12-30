@@ -57,7 +57,7 @@ project; any other id answers `note_out_of_scope`.
 
 The project of a turn comes only from the chat's workspace project, never
 from the client. The rule "project scope only for the project's work, the
-person stays `user`" is written in the skills `ltm_note_extraction`,
+person stays `user`" is written in the prompt `ltm_note_extraction` and in the skills
 `memory_protocol`, `sql_query_memory_protocol` and
 `datasource_memory_protocol`.
 
@@ -175,11 +175,21 @@ call `memory_note`. In a project chat it saves to the project memory when the
 user is the project owner, otherwise to the personal memory; in a classic
 chat it always saves to the personal memory.
 
-## Skills
+## The AION Mnemos plugin
 
-- `ltm_note_extraction` — post-turn JSON extractor (`confidence`, `valid_from`, `supersedes_hint`)
-- `memory_protocol` — agent protocol
-- `ltm_digest_compression` — digest job (internal)
+Everything about the memory is in the plugin **AION Mnemos** (`config_std/plugins/mnemos/`):
+
+| Part | Purpose |
+|------|---------|
+| Native tools `mnemos` | `memory_recall`, `memory_note`, `memory_forget`, and the automatic extraction after each turn |
+| Skill `memory_protocol` | Teaches the agent when to use them |
+| `prompts/ltm_note_extraction.md` | Instructions of the post-turn extractor (`confidence`, `valid_from`, `supersedes_hint`) |
+| `prompts/ltm_digest_compression.md` | Instructions of the digest job |
+
+The two prompts are read only by the code (`src/memory/mnemos/prompts.py`): they are not skills,
+so nobody has to assign them. Turn the plugin on for an agent to give it the memory. Until
+version 2.3 these parts were in the plugin AION: agents keep them, and groups or users
+with a rule on AION get the same rule on Mnemos (migration `m1n2e3m067`).
 
 ## Migrations
 
@@ -188,5 +198,6 @@ chat it always saves to the personal memory.
 | `r0s1t2u020` | Provenance + bi-temporal columns on `ltm_notes` |
 | `s1t2u3v021` | Entity index tables (`ltm_entities`, `ltm_note_entities`) |
 | `u9r0x1p049` | `ltm_notes.author` and `ltm_notes.source_profile` (older notes NULL) |
+| `m1n2e3m067` | Access rules on the plugin `aion` copied to `mnemos` |
 
 Run `alembic upgrade head` on production. Dev/tests can use `store.ensure_ltm_schema()` without Alembic.

@@ -195,33 +195,38 @@ async def test_revoked_items_disappear_at_runtime_and_come_back(monkeypatch, tmp
     anna = _chat(ANNA, "anna")
     everything = {
         "skill": [SKILL_A, SKILL_B],
-        "mcp_server": ["grafana", "odoo"],
+        "mcp_server": ["charts", "geocoding"],
         "native_tool_group": ["mnemos"],
     }
     await _allow(ANNA, everything)
     created = await api.create_my_profile(
-        _body(skills=[SKILL_A, SKILL_B], mcp=["grafana", "odoo"], native=["mnemos"]),
+        _body(
+            skills=[SKILL_A, SKILL_B], mcp=["charts", "geocoding"], native=["mnemos"]
+        ),
         auth=anna,
     )
     slug = created["slug"]
     stored = profile_manager.get_profile(slug)
 
-    await _allow(ANNA, {"skill": [SKILL_A], "mcp_server": ["odoo"]})
+    await _allow(ANNA, {"skill": [SKILL_A], "mcp_server": ["geocoding"]})
     eff = pp.effective_private_profile(stored, await load_principal(ANNA))
-    assert eff.skills == [SKILL_A] and eff.mcp_servers == ["odoo"]
+    assert eff.skills == [SKILL_A] and eff.mcp_servers == ["geocoding"]
     assert eff.native_tool_groups == ["mnemos"]
     assert stored.skills == [SKILL_A, SKILL_B]  # shared object untouched
 
     view = await api.get_my_profile(slug, auth=anna)
     assert view["unavailable"] == {
         "skills": [SKILL_B],
-        "mcp_servers": ["grafana"],
+        "mcp_servers": ["charts"],
         "native_tool_groups": [],
     }
 
     await _allow(ANNA, everything)
     eff = pp.effective_private_profile(stored, await load_principal(ANNA))
-    assert eff.skills == [SKILL_A, SKILL_B] and eff.mcp_servers == ["grafana", "odoo"]
+    assert eff.skills == [SKILL_A, SKILL_B] and eff.mcp_servers == [
+        "charts",
+        "geocoding",
+    ]
 
 
 # --- API -----------------------------------------------------------------------------
@@ -274,6 +279,17 @@ async def test_update_delete_pauses_jobs_and_duplicate(monkeypatch, tmp_path):
     assert copy["name"] == "Copia" and copy["mcp_servers"] == ["query_memory"]
     assert copy["slug"].startswith("usr_")
 
+    # The draft of the same copy: same filtered fields, but nothing is created.
+    before = len((await api.list_my_profiles(auth=anna))["items"])
+    draft = await api.copy_draft("data_agent", auth=anna)
+    assert draft["instructions"] == copy["instructions"]
+    assert draft["mcp_servers"] == ["query_memory"] and "slug" not in draft
+    assert len((await api.list_my_profiles(auth=anna))["items"]) == before
+    # A colleague's private agent does not exist for Bruno.
+    with pytest.raises(HTTPException) as err:
+        await api.copy_draft(copy["slug"], auth=_chat(BRUNO, "bruno"))
+    assert err.value.status_code == 404
+
 
 @pytest.mark.anyio
 async def test_building_blocks_follow_rules(monkeypatch, tmp_path):
@@ -281,11 +297,11 @@ async def test_building_blocks_follow_rules(monkeypatch, tmp_path):
     await _setup(monkeypatch, tmp_path)
     from src.api.v1 import me_profiles as api
 
-    await _allow(ANNA, {"skill": [SKILL_A], "mcp_server": ["grafana"]})
+    await _allow(ANNA, {"skill": [SKILL_A], "mcp_server": ["charts"]})
     blocks = await api.get_building_blocks(auth=_chat(ANNA, "anna"))
     assert [b["id"] for b in blocks["skills"]] == [SKILL_A]
     assert blocks["native_tool_groups"] == []
-    assert any(b["id"] == "grafana" for b in blocks["mcp_servers"])
+    assert any(b["id"] == "charts" for b in blocks["mcp_servers"])
 
 
 @pytest.mark.anyio
@@ -347,22 +363,26 @@ async def test_wizard_drafts_stay_within_user_rules(monkeypatch, tmp_path):
             "description": "Helps",
             "instructions": "# Role\nHelp.",
             "skills": [SKILL_A, SKILL_B],
-            "mcp_servers": ["grafana", "odoo"],
+            "mcp_servers": ["charts", "geocoding"],
         }
 
     monkeypatch.setattr(wg, "_call_llm_for_json", fake_llm)
     await _allow(
         ANNA,
-        {"skill": [SKILL_A], "mcp_server": ["odoo"], "native_tool_group": ["mnemos"]},
+        {
+            "skill": [SKILL_A],
+            "mcp_server": ["geocoding"],
+            "native_tool_group": ["mnemos"],
+        },
     )
     anna = _chat(ANNA, "anna")
 
     draft = await api.wizard_generate(
         api.WizardGenerateBody(prompt="report"), auth=anna
     )
-    assert draft["skills"] == [SKILL_A] and draft["mcp_servers"] == ["odoo"]
+    assert draft["skills"] == [SKILL_A] and draft["mcp_servers"] == ["geocoding"]
     assert "slug" not in draft and draft["native_tool_groups"] == []
-    assert f'"{SKILL_B}"' not in seen["system"] and '"grafana"' not in seen["system"]
+    assert f'"{SKILL_B}"' not in seen["system"] and '"charts"' not in seen["system"]
     # The draft can be created as is.
     created = await api.create_my_profile(api.ProfileBody(**draft), auth=anna)
     assert created["skills"] == [SKILL_A]
@@ -375,4 +395,4 @@ async def test_wizard_drafts_stay_within_user_rules(monkeypatch, tmp_path):
         auth=anna,
     )
     assert refined["native_tool_groups"] == ["mnemos"]
-    assert refined["mcp_servers"] == ["odoo"]
+    assert refined["mcp_servers"] == ["geocoding"]

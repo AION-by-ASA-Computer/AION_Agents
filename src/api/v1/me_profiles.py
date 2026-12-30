@@ -10,6 +10,7 @@ Endpoints used by chat-ui → "I miei profili":
 - ``PUT    /v1/me/profiles/{slug}``             replace the editable fields
 - ``DELETE /v1/me/profiles/{slug}``             delete (pauses the cron jobs using it)
 - ``POST   /v1/me/profiles/{slug}/duplicate``   copy any profile the user may use
+- ``GET    /v1/me/profiles/{slug}/copy-draft``  the same copy as an unsaved draft
 - ``POST   /v1/me/profiles/wizard-generate``    AI draft of a new profile
 - ``POST   /v1/me/profiles/wizard-refine``      AI update of the profile being edited
 
@@ -58,6 +59,10 @@ class ProfileBody(BaseModel):
     # null = system default. Omitted fields keep the stored value on update.
     llm_provider: Optional[str] = Field(None, max_length=128)
     reasoning_level: Optional[str] = Field(None, max_length=8)
+    # Card look: ids from src/ui_look.py; null = derived by the client.
+    # Omitted fields keep the stored value on update.
+    color: Optional[str] = Field(None, max_length=16)
+    symbol: Optional[str] = Field(None, max_length=32)
 
 
 class DuplicateBody(BaseModel):
@@ -84,12 +89,13 @@ def _http(err: pp.PrivateProfileError) -> HTTPException:
 
 
 def _input(body: ProfileBody) -> pp.ProfileInput:
-    """Domain input; records which LLM fields were sent (partial update)."""
+    """Domain input; records which LLM and look fields were sent (partial update)."""
     return pp.ProfileInput(
         **body.model_dump(),
         llm_fields=frozenset(
             {"llm_provider", "reasoning_level"} & body.model_fields_set
         ),
+        look_fields=frozenset({"color", "symbol"} & body.model_fields_set),
     )
 
 
@@ -117,7 +123,9 @@ async def get_building_blocks(
     """Items the caller may put in a private profile, per kind.
 
     ``{"skills": [{id, name, description}], "mcp_servers": [...],
-    "native_tool_groups": [...]}``, already filtered by the caller's rules.
+    "native_tool_groups": [...], "plugins": [{..., skills, mcp_servers,
+    native_tool_groups}]}``,
+    already filtered by the caller's rules.
     """
     principal = await _principal(auth)
     out: Dict[str, Any] = {}
@@ -129,6 +137,17 @@ async def get_building_blocks(
         catalog = resource_catalog(rt)
         allowed = set(filter_allowed(principal, rt, [c["id"] for c in catalog]))
         out[part] = [c for c in catalog if c["id"] in allowed]
+    # What the editor shows: whole plugins, turned on and off together.
+    # Someone allowed only some parts (older rules) gets the plugin with those.
+    usable = {part: {c["id"] for c in items} for part, items in out.items()}
+    plugins = [
+        {
+            **p,
+            **{part: [i for i in p[part] if i in ids] for part, ids in usable.items()},
+        }
+        for p in resource_catalog("plugin")
+    ]
+    out["plugins"] = [p for p in plugins if any(p[part] for part in usable)]
     return out
 
 
@@ -184,6 +203,47 @@ async def delete_my_profile(
     return {"status": "success", "paused_jobs": paused}
 
 
+async def _copy_input(principal: Principal, slug: str, name: Optional[str]):
+    """Fields of a copy of ``slug`` (any profile the caller may use); items the
+    caller may not add are left out. 404 when there is nothing to copy."""
+    from src.agent_profile import ProfileNotFoundError, profile_manager
+
+    source = profile_manager.get_profile(slug)
+    if source is None:
+        raise HTTPException(404, detail={"code": "profile_not_found"})
+    try:
+        resolve_profile_for(principal, source.slug)
+    except (ProfileAccessDenied, ProfileNotFoundError):
+        raise HTTPException(404, detail={"code": "profile_not_found"}) from None
+    data = pp.duplicate_input(principal, source, (name or source.name).strip())
+    if pp.is_private_slug(source.slug):
+        # A copy of one's own agent looks like the original.
+        try:
+            original = await pp.get_owned(principal, source.slug)
+        except pp.PrivateProfileError as err:
+            raise _http(err) from None
+        data.color, data.symbol = original.color, original.symbol
+    return data
+
+
+@router.get("/{slug}/copy-draft")
+async def copy_draft(
+    slug: str, auth: ChatAuthIdentity = Depends(require_chat_auth)
+) -> Dict[str, Any]:
+    """What a copy of ``slug`` would contain, without creating anything: the
+    editor starts a new agent from it and saves it at the end like any other."""
+    principal = await _principal(auth)
+    # Shows instructions of global agents: only to who could duplicate them.
+    if not pp.can_create(principal):
+        raise _http(pp.CreateNotAllowed())
+    data = await _copy_input(principal, slug, None)
+    return {
+        field: getattr(data, field)
+        for field in ProfileBody.model_fields
+        if hasattr(data, field)
+    }
+
+
 @router.post("/{slug}/duplicate", status_code=201)
 async def duplicate_profile(
     slug: str,
@@ -192,17 +252,8 @@ async def duplicate_profile(
 ) -> Dict[str, Any]:
     """New private profile copied from any profile the caller may use
     (a global one or their own); items they may not add are left out."""
-    from src.agent_profile import ProfileNotFoundError, profile_manager
-
     principal = await _principal(auth)
-    source = profile_manager.get_profile(slug)
-    if source is None:
-        raise HTTPException(404, detail={"code": "profile_not_found"})
-    try:
-        resolve_profile_for(principal, source.slug)
-    except (ProfileAccessDenied, ProfileNotFoundError):
-        raise HTTPException(404, detail={"code": "profile_not_found"}) from None
-    data = pp.duplicate_input(principal, source, (body.name or source.name).strip())
+    data = await _copy_input(principal, slug, body.name)
     try:
         row = await pp.create(principal, data)
     except pp.PrivateProfileError as err:
@@ -227,21 +278,22 @@ class WizardRefineBody(BaseModel):
     current_profile: ProfileBody
 
 
-def _wizard_scope(principal: Principal) -> tuple:
-    """Skills and MCP servers the caller may add: the only ones the wizard
-    sees and may return (the wizard itself is not gated by profile rules)."""
-    skills = set(
-        filter_allowed(principal, "skill", [c["id"] for c in resource_catalog("skill")])
-    )
-    mcps = set(
-        filter_allowed(
-            principal, "mcp_server", [c["id"] for c in resource_catalog("mcp_server")]
+def _wizard_scope(principal: Principal) -> Dict[str, set]:
+    """Parts the caller may add, per list of the agent: the wizard sees and
+    returns only plugins made of these (it is not itself gated by profile rules)."""
+    return {
+        part: set(
+            filter_allowed(principal, rt, [c["id"] for c in resource_catalog(rt)])
         )
-    )
-    return skills, mcps
+        for part, rt in (
+            ("skills", "skill"),
+            ("mcp_servers", "mcp_server"),
+            ("native_tool_groups", "native_tool_group"),
+        )
+    }
 
 
-def _draft(raw: Dict[str, Any], native_tool_groups: List[str]) -> Dict[str, Any]:
+def _draft(raw: Dict[str, Any]) -> Dict[str, Any]:
     """Wizard output as an unsaved draft for the editor. The wizard's slug is
     dropped (private slugs are generated on create) and instructions are cut
     to the per-user limit so the draft can always be saved."""
@@ -253,7 +305,7 @@ def _draft(raw: Dict[str, Any], native_tool_groups: List[str]) -> Dict[str, Any]
         ],
         "skills": list(raw.get("skills") or []),
         "mcp_servers": list(raw.get("mcp_servers") or []),
-        "native_tool_groups": native_tool_groups,
+        "native_tool_groups": list(raw.get("native_tool_groups") or []),
     }
 
 
@@ -271,15 +323,15 @@ async def wizard_generate(
     principal = await _principal(auth)
     if not pp.can_create(principal):
         raise _http(pp.CreateNotAllowed())
-    skills, mcps = _wizard_scope(principal)
+    allowed = _wizard_scope(principal)
     try:
         raw = await generate_profile_wizard(
-            body.prompt, history=body.messages, allowed_skills=skills, allowed_mcps=mcps
+            body.prompt, history=body.messages, allowed=allowed
         )
     except Exception as exc:  # LLM / parsing errors: the draft is optional
         logger.warning("private profile wizard failed: %s", exc, exc_info=True)
         raise HTTPException(502, detail={"code": "wizard_failed"}) from None
-    return _draft(raw, [])
+    return _draft(raw)
 
 
 @router.post("/wizard-refine")
@@ -288,8 +340,8 @@ async def wizard_refine(
 ) -> Dict[str, Any]:
     """Updated draft of a profile being edited (nothing is saved).
 
-    Native tool groups are not handled by the wizard: the current ones the
-    caller may still use are kept.
+    Plugins the request does not concern stay as they are, also those the agent
+    has only in part.
     """
     from src.runtime.wizard_generator import refine_profile_wizard
 
@@ -297,19 +349,14 @@ async def wizard_refine(
     # Refining is part of editing: same chat feature as create / update.
     if not pp.can_create(principal):
         raise _http(pp.CreateNotAllowed())
-    skills, mcps = _wizard_scope(principal)
+    allowed = _wizard_scope(principal)
     current = body.current_profile.model_dump()
     # Items the caller may no longer add never reach the LLM.
-    current["skills"] = [s for s in current["skills"] if s in skills]
-    current["mcp_servers"] = [m for m in current["mcp_servers"] if m in mcps]
+    for part, ids in allowed.items():
+        current[part] = [i for i in current[part] if i in ids]
     try:
-        raw = await refine_profile_wizard(
-            body.prompt, current, allowed_skills=skills, allowed_mcps=mcps
-        )
+        raw = await refine_profile_wizard(body.prompt, current, allowed=allowed)
     except Exception as exc:
         logger.warning("private profile wizard failed: %s", exc, exc_info=True)
         raise HTTPException(502, detail={"code": "wizard_failed"}) from None
-    native = filter_allowed(
-        principal, "native_tool_group", current["native_tool_groups"]
-    )
-    return _draft(raw, native)
+    return _draft(raw)

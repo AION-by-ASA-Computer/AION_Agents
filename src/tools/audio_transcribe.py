@@ -1,6 +1,6 @@
 """Chunked speech-to-text of session audio files into ``derived/audio/<slug>``.
 
-Used by the ``stt`` MCP server (``mcp_servers_std/stt_mcp/server.py``) and meant
+Used by the ``stt`` MCP server (``config_std/plugins/stt/servers/stt_mcp/server.py``) and meant
 to be reusable by other callers (e.g. WhatsApp voice notes) that need the same
 transcription without going through MCP.
 

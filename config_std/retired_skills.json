@@ -1,0 +1,104 @@
+{
+  "agent_db_ingestion": [
+    "443bee919a12f118281de951bbdb6910af1cc233761721e6c5f02fa7cd630b03"
+  ],
+  "agent_db_protocol": [
+    "14c5ce4e5765a12f792e3d07c0f30c2e4f82e7a25161fa3fe891abe46569e6af"
+  ],
+  "agent_db_schema_design": [
+    "f8321ac683e49a51c07e62f1622988229633269a14b3c6d92292959619b4e4da"
+  ],
+  "agent_db_workflow_accounting": [
+    "b69e439b56f08794c7a6a44fa38da497de081d95d8fd4f3fadd03f07acff7e4b"
+  ],
+  "anomaly_detection": [
+    "f50ec3883ce6fb4b9d0c2b1e51f4683dcc1925567c28e8647f7b4dcaef9c3672"
+  ],
+  "artifact_protocol_markdown": [
+    "b177081d97f75fc715be7cf3ec645ca9a32bfd55bad7853ab84a50d276016d31",
+    "fcb161d2ce2c4a2abfe73844e47f210cebf5be59287c495e7c9a6cd8c8dd9ebe"
+  ],
+  "artifact_protocol_tool": [
+    "cc7e73b88f5709064b7268cef09f6c3ce033cb6353356e3bc1e11af59874f05c"
+  ],
+  "artifact_protocol_xml": [
+    "7ea82b4309a391a4035254f431a78d1b808dbcce565c1c28901ae9af4d7ec83e",
+    "db775cc5ed2e4d7e8ba916a326579fed5600e7587a1a1b9d4bf37c8bc1e10f88"
+  ],
+  "db_navigation_map": [
+    "3de1215fb8efe58f5542209ad33882be25c58b260119b6b99d56c4e178cce095",
+    "9040c285d78e4f738af5a8536cca4899334e54ca4e71a26d542db0daa28fed2c",
+    "9b13723f1fe1c415ace8cccf502046c568ca873b669787c689b60b99e5a4cb9f"
+  ],
+  "doc_intelligence": [
+    "49b118b37c6eb001887a9259883e44ab1b2ba8bd15ba3d94fb643caa002947d5",
+    "edbc53981a614e5cbb295b8a16105342fe65a50edfd5c02c9381096ece609e23"
+  ],
+  "email-mcp-best-practices": [
+    "0d1a5155d13da923ff89abeed70b87b8f4339ab0349f0c2ed730f76cba55ca6d"
+  ],
+  "email_imap_mcp": [
+    "0794ab1e10b789bdf4f7e475657e822c1648fed928930bbed8bd52162c1ae8d8",
+    "c35ec70fa3c3a33b1340142013741803f44ee0f971036ea27177177ff5f3ecff",
+    "db74785ba7278999ec5f89e6dd686b95f35138479679d3d9d5c3402a80f4c450"
+  ],
+  "estrazione_ddt_filatura": [
+    "32da46a1fd31d793b591e76475984cab0dcb83c0c8251afc524e362f11ff6f74"
+  ],
+  "infra_audit": [
+    "26aaccb3eb1cb6f69bf9f25c976c38762470dc7af782ea611339085e18931928"
+  ],
+  "khub_rag_tool": [
+    "dee2f51f1a5a6187314ac6e4d6fe20723e25fb7acd09f5bfd6b3c01273ef3725"
+  ],
+  "llm_wiki": [
+    "21dd5977a60d622d905c3e94ab629dd3ecce9434d5efe5375221bff7f1687eeb",
+    "aab18751d08a5f9523d0ee366de1aaffd8bc7cd1b2cad0251e2d0aee9fca4b3f",
+    "aada35b318514621625439e97dc9359abb2a31bd39bfba2c5b65b9258b3550f6"
+  ],
+  "ltm_digest_compression": [
+    "7e023b8aa6bc6762c6d7ca944ed6a96f6598735b25c2ce2fff28160510722219"
+  ],
+  "ltm_extraction": [
+    "5c54d9e858323296f3fc3c9481691da1dab9c2225a2a0bb55f68a19fe7e119a9",
+    "66105767db2cc3697a441cb098c3f192e12670651cb3c6f04ab3a18085f20748"
+  ],
+  "ltm_note_extraction": [
+    "200f134b6e2349d210469b56557aea5a9df67aac3e8a79f06af20ea6333cc62e",
+    "4984a7d9c7bf5ed5ccdb46bdc71fbed43cdf6925816f6bf2542a4e2abd6b1c79",
+    "56eb94c35848ee3db6cb06ed8c9f1a16ec85b4996f6f63bb64179c7b62df6502",
+    "691ac2a412d17c58986f32c92e3f034be6d3f2803864967f4d4b29833da1de4b"
+  ],
+  "mcp_integration_advisor": [
+    "4b5e84ac2eac9f710736411edc1bca21149b82f3d05ebb08b66072a3ff4f9127",
+    "f8ccf88b21085ecb57094c18d54f36067119f40e806ef473b49bdb90df1f77c8"
+  ],
+  "mempalace_protocol": [
+    "beeaf22733737541e36f2a721186a0127af57d29e9d962003c08a154dbf84326"
+  ],
+  "openmetadata_guide": [
+    "d2788a0ced8c18c60d531e1ecc6132fbf858527724006558928ab0df9d501b1f"
+  ],
+  "plane": [
+    "6c475e6d6e2bca5d2f6c47c6e074151977dcfe346ff661c534eea990e7669c8c"
+  ],
+  "promo_visual_system": [
+    "f3b82116046bc94e1f53d3d15eea6a5fc4adfe67a9629988508fd089df9dfe6c"
+  ],
+  "promotional_graphics": [
+    "ce41676891f29e96a323105ede6590d4a481dd1023fb4e0074d8279ca3868889"
+  ],
+  "promql_library": [
+    "66527c83dc71369a7836efd3a4b3ab7591e7b11f2b5d38cb3a3f7aff353cb8d7"
+  ],
+  "riconciliazione-fatture": [
+    "eb9dd85ae96bd015e92659ff29655b9c0ff651a7808318069fbcaa0ac3d2f926"
+  ],
+  "riconciliazione-fatture-mensili": [
+    "f860456037b1de417c9d446a4520398116d5c36b3cf86680b49457c98d5c2f9c"
+  ],
+  "wren": [
+    "2b5a11097586a2f853a6230b67c1247137def300dbc02c2ba5281caf0030ce9a",
+    "e6858b9f7210cea7ff8bbd4ae207dba2ea2a2ed598cdf4aae30393609b3d3fb7"
+  ]
+}

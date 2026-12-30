@@ -10,7 +10,11 @@ Rules (``PLAN_access_control.md`` principle 3):
   nothing. Super-admins and identities without a ``users`` row (anonymous /
   single-user mode) are unrestricted; service accounts are unrestricted
   except for the admin panel, which they never get.
-- ``skill`` / ``mcp_server`` / ``native_tool_group`` govern only what a user
+- ``plugin`` rules cover a whole plugin (MCP servers + skills). They are turned
+  into the usable ``skill`` / ``mcp_server`` ids when the principal is loaded,
+  next to the older rules on single items (``src/access/plugin_rules.py``), so
+  runtime checks stay per item.
+- ``plugin`` / ``native_tool_group`` govern only what a user
   may compose or turn on **by themself** (private profiles, Integrations).
   They never strip anything from a profile the user may use: an admin-made
   profile works in full even if it contains a skill or MCP server the user
@@ -53,6 +57,7 @@ DEFAULT_PROFILE_SLUG = "aion_std"
 
 # Resource types known to the policy (see the permission catalog in the plan).
 RESOURCE_PROFILE = "profile"
+RESOURCE_PLUGIN = "plugin"
 RESOURCE_SKILL = "skill"
 RESOURCE_MCP_SERVER = "mcp_server"
 RESOURCE_NATIVE_TOOL_GROUP = "native_tool_group"
@@ -90,6 +95,7 @@ CHAT_FEATURES = (
 # "use" resources governed by group rules (besides profiles).
 _RULE_GOVERNED = frozenset(
     {
+        RESOURCE_PLUGIN,
         RESOURCE_SKILL,
         RESOURCE_MCP_SERVER,
         RESOURCE_NATIVE_TOOL_GROUP,

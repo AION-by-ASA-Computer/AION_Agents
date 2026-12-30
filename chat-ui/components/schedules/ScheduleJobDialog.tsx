@@ -1,35 +1,41 @@
 "use client";
 
-import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
-import {
-  CalendarClock,
-  ChevronDown,
-  ChevronUp,
-  Clock,
-  MessageSquare,
-  Sparkles,
-  X,
-} from "lucide-react";
+/**
+ * Create / edit dialog of an automation: a live poster on the left, the form in three steps on the right.
+ *
+ * Role: "Compito" (name, colour, prompt, agent), "Quando" (`CronScheduleBuilder`, time zone) and "Chat" (one chat for
+ * every run or a new one each time). Creating walks through them, editing shows them as free tabs. The three panels stay
+ * mounted, so the schedule builder keeps its state when another step is shown.
+ * `projectSlug` creates the job inside that project (its runs become chats of the project); the project of an existing
+ * job never changes, so it is only sent on create.
+ * Look ported from AION Desktop; it writes `/v1/cron-jobs`. Used by `SchedulesPanel`, `AutomationGrid` and
+ * `AutomationsSection` (project panel).
+ */
+import { ArrowLeft, Bot, Check } from "lucide-react";
+import { useEffect, useId, useState } from "react";
 
-import { ComposerOptionRow } from "@/components/chat/ComposerOptionRow";
-import { ProfileSelectorDropdown } from "@/components/chat/ProfileSelectorDropdown";
-import {
-  CronScheduleBuilder,
-} from "@/components/schedules/CronScheduleBuilder";
+import { ProfileSelectorDropdown, type ProfileItem } from "@/components/chat/ProfileSelectorDropdown";
+import { ColorField } from "@/components/poster/ColorPicker";
+import { colorFor, colorOf } from "@/components/poster/look";
+import { PosterDialog } from "@/components/poster/PosterDialog";
 import { AppSelect } from "@/components/ui/radix-select";
-import {
-  createCronJob,
-  fetchProfiles,
-  listCronJobRuns,
-  patchCronJob,
-  type ScheduledJobRow,
-  type ScheduledRunRow,
-} from "@/lib/api/aion";
+import { createCronJob, fetchProfiles, patchCronJobOrThrow, type ScheduledJobRow } from "@/lib/api/aion";
 import { isFeatureNotAllowed } from "@/lib/api/feature-errors";
+import { readStoredDefaultProfileSlug, resolveDefaultProfileSlug } from "@/lib/api/user-preferences";
+import { useStoredToken, useStoredUserId } from "@/lib/auth/use-stored-auth";
 import { isValidCronShape } from "@/lib/cron/schedule-builder";
-import { cn } from "@/lib/cn";
 import { useT } from "@/lib/i18n/use-t";
+import type { CardColor } from "@/lib/look";
+import { CronScheduleBuilder } from "./CronScheduleBuilder";
+import { ScheduleArt } from "./ScheduleArt";
+import { describeCronHuman, type AutomationSeed } from "./schedules-logic";
+
+/** Steps of the form, in order. */
+const STEPS = ["task", "when", "chat"] as const;
+type Step = (typeof STEPS)[number];
+
+/** Values of `session_mode`: the same chat for every run, or a new one each time. */
+const SESSION_MODES = ["fixed", "new"] as const;
 
 const COMMON_TIMEZONES = [
   "Europe/Rome",
@@ -42,521 +48,271 @@ const COMMON_TIMEZONES = [
   "Asia/Tokyo",
 ];
 
-const PROMPT_TEMPLATES = ["briefing", "inbox", "weekly", "research"] as const;
-
-/**
- * Floating label input component with smooth transition animation.
- * When unfocused and empty, the label acts as a placeholder.
- * When focused or containing text, the label floats to the top border.
- */
-function FloatingInput({
-  id,
-  label,
-  value,
-  onChange,
-  required,
-  placeholder,
-  className,
-  isTitle = false,
-}: {
-  id: string;
-  label: string;
-  value: string;
-  onChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
-  required?: boolean;
-  placeholder?: string;
-  className?: string;
-  isTitle?: boolean;
-}) {
-  const [isFocused, setIsFocused] = useState(false);
-  const isFloating = isFocused || Boolean(value);
-
-  return (
-    <div className="relative">
-      <input
-        id={id}
-        value={value}
-        onChange={onChange}
-        onFocus={() => setIsFocused(true)}
-        onBlur={() => setIsFocused(false)}
-        required={required}
-        placeholder={isFloating ? placeholder : ""}
-        className={cn(
-          "peer w-full rounded-2xl border border-border/80 dark:border-white/15 bg-background dark:bg-black/50 transition-all duration-200 outline-none text-foreground hover:border-border dark:hover:border-white/25",
-          isTitle
-            ? "px-4 pt-6 pb-2.5 text-base sm:text-lg font-semibold tracking-tight"
-            : "px-4 pt-5 pb-2 text-sm",
-          isFocused ? "border-zinc-400 dark:border-zinc-500 ring-2 ring-zinc-400/20 dark:ring-zinc-400/20" : "",
-          className,
-        )}
-      />
-      <label
-        htmlFor={id}
-        className={cn(
-          "pointer-events-none absolute left-4 transition-all duration-200 select-none",
-          isFloating
-            ? cn(
-              "top-1.5 font-semibold uppercase tracking-wider",
-              isTitle
-                ? "text-[10px] text-muted-foreground peer-focus:text-foreground"
-                : "text-[11px] text-foreground",
-            )
-            : cn(
-              "font-medium text-muted-foreground",
-              isTitle ? "top-4 text-base" : "top-3.5 text-sm",
-            ),
-        )}
-      >
-        {label}
-        {required ? <span className="ml-1 text-destructive">*</span> : null}
-      </label>
-    </div>
-  );
-}
-
-/**
- * Create / edit dialog of a scheduled job. Used by the personal
- * "Automazioni" page and by the "Automazioni" tab of a project panel:
- * `projectSlug` creates the job inside that project (its runs become chats
- * of the project, with its instructions, documents and memory). The project
- * of an existing job never changes, so it is only sent on create.
- */
 export function ScheduleJobDialog({
-  mode,
   job,
-  userId,
-  token,
-  initialName,
-  initialPrompt,
+  seed,
   projectSlug,
   projectName,
   onClose,
+  onSaved,
 }: {
-  mode: "create" | "edit";
+  /** The job to edit, or `null` to create one. */
   job: ScheduledJobRow | null;
-  userId: string;
-  token: string | null;
-  initialName?: string;
-  initialPrompt?: string;
+  /** What a new automation starts with (example chosen at first run). */
+  seed?: AutomationSeed;
   /** Project of a new job (project panel); omitted = personal job. */
   projectSlug?: string;
-  /** Display name of that project, for the dialog subtitle. */
+  /** Display name of the project, on the poster. */
   projectName?: string;
   onClose: () => void;
+  /** After a successful save, just before `onClose`: the caller reloads its list. */
+  onSaved: () => void;
 }) {
   const t = useT();
-  const [profiles, setProfiles] = useState<
-    Array<{ name: string; slug: string; description?: string }>
-  >([]);
-  const [name, setName] = useState(job?.name ?? initialName ?? "");
-  const [cron, setCron] = useState(job?.cron_expression ?? "0 9 * * *");
-  const [prompt, setPrompt] = useState(job?.prompt ?? initialPrompt ?? "");
-  const [profile, setProfile] = useState(job?.profile_slug ?? "generic_assistant");
-  const [sessionMode, setSessionMode] = useState<"fixed" | "new">(
-    (job?.session_mode as "fixed" | "new") ?? "fixed",
-  );
-  const [timezone, setTimezone] = useState(job?.timezone ?? "Europe/Rome");
+  const userId = useStoredUserId();
+  const token = useStoredToken();
+  const creating = job === null;
+  const sessionId = useId();
+  const [agents, setAgents] = useState<ProfileItem[]>([]);
+  // What the form starts with, also the reference for "unsaved changes".
+  const [start] = useState(() => ({
+    name: job?.name ?? seed?.name ?? "",
+    cron: job?.cron_expression ?? seed?.cron ?? "0 9 * * *",
+    prompt: job?.prompt ?? seed?.prompt ?? "",
+    profile: job?.profile_slug ?? "",
+    sessionMode: job?.session_mode ?? "fixed",
+    timezone: job?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Rome",
+    // An older automation starts from the colour it is drawn with, so saving it under a new name does not change it.
+    color: job ? colorOf(job.color, job.name) : null,
+  }));
+  const [name, setName] = useState(start.name);
+  /** Null until the user picks one for a new automation: meanwhile the colour follows the name. */
+  const [color, setColor] = useState<CardColor | null>(start.color);
+  const shownColor = color ?? colorFor(name);
+  const [cron, setCron] = useState(start.cron);
+  const [prompt, setPrompt] = useState(start.prompt);
+  const [profile, setProfile] = useState(start.profile);
+  const [sessionMode, setSessionMode] = useState(start.sessionMode);
+  const [timezone, setTimezone] = useState(start.timezone);
+  const [step, setStep] = useState<Step>("task");
+  /** Furthest step reached while creating: later ones stay disabled until the user gets there. */
+  const [reached, setReached] = useState(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // The agents the user may use; a new automation starts with the default agent of new chats.
   useEffect(() => {
-    if (!userId) return;
-    void fetchProfiles(userId, token).then((rows) => {
-      const mapped = rows.map((row) => ({
-        name: row.name,
-        slug: (row as { slug?: string }).slug || row.name,
-        description: row.description,
-        private: row.private,
-      }));
-      setProfiles(mapped);
-      if (!job && mapped[0]?.slug) setProfile(mapped[0].slug);
-    });
-  }, [userId, token, job]);
+    let alive = true;
+    fetchProfiles(userId, token)
+      .then((rows) => {
+        if (!alive) return;
+        setAgents(rows.map((p) => ({ name: p.name, slug: p.slug || p.name, description: p.description, private: p.private })));
+        setProfile((current) => current || resolveDefaultProfileSlug(rows, readStoredDefaultProfileSlug()));
+      })
+      // Without the list the selector stays hidden; the backend uses its default and validates the agent on save.
+      .catch((err: unknown) => console.error("Failed to load the agents", err));
+    return () => {
+      alive = false;
+    };
+  }, [userId, token]);
 
-  const tzItems = COMMON_TIMEZONES.map((tz) => ({ value: tz, label: tz }));
+  // The zone of the browser may not be in the short list: offer it too.
+  const tzItems = Array.from(new Set([start.timezone, ...COMMON_TIMEZONES])).map((tz) => ({ value: tz, label: tz }));
 
-  async function save(e: React.FormEvent) {
-    e.preventDefault();
-    if (!userId || !name.trim() || !prompt.trim()) {
-      setError(t("schedulesPage.form_required"));
+  // The agent of a new automation is filled in by the load above: that alone is not a change of the user.
+  const dirty =
+    name !== start.name ||
+    color !== start.color ||
+    cron !== start.cron ||
+    prompt !== start.prompt ||
+    (start.profile !== "" && profile !== start.profile) ||
+    sessionMode !== start.sessionMode ||
+    timezone !== start.timezone;
+
+  /** First step that cannot be saved yet, with what is missing. */
+  const problem = (): { step: Step; message: string } | null => {
+    if (!name.trim() || !prompt.trim()) return { step: "task", message: t("schedulesPage.form_required") };
+    if (!isValidCronShape(cron)) return { step: "when", message: t("schedulesPage.cron.invalid") };
+    return null;
+  };
+
+  /** Shows `next`; going forward from a step that is not complete explains what is missing instead. */
+  const goTo = (next: Step) => {
+    const wrong = problem();
+    if (wrong && STEPS.indexOf(next) > STEPS.indexOf(wrong.step)) {
+      setStep(wrong.step);
+      setError(wrong.message);
       return;
     }
-    if (!isValidCronShape(cron)) {
-      setError(t("schedulesPage.cron.invalid"));
+    setError(null);
+    setStep(next);
+    setReached((r) => Math.max(r, STEPS.indexOf(next)));
+  };
+
+  const save = async () => {
+    if (saving) return;
+    const wrong = problem();
+    if (wrong) {
+      setStep(wrong.step);
+      setError(wrong.message);
       return;
     }
     setSaving(true);
     setError(null);
+    const fields = {
+      name: name.trim(),
+      cron_expression: cron,
+      prompt: prompt.trim(),
+      ...(profile ? { profile_slug: profile } : {}),
+      session_mode: sessionMode,
+      timezone,
+      color: shownColor,
+    };
     try {
-      if (mode === "create") {
-        const created = await createCronJob(
-          userId,
-          {
-            name: name.trim(),
-            cron_expression: cron,
-            prompt: prompt.trim(),
-            profile_slug: profile,
-            session_mode: sessionMode,
-            timezone,
-            enabled: true,
-            ...(projectSlug ? { project_slug: projectSlug } : {}),
-          },
-          token,
-        );
-        if (!created) throw new Error(t("schedulesPage.save_error"));
-      } else if (job) {
-        const updated = await patchCronJob(
-          userId,
-          job.job_id,
-          {
-            name: name.trim(),
-            cron_expression: cron,
-            prompt: prompt.trim(),
-            profile_slug: profile,
-            session_mode: sessionMode,
-            timezone,
-          },
-          token,
-        );
-        if (!updated) throw new Error(t("schedulesPage.save_error"));
-      }
+      if (job) await patchCronJobOrThrow(userId, job.job_id, fields, token);
+      else await createCronJob(userId, { ...fields, enabled: true, ...(projectSlug ? { project_slug: projectSlug } : {}) }, token);
+      onSaved();
       onClose();
-    } catch (err: unknown) {
+    } catch (err) {
       // `schedules` chat feature revoked by an admin: translated message, not the raw API text.
       if (isFeatureNotAllowed(err)) setError(t("features.not_allowed"));
-      else setError(err instanceof Error ? err.message : t("schedulesPage.save_error"));
-    } finally {
+      else setError(err instanceof Error && err.message ? err.message : t("schedulesPage.save_error"));
       setSaving(false);
     }
-  }
+  };
+
+  const index = STEPS.indexOf(step);
+  const last = index === STEPS.length - 1;
+  const agentName = agents.find((a) => a.slug === profile)?.name;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 sm:p-6 backdrop-blur-md animate-in fade-in duration-200">
-      <div className="max-h-[92vh] w-full max-w-2xl flex flex-col rounded-3xl border border-border/80 dark:border-white/10 bg-card dark:bg-[#18181b] text-card-foreground shadow-2xl overflow-hidden relative animate-in zoom-in-95 duration-200 before:absolute before:inset-x-0 before:top-0 before:h-px before:bg-gradient-to-r before:from-transparent before:via-white/20 before:to-transparent">
-        {/* Header Modale */}
-        <div className="flex items-center justify-between border-b border-border/70 dark:border-white/10 p-5 sm:p-6 bg-muted/25 dark:bg-zinc-900/60 shrink-0">
-          <div className="flex items-center gap-3.5 min-w-0 pr-4">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-border/80 dark:border-white/10 bg-muted/60 dark:bg-zinc-800 text-foreground dark:text-zinc-200 shadow-sm">
-              <CalendarClock className="h-5 w-5" aria-hidden />
-            </div>
-            <div className="min-w-0 flex-1">
-              <h2 className="text-lg sm:text-xl font-bold tracking-tight text-foreground truncate">
-                {mode === "create" ? t("schedulesPage.create_title") : t("schedulesPage.edit_title")}
-              </h2>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                {projectName || job?.project_name
-                  ? t("schedulesPage.dialog_subtitle_project", {
-                    name: projectName || job?.project_name || "",
-                  })
-                  : t("schedulesPage.dialog_subtitle")}
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-xl p-2 text-muted-foreground hover:bg-muted dark:hover:bg-zinc-800 hover:text-foreground transition cursor-pointer shrink-0"
-            aria-label={t("schedulesPage.cancel")}
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-
-        {/* Form Container */}
-        <form onSubmit={(e) => void save(e)} className="flex flex-col flex-1 min-h-0 overflow-hidden bg-card dark:bg-[#18181b]">
-          {/* Form Body Scrollabile */}
-          <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-6 bg-muted/10 dark:bg-zinc-950/40">
-            {/* 1. Nome dell'automazione */}
-            <div>
-              <FloatingInput
-                id="schedule-name"
-                label={t("schedulesPage.field_name")}
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder={t("schedulesPage.name_placeholder")}
-                isTitle
-                required
-              />
-            </div>
-
-            {/* 2. Pianificazione & Frequenza */}
-            <div className="rounded-2xl border border-border/80 dark:border-white/10 bg-card/90 dark:bg-zinc-900/70 p-4 sm:p-5 space-y-4 shadow-xs">
-              <div className="flex items-center gap-2 border-b border-border/60 dark:border-white/10 pb-2.5">
-                <Clock className="h-4 w-4 text-muted-foreground dark:text-zinc-400" />
-                <span className="text-xs font-semibold uppercase tracking-wide text-foreground">
-                  {t("schedulesPage.schedule_label")}
-                </span>
-              </div>
-
-              <div>
-                <CronScheduleBuilder
-                  key={job?.job_id ?? "new"}
-                  initialValue={job?.cron_expression ?? cron}
-                  onChange={setCron}
-                  timezone={timezone}
-                />
-              </div>
-
-              <div className="pt-2 border-t border-border/60 dark:border-white/10">
-                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  {t("schedulesPage.field_timezone")}
-                </label>
-                <AppSelect
-                  value={timezone}
-                  onValueChange={setTimezone}
-                  items={tzItems}
-                  triggerClassName="w-full max-w-none border-border/80 dark:border-white/15 bg-background dark:bg-black/50"
-                />
-              </div>
-            </div>
-
-            {/* 3. Profilo Agente AI */}
-            {profiles.length > 0 && (
-              <div>
-                <ProfileSelectorDropdown
-                  profiles={profiles}
-                  value={profile}
-                  onChange={setProfile}
-                />
-              </div>
-            )}
-
-            {/* 4. Istruzioni / Prompt */}
-            <div className="space-y-2.5">
-              <div className="flex items-center justify-between pb-1">
-                <div className="flex items-center gap-2">
-                  <Sparkles className="h-4 w-4 text-amber-500 dark:text-amber-400" />
-                  <span className="text-xs font-semibold uppercase tracking-wide text-foreground">
-                    {t("schedulesPage.field_prompt")}
-                  </span>
-                </div>
-                <span className="text-[11px] text-muted-foreground font-medium">
-                  {t("schedulesPage.prompt_templates")}
-                </span>
-              </div>
-
-              {/* Template rapidi */}
-              <div className="flex flex-wrap gap-1.5">
-                {PROMPT_TEMPLATES.map((key) => (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => {
-                      setPrompt(t(`schedulesPage.templates.${key}.prompt`));
-                      if (!name.trim()) setName(t(`schedulesPage.templates.${key}.name`));
-                    }}
-                    className="rounded-full border border-border/80 dark:border-white/10 bg-background/90 dark:bg-zinc-800/80 px-3 py-1 text-xs font-medium text-muted-foreground transition hover:border-foreground/30 hover:bg-muted dark:hover:bg-zinc-700/60 hover:text-foreground cursor-pointer shadow-2xs"
-                  >
-                    {t(`schedulesPage.templates.${key}.name`)}
-                  </button>
-                ))}
-              </div>
-
-              <textarea
-                id="schedule-prompt"
-                value={prompt}
-                onChange={(e) => setPrompt(e.target.value)}
-                required
-                rows={4}
-                placeholder={t("schedulesPage.prompt_placeholder")}
-                className="w-full rounded-2xl border border-border/80 dark:border-white/15 bg-background dark:bg-black/50 p-3.5 text-sm leading-relaxed text-foreground placeholder:text-muted-foreground/60 transition-all duration-200 outline-none resize-y hover:border-border dark:hover:border-white/25 focus:border-zinc-400 dark:focus:border-zinc-500 focus:ring-2 focus:ring-zinc-400/20 dark:focus:ring-zinc-400/20"
-              />
-            </div>
-
-            {/* 6. Conversazione */}
-            <fieldset className="space-y-2 rounded-2xl border border-border/80 dark:border-white/10 bg-card/90 dark:bg-zinc-900/70 p-4 shadow-xs">
-              <legend className="flex items-center gap-1.5 px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                <MessageSquare className="h-3.5 w-3.5 text-muted-foreground dark:text-zinc-400" />
-                <span>{t("schedulesPage.session_legend")}</span>
-              </legend>
-              <ComposerOptionRow
-                label={t("schedulesPage.session_fixed")}
-                description={t("schedulesPage.session_fixed_desc")}
-                selected={sessionMode === "fixed"}
-                onClick={() => setSessionMode("fixed")}
-              />
-              <ComposerOptionRow
-                label={t("schedulesPage.session_new")}
-                description={t("schedulesPage.session_new_desc")}
-                selected={sessionMode === "new"}
-                onClick={() => setSessionMode("new")}
-              />
-            </fieldset>
-
-            {/* Messaggio di Errore */}
-            {error ? (
-              <div className="rounded-2xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-xs font-semibold text-red-500">
-                {error}
-              </div>
+    <PosterDialog
+      label={creating ? t("schedulesPage.create_title") : t("schedulesPage.edit_title")}
+      color={shownColor}
+      dirty={dirty}
+      busy={saving}
+      onClose={onClose}
+      // Enter in a field moves on while creating and saves while editing, like the main button.
+      onSubmit={() => {
+        if (creating && !last) goTo(STEPS[index + 1]);
+        else if (creating || dirty) void save();
+      }}
+      poster={
+        <>
+          <ScheduleArt cron={cron} />
+          <h2>{name.trim() || t("schedulesPage.new")}</h2>
+          <p>{isValidCronShape(cron) ? describeCronHuman(cron, t) : t("schedulesPage.cron.invalid")}</p>
+          <div className="po-meta">
+            {agentName ? (
+              <span>
+                <Bot aria-hidden />
+                <span>{agentName}</span>
+              </span>
             ) : null}
-
+            {projectName ? (
+              <span>
+                <span>{projectName}</span>
+              </span>
+            ) : null}
           </div>
-
-          {/* Footer Fisso */}
-          <div className="border-t border-border/70 dark:border-white/10 p-4 sm:px-6 bg-muted/25 dark:bg-zinc-900/60 flex items-center justify-end gap-3 shrink-0">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-xl border border-border/80 dark:border-white/15 bg-background dark:bg-zinc-800/80 px-4 py-2 text-xs font-semibold text-foreground hover:bg-muted dark:hover:bg-zinc-700/80 transition cursor-pointer"
-            >
-              {t("schedulesPage.cancel")}
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="rounded-xl bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 font-semibold px-5 py-2 text-xs shadow-sm hover:bg-zinc-800 dark:hover:bg-white transition cursor-pointer disabled:opacity-50"
-            >
-              {saving
-                ? t("schedulesPage.saving")
-                : mode === "create"
-                  ? t("schedulesPage.create")
-                  : t("schedulesPage.save")}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
-  );
-}
-
-/**
- * ScheduleJobRuns: Displays recent job executions.
- * By default, only the single latest execution is shown.
- * A button allows expanding to view up to the last 8 executions.
- */
-export function ScheduleJobRuns({
-  jobId,
-  userId,
-  token,
-  expanded: controlledExpanded,
-  onToggleExpand,
-}: {
-  jobId: string;
-  userId: string;
-  token: string | null;
-  expanded?: boolean;
-  onToggleExpand?: () => void;
-}) {
-  const t = useT();
-  const [runs, setRuns] = useState<ScheduledRunRow[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [localExpanded, setLocalExpanded] = useState(false);
-  const isExpanded = controlledExpanded !== undefined ? controlledExpanded : localExpanded;
-  const toggleExpanded = onToggleExpand ?? (() => setLocalExpanded((v) => !v));
-
-  const loadRuns = useCallback(async () => {
-    try {
-      const rows = await listCronJobRuns(userId, jobId, token);
-      setRuns(rows.slice(0, 8));
-    } catch {
-      setRuns([]);
-    } finally {
-      setLoading(false);
-    }
-  }, [userId, jobId, token]);
-
-  useEffect(() => {
-    setLoading(true);
-    void loadRuns();
-  }, [loadRuns]);
-
-  useEffect(() => {
-    if (!runs.some((r) => r.status === "running")) return;
-    const timer = setInterval(() => void loadRuns(), 2000);
-    return () => clearInterval(timer);
-  }, [runs, loadRuns]);
-
-  function renderRunItem(run: ScheduledRunRow) {
-    const chatId = run.conversation_id || run.session_id;
-    const when = run.started_at ? new Date(run.started_at).toLocaleString() : "";
-    const statusClass =
-      run.status === "success"
-        ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
-        : run.status === "error"
-          ? "bg-destructive/15 text-destructive"
-          : run.status === "running"
-            ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
-            : "bg-muted text-muted-foreground";
-
-    return (
-      <div
-        key={run.run_id}
-        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/50 bg-card p-2.5 text-xs shadow-2xs"
-      >
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className={cn("px-2 py-0.5 rounded-full text-[10px] font-bold uppercase", statusClass)}>
-              {run.status === "success" ? "Completata" : run.status === "error" ? "Errore" : run.status}
-            </span>
-            <span className="text-muted-foreground text-[11px]">{when}</span>
-          </div>
-          {run.error_message ? (
-            <p className="mt-1 line-clamp-2 text-[11px] text-destructive leading-relaxed">
-              {run.error_message}
+        </>
+      }
+      bar={
+        <ol aria-label={t("cards.steps")}>
+          {STEPS.map((s, i) => (
+            <li key={s}>
+              <button type="button" aria-current={step === s ? "step" : undefined} disabled={creating && i > reached} onClick={() => goTo(s)}>
+                {creating && i < index ? <Check aria-hidden /> : null}
+                {t(`schedules_ui.step_${s}`)}
+              </button>
+            </li>
+          ))}
+        </ol>
+      }
+      footer={
+        <>
+          {error ? (
+            <p role="alert" style={{ color: "hsl(var(--dt))" }}>
+              {error}
             </p>
           ) : null}
-          {run.assistant_preview && !run.error_message ? (
-            <p className="mt-1 line-clamp-1 text-[11px] text-muted-foreground leading-relaxed">
-              {run.assistant_preview}
-            </p>
+          {creating && index > 0 ? (
+            <button type="button" className="ag-btn q" onClick={() => goTo(STEPS[index - 1])}>
+              <ArrowLeft aria-hidden />
+              {t("cards.back")}
+            </button>
           ) : null}
-        </div>
-        {chatId ? (
-          <Link
-            href={`/c/${chatId}`}
-            className="shrink-0 rounded-lg border border-border/80 dark:border-white/10 bg-background dark:bg-zinc-800/80 px-2.5 py-1 text-[11px] font-semibold text-foreground dark:text-zinc-200 hover:text-sky-600 dark:hover:text-sky-400 hover:border-sky-500/30 transition shadow-2xs"
-          >
-            {t("schedulesPage.open_run_chat")}
-          </Link>
+          {creating && !last ? (
+            <button type="submit" className="ag-btn pri">
+              {t("cards.next")}
+            </button>
+          ) : (
+            <button type="submit" className="ag-btn pri" disabled={saving || (!creating && !dirty)}>
+              {saving ? t("schedulesPage.saving") : creating ? t("schedulesPage.create") : t("schedulesPage.save")}
+            </button>
+          )}
+        </>
+      }
+    >
+      {/* What to do and who does it. */}
+      <div hidden={step !== "task"}>
+        <label className="ag-f">
+          <b>{t("schedulesPage.field_name")}</b>
+          <input className="ag-in" value={name} maxLength={256} autoFocus onChange={(e) => setName(e.target.value)} placeholder={t("schedulesPage.name_placeholder")} />
+        </label>
+        <ColorField value={shownColor} onChange={setColor} />
+        <label className="ag-f">
+          <b>{t("schedulesPage.field_prompt")}</b>
+          <textarea className="ag-in" value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={8} placeholder={t("schedulesPage.prompt_placeholder")} />
+        </label>
+        {agents.length > 0 && profile ? (
+          <div className="ag-f">
+            <ProfileSelectorDropdown profiles={agents} value={profile} onChange={setProfile} label={t("schedulesPage.field_profile")} />
+          </div>
         ) : null}
       </div>
-    );
-  }
 
-  return (
-    <div className="border-t border-border/50 bg-muted/20 px-4 py-3 sm:px-5">
-      <div className="flex items-center justify-between gap-2 mb-2">
-        <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-          {t("schedulesPage.recent_runs")}
-        </p>
-        {runs.length > 1 && (
-          <button
-            type="button"
-            onClick={toggleExpanded}
-            className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-600 dark:text-sky-400 hover:underline cursor-pointer"
-          >
-            {isExpanded ? (
-              <>
-                <ChevronUp className="h-3 w-3" />
-                <span>Mostra solo ultima</span>
-              </>
-            ) : (
-              <>
-                <ChevronDown className="h-3 w-3" />
-                <span>Altre esecuzioni</span>
-              </>
-            )}
-          </button>
-        )}
+      {/* When. The time zone is rarely changed, so it lives in the builder's "Avanzato" tab. */}
+      <div hidden={step !== "when"}>
+        <CronScheduleBuilder
+          initialValue={start.cron}
+          onChange={setCron}
+          timezone={timezone}
+          advancedExtra={
+            <div>
+              <span className="mb-1 block text-sm font-medium text-foreground">{t("schedulesPage.field_timezone")}</span>
+              <AppSelect
+                value={timezone}
+                onValueChange={setTimezone}
+                items={tzItems}
+                aria-label={t("schedulesPage.field_timezone")}
+                triggerClassName="w-full max-w-none border-border/80 dark:border-white/15 bg-background dark:bg-black/50"
+              />
+            </div>
+          }
+        />
       </div>
 
-      {loading ? (
-        <p className="text-xs text-muted-foreground">{t("schedulesPage.runs_loading")}</p>
-      ) : runs.length === 0 ? (
-        <p className="text-xs text-muted-foreground italic">{t("schedulesPage.runs_empty")}</p>
-      ) : (
-        <div className="space-y-1.5">
-          {/* Mostra sempre l'ultima esecuzione */}
-          {renderRunItem(runs[0])}
-
-          {/* Se espanso, mostra le altre fino a 8 */}
-          {isExpanded && runs.length > 1 && (
-            <div className="space-y-1.5 pt-1 animate-in fade-in duration-200">
-              {runs.slice(1, 8).map(renderRunItem)}
-            </div>
-          )}
+      {/* Where the answers go. Native radios: arrows and screen readers work by themselves. */}
+      <div hidden={step !== "chat"}>
+        <div role="radiogroup" aria-labelledby={sessionId} className="ag-f">
+          <b id={sessionId}>{t("schedulesPage.session_legend")}</b>
+          <div className="mt-2 space-y-2">
+            {SESSION_MODES.map((mode) => (
+              <label
+                key={mode}
+                className="flex cursor-pointer items-start gap-3 rounded-2xl border border-border p-3.5 has-checked:border-foreground has-checked:bg-foreground/5 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring"
+              >
+                <input type="radio" name={sessionId} className="mt-1 accent-foreground" checked={sessionMode === mode} onChange={() => setSessionMode(mode)} />
+                <span>
+                  <span className="block text-sm font-semibold text-foreground">{t(`schedulesPage.session_${mode}`)}</span>
+                  <span className="mt-0.5 block text-[13px] leading-snug text-muted-foreground">{t(`schedulesPage.session_${mode}_desc`)}</span>
+                </span>
+              </label>
+            ))}
+          </div>
         </div>
-      )}
-    </div>
+      </div>
+    </PosterDialog>
   );
 }

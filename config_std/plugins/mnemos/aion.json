@@ -1,0 +1,14 @@
+{
+  "order": 1,
+  "name": {
+    "it": "AION Mnemos",
+    "en": "AION Mnemos"
+  },
+  "description": {
+    "it": "Memoria a lungo termine: l'agente ricorda fatti, preferenze e decisioni da una chat all'altra.",
+    "en": "Long-term memory: the agent remembers facts, preferences and decisions from one chat to the next."
+  },
+  "native_tool_groups": [
+    "mnemos"
+  ]
+}

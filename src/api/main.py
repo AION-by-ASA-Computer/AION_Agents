@@ -410,6 +410,15 @@ async def _lifespan(app: FastAPI):
     except Exception as e:
         logger.warning("MCP preinstalled connectors: %s", e)
 
+    # Installed plugins: make registry and policy rows match them, before the
+    # warm-up for the same reason. See src/plugins/install.py.
+    try:
+        from src.plugins.install import sync_at_startup
+
+        await sync_at_startup()
+    except Exception as e:
+        logger.warning("plugins sync: %s", e)
+
     try:
         from src.runtime.mcp_startup_warm import (
             startup_warm_async,

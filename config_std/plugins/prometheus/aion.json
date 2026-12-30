@@ -1,0 +1,18 @@
+{
+  "order": 9,
+  "name": {
+    "it": "Prometheus",
+    "en": "Prometheus"
+  },
+  "description": {
+    "it": "Metriche Prometheus, con le query pronte e la guida all'analisi dell'infrastruttura.",
+    "en": "Prometheus metrics, with ready-made queries and the infrastructure review guide."
+  },
+  "older_mcp_servers": [
+    "prometheus"
+  ],
+  "older_skills": [
+    "promql_library",
+    "infra_audit"
+  ]
+}

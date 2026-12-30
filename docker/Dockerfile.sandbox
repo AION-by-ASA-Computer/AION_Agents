@@ -69,7 +69,7 @@ RUN python3 -c "import site, pathlib; p = list(pathlib.Path('/opt/venv/lib').glo
 
 WORKDIR /app
 COPY src/ ./src/
-COPY mcp_servers_std/session_sandbox/ ./mcp_servers/session_sandbox/
+COPY config_std/plugins/aion/servers/session_sandbox/ ./mcp_servers/session_sandbox/
 COPY config_std/fs_policy.example.yaml ./config_std/fs_policy.example.yaml
 COPY requirements-sandbox-skills.txt ./requirements-sandbox-skills.txt
 

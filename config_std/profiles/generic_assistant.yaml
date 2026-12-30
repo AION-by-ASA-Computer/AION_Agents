@@ -22,11 +22,12 @@ skills:
 - filesystem_tools_protocol
 - memory_protocol
 - charts_generation
-- llm_wiki
 - presentation_design
 - web_research_protocol
 - incremental_execution_protocol
 - long_document_protocol
+- cron_protocol
+- orchestration_protocol
 - audio_transcription_protocol
 - docx
 - pdf

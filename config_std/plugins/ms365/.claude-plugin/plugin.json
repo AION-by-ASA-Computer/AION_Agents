@@ -1,0 +1,10 @@
+{
+  "name": "ms365",
+  "displayName": "Microsoft 365",
+  "version": "1.0.0",
+  "description": "Reads each user's mail, calendar, OneDrive files and tasks.",
+  "author": {
+    "name": "AION",
+    "url": "https://aion-asa.com"
+  }
+}

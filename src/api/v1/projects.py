@@ -74,6 +74,8 @@ def _tenant() -> str:
 class ProjectCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=256)
     description: Optional[str] = Field(default=None, max_length=4000)
+    # Card colour: id from src/ui_look.py; null = derived by the client.
+    color: Optional[str] = Field(default=None, max_length=16)
 
 
 class ProjectPatch(BaseModel):
@@ -81,6 +83,8 @@ class ProjectPatch(BaseModel):
     description: Optional[str] = Field(default=None, max_length=4000)
     # Default visibility of new chats of this project (owner/admin setting).
     default_chat_visibility: Optional[Literal["private", "project"]] = None
+    # Card colour, the same for every member; omitted = unchanged.
+    color: Optional[str] = Field(default=None, max_length=16)
 
 
 class SoulBody(BaseModel):
@@ -136,6 +140,7 @@ def _error(exc: service.ProjectError) -> HTTPException:
         "project_exists": 409,
         "invalid_name": 422,
         "invalid_role": 422,
+        "invalid_color": 422,
         "member_not_found": 404,
     }.get(exc.code, 400)
     return HTTPException(status, detail={"code": exc.code, **exc.details})
@@ -203,6 +208,7 @@ async def _project_out(project: Project, principal: Principal) -> Dict[str, Any]
         "slug": project.slug,
         "name": project.name or project.slug,
         "description": project.description,
+        "color": project.color,
         "owner": (
             {
                 "user_id": owner.id,
@@ -373,6 +379,7 @@ async def create_project(
         project = await service.create_project(
             name=body.name,
             description=body.description,
+            color=body.color,
             owner_user_id=principal.user_row_id,
             tenant_id=_tenant(),
             created_by=principal.identifier,
@@ -407,6 +414,7 @@ async def patch_project(
             name=body.name,
             description=body.description,
             default_chat_visibility=body.default_chat_visibility,
+            color=body.color,
         )
     except service.ProjectError as exc:
         raise _error(exc) from exc

@@ -11,13 +11,16 @@ Permission model (``docs/security/groups-and-permissions.md``):
 - Rules exist on **two levels**, both stored in ``access_grants``:
   group rules (``subject_type="group"``) and personal rules of one user
   (``subject_type="user"``). Every query filters ``subject_type`` explicitly.
-- For each resource (one profile, one skill, one MCP server, one native tool
-  group, one admin area, one chat feature) a subject **allows** it,
+- For each resource (one profile, one plugin, one native tool group, one
+  admin area, one chat feature) a subject **allows** it,
   **denies** it or says nothing (no row).
 - For a user: a personal rule, when present, decides; otherwise a resource
   is usable when at least one of their groups allows it and **none** denies
   it (deny wins between groups). With no allow anywhere the answer is no: by
   default a user can do nothing.
+- Rules on single skills and MCP servers (types ``skill`` / ``mcp_server``)
+  predate plugins and stay valid; a rule of the same subject on the plugin
+  decides instead (``src/access/plugin_rules.py``).
 - Groups are optional: a user may belong to none. At most one group per
   tenant is the **default group** (``is_default``): new accounts (admin-ui
   creation, SSO first login) join it. There may be none.
@@ -39,6 +42,7 @@ from typing import Dict, Iterable, List, Optional, Sequence
 
 from sqlalchemy import delete, func, select, update
 
+from src.access.plugin_rules import PLUGIN, implied_plugin_rules
 from src.access.principal import (
     ACCOUNT_TYPE_SERVICE,
     SUBJECT_GROUP,
@@ -64,6 +68,8 @@ ACTIONS = (ACTION_ALLOW, ACTION_DENY)
 EDITABLE_RESOURCE_TYPES = (
     "profile",
     "dataset",
+    "plugin",
+    # Older rules on single items (see the module docstring).
     "skill",
     "mcp_server",
     "native_tool_group",
@@ -311,6 +317,24 @@ async def personal_rule_counts(tenant_id: str = "default") -> Dict[str, int]:
 
 
 # --- groups ------------------------------------------------------------------
+
+
+async def purge_resource_rules(resources: Iterable[tuple]) -> None:
+    """Delete every rule, of any tenant, group or user, on items that no longer
+    exist (``(resource_type, resource_id)``). Plugin ids can be reused, so a
+    removed plugin must leave no permission behind."""
+    keys = set(resources)
+    if not keys:
+        return
+    async with get_async_session_maker()() as session:
+        for resource_type, resource_id in keys:
+            await session.execute(
+                delete(AccessGrant).where(
+                    AccessGrant.resource_type == resource_type,
+                    AccessGrant.resource_id == resource_id,
+                )
+            )
+        await session.commit()
 
 
 def _info(g: UserGroup, member_count: int) -> GroupInfo:
@@ -769,18 +793,54 @@ async def _personal_by_user(tenant_id: str) -> Dict[str, Dict[tuple, str]]:
     return out
 
 
-async def _group_index(tenant_id: str):
+def _with_implied_plugins(
+    subjects: Dict[str, Dict[tuple, str]], catalog: Sequence[object]
+) -> Dict[str, Dict[tuple, str]]:
+    """Add what older rules on parts imply for whole plugins, so that they can
+    be compared with rules written on plugins (warnings only)."""
+    return {
+        sid: {**rules, **implied_plugin_rules(rules, catalog)}
+        for sid, rules in subjects.items()
+    }
+
+
+async def _plugins_with_rules(tenant_id: str) -> List[object]:
+    """Plugins some group or user has a rule on. Older rules on the parts are
+    compared as plugins only for these; elsewhere they already match by item."""
+    async with get_async_session_maker()() as session:
+        ids = set(
+            await session.scalars(
+                select(AccessGrant.resource_id).where(
+                    AccessGrant.tenant_id == tenant_id,
+                    AccessGrant.resource_type == PLUGIN,
+                )
+            )
+        )
+    if not ids:
+        return []
+    from src.plugins.catalog import plugin_catalog
+
+    return [p for p in plugin_catalog() if p.id in ids]
+
+
+async def _group_index(tenant_id: str, catalog: Sequence[object]):
     """Groups, their rules as ``(type, id) -> group ids`` and memberships."""
     groups = {g.id: g for g in await list_groups(tenant_id)}
     rules = {gid: await get_rules(gid, tenant_id=tenant_id) for gid in groups}
     allow: Dict[tuple, set] = {}
     deny: Dict[tuple, set] = {}
-    for gid, by_type in rules.items():
-        for rt, rule in by_type.items():
-            for rid in rule.get(ACTION_ALLOW, []):
-                allow.setdefault((rt, rid), set()).add(gid)
-            for rid in rule.get(ACTION_DENY, []):
-                deny.setdefault((rt, rid), set()).add(gid)
+    flat = {
+        gid: {
+            (rt, rid): action
+            for rt, rule in by_type.items()
+            for action in ACTIONS
+            for rid in rule.get(action, [])
+        }
+        for gid, by_type in rules.items()
+    }
+    for gid, own in _with_implied_plugins(flat, catalog).items():
+        for key, action in own.items():
+            (allow if action == ACTION_ALLOW else deny).setdefault(key, set()).add(gid)
     async with get_async_session_maker()() as session:
         rows = (
             await session.execute(
@@ -806,11 +866,12 @@ async def rule_conflicts(tenant_id: str = "default") -> List[Dict[str, object]]:
     are not affected (their rule decides) and are left out; they appear in
     ``personal_overrides`` instead.
     """
-    groups, allow, deny, users_of = await _group_index(tenant_id)
+    catalog = await _plugins_with_rules(tenant_id)
+    groups, allow, deny, users_of = await _group_index(tenant_id, catalog)
     contested = [key for key in allow if key in deny]
     if not contested:
         return []
-    personal = await _personal_by_user(tenant_id)
+    personal = _with_implied_plugins(await _personal_by_user(tenant_id), catalog)
     async with get_async_session_maker()() as session:
         user_rows = await _user_rows(session, users_of)
     out: List[Dict[str, object]] = []
@@ -863,7 +924,9 @@ async def personal_overrides(tenant_id: str = "default") -> List[Dict[str, objec
     personal = await _personal_by_user(tenant_id)
     if not personal:
         return []
-    groups, allow, deny, users_of = await _group_index(tenant_id)
+    catalog = await _plugins_with_rules(tenant_id)
+    personal = _with_implied_plugins(personal, catalog)
+    groups, allow, deny, users_of = await _group_index(tenant_id, catalog)
     async with get_async_session_maker()() as session:
         user_rows = await _user_rows(session, personal)
     out: List[Dict[str, object]] = []

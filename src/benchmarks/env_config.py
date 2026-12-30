@@ -59,7 +59,6 @@ def apply_benchmark_isolation_env(
         "AION_LTM_PREFIX_IN_USER": "0",
         "AION_LTM_WAKE_MAX_ROWS": "0",
         "AION_LTM_WAKE_MAX_CHARS": "0",
-        "AION_SKILL_DISTILL_ENABLED": "0",
         "AION_CONTEXT_COMPRESS_ENABLED": "0",
         "AION_STM_MAX_TURNS": "1",
         "AION_MNEMOS_READONLY_TOOLS": "1",

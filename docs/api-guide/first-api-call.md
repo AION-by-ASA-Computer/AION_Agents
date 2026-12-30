@@ -125,8 +125,8 @@ You only send the **new** message; AION keeps the history. The conversation also
 
 ```json
 {
-  "message": "How many 5xx errors did the API gateway have in the last hour?",
-  "agent": "infra_sre",
+  "message": "Summarise the news about our sector this week.",
+  "agent": "generic_assistant",
   "thinking_enabled": false,
   "web_search_enabled": false,
   "timeout_seconds": 600

@@ -8,6 +8,8 @@ description: How charts produced by the agent are shown live in the chat and kep
 
 When a user asks for a chart, the agent calls a `charts` MCP (Model Context Protocol) tool and the chat-ui draws an interactive chart right inside the answer. This page explains how that chart travels from the tool to the browser, where it is stored so it reappears after a reload, and the JSON format a chart must follow. It is for developers working on the charts tools, the backend or the chat-ui.
 
+The `charts` server reads no data source: the agent passes the rows, taken from a file, a query result or its own calculation, and the server checks and formats them.
+
 Interactive BI (Business Intelligence) charts in the **chat-ui** are produced by the `charts` MCP tools. A chart is shown **as soon as the tool returns**, inline in the assistant turn right after the tool step, while the model keeps streaming its explanation. It is kept live in Redis and copied to SQLite at the end of the SSE turn, so it is rendered again, at the same position, after a page reload or a chat switch.
 
 ---
@@ -87,13 +89,13 @@ Kept for API clients (e.g. AION SRE). **chat-ui no longer calls it.**
       {
         "id": "0f8e7c1e-1f7a-4c55-9f3e-0b1c2d3e4f50",
         "tool_call_id": "call_abc",
-        "query": "rate(http_requests_total[5m])",
+        "query": "Orders per hour",
         "chart_kind": "area",
         "stacked": false,
         "x_key": "index",
         "data": [
-          {"index": "2025-01-01T10:00:00", "job/api": 12.4, "job/web": 3.1},
-          {"index": "2025-01-01T10:05:00", "job/api": 14.2, "job/web": 2.9}
+          {"index": "2025-01-01T10:00:00", "Shop": 12, "Phone": 3},
+          {"index": "2025-01-01T10:05:00", "Shop": 14, "Phone": 2}
         ]
       }
     ]
@@ -110,7 +112,7 @@ Chart dictionaries are validated and normalized by [`src/chart_payload.py`](../.
 
 | Field | Type | Required | Description |
 | :--- | :--- | :---: | :--- |
-| `query` | string | **Yes** | Title or PromQL query shown in the header of the chart in the UI. |
+| `query` | string | **Yes** | Title shown in the header of the chart in the UI. |
 | `data` | array of objects | **Yes** | Dataset to plot. Each object represents a data row. Columns are plotted as series. |
 
 ### Added by the backend
@@ -135,8 +137,8 @@ Chart dictionaries are validated and normalized by [`src/chart_payload.py`](../.
 
 | Field | Type | Description |
 | :--- | :--- | :--- |
-| `range_seconds` | integer | Query range duration window (legacy Prometheus queries). |
-| `step_seconds` | integer | Query range step duration (legacy Prometheus queries). |
+| `range_seconds` | integer | Query range duration window (older charts from monitoring queries). |
+| `step_seconds` | integer | Query range step duration (older charts from monitoring queries). |
 
 ---
 

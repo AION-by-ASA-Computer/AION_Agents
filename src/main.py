@@ -1182,13 +1182,10 @@ def _skills_content_hash(skill_names: list) -> str:
     """Hash contenuto skill per invalidare _AGENT_CACHE quando cambiano i file .md."""
     import hashlib
 
-    from .runtime.skill_alias import resolve_skill_alias
-
     pieces = []
     for name in sorted(skill_names or []):
-        actual = resolve_skill_alias(name)
-        body = skill_registry.get_skill_full(actual) or ""
-        pieces.append(f"{actual}:{hashlib.md5(body.encode()).hexdigest()[:8]}")
+        body = skill_registry.get_skill_full(name) or ""
+        pieces.append(f"{name}:{hashlib.md5(body.encode()).hexdigest()[:8]}")
     return hashlib.md5("|".join(pieces).encode()).hexdigest()[:16]
 
 
@@ -1641,7 +1638,7 @@ async def _finish_get_agent_build(
             "search_known_sql",
             "save_successful_sql",
             "list_saved_sql",
-            "mark_sql_query_successful",
+            "delete_sql_memory_entry",
         }
         has_native_sql = any(
             getattr(t, "name", None) in native_sql_names for t in tools

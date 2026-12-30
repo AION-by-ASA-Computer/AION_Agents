@@ -29,7 +29,7 @@ import asyncio
 import logging
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
 from src.api.auth_login import ChatAuthIdentity, require_admin_role
@@ -62,6 +62,8 @@ from src.mcp_custom.verify import (
     recover_interrupted,
     start_verification,
 )
+from src.plugins import compose
+from src.plugins.errors import PluginError
 
 logger = logging.getLogger("aion.api.admin_custom_mcp")
 
@@ -146,17 +148,31 @@ async def get_manifest_schema() -> Dict[str, Any]:
 @router.post("/uploads")
 async def upload_custom_mcp(
     file: UploadFile = File(...),
+    plugin: Optional[str] = Form(None),
     auth: ChatAuthIdentity = Depends(require_admin_role),
 ) -> Dict[str, Any]:
-    """Validate and stage an uploaded ``.py``/``.zip``; returns the review."""
+    """Validate and stage an uploaded ``.py``/``.zip``; returns the review.
+
+    ``plugin``: the plugin the server is added to; without, it gets its own."""
     _require_enabled()
+    if plugin:
+        try:
+            await asyncio.to_thread(compose.target, plugin)
+        except PluginError as exc:
+            raise HTTPException(
+                exc.status, detail={"error": exc.code, "message": str(exc)}
+            ) from exc
     limit = settings.max_upload_bytes()
     # Read one byte more than the limit so oversize files are rejected without
     # buffering arbitrarily large bodies.
     data = await file.read(limit + 1)
     try:
         staged = await asyncio.to_thread(
-            stage_upload, file.filename or "", data, actor=_actor(auth)
+            stage_upload,
+            file.filename or "",
+            data,
+            actor=_actor(auth),
+            plugin=plugin or None,
         )
     except UploadError as exc:
         raise HTTPException(

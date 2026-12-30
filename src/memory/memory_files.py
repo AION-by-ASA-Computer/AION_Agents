@@ -79,11 +79,13 @@ class BoundedMemoryFile:
         return {"success": True, "usage": f"{len(new_content)}/{self.max_chars}"}
 
     def replace(self, new_content: str) -> Dict[str, Any]:
-        try:
-            self.write(new_content)
-            return {"success": True, "usage": f"{len(new_content)}/{self.max_chars}"}
-        except ValueError as e:
-            return {"success": False, "error": str(e)}
+        # Checked here, not by catching the error of ``write``: this text is sent to
+        # the client, which must never receive the message of an exception.
+        usage = f"{len(new_content)}/{self.max_chars}"
+        if len(new_content) > self.max_chars:
+            return {"success": False, "error": f"Content exceeds limit: {usage}"}
+        self.write(new_content)
+        return {"success": True, "usage": usage}
 
     def usage_pct(self) -> float:
         return len(self.read()) / self.max_chars if self.max_chars else 0.0

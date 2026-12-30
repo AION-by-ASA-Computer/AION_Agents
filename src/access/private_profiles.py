@@ -56,6 +56,7 @@ from src.access.principal import Principal
 from src.data.engine import get_async_session_maker
 from src.data.ids import new_uuid7_str
 from src.data.models import ScheduledJob, UserProfile
+from src.ui_look import clean_color, clean_symbol
 
 logger = logging.getLogger("aion.access.private_profiles")
 
@@ -159,6 +160,11 @@ class ProfileInput:
     # Which LLM fields the client actually sent: ``update`` only touches those,
     # so a client unaware of them never wipes a stored default.
     llm_fields: frozenset = frozenset({"llm_provider", "reasoning_level"})
+    # Card look: ids from ``src/ui_look.py``, None = derived by chat-ui. Same
+    # partial-update rule: only the fields named in ``look_fields`` are written.
+    color: Optional[str] = None
+    symbol: Optional[str] = None
+    look_fields: frozenset = frozenset({"color", "symbol"})
 
 
 def _load_list(raw: Optional[str]) -> List[str]:
@@ -223,6 +229,8 @@ def profile_to_dict(row: UserProfile, principal: Principal) -> Dict[str, Any]:
         "native_tool_groups": _load_list(row.native_tool_groups_json),
         "llm_provider": getattr(row, "llm_provider", None),
         "reasoning_level": getattr(row, "reasoning_level", None),
+        "color": row.color,
+        "symbol": row.symbol,
         "unavailable": _unavailable(principal, row),
         "private": True,
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
@@ -327,6 +335,14 @@ def _validate(principal: Principal, data: ProfileInput) -> ProfileInput:
     reasoning_level = normalize_reasoning_level(raw_level)
     if raw_level and reasoning_level is None:
         raise InvalidContent("invalid reasoning level", field="reasoning_level")
+    try:
+        color = clean_color(data.color)
+    except ValueError:
+        raise InvalidContent("invalid color", field="color") from None
+    try:
+        symbol = clean_symbol(data.symbol)
+    except ValueError:
+        raise InvalidContent("invalid symbol", field="symbol") from None
     return ProfileInput(
         name=name,
         description=description,
@@ -335,6 +351,9 @@ def _validate(principal: Principal, data: ProfileInput) -> ProfileInput:
         llm_provider=normalize_provider_slug(data.llm_provider),
         reasoning_level=reasoning_level,
         llm_fields=data.llm_fields,
+        color=color,
+        symbol=symbol,
+        look_fields=data.look_fields,
     )
 
 
@@ -490,6 +509,8 @@ async def create(principal: Principal, data: ProfileInput) -> UserProfile:
             native_tool_groups_json=json.dumps(clean.native_tool_groups),
             llm_provider=clean.llm_provider,
             reasoning_level=clean.reasoning_level,
+            color=clean.color,
+            symbol=clean.symbol,
         )
         session.add(row)
         await session.commit()
@@ -522,6 +543,10 @@ async def update(principal: Principal, slug: str, data: ProfileInput) -> UserPro
             row.llm_provider = clean.llm_provider
         if "reasoning_level" in clean.llm_fields:
             row.reasoning_level = clean.reasoning_level
+        if "color" in clean.look_fields:
+            row.color = clean.color
+        if "symbol" in clean.look_fields:
+            row.symbol = clean.symbol
         await session.commit()
         await session.refresh(row)
     profile_manager.put_private_profile(_to_agent_profile(row), row.owner_user_id)

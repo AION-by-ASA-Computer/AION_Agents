@@ -83,7 +83,7 @@ CI runs on **GitHub-hosted** `ubuntu-latest` (see [.github/workflows/ci.yml](.gi
 
 ```bash
 # Sync config (CI step)
-uv run python scripts/setup_core.py --non-interactive --skip-promo-playwright
+uv run python scripts/setup_core.py --non-interactive
 
 # Lint
 uv run ruff check --config ruff.toml src/

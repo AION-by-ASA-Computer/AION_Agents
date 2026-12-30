@@ -1,0 +1,10 @@
+{
+  "name": "aion",
+  "displayName": "AION",
+  "version": "1.1.0",
+  "description": "Everything needed to work in the chat: files, Office and PDF documents, charts and automations.",
+  "author": {
+    "name": "AION",
+    "url": "https://aion-asa.com"
+  }
+}

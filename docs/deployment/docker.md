@@ -222,12 +222,12 @@ without depending on a hard-coded Python path.
 The backend **no longer** copies `config/` or `mcp_servers/` from the build
 context (they are gitignored). The flow is:
 
-1. **Build** (`Dockerfile.backend`): `COPY config_std/` + `mcp_servers_std/`;
+1. **Build** (`Dockerfile.backend`): `COPY config_std/` (with AION's plugins: skills and MCP servers);
    `ensure_skill_packages.py` bootstraps them as a fallback if the volumes are missing.
 2. **Runtime** (`docker/backend-entrypoint.sh`): with `AION_SYNC_ON_BOOT=1`
    (default) it runs `sync_config.py --force` and `sync_mcp_servers.py --force`
    before starting uvicorn.
-3. **Compose** mounts `./config_std` and `./mcp_servers_std` (read-only, from
+3. **Compose** mounts `./config_std` (read-only, from
    the repo) plus `./config` and `./mcp_servers` (writable overlay on the host).
 
 After a `git pull` that only updates standard profiles, skills or MCP servers:
@@ -258,8 +258,11 @@ and restart the backend (or run `sync_config --force` again).
 `AION_PROFILES_WRITE_DIR` is still available as an advanced escape hatch
 (overlay on a separate volume); the standard deploy does not need it.
 
-To update the skill packages in the repo before deploying:
-`python scripts/sync_local_skill_packages_to_std.py`.
+Around the sync, the entrypoint also brings older installations to plugins:
+`retire_mcp_servers.py --protect` runs before it and keeps the agents that use a server
+no longer shipped; `retire_mcp_servers.py` and `skills_to_plugins.py` run after it. If
+one of them fails the backend starts anyway and nothing is taken away. See
+[What happens at the first start](../configuration/plugins.md#what-happens-at-the-first-start).
 
 :::warning Lockfiles are not versioned
 The `package-lock.json` and `pnpm-lock.yaml` files are in `.gitignore`. For this
@@ -307,7 +310,7 @@ Alembic is synchronous: the URL is converted to the matching sync driver
 ```
 docker/
 ├── Dockerfile.backend     # Python 3.13 + tesseract + poppler + libreoffice-writer-nogui + tini; COPY *_std + entrypoint sync
-├── backend-entrypoint.sh  # sync config_std/mcp_servers_std → runtime dirs at boot
+├── backend-entrypoint.sh  # sync config_std → runtime dirs at boot
 ├── Dockerfile.chat-ui     # Next.js standalone (output: 'standalone')
 ├── Dockerfile.admin-ui    # Next.js standalone + basePath=/admin
 ├── Dockerfile.website     # Docusaurus build + nginx static
@@ -366,9 +369,8 @@ container restarts.
 | Mount / volume  | Mount point         | Content                                                |
 |-----------------|---------------------|--------------------------------------------------------|
 | `./config_std`  | `/app/config_std`   | Versioned templates (git); read-only                   |
-| `./mcp_servers_std` | `/app/mcp_servers_std` | Versioned standard MCP servers (git); read-only |
 | `./config`      | `/app/config`       | Runtime profiles/skills/registry (synced from `config_std`) |
-| `./mcp_servers` | `/app/mcp_servers`  | Runtime MCP servers (synced from `mcp_servers_std` + Hub clones) |
+| `./mcp_servers` | `/app/mcp_servers`  | Runtime MCP servers (synced from `config_std/plugins/*/servers` and `config/plugins/*/servers`) |
 | `aion_data`     | `/app/data`         | SQLite `aion.db`, sessions, profiles, generated skills |
 | `caddy_data`    | `/data`             | Let's Encrypt certificates + ACME state                |
 | `caddy_config`  | `/config`           | Caddy autosaved config                                 |

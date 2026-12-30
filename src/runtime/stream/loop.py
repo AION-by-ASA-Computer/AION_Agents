@@ -140,7 +140,6 @@ class StreamLoop:
         # Mutable state (accessible post-consume)
         self.full_response: List[str] = []
         self.full_reasoning: List[str] = []
-        self.tool_calls_log: List[Dict[str, Any]] = []
         self.stop_reason: str = "completed"
         self.pending_write_artifacts: Dict[str, Dict[str, Any]] = {}
         self.artifact_parse_hits: int = 0
@@ -803,8 +802,6 @@ class StreamLoop:
                         yield artifact_evt
             StreamSync.mark_caught_up(self.session_id)
             return  # continue (not break)
-
-        self.tool_calls_log.append(evt)
 
         # --- tool_end / tool_error: exploration + QM hooks ---
         if evt.get("type") in ("tool_end", "tool_error"):

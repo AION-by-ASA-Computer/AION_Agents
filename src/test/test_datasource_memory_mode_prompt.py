@@ -19,10 +19,10 @@ def test_prompt_contains_workflow_steps() -> None:
     assert "DATASOURCE MEMORY WORKFLOW" in prompt
     assert "SEARCH" in prompt
     assert "PERSIST" in prompt
-    assert "save_successful_query" in prompt
+    assert "sql_memory_save" in prompt
 
 
-def test_same_turn_reminder_after_explore(monkeypatch) -> None:
+def test_same_turn_reminder_after_explore(monkeypatch, sql_agent) -> None:
     monkeypatch.setenv("AION_PROFILES_STD_DIR", "config_std/profiles")
     monkeypatch.setenv("AION_DATASOURCE_PERSIST_REMINDER", "1")
     monkeypatch.setenv("AION_DATASOURCE_MEMORY_WORKFLOW", "1")
@@ -40,12 +40,12 @@ def test_same_turn_reminder_after_explore(monkeypatch) -> None:
         tool_name="execute_sql",
         event_type="tool_end",
         output='[{"serial":"ABC"}]',
-        profile_slug="mysql_metadata_assistant",
+        profile_slug="sql_assistant",
     )
     assert needs_persist_reminder(sid)
     out = maybe_append_same_turn_reminder(
         session_id=sid,
-        profile_slug="mysql_metadata_assistant",
+        profile_slug="sql_assistant",
         tool_name="execute_sql",
         event_type="tool_end",
         output='[{"serial":"ABC"}]',
@@ -54,7 +54,7 @@ def test_same_turn_reminder_after_explore(monkeypatch) -> None:
     _trackers.clear()
 
 
-def test_no_reminder_after_save() -> None:
+def test_no_reminder_after_save(sql_agent) -> None:
     _trackers.clear()
     sid = "sess-reminder-2"
     begin_exploration_turn(sid)
@@ -63,14 +63,14 @@ def test_no_reminder_after_save() -> None:
         tool_name="execute_sql",
         event_type="tool_end",
         output='[{"x":1}]',
-        profile_slug="mysql_metadata_assistant",
+        profile_slug="sql_assistant",
     )
     record_exploration_tool(
         session_id=sid,
         tool_name="sql_memory_save",
         event_type="tool_end",
         output='{"ok":true}',
-        profile_slug="mysql_metadata_assistant",
+        profile_slug="sql_assistant",
     )
     assert not needs_persist_reminder(sid)
     _trackers.clear()

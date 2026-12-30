@@ -46,7 +46,7 @@ async def diagnose_server(server_path: str):
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:
-        target = "mcp_servers/prometheus/server.py"
+        target = "mcp_servers/charts/server.py"
     else:
         target = sys.argv[1]
 

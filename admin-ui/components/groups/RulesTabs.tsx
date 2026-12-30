@@ -1,20 +1,20 @@
 "use client";
 
 /**
- * Rule editor of a user group (Profili · Skill · MCP · Autorizzazioni), used
+ * Rule editor of a user group (Agenti · Plugin · Autorizzazioni), used
  * by `GroupRulesDialog`, plus the small building blocks it shares with the
  * read-only effective-access view of `UserAccessDialog` (`TabBar`,
  * `CountBadges`, `StateControl`, `StateTile`, `EmptyNote`).
  *
  * Every list tab shows every object of the catalogue; each row has a 3-state
  * control Vietato | Nessuno | Concesso (deny always wins over allow in other
- * groups, see `shared.ts`). The "MCP" tab shows two sections (MCP servers and
+ * groups, see `shared.ts`). The "Plugin" tab shows two sections (plugins and
  * native tools). The "Autorizzazioni" tab is a table (`AuthzTable`) with one
  * row per resource and two columns, "Pannello admin" (`admin_section`) and
  * "Chat" (`chat_feature`), each cell the same 3-state control. A search box,
  * a "Solo impostati" filter and bulk actions on the visible rows (Concedi
  * tutti / Vieta tutti / Azzera; per column in "Autorizzazioni") help with
- * long lists such as skills. Controlled component: the parent owns the rules.
+ * long lists such as plugins. Controlled component: the parent owns the rules.
  *
  * Visual language: state colours are semantic only (success = Concesso,
  * destructive = Vietato, neutral = Nessuno); selection (active tab, active
@@ -28,7 +28,7 @@ import { cn } from "@/lib/cn";
 import { SearchField } from "@/components/ui/SearchField";
 import { AuthzIntro, AuthzTable, authzSections, columnIds, type AuthzType } from "./AuthzTable";
 import { STATE_ICON, TAB_ICON, TYPE_ICON } from "./icons";
-import { k, optionsFor, TABS, type Catalog, type GroupRules, type ResourceOption, type ResourceType, type RuleState, type T } from "./shared";
+import { k, optionsFor, ruleView, TABS, type Catalog, type GroupRules, type ResourceOption, type ResourceType, type RuleState, type T } from "./shared";
 
 /** Order of the segments: the negative state on the left, the positive on the right. */
 const STATES: RuleState[] = ["deny", "none", "allow"];
@@ -262,11 +262,11 @@ export function EmptyNote({ text }: { text: string }) {
 }
 
 /** Allowed / denied counts of one type, ignoring ids no longer in the catalogue. */
-export function countStates(rules: GroupRules, rt: ResourceType, catalog: Catalog): { allow: number; deny: number } {
+export function countStates(rules: GroupRules, rt: ResourceType, catalog: Catalog, t: T): { allow: number; deny: number } {
   let allow = 0;
   let deny = 0;
-  for (const o of catalog[rt]) {
-    const s = rules[rt][o.id];
+  for (const o of optionsFor(catalog, rt, t)) {
+    const s = ruleView(rules, rt, o).state;
     if (s === "allow") allow++;
     else if (s === "deny") deny++;
   }
@@ -299,27 +299,31 @@ export function RulesTabs({
   const [onlySet, setOnlySet] = useState(false);
   const active = TABS.find((x) => x.id === activeId) ?? TABS[0];
   const authz = active.id === "authz";
-  const multi = active.types.length > 1;
+  // Native tools outside every plugin get a section only when there are some.
+  const types = useMemo(() => active.types.filter((rt) => rt !== "native_tool_group" || optionsFor(catalog, rt, t).length > 0), [active, catalog, t]);
+  const multi = types.length > 1;
 
   // "Autorizzazioni" tab: table rows after search and "only set" (a row is set when any cell has a rule).
+  // Rows of older permissions appear only while they have a rule.
   const authzView = useMemo(
-    () => (authz ? authzSections(catalog, t, query, onlySet ? (r) => !!((r.admin && rules.admin_section[r.admin.id]) || (r.chat && rules.chat_feature[r.chat.id])) : undefined) : []),
+    () => (authz ? authzSections(catalog, t, query, (r) => !(onlySet || r.legacy) || !!((r.admin && rules.admin_section[r.admin.id]) || (r.chat && rules.chat_feature[r.chat.id]))) : []),
     [authz, catalog, t, query, onlySet, rules],
   );
 
   // Rows shown per type of the active tab, after search and "only set" filter.
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return active.types.map((rt) => {
+    return types.map((rt) => {
       const rows = optionsFor(catalog, rt, t).filter((o) => {
-        if (onlySet && !rules[rt][o.id]) return false;
+        const v = ruleView(rules, rt, o);
+        if (onlySet && v.state === "none" && !v.mixed) return false;
         return !q || [o.id, o.name, o.description].some((v) => (v || "").toLowerCase().includes(q));
       });
       return { rt, rows };
     });
-  }, [active, catalog, t, rules, query, onlySet]);
+  }, [types, catalog, t, rules, query, onlySet]);
   const visibleCount = visible.reduce((n, v) => n + v.rows.length, 0);
-  const totalCount = active.types.reduce((n, rt) => n + catalog[rt].length, 0);
+  const totalCount = active.types.reduce((n, rt) => n + optionsFor(catalog, rt, t).length, 0);
 
   const selectTab = (id: string) => {
     setActiveId(id);
@@ -345,7 +349,7 @@ export function RulesTabs({
   const tabCounts = (tab: (typeof TABS)[number]) =>
     tab.types.reduce(
       (acc, rt) => {
-        const c = countStates(rules, rt, catalog);
+        const c = countStates(rules, rt, catalog, t);
         return { allow: acc.allow + c.allow, deny: acc.deny + c.deny };
       },
       { allow: 0, deny: 0 },
@@ -414,7 +418,7 @@ export function RulesTabs({
         ) : (
           <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto overscroll-contain">
             {visible.map(({ rt, rows }) => {
-              const c = countStates(rules, rt, catalog);
+              const c = countStates(rules, rt, catalog, t);
               const Icon = TYPE_ICON[rt];
               return (
                 <section key={rt} className="flex flex-col gap-2">
@@ -432,7 +436,7 @@ export function RulesTabs({
                   ) : (
                     <ul className="divide-y divide-border/50 overflow-hidden rounded-2xl border border-border/70 bg-card">
                       {rows.map((o) => (
-                        <RuleRow key={o.id} option={o} icon={Icon} state={rules[rt][o.id] ?? "none"} onChange={(s) => onSet(rt, [o.id], s)} readOnly={readOnly} inherit={inherit} t={t} />
+                        <RuleRow key={o.id} option={o} icon={Icon} {...ruleView(rules, rt, o)} onChange={(s) => onSet(rt, [o.id], s)} readOnly={readOnly} inherit={inherit} t={t} />
                       ))}
                     </ul>
                   )}
@@ -447,7 +451,7 @@ export function RulesTabs({
 }
 
 /** One catalogue object: state-tinted icon tile, name and description, 3-state control. */
-function RuleRow({ option, icon, state, onChange, readOnly, inherit, t }: { option: ResourceOption; icon: LucideIcon; state: RuleState; onChange: (s: RuleState) => void; readOnly: boolean; inherit: boolean; t: T }) {
+function RuleRow({ option, icon, state, mixed, onChange, readOnly, inherit, t }: { option: ResourceOption; icon: LucideIcon; state: RuleState; mixed: boolean; onChange: (s: RuleState) => void; readOnly: boolean; inherit: boolean; t: T }) {
   return (
     <li
       className={cn(
@@ -462,11 +466,17 @@ function RuleRow({ option, icon, state, onChange, readOnly, inherit, t }: { opti
         <span className="min-w-0">
           <span className="block truncate text-sm font-medium text-foreground">{option.name}</span>
           {option.description && <span className="mt-0.5 line-clamp-2 block text-xs leading-snug text-muted-foreground">{option.description}</span>}
+          {mixed && <MixedNote t={t} />}
         </span>
       </span>
       <StateControl value={state} onChange={onChange} label={option.name} disabled={readOnly} inherit={inherit} className="sm:w-[16.5rem]" t={t} />
     </li>
   );
+}
+
+/** Note of a plugin only some parts of which have a rule, written before plugins existed. */
+export function MixedNote({ t }: { t: T }) {
+  return <span className="mt-0.5 block text-xs font-medium text-warning">{t(`${k}.editor.mixed`)}</span>;
 }
 
 /**

@@ -17,13 +17,13 @@ dell'host montati in lettura/scrittura:
 
 Vantaggi rispetto all'approccio "scarica script da GitHub ed eseguilo sull'host":
   - Ha accesso all'intero stack Python di AION (SQLAlchemy, FastAPI, ecc.)
-  - Ha accesso a config_std/ e mcp_servers_std/ della NUOVA versione (dentro l'immagine)
+  - Ha accesso a config_std/ della NUOVA versione (dentro l'immagine)
   - Non dipende da connessione GitHub raw durante la migrazione
   - È determinista: la versione dello script è quella tagghata nell'immagine stessa
 
 Flusso:
   1. Sincronizza config_std/ → /app/config/ (merge non-distruttivo)
-  2. Sincronizza mcp_servers_std/ → /app/mcp_servers/ (merge non-distruttivo)
+  2. Sincronizza i server dei plugin AION → /app/mcp_servers/ (merge non-distruttivo)
   3. Esegue scripts/upgrades/<to_version>.py se presente (con UpgradeContext)
   4. Aggiorna AION_VERSION=<to_version> in /app/.env
 
@@ -54,13 +54,16 @@ sys.path.insert(0, str(ROOT / "scripts"))
 # ---------------------------------------------------------------------------
 
 
-def _sync_dir(src: Path, dst: Path, label: str) -> None:
+def _sync_dir(
+    src: Path, dst: Path, label: str, skip: frozenset[str] = frozenset()
+) -> None:
     """Copia da src/ a dst/ solo i file ASSENTI in dst/.
 
     Non sovrascrive mai file già presenti — le personalizzazioni dell'utente
     (profili, config locali, MCP custom) sono sempre preservate.
 
-    Per le sottodirectory ricorre in modo analogo.
+    Per le sottodirectory ricorre in modo analogo. ``skip``: nomi al primo
+    livello da non copiare.
     """
     if not src.is_dir():
         print(f"[runner] {label}: sorgente assente ({src}) — skip.")
@@ -72,13 +75,21 @@ def _sync_dir(src: Path, dst: Path, label: str) -> None:
 
     for src_item in src.rglob("*"):
         rel = src_item.relative_to(src)
+        if rel.parts[0] in skip:
+            continue
         dst_item = dst / rel
 
         if src_item.is_dir():
             dst_item.mkdir(parents=True, exist_ok=True)
             continue
 
-        if dst_item.exists():
+        # An agent lives in its own folder (config/profiles/<slug>/<slug>.yaml): a
+        # flat copy next to it would never be read. The first start of the new
+        # version, which can read the database, decides what to do with it.
+        in_folder = rel.parts[:1] == ("profiles",) and (
+            dst_item.with_suffix("") / rel.name
+        ).is_file()
+        if dst_item.exists() or in_folder:
             skipped += 1
             continue
 
@@ -245,15 +256,18 @@ def main() -> None:
         src=ROOT / "config_std",
         dst=ROOT / "config",
         label="config_std → config",
+        # Read from the image: config/plugins belongs to the organisation.
+        skip=frozenset({"plugins", "retired_skills.json"}),
     )
 
-    # 2. Sync mcp_servers_std/ → mcp_servers/
-    print("\n[runner] === Step 2: sync mcp_servers_std/ ===")
-    _sync_dir(
-        src=ROOT / "mcp_servers_std",
-        dst=ROOT / "mcp_servers",
-        label="mcp_servers_std → mcp_servers",
-    )
+    # 2. Sync dei server dei plugin AION → mcp_servers/
+    print("\n[runner] === Step 2: sync server dei plugin AION ===")
+    for servers in sorted((ROOT / "config_std" / "plugins").glob("*/servers")):
+        _sync_dir(
+            src=servers,
+            dst=ROOT / "mcp_servers",
+            label=f"plugin {servers.parent.name} → mcp_servers",
+        )
 
     # 3. Script per-versione
     print("\n[runner] === Step 3: script per-versione ===")

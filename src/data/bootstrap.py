@@ -333,6 +333,13 @@ async def _patch_sqlite_columns(engine: AsyncEngine, conn) -> None:
         await _sqlite_add_column_if_missing(
             conn, "user_profiles", "reasoning_level", "reasoning_level VARCHAR(8)"
         )
+        # Card look (l0o1o2k066), nullable as well.
+        await _sqlite_add_column_if_missing(
+            conn, "user_profiles", "color", "color VARCHAR(16)"
+        )
+        await _sqlite_add_column_if_missing(
+            conn, "user_profiles", "symbol", "symbol VARCHAR(32)"
+        )
 
     # Project automations (v0s1y2q050). create_all() does not ALTER existing
     # tables; legacy DBs can have scheduled_jobs without these columns while
@@ -349,6 +356,10 @@ async def _patch_sqlite_columns(engine: AsyncEngine, conn) -> None:
         await _sqlite_add_column_if_missing(
             conn, "scheduled_jobs", "pause_reason", "pause_reason VARCHAR(64)"
         )
+        # Card colour (l0o1o2k066).
+        await _sqlite_add_column_if_missing(
+            conn, "scheduled_jobs", "color", "color VARCHAR(16)"
+        )
         await _sqlite_create_index_if_missing(
             conn,
             "ix_scheduled_jobs_project_id",
@@ -363,6 +374,8 @@ async def _patch_sqlite_columns(engine: AsyncEngine, conn) -> None:
             ("owner_user_id", "owner_user_id VARCHAR(64)"),
             ("updated_at", "updated_at DATETIME"),
             ("archived_at", "archived_at DATETIME"),
+            # Card colour (l0o1o2k066).
+            ("color", "color VARCHAR(16)"),
             # Chat sharing (c0h1a2t3s065): default visibility for new chats.
             (
                 "default_chat_visibility",

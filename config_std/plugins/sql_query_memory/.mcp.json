@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "query_memory": {
+      "command": "python",
+      "args": [
+        "-u",
+        "${CLAUDE_PLUGIN_ROOT}/servers/query_memory/server.py"
+      ]
+    }
+  }
+}

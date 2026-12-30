@@ -4,5 +4,5 @@ it: Nella home di un progetto c'è **Chiedi al progetto**, un assistente privato
 en: The project home has **Ask the project**, a private assistant that answers from your chats and the shared ones, with links to them.
 ---
 type: changed
-it: Nei progetti **Nuova chat** ha un pulsante dedicato, anche nella barra laterale, dove le righe dei progetti sono più leggibili.
-en: In projects, **New chat** has its own button, also in the sidebar, where project rows are easier to read.
+it: Nella home di un progetto si inizia scrivendo in **Nuova chat**; la barra laterale ha il suo pulsante e righe dei progetti più leggibili.
+en: On the project home you start by writing in **New chat**; the sidebar has its own button and project rows that are easier to read.

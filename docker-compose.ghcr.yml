@@ -61,7 +61,7 @@ services:
       AION_API_HOST: 0.0.0.0
       AION_API_PORT: "8001"
       AION_DATA_DIR: /app/data
-      # Sync config_std/ + mcp_servers_std/ -> runtime dirs at container start
+      # Sync config_std/ -> runtime dirs at container start
       AION_SYNC_ON_BOOT: ${AION_SYNC_ON_BOOT:-1}
       # Writable MCP registry overlay (mcp_registry.yaml in config/ stays from sync)
       AION_MCP_REGISTRY_LOCAL_PATH: ${AION_MCP_REGISTRY_LOCAL_PATH:-/app/data/mcp_registry.local.yaml}

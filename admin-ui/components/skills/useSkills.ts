@@ -1,18 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+/**
+ * State and requests of the skill editor (`components/plugins/SkillEditor.tsx`): one
+ * skill of the organisation, stored in AION's skill registry (`/admin/skills*`).
+ */
+
+import { useCallback, useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api/headers";
 import { apiBase } from "@/lib/api";
 import type { ToastState } from "@/components/PageToast";
 import { useT } from "@/lib/i18n/use-t";
-
-export type SkillSummary = {
-  description?: string;
-  tags?: string[];
-  status?: string;
-  source?: string;
-  view_count?: number;
-};
 
 /** The skill open in the editor. `tags` is raw text so commas can be typed freely. */
 export type SkillDraft = {
@@ -44,7 +41,8 @@ const snapshot = (d: SkillDraft | null) => (d ? JSON.stringify(d) : null);
 
 async function errorDetail(res: Response): Promise<string> {
   const err = await res.json().catch(() => ({}));
-  return typeof err?.detail === "string" ? err.detail : `HTTP ${res.status}`;
+  // Refusals with a code (`{code, message}`) carry their text too.
+  return typeof err?.detail === "string" ? err.detail : (err?.detail?.message ?? `HTTP ${res.status}`);
 }
 
 function download(blob: Blob, filename: string) {
@@ -58,106 +56,73 @@ function download(blob: Blob, filename: string) {
   window.URL.revokeObjectURL(url);
 }
 
-export function useSkills() {
+/** Saves a skill as a `.md` file on the user's computer. */
+export async function downloadSkill(name: string) {
+  const res = await apiFetch(`${apiBase()}/admin/skills/${encodeURIComponent(name)}/export`);
+  if (!res.ok) throw new Error(await errorDetail(res));
+  download(await res.blob(), `${name}.md`);
+}
+
+/**
+ * @param initial name of the skill to edit; null starts a new one
+ * @param plugin  plugin a new skill is added to; it gets its own without
+ */
+export function useSkills(initial: string | null, plugin?: string) {
   const t = useT();
   const k = "admin_skills.toast";
-  const [skills, setSkills] = useState<Record<string, SkillSummary>>({});
-  const [listLoaded, setListLoaded] = useState(false);
   const [selected, setSelected] = useState<SkillDraft | null>(null);
   /** Name of the stored skill being edited; null while the open skill is a new draft. */
   const [persistedName, setPersistedName] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
-  const [loadingSkill, setLoadingSkill] = useState(false);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<ToastState>(null);
   const [wizardLoading, setWizardLoading] = useState(false);
   const [refineLoading, setRefineLoading] = useState(false);
-  /** Set once the admin opens, creates or discards a skill, so the first-load default never overrides them. */
-  const touched = useRef(false);
-
   const fail = useCallback((key: string, e: unknown) => {
     setToast({ message: t(`${k}.${key}`, { error: e instanceof Error ? e.message : String(e) }), variant: "error" });
   }, [t]);
 
-  const refresh = useCallback(async () => {
-    try {
-      const res = await apiFetch(`${apiBase()}/admin/skills?status=verified`);
-      if (!res.ok) throw new Error(await errorDetail(res));
-      setSkills(await res.json());
-      setListLoaded(true);
-    } catch (e) {
-      setListLoaded(true);
-      fail("backend_error", e);
-    }
-  }, [fail]);
-
   const load = (draft: SkillDraft, persisted: string | null, asSaved: boolean) => {
-    touched.current = true;
     setSelected(draft);
     setPersistedName(persisted);
     setSaved(asSaved ? snapshot(draft) : null);
   };
 
+  const isPersisted = persistedName !== null;
+  const dirty = !!selected && snapshot(selected) !== saved;
+
+  // Once per editor: the page mounts a new one for another skill.
   useEffect(() => {
     let live = true;
-    apiFetch(`${apiBase()}/admin/skills?status=verified`)
-      .then(async (res) => {
+    void (async () => {
+      if (initial === null) {
+        load({ name: "", description: "", tags: "", content: t("admin_skills.editor.template"), extra: {} }, null, false);
+        return;
+      }
+      try {
+        const res = await apiFetch(`${apiBase()}/admin/skills/${encodeURIComponent(initial)}`);
         if (!res.ok) throw new Error(await errorDetail(res));
-        const data: Record<string, SkillSummary> = await res.json();
-        if (!live) return;
-        setSkills(data);
-        // Open the first skill straight away.
-        const first = Object.keys(data).sort((a, b) => a.localeCompare(b))[0];
-        if (!first) return;
-        const detail = await apiFetch(`${apiBase()}/admin/skills/${encodeURIComponent(first)}`);
-        if (!detail.ok) return;
-        const draft = fromApi(await detail.json());
-        if (live && !touched.current) load(draft, draft.name, true);
-      })
-      .catch((e) => live && fail("backend_error", e))
-      .finally(() => live && setListLoaded(true));
+        const draft = fromApi(await res.json());
+        if (live) load(draft, draft.name, true);
+      } catch (e) {
+        if (live) fail("load_error", e);
+      }
+    })();
     return () => {
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const names = useMemo(() => Object.keys(skills).sort((a, b) => a.localeCompare(b)), [skills]);
-  const isPersisted = persistedName !== null;
-  const dirty = !!selected && snapshot(selected) !== saved;
-
-  const select = useCallback(async (name: string) => {
-    setLoadingSkill(true);
-    try {
-      const res = await apiFetch(`${apiBase()}/admin/skills/${encodeURIComponent(name)}`);
-      if (!res.ok) throw new Error(await errorDetail(res));
-      const draft = fromApi(await res.json());
-      load(draft, draft.name, true);
-    } catch (e) {
-      fail("load_error", e);
-    } finally {
-      setLoadingSkill(false);
-    }
-  }, [fail]);
-
-  const createBlank = () =>
-    load({ name: "", description: "", tags: "", content: t("admin_skills.editor.template"), extra: {} }, null, false);
-
-  const discardDraft = () => {
-    touched.current = true;
-    setSelected(null);
-    setPersistedName(null);
-    setSaved(null);
-  };
-
   const update = (patch: Partial<SkillDraft>) => setSelected((s) => (s ? { ...s, ...patch } : s));
 
-  const save = useCallback(async () => {
-    if (!selected) return false;
+  /** Saves (and renames) the skill; returns the name it now has, or null. */
+  const save = useCallback(async (): Promise<string | null> => {
+    if (!selected) return null;
     const name = skillSlug(selected.name);
     if (!name) {
       setToast({ message: t(`${k}.name_required`), variant: "error" });
-      return false;
+      return null;
     }
     setBusy(true);
     let renamedIn: string[] | null = null;
@@ -179,110 +144,26 @@ export function useSkills() {
           name,
           content: selected.content,
           metadata: { ...selected.extra, description: selected.description, tags: parseTags(selected.tags) },
+          plugin: persistedName === null ? plugin : undefined,
         }),
       });
       if (!res.ok) throw new Error(await errorDetail(res));
       const next = { ...selected, name };
       load(next, name, true);
-      await refresh();
       setToast({
         message: renamedIn?.length
           ? t(`${k}.renamed`, { name, profiles: renamedIn.join(", ") })
           : t(`${k}.saved`),
         variant: "success",
       });
-      return true;
+      return name;
     } catch (e) {
       fail("save_error", e);
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  }, [selected, persistedName, refresh, fail, t]);
-
-  /** Names of the profiles that still attach this skill (deleting it would break them). */
-  const profilesUsing = async (name: string): Promise<string[] | null> => {
-    try {
-      const res = await apiFetch(`${apiBase()}/admin/profiles`);
-      if (!res.ok) throw new Error(await errorDetail(res));
-      const profiles: { name: string; skills?: string[]; critical_skills?: string[] }[] = await res.json();
-      return profiles.filter((p) => p.skills?.includes(name) || p.critical_skills?.includes(name)).map((p) => p.name);
-    } catch (e) {
-      fail("check_error", e);
       return null;
-    }
-  };
-
-  const remove = async () => {
-    if (!persistedName) return false;
-    setBusy(true);
-    try {
-      const res = await apiFetch(`${apiBase()}/admin/skills/${encodeURIComponent(persistedName)}`, { method: "DELETE" });
-      if (!res.ok) throw new Error(await errorDetail(res));
-      discardDraft();
-      await refresh();
-      setToast({ message: t(`${k}.deleted`), variant: "success" });
-      return true;
-    } catch (e) {
-      fail("delete_error", e);
-      return false;
     } finally {
       setBusy(false);
     }
-  };
-
-  const exportOne = async () => {
-    if (!persistedName) return;
-    try {
-      const res = await apiFetch(`${apiBase()}/admin/skills/${encodeURIComponent(persistedName)}/export`);
-      if (!res.ok) throw new Error(await errorDetail(res));
-      download(await res.blob(), `${persistedName}.md`);
-    } catch (e) {
-      fail("export_error", e);
-    }
-  };
-
-  const exportAll = async () => {
-    try {
-      const res = await apiFetch(`${apiBase()}/admin/skills/export/all`);
-      if (!res.ok) throw new Error(await errorDetail(res));
-      download(await res.blob(), "all_skills.zip");
-    } catch (e) {
-      fail("export_error", e);
-    }
-  };
-
-  /** Opens a file picker; `onLoaded` runs once the file is parsed into the editor. */
-  const importFile = (onLoaded?: () => void) => {
-    const input = document.createElement("input");
-    input.type = "file";
-    input.accept = ".md";
-    input.onchange = async () => {
-      const file = input.files?.[0];
-      if (!file) return;
-      const form = new FormData();
-      form.append("file", file);
-      setBusy(true);
-      try {
-        const res = await apiFetch(`${apiBase()}/admin/skills/import-preview`, { method: "POST", body: form });
-        if (!res.ok) throw new Error(await errorDetail(res));
-        const draft = fromApi(await res.json());
-        load(draft, null, false);
-        onLoaded?.();
-        const duplicate = !!skills[skillSlug(draft.name)];
-        setToast(
-          duplicate
-            ? { message: t(`${k}.import_duplicate`, { name: draft.name }), variant: "warning" }
-            : { message: t(`${k}.imported`), variant: "success" },
-        );
-      } catch (e) {
-        fail("import_error", e);
-      } finally {
-        setBusy(false);
-      }
-    };
-    input.click();
-  };
+  }, [selected, persistedName, plugin, fail, t]);
 
   const generate = async (prompt: string) => {
     if (!prompt.trim()) return false;
@@ -342,10 +223,5 @@ export function useSkills() {
     }
   };
 
-  return {
-    skills, names, listLoaded, selected, isPersisted, persistedName, dirty, loadingSkill, busy,
-    toast, setToast, wizardLoading, refineLoading,
-    select, createBlank, discardDraft, update, save, remove, profilesUsing,
-    exportOne, exportAll, importFile, generate, refine,
-  };
+  return { selected, isPersisted, persistedName, dirty, busy, toast, setToast, wizardLoading, refineLoading, update, save, generate, refine };
 }

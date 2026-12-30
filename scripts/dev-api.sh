@@ -27,7 +27,7 @@ source "$VENV_DIR/bin/activate"
 
 cd "$ROOT"
 if [[ ! -f "$ROOT/mcp_servers/session_sandbox/server.py" ]] && [[ -f "$ROOT/scripts/sync_mcp_servers.py" ]]; then
-  echo "[AION] mcp_servers/ incompleta — sync da mcp_servers_std/"
+  echo "[AION] mcp_servers/ incompleta — sync dei server AION"
   python "$ROOT/scripts/sync_mcp_servers.py"
 fi
 if [[ -f "$ROOT/scripts/merge_mcp_registry_from_std.py" ]]; then

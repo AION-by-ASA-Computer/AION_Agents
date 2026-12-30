@@ -1,0 +1,14 @@
+{
+  "order": 2,
+  "name": {
+    "it": "Memoria delle query SQL",
+    "en": "SQL query memory"
+  },
+  "description": {
+    "it": "L'agente salva le query SQL che hanno funzionato e le riusa. Attivo per intero, a ogni domanda le cerca da solo.",
+    "en": "The agent saves the SQL queries that worked and reuses them. With the whole plugin on, it looks for them by itself at every question."
+  },
+  "native_tool_groups": [
+    "sql_query_memory"
+  ]
+}

@@ -44,7 +44,7 @@ This page is the to-do list for whoever runs AION for a company: from the first 
 
 ## 7. Connect company systems
 
-- [ ] **MCP Hub**: enable the connectors you need, choose for each whether it uses a **shared company account** or **each user's own credentials**. → [MCP registry](../mcp/registry.md), [Connector catalog](../mcp/connector-catalog.md), [Credentials and isolation](../mcp/user-isolation-and-credentials.md)
+- [ ] **Plugins**: install the connectors you need and choose the agents that use them; decide for each whether it uses a **shared company account** or **each user's own credentials**. → [Plugins](../configuration/plugins.md), [Connector catalog](../mcp/connector-catalog.md), [Credentials and isolation](../mcp/user-isolation-and-credentials.md)
 - [ ] *Optional:* **Windows file shares** — add servers and shares in **Settings → File server**; users enter their Windows credentials. → [Windows file shares](../mcp/smb-files.md)
 - [ ] *Optional:* **Microsoft 365** → [Microsoft 365](../mcp/microsoft-365.md)
 - [ ] *Optional:* **your own systems** (CRM, ERP, internal tools): enable **Settings → MCPs → Upload enabled** and import the MCP servers developed by your team. → [Custom MCP servers](../mcp/custom-mcp-servers.md)
@@ -67,8 +67,8 @@ This page is the to-do list for whoever runs AION for a company: from the first 
 | Page | Use it to |
 |---|---|
 | **Users** / **Service accounts** | Accounts, roles, profile access, API key policy, password links. |
-| **Profiles** / **Skills** | The agents and the procedures they follow. |
-| **MCP Hub** | Connectors (tools), their credentials and availability. |
+| **Agents** | The agents, their instructions, plugins and models. |
+| **Plugins** | Connectors (tools) and skills, their credentials and the agents that use them. |
 | **Projects** | Shared projects and their members (the former **Memory** page). |
 | **Schedules** | Scheduled jobs across users. |
 | **Settings** | LLM, embeddings, OCR, audio, web search, SMTP, file server, sign-in mode. |

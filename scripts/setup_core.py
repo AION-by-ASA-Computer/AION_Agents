@@ -81,7 +81,7 @@ def main() -> int:
     ap.add_argument(
         "--skip-promo-playwright",
         action="store_true",
-        help="Skip Playwright/Chromium install for promo_render MCP",
+        help=argparse.SUPPRESS,  # no effect: accepted for older callers
     )
     ap.add_argument("--no-sync-admin-ui", action="store_true")
     ap.add_argument(
@@ -138,12 +138,10 @@ def main() -> int:
                 extras_cmd.append("--dry-run")
             if args.enable_fs_policy_dev:
                 extras_cmd.append("--enable-fs-policy-dev")
-            if args.skip_promo_playwright:
-                extras_cmd.append("--skip-promo-playwright")
             rc = _run(extras_cmd)
             if rc != 0:
                 print(
-                    "[warn] runtime_extras_setup exited non-zero (optional promo/fs steps)",
+                    "[warn] runtime_extras_setup exited non-zero (optional fs steps)",
                     file=sys.stderr,
                 )
         if PATCH_SQL_QM_CONFIG.is_file() and not args.dry_run:

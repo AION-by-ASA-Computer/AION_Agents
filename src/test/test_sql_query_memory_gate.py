@@ -36,7 +36,7 @@ def test_block_exploration_until_success() -> None:
     clear_sql_qm_turn_context()
     set_sql_qm_turn_context(
         user_id="u1",
-        profile_slug="mysql_metadata_assistant",
+        profile_slug="sql_assistant",
         session_id="sess1",
         sql_cache_inject_active=True,
         sql_cache_schemas=("aion_assetmanager_2",),
@@ -58,7 +58,7 @@ def test_gate_unlocks_after_failed_execute_sql() -> None:
     clear_sql_qm_turn_context()
     set_sql_qm_turn_context(
         user_id="u1",
-        profile_slug="mysql_metadata_assistant",
+        profile_slug="sql_assistant",
         session_id="sess2",
         sql_cache_inject_active=True,
     )
@@ -80,7 +80,7 @@ def test_session_store_visible_without_contextvar() -> None:
     clear_sql_qm_turn_context()
     set_sql_qm_turn_context(
         user_id="u1",
-        profile_slug="mysql_metadata_assistant",
+        profile_slug="sql_assistant",
         session_id="sess3",
         sql_cache_inject_active=True,
     )

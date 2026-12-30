@@ -28,28 +28,28 @@ def _load_profiles(monkeypatch):
 
 
 def test_skill_view_denies_skill_not_on_profile(monkeypatch):
-    monkeypatch.setenv("AION_CURRENT_PROFILE_SLUG", "postgres_metadata_assistant")
+    monkeypatch.setenv("AION_CURRENT_PROFILE_SLUG", "data_agent")
     out = skills_hub_server.skill_view("db_navigation_map", materialize=False)
     assert "is not enabled in the active profile" in out
     assert "db_navigation_map" in out
 
 
 def test_skill_view_allows_profile_skill(monkeypatch):
-    monkeypatch.setenv("AION_CURRENT_PROFILE_SLUG", "postgres_metadata_assistant")
+    monkeypatch.setenv("AION_CURRENT_PROFILE_SLUG", "data_agent")
     out = skills_hub_server.skill_view("core_protocol", materialize=False)
     assert "is not enabled in the active profile" not in out
     assert len(out) > 40
 
 
 def test_skill_view_denies_office_skill_not_on_profile(monkeypatch):
-    monkeypatch.setenv("AION_CURRENT_PROFILE_SLUG", "postgres_metadata_assistant")
+    monkeypatch.setenv("AION_CURRENT_PROFILE_SLUG", "data_agent")
     out = skills_hub_server.skill_view("docx", materialize=False)
     assert "is not enabled in the active profile" in out
     assert "docx" in out
 
 
 def test_skill_list_excludes_unallowed_office_skills(monkeypatch):
-    monkeypatch.setenv("AION_CURRENT_PROFILE_SLUG", "postgres_metadata_assistant")
+    monkeypatch.setenv("AION_CURRENT_PROFILE_SLUG", "data_agent")
     from src.agent_profile import profile_manager
 
     print("\n--- DEBUG TEST ---")

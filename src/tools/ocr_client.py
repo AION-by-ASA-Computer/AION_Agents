@@ -1,6 +1,6 @@
 """OCR of one image through the OpenAI-compatible OCR service, from the backend.
 
-The ``ocr`` MCP server (``mcp_servers_std/ocr_mcp/server.py``) does the same
+The ``ocr`` MCP server (``config_std/plugins/aion/servers/ocr_mcp/server.py``) does the same
 call for chat sessions; this module is the session-less twin used where the
 backend itself extracts text, today the project documents pipeline
 (``src.datasets.parsers.pdf``: scanned PDF pages and images). Same settings:

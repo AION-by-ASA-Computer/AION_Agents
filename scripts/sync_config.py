@@ -42,6 +42,11 @@ _NEVER_FORCE_OVERWRITE = frozenset(
 )
 
 
+# Read where they are: ``config/plugins`` belongs to the organisation
+# (src/plugins/own.py), and a copy of ours there would only grow old.
+_NOT_SYNCED = frozenset({"plugins", "retired_skills.json"})
+
+
 def _read_version(root: Path) -> str:
     """Legge la versione dal file centralizzato version.json nella root del repo."""
     try:
@@ -78,7 +83,6 @@ def _runtime_target(dst_dir: Path, rel_path: Path) -> Path:
 def sync_config(
     force: bool = False,
     *,
-    skills_only: bool = False,
     profiles_only: bool = False,
     reconcile_profiles_from_std: bool = False,
     root: Path | None = None,
@@ -87,12 +91,9 @@ def sync_config(
     root = root or script_dir.parent
     src_dir = root / "config_std"
     dst_dir = root / "config"
-    skills_src = src_dir / "skills"
     profiles_src = src_dir / "profiles"
     if profiles_only:
         scan_root = profiles_src
-    elif skills_only:
-        scan_root = skills_src
     else:
         scan_root = src_dir
 
@@ -106,8 +107,6 @@ def sync_config(
     print(f"    source : {scan_root}")
     print(f"    target : {dst_dir}")
     mode = "FORCE (overwrite existing)" if force else "safe (skip existing)"
-    if skills_only:
-        mode += " — skills/ only"
     if profiles_only:
         mode += " — profiles/ only"
     if reconcile_profiles_from_std:
@@ -120,9 +119,6 @@ def sync_config(
         print(f"ERRORE: Directory sorgente {src_dir} non trovata.")
         sys.exit(1)
 
-    if skills_only and not skills_src.is_dir():
-        print(f"ERRORE: Directory sorgente {skills_src} non trovata.")
-        sys.exit(1)
     if profiles_only and not profiles_src.is_dir():
         print(f"ERRORE: Directory sorgente {profiles_src} non trovata.")
         sys.exit(1)
@@ -147,10 +143,10 @@ def sync_config(
             continue
         if profiles_only:
             rel_path = Path("profiles") / rel_in_scan
-        elif skills_only:
-            rel_path = Path("skills") / rel_in_scan
         else:
             rel_path = rel_in_scan
+            if rel_path.parts[0] in _NOT_SYNCED:
+                continue
         target = _runtime_target(dst_dir, rel_path)
 
         if item.is_dir():
@@ -192,7 +188,7 @@ def sync_config(
         save_profile_sync_state(profile_state, dst_dir)
 
     # Placeholder per Skill Pubbliche (solo sync config completa)
-    if not skills_only and not profiles_only:
+    if not profiles_only:
         public_skills_cfg = dst_dir / "public_skills.yaml"
         if not public_skills_cfg.exists():
             with open(public_skills_cfg, "w", encoding="utf-8") as f:
@@ -220,11 +216,6 @@ if __name__ == "__main__":
         help="Sovrascrive i file esistenti in config/ con i template aggiornati in config_std/.",
     )
     ap.add_argument(
-        "--skills-only",
-        action="store_true",
-        help="Sincronizza solo config_std/skills/ → config/skills/ (utile dopo upgrade office).",
-    )
-    ap.add_argument(
         "--profiles-only",
         action="store_true",
         help="Sincronizza solo config_std/profiles/ → config/profiles/.",
@@ -238,15 +229,12 @@ if __name__ == "__main__":
         ),
     )
     args = ap.parse_args()
-    if args.profiles_only and args.skills_only:
-        ap.error("Usa solo uno tra --profiles-only e --skills-only")
     if args.reconcile_profiles_from_std and not args.force:
         ap.error("--reconcile-profiles-from-std richiede --force")
     if args.reconcile_profiles_from_std and not args.profiles_only:
         ap.error("--reconcile-profiles-from-std richiede --profiles-only")
     sync_config(
         force=args.force,
-        skills_only=args.skills_only,
         profiles_only=args.profiles_only,
         reconcile_profiles_from_std=args.reconcile_profiles_from_std,
     )

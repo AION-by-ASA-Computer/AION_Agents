@@ -1,11 +1,11 @@
 "use client";
 
 /**
- * Access rules of one user group: for every profile, skill, MCP server,
- * native tool group, admin-panel permission and chat-ui feature, Vietato /
- * Nessuno / Concesso (`RulesTabs`). The Groups tab of the Users page persists the result with
- * `PUT /admin/groups/{id}/rules`; only the edited types are sent, so a type
- * the admin did not touch is never rewritten.
+ * Access rules of one user group: for every profile, plugin, native tool
+ * group, admin-panel permission and chat-ui feature, Vietato / Nessuno /
+ * Concesso (`RulesTabs`). The Groups tab of the Users page persists the result
+ * with `PUT /admin/groups/{id}/rules`; only the edited types are sent, so a
+ * type the admin did not touch is never rewritten.
  */
 
 import { useMemo, useState } from "react";
@@ -14,21 +14,7 @@ import { cn } from "@/lib/cn";
 import { Dialog } from "@/components/profiles/Dialog";
 import { ghostBtn, solidBtn } from "@/components/ui/classes";
 import { RulesTabs } from "./RulesTabs";
-import { k, rulesPayload, type Catalog, type GroupRules, type ResourceType, type RuleState, type StoredRule, type T } from "./shared";
-
-/**
- * Number of objects whose rule differs between two rule sets (added, removed
- * or flipped), shown in the footer as the size of the pending save.
- */
-function countChanges(a: GroupRules, b: GroupRules): number {
-  let n = 0;
-  for (const rt of new Set([...Object.keys(a), ...Object.keys(b)]) as Set<ResourceType>) {
-    const x = a[rt] ?? {};
-    const y = b[rt] ?? {};
-    for (const id of new Set([...Object.keys(x), ...Object.keys(y)])) if (x[id] !== y[id]) n++;
-  }
-  return n;
-}
+import { countChanges, k, rulesPayload, withRule, type Catalog, type GroupRules, type ResourceType, type RuleState, type StoredRule, type T } from "./shared";
 
 /**
  * @param onSave   receives the request body `rules` (`{type: {allow, deny} | null}`)
@@ -56,19 +42,14 @@ export function GroupRulesDialog({
 }) {
   const [rules, setRules] = useState<GroupRules>(initialRules);
   const [edited, setEdited] = useState<Set<ResourceType>>(new Set());
-  const changes = useMemo(() => countChanges(initialRules, rules), [initialRules, rules]);
+  // Size of the pending save, shown in the footer.
+  const changes = useMemo(() => countChanges(initialRules, rules, catalog), [initialRules, rules, catalog]);
 
-  /** Applies one row change or a bulk action and marks the type as edited. */
+  /** Applies one row change or a bulk action and marks the changed types as edited. */
   const setStates = (rt: ResourceType, ids: string[], state: RuleState) => {
-    setRules((r) => {
-      const next = { ...r[rt] };
-      for (const id of ids) {
-        if (state === "none") delete next[id];
-        else next[id] = state;
-      }
-      return { ...r, [rt]: next };
-    });
-    setEdited((s) => new Set(s).add(rt));
+    const next = withRule(rules, rt, ids, state, catalog);
+    setRules(next.rules);
+    setEdited((s) => new Set([...s, ...next.touched]));
   };
 
   return (

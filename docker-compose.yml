@@ -67,7 +67,7 @@ services:
       AION_DATA_DIR: /app/data
       UV_CACHE_DIR: /app/data/cache/uv
       npm_config_cache: /app/data/cache/npm
-      # Sync config_std/ + mcp_servers_std/ -> runtime dirs at container start
+      # Sync config_std/ -> runtime dirs at container start
       AION_SYNC_ON_BOOT: ${AION_SYNC_ON_BOOT:-1}
       # Writable MCP registry overlay (mcp_registry.yaml in config/ stays from sync)
       AION_MCP_REGISTRY_LOCAL_PATH: ${AION_MCP_REGISTRY_LOCAL_PATH:-/app/config/mcp_registry.local.yaml}
@@ -109,14 +109,13 @@ services:
       - ${AION_PODMAN_SOCKET_HOST:-/run/user/1000/podman/podman.sock}:/run/podman/podman.sock
       # Versioned templates from git (git pull + restart propagates without image rebuild)
       - ./config_std:/app/config_std:ro
-      - ./mcp_servers_std:/app/mcp_servers_std:ro
       - ./src:/app/src:ro
       - ./evals:/app/evals
       - ./requirements-sandbox-skills.txt:/app/requirements-sandbox-skills.txt:ro
       # Writable runtime overlay (synced from *_std at boot; local customizations persist)
       - ./config:/app/config
       - ./mcp_servers:/app/mcp_servers
-      # Persistent uvx/uv cache: evita il re-download di plane-mcp-server e altri pacchetti
+      # Persistent uvx/uv cache: evita il re-download dei pacchetti
       # ad ogni riavvio del container (cold-start MCP timeout fix)
       - uv_cache:/root/.cache/uv
     expose:
@@ -223,4 +222,4 @@ volumes:
   caddy_config:
   redis_data:
   qdrant_data:  # Vector index of datasets (rebuildable from data/datasets on disk)
-  uv_cache:  # Cache uvx/uv per MCP stdio servers (plane, email, …) — persiste tra riavvii
+  uv_cache:  # Cache uvx/uv per MCP stdio servers (plugin avviati con uvx) — persiste tra riavvii

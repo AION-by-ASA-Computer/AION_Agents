@@ -36,6 +36,7 @@ from sqlalchemy import case, delete, func, select
 
 from src.data.engine import get_async_session_maker
 from src.data.models import ChatFolder, Project, ProjectMember, User
+from src.ui_look import clean_color
 
 logger = logging.getLogger("aion.projects")
 
@@ -597,6 +598,14 @@ async def transfer_ownership(project_id: int, new_owner_user_id: str) -> None:
 # --- projects ---------------------------------------------------------------------
 
 
+def _color(value: Optional[str]) -> Optional[str]:
+    """Valid card colour id, or the ``invalid_color`` domain error."""
+    try:
+        return clean_color(value)
+    except ValueError:
+        raise ProjectError("invalid_color") from None
+
+
 async def create_project(
     *,
     name: str,
@@ -604,6 +613,7 @@ async def create_project(
     tenant_id: Optional[str] = None,
     description: Optional[str] = None,
     created_by: Optional[str] = None,
+    color: Optional[str] = None,
 ) -> Project:
     """Create a project and register its owner as ``owner`` member.
 
@@ -623,6 +633,7 @@ async def create_project(
             slug=final_slug,
             name=clean_name,
             description=(description or "").strip() or None,
+            color=_color(color),
             owner_user_id=owner_user_id,
             created_by=created_by or owner_user_id,
             updated_at=_now(),
@@ -649,6 +660,7 @@ async def update_project(
     name: Optional[str] = None,
     description: Optional[str] = None,
     default_chat_visibility: Optional[str] = None,
+    color: Optional[str] = None,
 ) -> Project:
     """Rename / describe a project and set the default visibility of new chats.
 
@@ -668,6 +680,8 @@ async def update_project(
             if default_chat_visibility not in ("private", "project"):
                 raise ProjectError("invalid_visibility")
             row.default_chat_visibility = default_chat_visibility
+        if color is not None:
+            row.color = _color(color)
         row.updated_at = _now()
         await session.commit()
         await session.refresh(row)

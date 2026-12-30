@@ -11,7 +11,7 @@ Docker/GHCR deployment, so the code survives image upgrades)::
                                  the requirements (mounted read-only at /deps)
 
 ``scripts/sync_mcp_servers.py`` never touches ``custom/`` (it only copies paths
-that exist in ``mcp_servers_std/`` and skips this folder explicitly).
+of AION's own servers and skips this folder explicitly).
 """
 
 from __future__ import annotations
@@ -86,9 +86,10 @@ def slug_conflict(slug: str) -> Optional[str]:
     registry/profile references would become ambiguous.
     """
     from ..mcp_manager import mcp_manager
+    from ..plugins.shipped import server_folders
 
-    # Servers shipped with AION (std templates), even if not in the registry yet.
-    if (repo_root() / "mcp_servers_std" / slug).exists():
+    # Servers shipped with AION, even if not in the registry yet.
+    if slug in server_folders(repo_root() / "config_std" / "plugins"):
         return f"'{slug}' is the name of an AION built-in server"
     # A non-custom folder already under mcp_servers/ (marketplace clone, manual copy).
     if (repo_root() / "mcp_servers" / slug).exists():

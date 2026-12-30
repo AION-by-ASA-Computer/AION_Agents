@@ -111,6 +111,11 @@ def main(argv: list[str] | None = None) -> int:
             print(f"restore completed from {src}")
             if result.get("safety_snapshot"):
                 print(f"safety snapshot: {result['safety_snapshot']}")
+            if result.get("set_aside"):
+                print(
+                    "moved to data/retired, because the backup has them in another "
+                    f"plugin: {', '.join(result['set_aside'])}"
+                )
             print("Restart the AION backend now (migrations run automatically).")
     return 0
 

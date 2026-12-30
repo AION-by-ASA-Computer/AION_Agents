@@ -287,12 +287,7 @@ def run_allowlisted(
     if len(argv) >= 2 and argv[1].startswith("scripts/"):
         script_path = session_root(sid) / argv[1]
         if not script_path.is_file():
-            hint = ""
-            if "office/" in argv[1]:
-                hint = (
-                    " Run skill_view first('docx') o "
-                    "sandbox_materialize_skill_scripts(skill='docx')."
-                )
+            hint = " Load the skill it belongs to with skill_view first."
             return {
                 "ok": False,
                 "error": "missing_script",

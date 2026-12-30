@@ -1163,6 +1163,9 @@ async def get_conversation_chat_ui(
                     "id": project_row.id,
                     "slug": project_row.slug,
                     "name": project_row.name or project_row.slug,
+                    # Colour of the project's stamp in the chat header (null =
+                    # derived from the slug by the client).
+                    "color": project_row.color,
                     "role": "superadmin" if principal.is_superadmin else project_role,
                     "can_manage": can_manage,
                     "can_manage_files": await projects_service.can_manage_files(

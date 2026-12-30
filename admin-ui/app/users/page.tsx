@@ -27,7 +27,7 @@ import { useAdminAccess, useCanWrite, useIsSuperadmin } from "@/lib/auth/admin-a
 import { fetchAuthStatus } from "@/lib/auth/status";
 import { GroupPicker } from "@/components/groups/GroupPicker";
 import { RulesTabs } from "@/components/groups/RulesTabs";
-import { EMPTY_CATALOG, fetchCatalog, groupErrorMessage, RESOURCE_TYPES, rulesPayload, type Catalog, type Group, type GroupRules, type ResourceType, type RuleState, type StoredRule } from "@/components/groups/shared";
+import { EMPTY_CATALOG, fetchCatalog, groupErrorMessage, RESOURCE_TYPES, rulesPayload, withRule, type Catalog, type Group, type GroupRules, type ResourceType, type RuleState, type StoredRule } from "@/components/groups/shared";
 
 const k = "admin_users";
 /** Columns: user, groups, email, sign-in, [migration], [security], actions (key: migration/security shown). */
@@ -671,15 +671,9 @@ function NewUserDialog({
 
   /** Applies one row change or a bulk action of the permission editor. */
   const setStates = (rt: ResourceType, ids: string[], state: RuleState) => {
-    setRules((r) => {
-      const next = { ...r[rt] };
-      for (const id of ids) {
-        if (state === "none") delete next[id];
-        else next[id] = state;
-      }
-      return { ...r, [rt]: next };
-    });
-    setEdited((s) => new Set(s).add(rt));
+    const next = withRule(rules, rt, ids, state, catalog);
+    setRules(next.rules);
+    setEdited((s) => new Set([...s, ...next.touched]));
   };
 
   const groupsNote = (

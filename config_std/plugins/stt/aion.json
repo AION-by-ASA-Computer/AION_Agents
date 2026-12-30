@@ -1,0 +1,11 @@
+{
+  "order": 3,
+  "name": {
+    "it": "Trascrizione audio",
+    "en": "Audio transcription"
+  },
+  "description": {
+    "it": "Trascrive registrazioni e messaggi vocali.",
+    "en": "Transcribes recordings and voice messages."
+  }
+}

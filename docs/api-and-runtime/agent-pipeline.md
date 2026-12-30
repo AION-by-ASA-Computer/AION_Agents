@@ -68,7 +68,7 @@ The chat-ui shows *Compacting in progress…* on `context_compacting` SSE events
 
 `AION_AGENT_TURN_TIMEOUT=600` (10 minutes) is a conservative timeout because:
 
-1. **Complex queries with tools:** The agent may need to call many tools in sequence (Prometheus, Grafana, OCR)
+1. **Complex queries with tools:** The agent may need to call many tools in sequence (web search, files, OCR)
 2. **Complex reasoning:** The model may need to reason for several turns
 3. **LTM retrieval:** The LTM context can be large and take time to be retrieved
 
@@ -114,7 +114,7 @@ flowchart TD
     T -->|Timeout / Cancel| V[Emit error SSE]
     U --> W[Hook: post_turn]
     W --> X[Async: Extract LTM in background]
-    X --> Y[Async: STM consolidate / Skill distill]
+    X --> Y[Async: STM consolidate / LTM extraction]
     Y --> Z[Hook: on_assistant_message]
 ```
 
@@ -128,7 +128,7 @@ AION implements a hook system inspired by Claude Code and Hermes that allows ext
 
 ### Subagent Pattern
 
-The agent can delegate a self-contained task to another profile listed in its `subagents` allowlist through the native `delegate_to_agent` tool. The child runs one headless pipeline turn in a hidden conversation `sub_<slug>_<hex>` with `message_source="subagent"` (forced normal mode, no LTM extraction, no skill distillation, no further delegation). Its tool steps are relayed on the parent stream as `subagent_start` / `subagent_step` / `subagent_end` tool events and merged into the `delegate_to_agent` tool segment of the timeline. See **[Sub-agents](../agents/subagents.md)**.
+The agent can delegate a self-contained task to another profile listed in its `subagents` allowlist through the native `delegate_to_agent` tool. The child runs one headless pipeline turn in a hidden conversation `sub_<slug>_<hex>` with `message_source="subagent"` (forced normal mode, no LTM extraction, no further delegation). Its tool steps are relayed on the parent stream as `subagent_start` / `subagent_step` / `subagent_end` tool events and merged into the `delegate_to_agent` tool segment of the timeline. See **[Sub-agents](../agents/subagents.md)**.
 
 ### Slash Commands
 Slash commands (e.g. `/help`, `/clear`, `/compact`, `/ttc`) are managed by the `SlashCommandRouter` via the `on_user_message` hook. If a message starts with `/`, it is routed to the corresponding command handler, skipping the normal LLM call if the command is self-contained. The old `/plan` no longer creates plans: it replies with a message indicating to use **Plan mode** in the chat-ui.
@@ -180,12 +180,11 @@ The callback receives chunks from the model and sends them via SSE to the client
 #### 7. **Post-turn async tasks**
 ```python
 loop.create_task(ltm_orchestrator.extract_and_persist(...))
-loop.create_task(skill_distiller.maybe_distill(...))
 await hook_registry.dispatch("post_turn", ctx)
 ```
-**Why:** After the response has been sent to the user, the system executes LTM extraction, optional skill distillation, and the dispatch of closing hooks in the background. These tasks **do not block** the return of the response to the user.
+**Why:** After the response has been sent to the user, the system executes LTM extraction and the dispatch of closing hooks in the background. These tasks **do not block** the return of the response to the user.
 
-**Automatic saving (parity with MemPalace / OpenClaw hooks):** on Claude Code, the MemPalace `mempal_save_hook` and `mempal_precompact_hook` hooks save automatically without regex on the user text. In AION, `extract_and_persist` (`ltm_extraction` skill) is the equivalent of the save hook; `precompact_flush` covers STM compression. Explicit "remember" requests are managed with the **in-turn native tool** `memory_note` according to `memory_protocol`, not with server-side catchers.
+**Automatic saving (parity with MemPalace / OpenClaw hooks):** on Claude Code, the MemPalace `mempal_save_hook` and `mempal_precompact_hook` hooks save automatically without regex on the user text. In AION, `extract_and_persist` (prompt `ltm_note_extraction`) is the equivalent of the save hook; `precompact_flush` covers STM compression. Explicit "remember" requests are managed with the **in-turn native tool** `memory_note` according to `memory_protocol`, not with server-side catchers.
 
 ---
 
@@ -488,7 +487,7 @@ During SSE streaming, `tool_start` / `tool_end` events are queued in `pending_db
 
 ## Tool-first file delivery (OpenCode-style)
 
-File creation and edits use **registered sandbox tools**, not chat-stream XML. The skill `artifact_protocol` (single curated file in `config_std/skills/artifact_protocol.md`) replaces the former strategy-specific variants (`artifact_protocol_tool`, `_xml`, `_markdown`).
+File creation and edits use **registered sandbox tools**, not chat-stream XML. The skill `artifact_protocol` (single curated file in `config_std/plugins/aion/skills/artifact_protocol/SKILL.md`) replaces the former strategy-specific variants (`artifact_protocol_tool`, `_xml`, `_markdown`).
 
 | Tool | Use |
 |------|-----|
@@ -551,5 +550,5 @@ The chat-ui consumes the orchestration JSON as SSOT (`planDisplay.ts`, polling `
 - [Architectural overview](../architecture/overview.md)
 - [STM/LTM memory](../memory/stm-ltm-and-query.md)
 - [History and FTS](../memory/chat-history-and-fts.md)
-- [Hermes features](../learning/hermes-features.md)
+- [Optional agent features](../learning/hermes-features.md)
 - [Environment variables](../configuration/environment.md)

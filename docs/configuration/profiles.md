@@ -149,7 +149,6 @@ skills:
   - infra_audit
   - promql_library
   - memory_protocol
-  - llm_wiki
 native_tool_groups:
   - mnemos
 mcp_servers:
@@ -598,11 +597,11 @@ mcp_servers:
 | `src/runtime/profile_schema.py` | Pydantic validation P2.1 |
 | `src/runtime/profile_llm.py` | Per-profile LLM defaults (provider, reasoning) and their precedence |
 | `src/runtime/skill_alias.py` | Maps logical `artifact_protocol` → `artifact_protocol` skill file |
-| `config_std/skills/artifact_protocol.md` | Tool-first file delivery protocol (replaces strategy-specific artifact skills) |
-| `config_std/skills/docx.md` | docx-js workflow for Word generation in sandbox |
+| `config_std/plugins/aion/skills/artifact_protocol/SKILL.md` | Tool-first file delivery protocol (replaces strategy-specific artifact skills) |
+| `config_std/plugins/aion/skills/docx/SKILL.md` | Word documents with python-docx in the sandbox |
 | `config_std/profiles/` | Profile templates (versioned in Git) |
 | `config/profiles/*.yaml`| Active profiles loaded by the agent (local) |
-| `config/skills/` | Skills referenced by profiles (local) |
+| `config_std/plugins/*/skills/`, `config/plugins/*/skills/` | Skills of AION and of the organisation, referenced by name |
 
 ---
 

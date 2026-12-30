@@ -150,11 +150,6 @@ AION_Agent/
 │   │   ├── llm_extract.py       # LLM-based extraction via HTTP (vLLM/OpenAI-compat)
 │   │   ├── context_compressor.py# Context compression for STM
 │   │   └── chat_memory.py       # SQLite schema, session indexing
-│   ├── learning/                 # Hermes learning features
-│   │   ├── skill_distiller.py   # Distills tool usage into reusable skills
-│   │   ├── nudge.py             # Prompts users for engagement
-│   │   ├── skill_patcher.py     # Skill patching/updates
-│   │   └── dedup.py             # Skill deduplication
 │   ├── tools/                    # MCP tool wrappers
 │   │   ├── prometheus_tools.py  # Prometheus query tools
 │   │   ├── grafana_tools.py     # Grafana dashboard tools
@@ -205,7 +200,7 @@ AION_Agent/
 │   ├── memory/                  # STM/LTM/QueryMemory architecture
 │   ├── mcp/                     # MCP registry and protocol
 │   ├── security/                # Identity and chat authentication
-│   ├── learning/                # Hermes feature documentation
+│   ├── learning/                # Optional agent features (compression, hooks)
 │   └── standard/                # Authoring guidelines
 │
 ├── data/                         # Runtime data (in .gitignore)
@@ -237,7 +232,7 @@ SQLite (history/FTS)                                 MCP stdio pools per session
 | Component | Path | Responsibility |
 |-----------|------|----------------|
 | Agent Factory | `src/main.py` | Creates Haystack Agent with MCP tools, caches by (session, profile, user) |
-| Pipeline | `src/agent_pipeline.py` | Streams tokens, handles STM window, compression, LTM extraction, nudge/distill |
+| Pipeline | `src/agent_pipeline.py` | Streams tokens, handles STM window, compression, LTM extraction |
 | MCP Manager | `src/mcp_manager.py` | Manages stdio pools, tool discovery, registry merge |
 | Profile Manager | `src/agent_profile.py` | Loads YAML profiles, generates system prompts with SOUL/MEMORY/USER |
 | LTM Orchestrator | `src/memory/ltm_orchestrator.py` | Long-term memory extraction, context retrieval, MemPalace integration |
@@ -250,6 +245,50 @@ MCP (Model Context Protocol) servers provide dynamic tool discovery. Key behavio
 - **Pool mode** (`AION_MCP_POOL=1`): Persistent stdio connection per chat session
 - Registry merge: Base `config/mcp_registry.yaml` + optional overlay `config/mcp_registry.local.yaml`
 - Tools serialized via Haystack `Tool.to_dict()` → requires top-level functions (no bound methods)
+
+### Plugins (MCP servers + skills as one object)
+
+`src/plugins/` (Claude plugin format). Admins install, assign and permit **plugins**
+only, from admin-ui `/plugins` (`components/plugins/`; `/skills` and `/hub` redirect there).
+API `/admin/plugins*`, `/admin/plugin-market*` (`src/api/admin_plugins.py`); files in
+`data/agent_plugins/`. Sources: AION's public repo, Claude's public marketplace, repositories
+added by the admin; every import is staged and previewed before install.
+- Runtime is the existing one: skills load as `<plugin>__<skill>`, servers become
+  `plugin_<plugin>_<server>` in the local MCP registry (block `aion_plugin`); chat-ui
+  Integrations, credentials and OAuth are unchanged. `${VAR}` of a plugin is **never** resolved
+  from the backend env (`src/plugins/runtime.py`).
+- `src/plugins/catalog.py` maps every item to exactly one plugin: installed, shipped
+  (`config_std/plugins/<id>/`, Claude format + `aion.json`; ids are stored in rules: never change or
+  reuse one, nor skill names / server slugs), the organisation's (`config/plugins/`, `src/plugins/own.py`,
+  id `own-<folder>`) or an older server. Agents still store skill names and server slugs.
+- Shipped skills are read in place and read-only; shipped servers, and those in `config/plugins/<id>/servers/`,
+  are copied to `mcp_servers/` by `sync_mcp_servers.py` (`mcp_servers_std/` no longer exists). New skills (panel, `skill_save`, approved drafts) are born as own plugins.
+  `scripts/skills_to_plugins.py` (boot and upgrade, `--dry-run`, `--undo`) moves `config/skills` there and copies there the
+  code of the customer's own servers (`mcp_servers/` still runs it; `sync_own_servers` keeps both equal, both ways);
+  a skill dropped from the image must get its hashes in `config_std/retired_skills.json`; names never loaded again
+  (and old names translated for saved agents) are `OBSOLETE_SKILLS` / `REPLACED_SKILLS` in `src/runtime/profile_schema.py`.
+  Agents never generate skills by themselves (the learning loop was removed): what they learn goes in Mnemos.
+- **Legacy must keep working** (production installations): skills, MCP servers, rules and
+  endpoints that predate plugins stay valid. New installs in the UI go only through plugins.
+
+- Shipped plugins: `mnemos` (AION Mnemos: native `mnemos`, skill `memory_protocol`, and in `prompts/` the texts only the code reads), `aion` (session_sandbox, skills_hub, ocr, charts,
+  own `docx`/`xlsx`/`pptx`/`pdf` skills; `cron`/`orchestration` are `always_on`), `web_search` (native
+  `web_research`, `deep_research`), `sql_query_memory` (server `query_memory` + native group of the same name) and one each
+  for stt, geocoding, smb_files, and the preinstalled `gmail` / `ms365` (`connectors` in `aion.json`).
+  An own plugin may hold registry servers (`aion.json` `mcp_servers`) and link parts of other plugins (`linked`).
+  `src/plugins/compose.py` creates and changes plugins in the panel: every part has one home, a part taken out gets its
+  own plugin, `config/plugins/<folder>` with `id` extends an installed plugin or older server, shipped ones never change.
+  A part can be in several plugins: use `catalog.parts_to_remove` (same rule in both UIs) to turn one off.
+  A plugin has three kinds of parts: skills, servers and native tool groups. The `charts` server reads no data source.
+  `query_memory` is only the simple SQL memory (search, save, list, delete); its PromQL tools load only
+  where a Prometheus server is still registered. No tool searches past chats: never add one without a user filter.
+- `prometheus`, `grafana`, `code`, `mssql`, `plane` are no longer shipped: `scripts/retire_mcp_servers.py` (boot and
+  upgrade) removes them only where unused, archiving in `data/retired/`; its `--protect` mode runs **before** `sync_config` and
+  keeps unedited shipped agents that use a dropped server. `scripts/preview_migration.py` (`install.sh upgrade --preview`)
+  rehearses all of it on a copy: a new boot step about agents, skills or servers must be added there too; never delete the code that
+  in-use ones need (`src/tools/{prometheus,grafana,code}_tools.py`).
+
+See `docs/configuration/plugins.md`.
 
 ### Memory Management
 
@@ -418,7 +457,10 @@ demotion leaves the user with nothing. API in `src/api/admin_groups.py`
 optional `group_ids` (omitted = default group) and `rules`, both needing
 `groups`; personal rules are never set on oneself or a super-admin
 (`ensure_can_set_user_rules`, audit `user.rules.update`). Roles are
-read from the DB per request (cache `AION_ACCESS_CACHE_TTL_SEC`). Skill/MCP/tool
+read from the DB per request (cache `AION_ACCESS_CACHE_TTL_SEC`). Rules are set on whole **plugins**
+(`resource_type` `plugin`, expanded per subject by `src/access/plugin_rules.py`; a plugin rule
+replaces that subject's older `skill` / `mcp_server` rules on its parts, which otherwise stay
+valid). Plugin/tool
 rules never strip an assigned profile: they gate only what users add
 themselves (private profiles, `/v1/integrations` via `configurable_mcp_servers`).
 Private profiles: table `user_profiles`, logic in `src/access/private_profiles.py`,
@@ -426,14 +468,14 @@ API `/v1/me/profiles*`, chat-ui page `/profiles`; `usr_*` slugs are owner-only,
 mirrored in `profile_manager` (overlay loaded at startup) and filtered by the
 owner's current permissions in `get_agent`. Permissions come in pairs on the
 same resource, shown in the admin-ui "Autorizzazioni" tab (columns "Pannello
-admin" / "Chat"): `admin_section` ids `profiles`/`skills`/`mcp`/`projects`/`schedules`/
+admin" / "Chat"): `admin_section` ids `profiles`/`plugins` (older halves: `skills`, `mcp`)/`projects`/`schedules`/
 `whatsapp`/`telegram`/`accounts`/`groups`/`signin`/`service_accounts`/
 `settings`/`observability` (each full access; none = no admin panel;
 dashboard and security open to every panel user; the old Memoria page is now
 Progetti, `/admin/memory|ltm|stm` debug routes are super-admin only) and `chat_feature`
 ids `private_profiles`/`schedules`/`whatsapp`/`telegram`/`projects`/`api_keys` (gate in
 `src/api/chat_features.py`, `403 feature_not_allowed`; `/auth/me` sends
-`chat_features`). `profiles`/`skills`/`mcp` only manage the items allowed in
+`chat_features`). `profiles`/`plugins`/`skills`/`mcp` only manage the items allowed in
 the matching tab or created by the user (`src/access/manage.py`, table
 `managed_resources`); installing/removing MCP servers is super-admin only;
 assigning groups needs `groups`. Every `/admin/*` route must be in the table of
@@ -511,6 +553,14 @@ profile_slug|scope_mode`, `sql_query_project_members`,
 `tg_*.project_slug`) and the APIs `/v1/query-memory/projects*`,
 `/admin/query-memory/projects*`, `/v1/project-memory/*`. Telegram has no
 projects.
+
+### Cards look (chat-ui)
+
+chat-ui agents, projects and automations pages share `chat-ui/components/poster/` (look of AION
+Desktop, CSS kept aligned with it; graphics only, no Desktop logic). `color`/`symbol` ids: `src/ui_look.py` =
+`chat-ui/lib/look.ts` (test `test_ui_look.py`), columns from migration `l0o1o2k066`. Personal agents are
+created and edited only in `components/my-profiles/AgentEditorDialog.tsx`, saved once at the end.
+See `docs/clients/chat-ui.md`.
 
 ### Agent folders and knowledge documents
 
@@ -619,7 +669,7 @@ See `docs/deployment/self-update.md`.
 
 ### Windows file server (SMB) connector
 
-`smb_files` MCP server (`mcp_servers_std/smb_files/server.py`, logic in `src/tools/smb_files/`) lets the
+`smb_files` MCP server (`config_std/plugins/smb_files/servers/smb_files/server.py`, logic in `src/tools/smb_files/`) lets the
 agent read/write files on company Windows shares with the **calling user's own** Windows credentials
 (NTLM, NTFS ACLs apply; no delete tool). The admin configures up to 20 servers per tenant in admin-ui →
 Settings → File server (`/admin/smb` globals + `/admin/smb/servers*` in `src/api/admin_smb.py`, tables
@@ -653,7 +703,7 @@ timeline keeps only the outcome notice (no message). Kill switch
 Catalog rows with `preinstalled: true` (today `gmail` and `ms365`) are installed at startup by
 `ensure_preinstalled_connectors()` (`src/mcp_preinstalled.py`, idempotent), cannot be uninstalled
 (`DELETE /admin/mcp/{name}` → 409 `preinstalled_connector`) and stay hidden from users until the
-admin saves the OAuth client. The Hub opens `PreinstalledConnectorDialog` (guide driven by the
+admin saves the OAuth client. The Plugins page opens `PreinstalledConnectorDialog` (guide driven by the
 row's `setup_guide`, Client ID/secret, scopes, availability) instead of the generic dialog.
 Catalog scopes are fixed; admin-added scopes live in `oauth_config.extra_scopes` and are appended
 by `with_extra_scopes` (`src/mcp_connector_catalog.py`). For Microsoft the dialog also sets the

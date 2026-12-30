@@ -82,10 +82,12 @@ export function parseCronExpression(expr: string): ScheduleBuilderState {
     return { ...DEFAULT_SCHEDULE_STATE, frequency: "custom", customExpression: raw || "0 9 * * *" };
   }
   const [minS, hourS, domS, monS, dowS] = parts;
-  const minute = Number.parseInt(minS, 10);
-  const hour = Number.parseInt(hourS, 10);
+  // Strict integers only: `parseInt("1,15")` would give 1 and silently turn a list into a single day.
+  const strictInt = (v: string) => (/^\d+$/.test(v) ? Number(v) : Number.NaN);
+  const minute = strictInt(minS);
+  const hour = strictInt(hourS);
 
-  const everyMin = minS.startsWith("*/") ? Number.parseInt(minS.slice(2), 10) : NaN;
+  const everyMin = minS.startsWith("*/") ? strictInt(minS.slice(2)) : NaN;
   if (hourS === "*" && domS === "*" && monS === "*" && dowS === "*" && Number.isFinite(everyMin)) {
     return {
       ...DEFAULT_SCHEDULE_STATE,
@@ -129,37 +131,36 @@ export function parseCronExpression(expr: string): ScheduleBuilderState {
   if (
     domS === "*" &&
     monS === "*" &&
-    dowS !== "*" &&
-    !dowS.includes("-") &&
+    Number.isFinite(strictInt(dowS)) &&
     hourS !== "*" &&
     Number.isFinite(minute) &&
     Number.isFinite(hour)
   ) {
-    const dow = Number.parseInt(dowS, 10);
+    const dow = strictInt(dowS);
     return {
       ...DEFAULT_SCHEDULE_STATE,
       frequency: "weekly",
       minute,
       hour,
-      dayOfWeek: Number.isFinite(dow) ? dow : 1,
+      dayOfWeek: dow,
     };
   }
 
   if (
-    domS !== "*" &&
+    Number.isFinite(strictInt(domS)) &&
     monS === "*" &&
     dowS === "*" &&
     hourS !== "*" &&
     Number.isFinite(minute) &&
     Number.isFinite(hour)
   ) {
-    const dom = Number.parseInt(domS, 10);
+    const dom = strictInt(domS);
     return {
       ...DEFAULT_SCHEDULE_STATE,
       frequency: "monthly",
       minute,
       hour,
-      dayOfMonth: Number.isFinite(dom) ? dom : 1,
+      dayOfMonth: dom,
     };
   }
 

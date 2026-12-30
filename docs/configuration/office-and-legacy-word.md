@@ -10,14 +10,14 @@ Users sometimes upload old Word files (`.doc`, the Word 97–2003 format). The a
 
 ## Why conversion on the API host?
 
-Legacy **`.doc`** files (Word 97–2003, OLE binary) are **not** OpenXML ZIP archives. Tools that work on `.docx` — `unpack.py`, `docx2txt`, docx-js — **cannot** read them.
+Legacy **`.doc`** files (Word 97–2003, OLE binary) are **not** OpenXML ZIP archives. Tools that work on `.docx` — python-docx, `docx2txt` — **cannot** read them.
 
 **Design choice:** convert once at **upload time on the API process** (same host as FastAPI), not in the session sandbox:
 
 | Approach | Problem |
 |----------|---------|
-| Sandbox `soffice.py` | LibreOffice is not installed in the sandbox; agent must discover conversion and often fails |
-| `docx2txt` / `unpack` on `.doc` | Wrong format — expects ZIP/OpenXML |
+| Conversion in the sandbox | LibreOffice is not installed in the sandbox; agent must discover conversion and often fails |
+| `docx2txt` / python-docx on `.doc` | Wrong format — expects ZIP/OpenXML |
 | User manual re-save | Poor UX for chat uploads |
 
 Production Docker images ship **`libreoffice-writer-nogui`** in `docker/Dockerfile.backend`. Local dev on macOS: `brew install --cask libreoffice`.
@@ -46,7 +46,7 @@ flowchart LR
    - `legacy_word: true`
    - `conversion_status`: `ok` | `unavailable` | `failed`
    - `converted_docx_path`: e.g. `derived/converted/report.docx` (when `ok`)
-4. **`AgentPipeline._format_attachments_block`** injects a prompt block telling the agent to use **only** the `.docx` path (never unpack the binary `.doc`).
+4. **`AgentPipeline._format_attachments_block`** injects a prompt block telling the agent to use **only** the `.docx` path (never open the binary `.doc`).
 
 Misnamed files (`.doc` extension but ZIP/OpenXML payload) are **copied** to `.docx` without LibreOffice.
 
@@ -74,12 +74,12 @@ AION_SOFFICE_PATH=/Applications/LibreOffice.app/Contents/MacOS/soffice
 
 1. User uploads `report.doc`.
 2. Agent sees in the attachments block: **`derived/converted/report.docx`**.
-3. `skill_view("docx")` → unpack/edit/pack on the **`.docx`** path only.
-4. Deliver corrected file from `workspace/` or `uploads/` after pack.
+3. `skill_view("docx")` → python-docx script on the **`.docx`** path only.
+4. Deliver corrected file from `workspace/`.
 
-Do **not** run `scripts/office/soffice.py --convert-to docx` in the sandbox for uploads — conversion is already done (or failed with a clear `conversion_status`).
+Do **not** convert `.doc` files in the sandbox for uploads — conversion is already done (or failed with a clear `conversion_status`).
 
-See also [Skills and system prompt](./skills-and-prompts.md) (`docx` skill) and [Filesystem policy](./filesystem-policy-and-promo.md) (allowlisted `python` for office scripts on **`.docx`** only).
+See also [Skills and system prompt](./skills-and-prompts.md) (`docx` skill) and [Filesystem policy](./filesystem-policy-and-promo.md).
 
 ---
 

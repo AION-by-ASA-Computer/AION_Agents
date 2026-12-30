@@ -2170,7 +2170,7 @@ class AgentPipeline:
                         await queue.put({"type": "keepalive"})
 
                 keepalive_task = asyncio.create_task(_sse_keepalive())
-            full_response, full_reasoning, tool_calls_log = [], [], []
+            full_response, full_reasoning = [], []
             from src.runtime.turn.turn_guards import TurnGuards
             from src.runtime.turn_budget import TurnBudget
             from src.runtime.runtime_settings import (
@@ -2364,7 +2364,6 @@ class AgentPipeline:
                     # Sync mutable state back to local variables for post-loop code
                     full_response = _stream_loop.full_response
                     full_reasoning = _stream_loop.full_reasoning
-                    tool_calls_log = _stream_loop.tool_calls_log
                     stop_reason = _stream_loop.stop_reason
                     tool_calls = _stream_loop.tool_calls
                     tool_events = _stream_loop.tool_events
@@ -3122,7 +3121,6 @@ class AgentPipeline:
                                                 )
                                     StreamSync.mark_caught_up(self.session_id)
                                     continue
-                                tool_calls_log.append(evt)
                                 if evt.get("type") in ("tool_end", "tool_error"):
                                     try:
                                         from src.runtime.tool_error_recovery import (
@@ -4111,10 +4109,10 @@ class AgentPipeline:
                     await persist_pending_turn_records(
                         assistant_message_id if assistant_message_persisted else None
                     )
-                # Sub-agent turns never feed long-term memory nor skill
-                # distillation: the task text is written by the parent agent
-                # (not the user) and the result already flows back into the
-                # parent turn, which runs these steps itself.
+                # Sub-agent turns never feed long-term memory: the task text is
+                # written by the parent agent (not the user) and the result
+                # already flows back into the parent turn, which runs this
+                # step itself.
                 if _msg_src != "subagent":
                     # Project assistant turns are built from chats that may be
                     # private: personal memory only, no skill distillation.
@@ -4135,21 +4133,6 @@ class AgentPipeline:
                                 assistant_message_id=assistant_message_id,
                             )
                         )
-                        try:
-                            from .learning.skill_distiller import skill_distiller
-
-                            if not _is_overview:
-                                loop.create_task(
-                                    skill_distiller.maybe_distill(
-                                        self.session_id,
-                                        self.profile_name,
-                                        user_input,
-                                        final_text,
-                                        tool_calls_log,
-                                    )
-                                )
-                        except Exception:
-                            pass
                     except Exception as post_err:
                         logger.error("Failed post-turn tasks: %s", post_err)
 

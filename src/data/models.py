@@ -671,6 +671,9 @@ class Project(Base):
         DateTime(timezone=True), nullable=True
     )
     description: Mapped[Optional[str]] = mapped_column(Text)
+    # Card colour chosen by the user (id from ``src/ui_look.py``, l0o1o2k066);
+    # NULL = never chosen, chat-ui derives one.
+    color: Mapped[Optional[str]] = mapped_column(String(16))
     created_by: Mapped[Optional[str]] = mapped_column(String(256))
     # Visibility new chats of this project are created with (owner/admin
     # setting). Existing chats are untouched when this changes.
@@ -1687,6 +1690,9 @@ class ScheduledJob(Base):
     # when the creator left the project or lost a permission); NULL when the
     # job is enabled or was paused by hand. Cleared when the job is resumed.
     pause_reason: Mapped[Optional[str]] = mapped_column(String(64))
+    # Card colour chosen by the user (id from ``src/ui_look.py``, l0o1o2k066);
+    # NULL = never chosen, chat-ui derives one.
+    color: Mapped[Optional[str]] = mapped_column(String(16))
     enabled: Mapped[bool] = mapped_column(
         Boolean, default=True, nullable=False, index=True
     )
@@ -2036,6 +2042,10 @@ class UserProfile(Base):
     # NULL = system default (default provider, thinking medium).
     llm_provider: Mapped[Optional[str]] = mapped_column(String(128))
     reasoning_level: Mapped[Optional[str]] = mapped_column(String(8))
+    # Colour and symbol of the card (ids from ``src/ui_look.py``, l0o1o2k066);
+    # NULL = never chosen, chat-ui derives them.
+    color: Mapped[Optional[str]] = mapped_column(String(16))
+    symbol: Mapped[Optional[str]] = mapped_column(String(32))
     # Only "private" in v1; "group" / "tenant" reserved for sharing later.
     visibility: Mapped[str] = mapped_column(
         String(16), nullable=False, default="private", server_default="private"

@@ -400,6 +400,8 @@ connectors:
 
   # --- Stdio / locale (community) ---------------------------------------------
 
+  # Not offered any more (Gmail and Microsoft 365 are the mail plugins): only describes
+  # the server to installations that already have it.
   - id: email_imap
     title: Email (IMAP / SMTP)
     category: productivity

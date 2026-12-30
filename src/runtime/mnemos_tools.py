@@ -173,7 +173,7 @@ def build_memory_recall_tool(session_id: str, user_id: str, profile=None) -> Too
             "documents, tests, reports, project files or company knowledge, you MUST "
             "call dataset_search / dataset_grep first when datasets are available. "
             "A memory note saying data is missing does NOT prove absence. "
-            "Do NOT use for raw chat history (use session_search when available)."
+            "It does not search past chat transcripts."
         ),
         function=memory_recall,
         parameters={

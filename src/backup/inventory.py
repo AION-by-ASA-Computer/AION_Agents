@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import fnmatch
 import json
 import logging
 import os
@@ -190,6 +191,32 @@ def _discover_databases(root: Path, data: Path) -> tuple[List[SqliteDb], List[st
     return dbs, warnings
 
 
+def _own_server_code(root: Path) -> tuple[List[Component], List[str]]:
+    """What the image cannot give back of ``mcp_servers/``, and warnings.
+
+    Servers run from there. AION's own are copied again at every start; the others
+    are the customer's (also those with a copy in ``config/plugins``: the one here
+    may have been edited since the last start), the uploads in ``custom`` and
+    servers AION no longer ships but this installation still uses. The hidden file
+    with the state of the copies (``scripts/sync_mcp_servers.py``) goes with them:
+    without it an edit made here would lose against the older copy of the plugin.
+    """
+    folder = root / "mcp_servers"
+    shipped = {p.name for p in (root / "config_std/plugins").glob("*/servers/*")}
+    skip = shipped | {"__init__.py", "__pycache__", ".DS_Store"}
+    out: List[Component] = []
+    warnings: List[str] = []
+    for entry in sorted(folder.iterdir()) if folder.is_dir() else ():
+        if entry.name in skip or entry.name.endswith((".tmp", ".aion-tmp")):
+            continue
+        if entry.is_symlink():  # it points outside: not ours to copy
+            warnings.append(f"mcp_server_link_skipped:{entry.name}")
+            continue
+        kind = "dir" if entry.is_dir() else "file"
+        out.append(Component(_logical_for_source(entry, root), entry, kind))
+    return out, warnings
+
+
 def build_plan(
     cfg: Optional[BackupConfig] = None,
     *,
@@ -242,15 +269,9 @@ def build_plan(
                 Component(logical=_logical_for_source(p, root), source=p, kind="dir")
             )
 
-    custom_mcp = root / "mcp_servers" / "custom"
-    if custom_mcp.is_dir():
-        components.append(
-            Component(
-                logical=_logical_for_source(custom_mcp, root),
-                source=custom_mcp,
-                kind="dir",
-            )
-        )
+    servers, server_warnings = _own_server_code(root)
+    warnings = [*warnings, *server_warnings]
+    components.extend(servers)
 
     for name in (".env", ".env.local"):
         p = root / name
@@ -260,8 +281,13 @@ def build_plan(
             )
 
     excludes = ["mcp_home", ".DS_Store", "__pycache__", "*.pyc"]
+    # Downloads waiting for a confirmation: dropped at the next start anyway.
+    excludes.append(f"{data.name}/agent_plugins/staging")
+    # Libraries installed next to a server: big, and tied to this machine.
+    excludes += [f"mcp_servers/*/{d}" for d in ("node_modules", ".venv", "venv")]
     if not cfg.include_sessions:
-        excludes.append("sessions")
+        # With its place: a plugin or a skill may be called "sessions" too.
+        excludes.append(f"{data.name}/projects/*/sessions")
 
     return BackupPlan(
         root=root,
@@ -431,13 +457,17 @@ def materialize_manifest(
 def iter_tar_excluded(rel_parts: Iterable[str], excludes: Sequence[str]) -> bool:
     """Whether a path (split in components) must be skipped in the legacy tar."""
     base_excludes = {"mcp_home", ".DS_Store", "__pycache__"}
-    for part in rel_parts:
+    parts = list(rel_parts)
+    for part in parts:
         if part in base_excludes:
             return True
         if part.endswith(".pyc"):
             return True
-    if "sessions" in excludes:
-        parts = list(rel_parts)
-        if "sessions" in parts:
-            return True
+    # Patterns with a place ("data/projects/*/sessions") match anywhere in the path,
+    # as in restic.
+    for pattern in (e.split("/") for e in excludes if "/" in e):
+        for start in range(len(parts) - len(pattern) + 1):
+            window = parts[start : start + len(pattern)]
+            if all(fnmatch.fnmatchcase(p, w) for p, w in zip(window, pattern)):
+                return True
     return False

@@ -57,7 +57,7 @@ graph TD
 
 | File | Role |
 |------|------|
-| `config/mcp_registry.yaml` (base) | Built-in and standard MCP servers (e.g. `session_sandbox`, `ocr`, `stt`, `skills_hub`, `prometheus`, `grafana`, `query_memory`). The committed reference template is `config_std/mcp_registry.yaml`. |
+| `config/mcp_registry.yaml` (base) | Built-in and standard MCP servers (e.g. `session_sandbox`, `ocr`, `stt`, `skills_hub`, `charts`, `query_memory`). The committed reference template is `config_std/mcp_registry.yaml`. |
 | `config/mcp_registry.local.yaml` (flat local overlay) | Settings specific to this installation (not committed to git). Entries here override or extend the base registry. |
 | `config/mcp_registry.local.json` (standard local overlay) | Supports the native `{"mcpServers": { ... }}` format, fully compatible with Claude Desktop, Cursor and Smithery. |
 | `config_std/mcp_connector_catalog.yaml` (connector catalog) | Source of truth for ready-to-use connectors, with authentication metadata, descriptions, categories and configuration templates. |
@@ -67,18 +67,16 @@ graph TD
 ## 2. Installing MCP servers
 
 :::tip Your own MCP servers
-Besides public and catalog servers, your developers can build their own MCP server and an administrator can upload it from the MCP Hub. It runs in an isolated container with the network closed by default. See [Custom MCP servers](../mcp/custom-mcp-servers.md) and [Develop a custom MCP server](../mcp/custom-mcp-development.md).
+Besides public and catalog servers, your developers can build their own MCP server and an administrator can upload it from the Plugins page. It runs in an isolated container with the network closed by default. See [Custom MCP servers](../mcp/custom-mcp-servers.md) and [Develop a custom MCP server](../mcp/custom-mcp-development.md).
 :::
 
 AION offers several ways to install a server, from the graphical UI to manual configuration.
 
-### A. From the MCP Hub (admin-ui)
+### A. From the Plugins page (admin-ui)
 
-In **Admin Dashboard → MCP Hub**:
+In **Admin Dashboard → Plugin**, install a plugin from the catalogs or add a server with a GitHub link, a file or its JSON configuration. See [Plugins](../configuration/plugins.md).
 
-1. **Curated catalog**: browse the certified connectors (GitHub, Slack, PostgreSQL, Notion, etc.) and click **Install**.
-2. **Marketplace search**: search public MCP marketplaces (Smithery, Glama, GitHub, …). The backend fetches the package and normalises its entrypoint automatically.
-3. **Remote endpoint**: add a remote MCP server hosted at a URL (HTTP or SSE).
+The endpoints used before plugins still work, for scripts:
 
 ```http
 POST /admin/mcp/install-from-catalog?connector_id=github

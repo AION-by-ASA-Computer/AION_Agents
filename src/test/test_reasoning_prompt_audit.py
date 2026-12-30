@@ -20,7 +20,7 @@ def test_core_protocol_always_inlined_even_when_critical_skills_empty():
         name="T",
         description="",
         instructions="Hi",
-        skills=["infra_audit"],
+        skills=["charts_generation"],
         critical_skills=[],
         slug="t",
     )
@@ -66,12 +66,19 @@ def test_merge_generation_kwargs_off_disables_thinking():
     assert "reasoning_effort" not in (eb.get("chat_template_kwargs") or {})
 
 
-def test_mysql_metadata_prompt_no_duplicate_datasource_overlay():
-    from src.agent_profile import profile_manager
+def test_sql_agent_prompt_no_duplicate_datasource_overlay():
+    """An agent on a database gets the memory workflow once, from its skill."""
+    from src.agent_profile import AgentProfile
 
-    profile_manager.load_all()
-    p = profile_manager.get_profile("mysql_metadata_assistant")
-    assert p is not None
+    p = AgentProfile(
+        name="SQL",
+        description="",
+        instructions="Hi",
+        slug="sql_assistant",
+        skills=["core_protocol", "datasource_memory_protocol"],
+        critical_skills=["core_protocol", "datasource_memory_protocol"],
+        mcp_servers=["toolbox-mysql"],
+    )
     body = p.generate_system_prompt()
     assert "### Protocol rules (datasource_memory_protocol)" in body
     assert body.count("DATASOURCE MEMORY WORKFLOW (mandatory)") == 0

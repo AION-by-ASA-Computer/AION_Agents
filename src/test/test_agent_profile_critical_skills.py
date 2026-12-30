@@ -18,15 +18,15 @@ def test_critical_override_only_core_loaded_full():
         name="T",
         description="",
         instructions="Hi",
-        skills=["core_protocol", "infra_audit"],
+        skills=["core_protocol", "charts_generation"],
         critical_skills=["core_protocol"],
         slug="t",
     )
     body = p.generate_system_prompt()
     assert "### Protocol rules (core_protocol)" in body
-    assert "### Protocol rules (infra_audit)" not in body
+    assert "### Protocol rules (charts_generation)" not in body
     assert "## Other available skills" in body
-    assert "infra_audit" in body
+    assert "charts_generation" in body
 
 
 def test_critical_empty_still_inlines_core_protocol():
@@ -34,13 +34,13 @@ def test_critical_empty_still_inlines_core_protocol():
         name="T",
         description="",
         instructions="Hi",
-        skills=["infra_audit"],
+        skills=["charts_generation"],
         critical_skills=[],
         slug="t",
     )
     body = p.generate_system_prompt()
     assert "### Protocol rules (core_protocol)" in body
-    assert "### Protocol rules (infra_audit)" not in body
+    assert "### Protocol rules (charts_generation)" not in body
     assert "## Other available skills" in body
 
 

@@ -1,491 +1,302 @@
 "use client";
 
 /**
- * "Progetti" section (route `/projects`, sidebar entry next to Chat,
- * Integrazioni, Automazioni and I miei profili): the shared project
- * workspaces the user owns or was invited to (PLAN_projects.md, phase 2).
+ * "Progetti" page (route `/projects`): a grid of posters, one per shared workspace the user owns or was invited to.
  *
- * Each project is a card that says what it is and how alive it is: monogram
- * and name, who owns it, what it is about (description, or the start of its
- * instructions `soul_excerpt`), the caller's chats, documents and members
- * (avatar stack from `members_preview`) and the last activity. The projects
- * are split into "I tuoi progetti" (owner) and "Condivisi con te" (member),
- * each sorted by activity; on wide screens the most recent one of a group is
- * a wider card. Projects are created from the header button only; a search
- * box appears once there are many projects. A card opens the project
- * page (`/projects/<slug>`, `ProjectWorkspace`). Without the `projects` chat
- * feature the backend answers `403 feature_not_allowed` and the page shows
- * the shared "not enabled" message.
+ * Role: lists the projects by latest activity and runs their actions: open, start a chat (the project page with the
+ * cursor in the composer), settings and delete, the last two only for who may do them (`can_manage`, `can_own`). When
+ * the user has both kinds, their own projects and the shared ones are two groups. With no project the page shows
+ * ready examples. Look of the AION Desktop Projects page, shared with the agents and automations pages.
+ * Without the `projects` chat feature the backend answers `403 feature_not_allowed` and the page says so.
  */
-
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { Clock, Ellipsis, FileText, Loader2, MessageSquare, Plus, Search, Settings, Trash2, Users } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import {
-  ArrowUpRight,
-  FileText,
-  FolderKanban,
-  FolderPlus,
-  MessageSquare,
-  Plus,
-  ScrollText,
-  Search,
-  Users,
-} from "lucide-react";
+import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 
-import { ShellSectionHeader } from "@/components/layout/ShellSectionHeader";
-import { ModalShell } from "@/components/my-profiles/ModalShell";
+import { tileSpan } from "@/components/poster/grid-fill";
+import { colorFor, colorOf, colorStyle } from "@/components/poster/look";
+import { anchorOf, type MenuAnchor } from "@/components/poster/menu-anchor";
+import { PosterMenu, type PosterMenuItem } from "@/components/poster/PosterMenu";
+import { PosterPage } from "@/components/poster/PosterPage";
+import { useToast } from "@/components/poster/useToast";
 import { isFeatureNotAllowed } from "@/lib/api/feature-errors";
-import { createProject, listProjects, type Project } from "@/lib/api/projects";
+import { listProjects, PROJECTS_CHANGED_EVENT, type Project } from "@/lib/api/projects";
 import { useStoredToken, useStoredUserId } from "@/lib/auth/use-stored-auth";
-import { cn } from "@/lib/cn";
 import { useT } from "@/lib/i18n/use-t";
-import { useShellActions } from "@/lib/shell/shell-context";
-import { fieldCls, formatRelative, initials, primaryBtn, ProjectMark, secondaryBtn } from "./project-ui";
+import { DeleteProjectDialog } from "./DeleteProjectDialog";
+import { NewProjectDialog, type ProjectSeed } from "./NewProjectDialog";
+import { formatRelative, slugPreview } from "./project-ui";
+import { ProjectSheets } from "./ProjectSheets";
 
-/** Search box appears once the list is long enough to need it. */
+/** The search box appears once the list is long enough to need it. */
 const SEARCH_FROM = 7;
 
-/** Most recent first (the caller's latest chat, else the project's own update). */
-function activityKey(p: Project): string {
-  return p.last_activity_at || p.updated_at || p.created_at || "";
-}
+/** First-run examples: texts in `projects_ui.examples.<id>`. */
+const EXAMPLES = ["report", "tender", "research", "manual"];
 
-/** One figure of a card ("3" over "Chat"): fixed labels, so no plural forms are needed. */
-function Stat({ icon, value, label }: { icon: React.ReactNode; value: number; label: string }) {
-  return (
-    <div className="min-w-0">
-      <div className="flex items-center gap-1.5 text-muted-foreground">
-        {icon}
-        <span className="truncate text-[11px]">{label}</span>
-      </div>
-      <p className="mt-0.5 text-lg font-semibold leading-none tabular-nums text-foreground">{value}</p>
-    </div>
-  );
-}
+/** Sort key: most recent activity first (the caller's latest chat, else the project's own update). */
+const activityKey = (p: Project): string => p.last_activity_at || p.updated_at || p.created_at || "";
 
-/** Overlapping initials of the first members (owner first), "+N" for the rest. */
-function MemberStack({ project }: { project: Project }) {
-  const people = project.members_preview ?? [];
-  const extra = Math.max(0, project.members_count - people.length);
-  if (people.length === 0) return null;
-  return (
-    <div className="flex items-center" aria-hidden>
-      <div className="flex -space-x-1.5">
-        {people.map((m, i) => (
-          <span
-            key={`${m.name}-${i}`}
-            title={m.name}
-            className={cn(
-              "flex h-6 w-6 items-center justify-center rounded-full text-[9px] font-bold ring-2 ring-card",
-              m.is_owner ? "bg-primary/15 text-primary" : "bg-muted text-muted-foreground dark:bg-zinc-800 dark:text-zinc-300",
-            )}
-          >
-            {initials(m.name)}
-          </span>
-        ))}
-      </div>
-      {extra > 0 ? <span className="ml-1.5 text-[11px] tabular-nums text-muted-foreground">+{extra}</span> : null}
-    </div>
-  );
-}
-
-/** Role badge of a shared project (maintainer / admin / member). */
-function roleKey(role: Project["role"]): string {
-  return role === "owner"
-    ? "projects_ws.role_owner"
-    : role === "admin"
-      ? "projects_ws.role_admin"
-      : role === "maintainer"
-        ? "projects_ws.role_maintainer"
-        : "projects_ws.role_member";
-}
+const hrefOf = (p: Project) => `/projects/${encodeURIComponent(p.slug)}`;
 
 /**
- * One project card. Header (tinted with the project colour): monogram, name,
- * owner. Body: what the project is about. Figures: the caller's chats,
- * documents, members. Footer: member avatars and last activity. `featured`
- * (latest project of a group, wide screens): two columns wide, longer summary.
+ * One project. A click anywhere that is not another button opens it: the hit area of "Apri" covers the poster (`.hit`).
+ * @param wide double width (the latest of its group); @param index place in the grid, for the staggered entrance
+ * @param onMenu omitted when the caller has nothing to manage in this project
  */
-function ProjectCard({ project, featured = false }: { project: Project; featured?: boolean }) {
+function ProjectPoster({ project, wide, index, onMenu }: { project: Project; wide: boolean; index: number; onMenu?: (trigger: HTMLElement) => void }) {
   const t = useT();
-  const active = formatRelative(project.last_activity_at ?? project.updated_at ?? project.created_at);
-  const summary = project.description?.trim() || project.soul_excerpt?.trim() || "";
-  const fromSoul = !project.description?.trim() && Boolean(project.soul_excerpt?.trim());
-  const owner =
-    project.role === "owner"
-      ? t("projects_ws.you_own")
-      : t("projects_ws.owned_by", { name: project.owner?.display_name || project.owner?.identifier || "—" });
-
+  // Without a description, the start of the instructions says what the project is about.
+  const summary = project.description?.trim() || project.soul_excerpt?.trim();
+  const active = formatRelative(activityKey(project));
+  const members = (project.members_preview ?? []).map((m) => m.name).join(", ");
   return (
-    <Link
-      href={`/projects/${encodeURIComponent(project.slug)}`}
-      className={cn(
-        "focus-ring group flex h-full flex-col overflow-hidden rounded-3xl border border-border/80 bg-card shadow-xs transition-[border-color,box-shadow] duration-200 hover:border-primary/30 hover:shadow-[0_10px_30px_-12px_rgb(0_0_0/0.22)] dark:border-white/10 dark:hover:border-primary/40",
-        featured && "lg:col-span-2",
-      )}
-    >
-      <div className="flex items-start gap-3.5 border-b border-border/60 bg-gradient-to-b from-primary/[0.07] to-primary/[0.01] px-5 pb-4 pt-5 dark:border-white/10">
-        <ProjectMark name={project.name} size={featured ? "lg" : "md"} />
-        <div className="min-w-0 flex-1 pt-0.5">
-          <h3
-            className={cn(
-              "truncate font-semibold tracking-tight text-foreground",
-              featured ? "text-lg" : "text-[15px]",
-            )}
-          >
-            {project.name}
-          </h3>
-          <div className="mt-0.5 flex min-w-0 items-center gap-1.5">
-            <p className="min-w-0 truncate text-xs text-muted-foreground">{owner}</p>
-            {project.role !== "owner" ? (
-              <span
-                title={t(roleKey(project.role))}
-                className={cn(
-                  "shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold",
-                  project.role === "admin"
-                    ? "bg-primary/15 text-primary"
-                    : project.role === "maintainer"
-                      ? "bg-sky-500/15 text-sky-700 dark:text-sky-300"
-                      : "bg-muted text-muted-foreground dark:bg-zinc-800",
-                )}
-              >
-                {t(roleKey(project.role))}
-              </span>
-            ) : null}
-          </div>
-        </div>
-        <ArrowUpRight
-          className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground/50 transition-[transform,color] duration-200 group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-primary"
-          aria-hidden
-        />
-      </div>
-
-      <div className="flex flex-1 flex-col px-5 pb-5 pt-4">
-        {summary ? (
-          <p
-            className={cn(
-              "text-[13px] leading-relaxed text-foreground/80",
-              featured ? "line-clamp-4 max-w-[68ch]" : "line-clamp-3",
-            )}
-          >
-            {fromSoul ? (
-              <ScrollText
-                className="mr-1.5 inline h-3.5 w-3.5 -translate-y-px text-muted-foreground"
-                aria-label={t("projects_ws.card_from_instructions")}
-              />
-            ) : null}
-            {summary}
-          </p>
-        ) : (
-          <p className="text-[13px] leading-relaxed text-muted-foreground">
-            {project.role === "owner" ? t("projects_ws.card_no_summary_owner") : t("projects_ws.card_no_summary")}
-          </p>
-        )}
-
-        <div className="mt-auto pt-5">
-          <div className="grid grid-cols-3 gap-3 border-t border-border/60 pt-4 dark:border-white/10">
-            <Stat
-              icon={<MessageSquare className="h-3.5 w-3.5 shrink-0" aria-hidden />}
-              value={project.chats_count ?? 0}
-              label={t("projects_ws.card_chats")}
-            />
-            <Stat
-              icon={<FileText className="h-3.5 w-3.5 shrink-0" aria-hidden />}
-              value={project.documents_count ?? 0}
-              label={t("projects_ws.card_docs")}
-            />
-            <Stat
-              icon={<Users className="h-3.5 w-3.5 shrink-0" aria-hidden />}
-              value={project.members_count}
-              label={t("projects_ws.card_members")}
-            />
-          </div>
-          <div className="mt-4 flex items-center justify-between gap-3">
-            <MemberStack project={project} />
-            {active ? (
-              <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">
-                {t("projects_ws.card_active", { when: active })}
-              </span>
-            ) : null}
-          </div>
-        </div>
-      </div>
-    </Link>
-  );
-}
-
-/**
- * One group of the list ("I tuoi progetti" / "Condivisi con te"): heading
- * with count and a line saying what the group is, then the cards (latest
- * first, featured on wide screens).
- */
-function ProjectGroup({
-  title,
-  hint,
-  projects,
-}: {
-  title: string;
-  hint: string;
-  projects: Project[];
-}) {
-  if (projects.length === 0) return null;
-  return (
-    <section className="space-y-4">
-      <div className="px-1">
-        <h2 className="flex items-center gap-2 text-base font-semibold tracking-tight text-foreground">
-          {title}
-          <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold tabular-nums text-muted-foreground dark:bg-zinc-800">
-            {projects.length}
+    <li className={`ag-ps${wide ? " w" : ""}`} style={{ ...colorStyle(colorOf(project.color, project.slug)), "--i": index } as CSSProperties}>
+      <ProjectSheets name={project.name} />
+      <h2>{project.name}</h2>
+      {summary ? <p>{summary}</p> : null}
+      <div className="po-meta">
+        {project.role !== "owner" ? (
+          <span>
+            <span>{t("projects_ws.owned_by", { name: project.owner?.display_name || project.owner?.identifier || "—" })}</span>
           </span>
-        </h2>
-        <p className="mt-1 text-sm text-muted-foreground">{hint}</p>
+        ) : null}
+        {/* Roles that can do more than a member are named on the poster. */}
+        {project.role === "admin" || project.role === "maintainer" ? (
+          <span>
+            <span>{t(`projects_ws.role_${project.role}`)}</span>
+          </span>
+        ) : null}
+        <span title={t("projects_ws.card_chats")}>
+          <MessageSquare aria-label={t("projects_ws.card_chats")} />
+          {project.chats_count ?? 0}
+        </span>
+        <span title={t("projects_ws.card_docs")}>
+          <FileText aria-label={t("projects_ws.card_docs")} />
+          {project.documents_count ?? 0}
+        </span>
+        <span title={members || t("projects_ws.card_members")}>
+          <Users aria-label={t("projects_ws.card_members")} />
+          {project.members_count}
+        </span>
+        {active ? (
+          <span title={t("projects_ws.card_active", { when: active })}>
+            <Clock aria-hidden />
+            {active}
+          </span>
+        ) : null}
       </div>
-      <div className="grid grid-cols-1 items-stretch gap-4 md:grid-cols-2 lg:grid-cols-3">
-        {projects.map((p, i) => (
-          <ProjectCard key={p.slug} project={p} featured={i === 0 && projects.length > 1} />
-        ))}
-      </div>
-    </section>
-  );
-}
-
-/** Creation dialog: name and description only (the slug is derived server-side). */
-function NewProjectDialog({
-  onClose,
-  onCreated,
-}: {
-  onClose: () => void;
-  onCreated: (project: Project) => void;
-}) {
-  const t = useT();
-  const userId = useStoredUserId();
-  const token = useStoredToken();
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const submit = async () => {
-    if (!name.trim()) return;
-    setBusy(true);
-    setError(null);
-    try {
-      onCreated(await createProject(userId, { name: name.trim(), description: description.trim() || null }, token));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const input = fieldCls;
-  return (
-    <ModalShell
-      icon={<FolderPlus className="h-5 w-5" aria-hidden />}
-      title={t("projects_ws.new_title")}
-      subtitle={t("projects_ws.new_subtitle")}
-      closeLabel={t("btn.cancel")}
-      onClose={onClose}
-      footer={
-        <>
-          <button type="button" onClick={onClose} className={secondaryBtn}>
-            {t("btn.cancel")}
-          </button>
+      <div className="ac">
+        <Link href={`${hrefOf(project)}?open=chat`} className="ag-btn go">
+          {t("cards.new_chat")}
+        </Link>
+        <Link href={hrefOf(project)} className="ag-btn hit">
+          {t("projects_ui.open")}
+        </Link>
+        {onMenu ? (
           <button
             type="button"
-            disabled={busy || !name.trim()}
-            onClick={() => void submit()}
-            className={primaryBtn}
+            className="ag-btn sq"
+            aria-haspopup="menu"
+            aria-label={t("cards.moreFor", { name: project.name })}
+            title={t("cards.more")}
+            onClick={(e) => onMenu(e.currentTarget)}
           >
-            {busy ? t("projects_ws.creating") : t("projects_ws.create")}
+            <Ellipsis aria-hidden />
           </button>
-        </>
-      }
-    >
-      <div className="space-y-4">
-        <label className="block space-y-1.5">
-          <span className="text-sm font-medium">{t("projects_ws.field_name")}</span>
-          <input autoFocus maxLength={256} value={name} onChange={(e) => setName(e.target.value)} className={input} />
-        </label>
-        <label className="block space-y-1.5">
-          <span className="text-sm font-medium">
-            {t("projects_ws.field_description")}{" "}
-            <span className="font-normal text-muted-foreground">· {t("projects_ws.optional")}</span>
-          </span>
-          <textarea
-            rows={3}
-            maxLength={4000}
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            className={`${input} resize-none`}
-          />
-        </label>
-        <p className="text-xs text-muted-foreground">{t("projects_ws.new_hint")}</p>
-        {error ? <p className="text-xs text-destructive">{error}</p> : null}
+        ) : null}
       </div>
-    </ModalShell>
+    </li>
   );
 }
 
-/** Search (long lists only) and the two groups, each sorted by activity. */
-function ProjectGroups({
-  projects,
-  query,
-  onQueryChange,
-}: {
-  projects: Project[];
-  query: string;
-  onQueryChange: (q: string) => void;
-}) {
+/** First run: the invitation to create a project beside four examples, which open the dialog already filled. */
+function FirstRun({ onCreate }: { onCreate: (seed: ProjectSeed) => void }) {
   const t = useT();
+  return (
+    <div className="po-first">
+      <button type="button" className="ag-nw" onClick={() => onCreate({})}>
+        <Plus aria-hidden />
+        <b>{t("projects_ui.first_title")}</b>
+        <p>{t("projects_ui.first_text")}</p>
+      </button>
+      <ul className="po-exs">
+        {EXAMPLES.map((id, i) => {
+          const name = t(`projects_ui.examples.${id}.name`);
+          const description = t(`projects_ui.examples.${id}.desc`);
+          return (
+            <li key={id} style={{ "--i": i + 1 } as CSSProperties}>
+              <button type="button" className="ag-ps po-ex" style={colorStyle(colorFor(slugPreview(name)))} onClick={() => onCreate({ name, description })}>
+                <ProjectSheets name={name} />
+                <b className="t">{name}</b>
+                <span className="d">{description}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+/** The page. */
+export function ProjectsPanel() {
+  const t = useT();
+  const router = useRouter();
+  const userId = useStoredUserId();
+  const token = useStoredToken();
+  const { text: toast, say } = useToast();
+  /** Null until the first load finished. */
+  const [projects, setProjects] = useState<Project[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [forbidden, setForbidden] = useState(false);
+  const [query, setQuery] = useState("");
+  const [menu, setMenu] = useState<(MenuAnchor & { project: Project }) | null>(null);
+  /** Seed of the open creation dialog (empty for a blank one); null when closed. */
+  const [creating, setCreating] = useState<ProjectSeed | null>(null);
+  const [deleting, setDeleting] = useState<Project | null>(null);
+
+  const load = useCallback(async () => {
+    if (!userId) return;
+    try {
+      setProjects(await listProjects(userId, token));
+      setError(null);
+      setForbidden(false);
+    } catch (err) {
+      setProjects((prev) => prev ?? []);
+      const denied = isFeatureNotAllowed(err);
+      setForbidden(denied);
+      setError(denied ? t("features.not_allowed") : err instanceof Error ? err.message : String(err));
+    }
+  }, [userId, token, t]);
+
+  // Load on mount and whenever a project changes anywhere in the app (sidebar, project page).
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch on mount / auth change
+    void load();
+    const onChanged = () => void load();
+    window.addEventListener(PROJECTS_CHANGED_EVENT, onChanged);
+    return () => window.removeEventListener(PROJECTS_CHANGED_EVENT, onChanged);
+  }, [load]);
+
   const q = query.trim().toLowerCase();
   const visible = useMemo(
     () =>
-      [...projects]
-        .filter(
-          (p) =>
-            !q ||
-            p.name.toLowerCase().includes(q) ||
-            (p.description ?? "").toLowerCase().includes(q) ||
-            (p.soul_excerpt ?? "").toLowerCase().includes(q),
-        )
+      [...(projects ?? [])]
+        .filter((p) => !q || [p.name, p.description, p.soul_excerpt].some((text) => (text ?? "").toLowerCase().includes(q)))
         .sort((a, b) => activityKey(b).localeCompare(activityKey(a))),
     [projects, q],
   );
   const owned = visible.filter((p) => p.role === "owner");
   const shared = visible.filter((p) => p.role !== "owner");
+  const count = projects?.length ?? 0;
 
-  return (
-    <div className="space-y-12">
-      {projects.length >= SEARCH_FROM ? (
-        <label className="flex max-w-md items-center gap-2 rounded-xl border border-border/80 bg-background px-3 py-2 transition focus-within:border-zinc-400 focus-within:ring-2 focus-within:ring-zinc-400/20 dark:border-white/10 dark:bg-zinc-900/60">
-          <Search className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
-          <input
-            value={query}
-            onChange={(e) => onQueryChange(e.target.value)}
-            placeholder={t("projects_ws.search_projects")}
-            aria-label={t("projects_ws.search_projects")}
-            className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground/80"
-          />
-        </label>
+  /** What the caller may do on `project` besides opening it. */
+  const itemsFor = (project: Project): PosterMenuItem[] => [
+    ...(project.can_manage ? [{ icon: Settings, label: t("projects_ws.settings"), onSelect: () => router.push(`${hrefOf(project)}?open=settings`) }] : []),
+    ...(project.can_own ? [{ icon: Trash2, label: t("projects_ws.delete"), danger: true, onSelect: () => setDeleting(project) }] : []),
+  ];
+
+  /** Posters of `list`; the dashed tile closes the grid of the user's own projects. */
+  const grid = (list: Project[], withTile: boolean) => (
+    <ul className="ag-gr po-gr">
+      {list.map((p, i) => (
+        <ProjectPoster
+          key={p.slug}
+          project={p}
+          index={i}
+          // The latest project is wider, unless a search is narrowing the list.
+          wide={i === 0 && !q}
+          // Pressing the button of the menu that is already open closes it.
+          onMenu={itemsFor(p).length ? (trigger) => setMenu(menu?.trigger === trigger ? null : { project: p, ...anchorOf(trigger) }) : undefined}
+        />
+      ))}
+      {withTile && !q ? (
+        // With no poster before it the tile takes the whole row.
+        <li className="po-new" style={list.length ? tileSpan(list.length) : ({ "--s3": 3, "--s2": 2 } as CSSProperties)}>
+          <button type="button" className="ag-nw" onClick={() => setCreating({})}>
+            <Plus aria-hidden />
+            <b>{t("projects_ws.new")}</b>
+            <p>{t("projects_ui.new_tile")}</p>
+          </button>
+        </li>
       ) : null}
-      {q && visible.length === 0 ? (
-        <p className="px-1 text-sm text-muted-foreground">{t("projects_ws.search_projects_empty", { q: query.trim() })}</p>
-      ) : (
-        <>
-          <ProjectGroup
-            title={t("projects_ws.section_owned")}
-            hint={t("projects_ws.section_owned_hint")}
-            projects={owned}
-          />
-          <ProjectGroup
-            title={t("projects_ws.section_shared")}
-            hint={t("projects_ws.section_shared_hint")}
-            projects={shared}
-          />
-        </>
-      )}
-    </div>
+    </ul>
   );
-}
-
-export function ProjectsPanel() {
-  const t = useT();
-  const router = useRouter();
-  const { setHeader, setDock, setDockOpen, clearChrome } = useShellActions();
-  const userId = useStoredUserId();
-  const token = useStoredToken();
-
-  const [projects, setProjects] = useState<Project[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [creating, setCreating] = useState(false);
-  const [query, setQuery] = useState("");
-
-  const load = useCallback(async () => {
-    if (!userId) return;
-    setError(null);
-    try {
-      setProjects(await listProjects(userId, token));
-    } catch (err) {
-      setProjects([]);
-      setError(isFeatureNotAllowed(err) ? t("features.not_allowed") : err instanceof Error ? err.message : String(err));
-    }
-  }, [userId, token, t]);
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch on mount / auth change
-    void load();
-  }, [load]);
-
-  const headerAction = useMemo(
-    () => (
-      <button
-        type="button"
-        onClick={() => setCreating(true)}
-        className={primaryBtn}
-      >
-        <Plus className="h-4 w-4" aria-hidden />
-        {t("projects_ws.new")}
-      </button>
-    ),
-    [t],
-  );
-
-  useLayoutEffect(() => {
-    setHeader(
-      <ShellSectionHeader
-        title={t("projects_ws.title")}
-        subtitle={t("projects_ws.subtitle")}
-        icon={<FolderKanban className="h-5 w-5" aria-hidden />}
-        action={headerAction}
-      />,
-    );
-    setDock(null);
-    setDockOpen(false);
-  }, [setHeader, setDock, setDockOpen, t, headerAction]);
-
-  useLayoutEffect(() => () => clearChrome(), [clearChrome]);
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
-        {error ? (
-          <div className="rounded-2xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-xs text-destructive sm:text-sm">
-            {error}
-          </div>
-        ) : null}
-        {projects === null ? (
-          <p className="text-sm text-muted-foreground">{t("projects_ws.loading")}</p>
-        ) : projects.length === 0 && !error ? (
-          <div className="flex flex-col items-center rounded-3xl border border-dashed border-border px-6 py-16 dark:border-white/15 text-center">
-            <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-primary/20 bg-primary/10 text-primary">
-              <FolderKanban className="h-5 w-5" aria-hidden />
-            </div>
-            <h2 className="text-base font-semibold">{t("projects_ws.empty_title")}</h2>
-            <p className="mt-1.5 max-w-[46ch] text-sm text-muted-foreground">{t("projects_ws.empty_body")}</p>
-            <button
-              type="button"
-              onClick={() => setCreating(true)}
-              className={`${primaryBtn} mt-6`}
-            >
-              <Plus className="h-4 w-4" aria-hidden />
-              {t("projects_ws.new")}
-            </button>
-          </div>
-        ) : (
-          <ProjectGroups projects={projects} query={query} onQueryChange={setQuery} />
-        )}
-      </div>
-      {creating ? (
-        <NewProjectDialog
-          onClose={() => setCreating(false)}
-          onCreated={(p) => {
-            setCreating(false);
-            router.push(`/projects/${encodeURIComponent(p.slug)}`);
+    <PosterPage
+      title={t("projects_ws.title")}
+      subtitle={t("projects_ws.subtitle")}
+      error={error}
+      toast={toast}
+      action={
+        count > 0 && !forbidden ? (
+          <button type="button" className="ag-btn pri" onClick={() => setCreating({})}>
+            <Plus aria-hidden />
+            {t("projects_ws.new")}
+          </button>
+        ) : null
+      }
+    >
+      {projects === null ? (
+        <p className="ag-none">
+          <Loader2 className="mx-auto mb-2 animate-spin" size={16} aria-hidden />
+          {t("projects_ws.loading")}
+        </p>
+      ) : null}
+      {projects !== null && count === 0 && !error ? <FirstRun onCreate={setCreating} /> : null}
+
+      {count >= SEARCH_FROM ? (
+        <div className="po-bar">
+          <label className="ag-find" style={{ marginLeft: 0 }}>
+            <Search aria-hidden />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t("projects_ws.search_projects")}
+              aria-label={t("projects_ws.search_projects")}
+            />
+          </label>
+        </div>
+      ) : null}
+      {q && visible.length === 0 ? <p className="ag-none">{t("projects_ws.search_projects_empty", { q: query.trim() })}</p> : null}
+
+      {/* Headings only when there is something to tell apart. */}
+      {visible.length > 0 && shared.length === 0 ? grid(owned, true) : null}
+      {shared.length > 0 ? (
+        <>
+          {owned.length > 0 || !q ? (
+            <section className="po-group">
+              <h2>
+                {t("projects_ws.section_owned")} <span>{owned.length}</span>
+              </h2>
+              {grid(owned, true)}
+            </section>
+          ) : null}
+          <section className="po-group">
+            <h2>
+              {t("projects_ws.section_shared")} <span>{shared.length}</span>
+            </h2>
+            {grid(shared, false)}
+          </section>
+        </>
+      ) : null}
+
+      {menu ? <PosterMenu anchor={menu} items={itemsFor(menu.project)} onClose={() => setMenu(null)} /> : null}
+      {creating ? <NewProjectDialog seed={creating} onClose={() => setCreating(null)} onCreated={(p) => router.push(hrefOf(p))} /> : null}
+      {deleting ? (
+        <DeleteProjectDialog
+          project={deleting}
+          onClose={() => setDeleting(null)}
+          onDeleted={() => {
+            say(t("projects_ui.deleted", { name: deleting.name }));
+            setDeleting(null);
           }}
         />
       ) : null}
-    </div>
+    </PosterPage>
   );
 }

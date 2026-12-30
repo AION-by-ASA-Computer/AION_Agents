@@ -13,10 +13,8 @@ PROFILES = ROOT / "config_std" / "profiles"
 MNEMOS_EXEMPT = frozenset(
     {
         "document_extractor.yaml",
-        "graphic_designer.yaml",
         "coding_workspace.yaml",
         "data_agent.yaml",
-        "mcp_integration_advisor.yaml",
         "aion_wizard_creator.yaml",
     }
 )

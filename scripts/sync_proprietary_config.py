@@ -2,7 +2,7 @@
 """
 Sync proprietary skill packages from config_proprietary/skills/ → config/skills/.
 
-Same semantics as sync_config.py --skills-only: safe by default, --force overwrites.
+Same semantics as sync_config.py: safe by default, --force overwrites.
 Only runs when config_proprietary/skills/ exists (local, gitignored content).
 """
 

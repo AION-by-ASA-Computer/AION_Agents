@@ -15,11 +15,16 @@ import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
-SKILLS = ROOT / "config_std" / "skills"
+PLUGINS = ROOT / "config_std" / "plugins"
+
+
+def _skill(plugin: str, name: str) -> str:
+    """Text of a shipped skill (skills live inside their plugin)."""
+    return (PLUGINS / plugin / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
 
 
 def test_core_protocol_requires_mandatory_dataset_search():
-    text = (SKILLS / "core_protocol.md").read_text(encoding="utf-8")
+    text = _skill("aion", "core_protocol")
     assert "MANDATORY DOCUMENT SEARCH" in text
     assert "dataset_search" in text
     assert "dataset_grep" in text
@@ -31,7 +36,7 @@ def test_core_protocol_requires_mandatory_dataset_search():
 
 
 def test_memory_protocol_warns_mnemos_is_not_document_search():
-    text = (SKILLS / "memory_protocol.md").read_text(encoding="utf-8")
+    text = _skill("mnemos", "memory_protocol")
     assert "Documenti e dataset (passaggio obbligatorio)" in text
     assert "Mnemos contiene note, non i documenti sorgente" in text
     assert "dataset_search" in text
@@ -40,7 +45,7 @@ def test_memory_protocol_warns_mnemos_is_not_document_search():
 
 
 def test_filesystem_protocol_distinguishes_workspace_from_datasets():
-    text = (SKILLS / "filesystem_tools_protocol.md").read_text(encoding="utf-8")
+    text = _skill("aion", "filesystem_tools_protocol")
     assert "NOT in the session sandbox" in text
     assert "dataset_search" in text
     assert "not proof that documents are missing" in text
@@ -61,11 +66,11 @@ def test_runtime_skill_registry_loads_new_mandatory_versions():
 
 
 def test_ltm_extractors_reject_unverified_absence_notes():
-    en = (SKILLS / "ltm_extraction.md").read_text(encoding="utf-8")
-    it = (SKILLS / "ltm_note_extraction.md").read_text(encoding="utf-8")
-    assert "Negative claims that data/results/documents are missing" in en
-    assert "Affermazioni di assenza" in it
-    assert "dataset" in en.lower() and "dataset" in it.lower()
+    text = (PLUGINS / "mnemos" / "prompts" / "ltm_note_extraction.md").read_text(
+        encoding="utf-8"
+    )
+    assert "Affermazioni di assenza" in text
+    assert "dataset" in text.lower()
 
 
 @pytest.mark.anyio

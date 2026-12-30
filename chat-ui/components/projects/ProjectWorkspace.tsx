@@ -2,15 +2,18 @@
 
 /**
  * Inside one project workspace (route `/projects/<slug>`, PLAN_projects.md
- * phase 2), in the neutral AION look of the other shell sections.
+ * phase 2).
  *
- * - Header (`ShellSectionHeader`): back to the project list, project monogram,
- *   name and "N membri · Proprietario"; "Impostazioni" (gear, owner/admin →
- *   opens the right panel on the inline `ProjectSettingsPanel`, next to the
- *   Members tab — no modal).
- * - Top: "Nuova chat" (opens an empty project chat at `/c/<id>`), then
- *   `ProjectAssistant`, the private "ask the project" chat that stays on the
- *   home.
+ * - Header: the project's poster (same colour and paper sheets as in the
+ *   list, look of AION Desktop) with name, description, "N membri ·
+ *   Proprietario", "Impostazioni" (owner/admin → opens the right panel on the
+ *   inline `ProjectSettingsPanel`, no modal) and the panel toggle.
+ * - Top: "Nuova chat", the real chat composer (`ChatWorkspace` in launcher
+ *   mode: profile, files, modes, voice). The project chat is created with the
+ *   composer's id (`POST /v1/projects/<slug>/conversations` with `id`) before
+ *   the first upload or at send; then `/c/<id>` opens and sends the prepared
+ *   turn. Under it `ProjectAssistant`, the private "ask the project" chat that
+ *   stays on the home.
  * - Main column: "Le tue chat" (`ProjectChatTree`): the user's own chats of
  *   the project (private, D3) with their project folders, the same tree and
  *   actions as the sidebar "Progetti" section (folders, drag & drop, rename,
@@ -26,24 +29,19 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
-  useMemo,
+  useRef,
   useState,
 } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import {
-  ArrowRight,
-  FolderKanban,
-  Loader2,
-  PanelRight,
-  Plus,
-  Settings2,
-} from "lucide-react";
+import { ArrowLeft, FolderKanban, PanelLeft, PanelRightClose, PanelRightOpen, Plus, Settings, Users } from "lucide-react";
 
-import { ShellSectionHeader } from "@/components/layout/ShellSectionHeader";
-import { createProjectConversation, getProject, ProjectsError, type Project } from "@/lib/api/projects";
+import { colorOf, colorStyle } from "@/components/poster/look";
+import "@/components/poster/styles";
+import { getProject, ProjectsError, type Project } from "@/lib/api/projects";
 import { useStoredToken, useStoredUserId } from "@/lib/auth/use-stored-auth";
 import { randomUUID } from "@/lib/uuid";
+import { ChatWorkspace } from "@/components/chat/ChatWorkspace";
 import { useT } from "@/lib/i18n/use-t";
 import { useShellActions } from "@/lib/shell/shell-context";
 import { ProjectAssistant } from "./ProjectAssistant";
@@ -51,16 +49,17 @@ import { ProjectChatTree } from "./ProjectChatTree";
 import { ProjectPageSummary } from "./ProjectPageSummary";
 import { SharedChatsSection } from "./SharedChatsSection";
 import { ProjectSidePanel, type ProjectPanelTab } from "./ProjectSidePanel";
-import {
-  iconBtn,
-  initials,
-  primaryBtn,
-} from "./project-ui";
+import { ProjectSheets } from "./ProjectSheets";
+import { primaryBtn } from "./project-ui";
 
-export function ProjectWorkspace({ slug }: { slug: string }) {
+/**
+ * @param open what the link asked for: `settings` opens the panel on that tab (project managers only), `chat` puts the
+ * cursor in the composer
+ */
+export function ProjectWorkspace({ slug, open }: { slug: string; open?: "settings" | "chat" }) {
   const t = useT();
   const router = useRouter();
-  const { setHeader, setDock, setDockOpen, clearChrome, setDockCloseHandler } =
+  const { setHeader, setDock, setDockOpen, clearChrome, setDockCloseHandler, toggleSidebar } =
     useShellActions();
   const userId = useStoredUserId();
   const token = useStoredToken();
@@ -70,9 +69,9 @@ export function ProjectWorkspace({ slug }: { slug: string }) {
   const [error, setError] = useState<string | null>(null);
   // Right panel (documents, memory, automations, members…): closed by
   // default so the page opens on the composer and the chats; the user opens
-  // it from the header toggle when needed.
-  const [panelOpen, setPanelOpen] = useState(false);
-  const [panelTab, setPanelTab] = useState<ProjectPanelTab>("docs");
+  // it from the button in the header when needed.
+  const [panelOpen, setPanelOpen] = useState(open === "settings");
+  const [panelTab, setPanelTab] = useState<ProjectPanelTab>(open === "settings" ? "settings" : "docs");
 
   const load = useCallback(async () => {
     if (!userId) return;
@@ -100,95 +99,25 @@ export function ProjectWorkspace({ slug }: { slug: string }) {
       .catch(() => undefined);
   }, [userId, slug, token]);
 
-  const [opening, setOpening] = useState(false);
-  /** Opens an empty chat of the project (same as the "+" of the sidebar). */
-  const newChat = useCallback(async () => {
-    setOpening(true);
-    setError(null);
-    try {
-      const id = randomUUID();
-      await createProjectConversation(userId, slug, token, null, id);
-      router.push(`/c/${id}`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-      setOpening(false);
-    }
-  }, [userId, slug, token, router]);
+  /**
+   * Id of the chat the composer on this page will open: the project chat is created
+   * with it before the first upload or at send (`ChatWorkspace` launcher).
+   */
+  const [launchId] = useState(() => randomUUID());
+  const composerWrapRef = useRef<HTMLDivElement | null>(null);
+  /** Every "new chat" action of the page lands on the composer. */
+  const focusComposer = useCallback(() => {
+    composerWrapRef.current?.querySelector("textarea")?.focus();
+  }, []);
 
-  // Header actions: settings (owner only) and the right-panel toggle.
-  const headerAction = useMemo(() => {
-    if (!project) return null;
-    const toggleLabel = panelOpen
-      ? t("header.toggle_dock.hide")
-      : t("header.toggle_dock.show");
-    return (
-      <div className="flex items-center gap-1.5">
-        {project.can_manage ? (
-          <button
-            type="button"
-            className={iconBtn}
-            title={t("projects_ws.settings")}
-            aria-label={t("projects_ws.settings")}
-            onClick={() => {
-              setPanelTab("settings");
-              setPanelOpen(true);
-            }}
-          >
-            <Settings2 className="h-4 w-4" aria-hidden />
-          </button>
-        ) : null}
-        <button
-          type="button"
-          className={iconBtn}
-          title={toggleLabel}
-          aria-label={toggleLabel}
-          aria-pressed={panelOpen}
-          onClick={() => setPanelOpen((v) => !v)}
-        >
-          <PanelRight className="h-4 w-4" aria-hidden />
-        </button>
-      </div>
-    );
-  }, [project, panelOpen, t]);
+  // The page carries its own coloured header: the shell bar stays empty.
+  useLayoutEffect(() => setHeader(null), [setHeader]);
 
-  const subtitle = project
-    ? [
-        t("projects_ws.members_count", { count: project.members_count }),
-        project.role === "owner"
-          ? t("projects_ws.you_own")
-          : t("projects_ws.owned_by", {
-              name:
-                project.owner?.display_name || project.owner?.identifier || "—",
-            }),
-        project.role === "admin"
-          ? t("projects_ws.role_admin")
-          : project.role === "maintainer"
-            ? t("projects_ws.role_maintainer")
-            : null,
-      ]
-        .filter(Boolean)
-        .join(" · ")
-    : undefined;
-
-  useLayoutEffect(() => {
-    setHeader(
-      <ShellSectionHeader
-        backHref="/projects"
-        title={project?.name ?? t("projects_ws.title")}
-        subtitle={subtitle}
-        icon={
-          project ? (
-            <span className="text-xs font-bold tracking-tight">
-              {initials(project.name)}
-            </span>
-          ) : (
-            <FolderKanban className="h-5 w-5" aria-hidden />
-          )
-        }
-        action={headerAction}
-      />,
-    );
-  }, [setHeader, project, subtitle, headerAction, t]);
+  // "Nuova chat" on the poster of the list lands on the composer, ready to type.
+  const loaded = project !== null;
+  useEffect(() => {
+    if (loaded && open === "chat") focusComposer();
+  }, [loaded, open, focusComposer]);
 
   // Right panel in the shell dock (same slot as the chat's right panel).
   useLayoutEffect(() => {
@@ -243,32 +172,89 @@ export function ProjectWorkspace({ slug }: { slug: string }) {
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto max-w-4xl space-y-8 px-4 py-8 sm:px-6 lg:px-8">
-        <div className="mx-auto w-full max-w-3xl space-y-4">
-          {project.description ? (
-            <p className="text-sm leading-relaxed text-muted-foreground">{project.description}</p>
-          ) : null}
-          {/* New chat: a solid action card, visually apart from the assistant
-              below (which only answers about existing chats). */}
+      <div className="mx-auto max-w-4xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
+        <div className="ag-scope flex items-center gap-1">
           <button
             type="button"
-            onClick={() => void newChat()}
-            disabled={opening}
-            className="focus-ring group flex w-full cursor-pointer items-center gap-3 rounded-3xl bg-zinc-900 px-4 py-3.5 text-left text-white shadow-sm transition hover:bg-zinc-800 disabled:cursor-wait disabled:opacity-70 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-white"
+            className="ag-btn q sq lg:hidden!"
+            onClick={toggleSidebar}
+            aria-label={t("cards.open_sidebar")}
+            title={t("cards.open_sidebar")}
           >
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-white/15 dark:bg-zinc-900/10">
-              {opening ? (
-                <Loader2 className="h-5 w-5 animate-spin" aria-hidden />
-              ) : (
-                <Plus className="h-5 w-5" aria-hidden />
-              )}
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block text-sm font-semibold">{t("projects_ws.new_chat_in_project")}</span>
-              <span className="block truncate text-xs opacity-70">{t("projects_ws.new_chat_hint")}</span>
-            </span>
-            <ArrowRight className="h-4 w-4 shrink-0 opacity-60 transition-transform group-hover:translate-x-0.5" aria-hidden />
+            <PanelLeft aria-hidden />
           </button>
+          <Link
+            href="/projects"
+            className="focus-ring inline-flex items-center gap-1.5 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
+            {t("projects_ws.back_to_list")}
+          </Link>
+        </div>
+
+        <header className="po-hero ag-scope">
+          <div className="ag-ps" style={colorStyle(colorOf(project.color, project.slug))}>
+            <ProjectSheets name={project.name} />
+            <h1>{project.name}</h1>
+            {project.description?.trim() ? <p>{project.description}</p> : null}
+            <div className="po-meta">
+              <span>
+                <Users aria-hidden />
+                <span>{t("projects_ws.members_count", { count: project.members_count })}</span>
+              </span>
+              <span>
+                <span>
+                  {project.role === "owner"
+                    ? t("projects_ws.you_own")
+                    : t("projects_ws.owned_by", { name: project.owner?.display_name || project.owner?.identifier || "—" })}
+                </span>
+              </span>
+            </div>
+            <div className="ac">
+              {project.can_manage ? (
+                <button
+                  type="button"
+                  className="ag-btn"
+                  onClick={() => {
+                    setPanelTab("settings");
+                    setPanelOpen(true);
+                  }}
+                >
+                  <Settings aria-hidden />
+                  {t("projects_ws.settings")}
+                </button>
+              ) : null}
+              <button type="button" className="ag-btn" aria-pressed={panelOpen} onClick={() => setPanelOpen((v) => !v)}>
+                {panelOpen ? <PanelRightClose aria-hidden /> : <PanelRightOpen aria-hidden />}
+                {t("projects_ws.panel_label")}
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <div className="mx-auto w-full max-w-3xl space-y-4">
+          {/* New chat: the real composer, titled so it is not mistaken for the
+              assistant below (which only answers about existing chats). No
+              wrapper may clip it: its menus open over the content below. */}
+          <section
+            aria-labelledby="project-new-chat-title"
+            // No composer (no agent available): no orphan title either.
+            className="space-y-2.5 [&:not(:has(textarea))]:hidden"
+          >
+            <div className="flex items-baseline gap-2 px-1">
+              <Plus className="h-4 w-4 shrink-0 self-center text-primary" aria-hidden />
+              <h2 id="project-new-chat-title" className="shrink-0 text-sm font-semibold text-foreground">
+                {t("projects_ws.new_chat_in_project")}
+              </h2>
+              <p className="min-w-0 truncate text-xs text-muted-foreground">{t("projects_ws.new_chat_hint")}</p>
+            </div>
+            <div ref={composerWrapRef}>
+              <ChatWorkspace
+                conversationId={launchId}
+                launcher={{ projectSlug: project.slug, projectName: project.name }}
+              />
+            </div>
+          </section>
           <ProjectAssistant key={project.slug} project={project} />
         </div>
 
@@ -280,7 +266,7 @@ export function ProjectWorkspace({ slug }: { slug: string }) {
           ) : null}
           <ProjectChatTree
             slug={project.slug}
-            onNewChat={() => void newChat()}
+            onNewChat={focusComposer}
           />
           <SharedChatsSection slug={project.slug} />
           <ProjectPageSummary
@@ -289,7 +275,7 @@ export function ProjectWorkspace({ slug }: { slug: string }) {
               setPanelTab(tab);
               setPanelOpen(true);
             }}
-            onNewChat={() => void newChat()}
+            onNewChat={focusComposer}
           />
         </div>
       </div>

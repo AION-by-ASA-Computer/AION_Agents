@@ -1,199 +1,179 @@
 "use client";
 
 /**
- * "I miei profili" page (route `/profiles`, sidebar entry next to
- * Integrazioni and Automazioni): the user's private agent profiles
- * (access control Phase 3, `/v1/me/profiles`).
+ * "I miei agenti" page (route `/profiles`): a grid of colour posters, one per personal agent of the user
+ * (`/v1/me/profiles`), with "new chat", edit and a menu (duplicate, delete).
  *
- * Layout and shell wiring follow `SchedulesPanel`: section header with the
- * "Nuovo profilo" action, cards, empty state, dialogs. Creating, editing and
- * duplicating need the `private_profiles` chat feature (`can_create` from the
- * list endpoint, false without it): without it those actions are hidden and a
- * note says to ask an administrator, while existing profiles stay listed,
- * usable and deletable. Creation is also blocked (with an explanation) when
- * the per-user limit is reached. Private profiles show up in every profile
- * picker of the chat because `GET /profiles` lists them (`private: true`).
+ * Role: lists the agents and runs their actions; creating and editing both happen in `AgentEditorDialog`. With no agent
+ * the page shows ready examples one click away. Look of the AION Desktop Agents page, shared with Progetti and
+ * Automazioni (`components/poster/*`).
+ * Rules of the backend: creating, editing and duplicating need the `private_profiles` chat feature (`can_create`);
+ * without it those actions are hidden and a note says why, while existing agents stay usable and deletable. Creating
+ * also stops at the per-user limit.
  */
+import { AlertTriangle, Copy, Ellipsis, Loader2, Plus, Puzzle, Trash2 } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useState, type CSSProperties } from "react";
 
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useState,
-} from "react";
-import {
-  AlertTriangle,
-  Bot,
-  Copy,
-  Pencil,
-  Plus,
-  Sparkles,
-  Trash2,
-  UserRound,
-} from "lucide-react";
-
-import { ShellSectionHeader } from "@/components/layout/ShellSectionHeader";
 import type { ProfileItem } from "@/components/chat/ProfileSelectorDropdown";
+import { DeleteDialog } from "@/components/poster/DeleteDialog";
+import { tileSpan } from "@/components/poster/grid-fill";
+import { colorStyle, lookOf, SymbolIcon } from "@/components/poster/look";
+import { anchorOf, type MenuAnchor } from "@/components/poster/menu-anchor";
+import { PosterMenu } from "@/components/poster/PosterMenu";
+import { PosterPage } from "@/components/poster/PosterPage";
+import { useToast } from "@/components/poster/useToast";
 import { fetchProfiles } from "@/lib/api/aion";
 import {
   deleteMyProfile,
+  duplicateProfile,
   fetchBuildingBlocks,
   listMyProfiles,
+  looseTools,
+  pluginsOf,
   PROFILE_PARTS,
   type BuildingBlocks,
   type MyProfile,
   type MyProfilesList,
+  type PluginBlock,
 } from "@/lib/api/my-profiles";
 import { useStoredToken, useStoredUserId } from "@/lib/auth/use-stored-auth";
-import { useShellActions } from "@/lib/shell/shell-context";
+import { setPendingAgent } from "@/lib/chat/pending-agent";
 import { useT } from "@/lib/i18n/use-t";
-import { DeleteMyProfileDialog } from "./DeleteMyProfileDialog";
-import { MyProfileEditorDialog } from "./MyProfileEditorDialog";
-import { NewMyProfileDialog } from "./NewMyProfileDialog";
+import { randomUUID } from "@/lib/uuid";
+import { AgentEditorDialog } from "./AgentEditorDialog";
+import { EXAMPLES, type AgentExample } from "./agent-examples";
 import { describeSaveError } from "./errors";
 
-const EMPTY_BLOCKS: BuildingBlocks = {
-  skills: [],
-  mcp_servers: [],
-  native_tool_groups: [],
-};
+const EMPTY_BLOCKS: BuildingBlocks = { skills: [], mcp_servers: [], native_tool_groups: [], plugins: [] };
 
-/** One private profile: counts, revoked-items warning and actions. */
-function MyProfileCard({
-  profile,
+/**
+ * One agent. A click anywhere that is not another button edits it: the hit area of "Edit" covers the poster (`.hit` in
+ * agents.css), because the poster cannot be a button while it contains buttons.
+ */
+function AgentPoster({
+  agent,
+  plugins,
+  index,
+  busy,
+  onChat,
   onEdit,
-  onDuplicate,
-  onDelete,
+  onMenu,
 }: {
-  profile: MyProfile;
-  /** Omitted when the user may not edit private profiles (feature not allowed). */
+  agent: MyProfile;
+  /** Plugins the user may use, to count the ones of the agent. */
+  plugins: PluginBlock[];
+  /** Place in the grid: staggered entrance, and the first poster is double width. */
+  index: number;
+  busy: boolean;
+  onChat: () => void;
+  /** Omitted when the user may not edit personal agents. */
   onEdit?: () => void;
-  onDuplicate?: () => void;
-  onDelete: () => void;
+  onMenu: (trigger: HTMLElement) => void;
 }) {
   const t = useT();
-  const revoked = PROFILE_PARTS.reduce(
-    (n, p) => n + profile.unavailable[p].length,
-    0,
-  );
-  const iconBtn =
-    "cursor-pointer rounded-xl p-2 text-muted-foreground transition hover:bg-muted hover:text-foreground dark:hover:bg-zinc-800";
+  const look = lookOf(agent);
+  const revoked = PROFILE_PARTS.reduce((n, part) => n + agent.unavailable[part].length, 0);
   return (
-    <div className="flex h-full flex-col rounded-3xl border border-border/80 dark:border-white/10 bg-card/60 p-5 shadow-xs">
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-border/60 bg-muted/80 text-sm font-bold dark:border-white/10 dark:bg-zinc-800">
-            {profile.name.charAt(0).toUpperCase()}
-          </div>
-          <div className="min-w-0">
-            <h3 className="truncate text-sm font-semibold text-foreground">
-              {profile.name}
-            </h3>
-            {profile.description ? (
-              <p className="line-clamp-2 text-xs text-muted-foreground">
-                {profile.description}
-              </p>
-            ) : null}
-          </div>
-        </div>
-        <div className="flex shrink-0 items-center">
-          {onEdit ? (
-            <button
-              type="button"
-              className={iconBtn}
-              onClick={onEdit}
-              title={t("myProfilesPage.edit")}
-              aria-label={t("myProfilesPage.edit")}
-            >
-              <Pencil className="h-4 w-4" />
-            </button>
-          ) : null}
-          {onDuplicate ? (
-            <button
-              type="button"
-              className={iconBtn}
-              onClick={onDuplicate}
-              title={t("myProfilesPage.duplicate")}
-              aria-label={t("myProfilesPage.duplicate")}
-            >
-              <Copy className="h-4 w-4" />
-            </button>
-          ) : null}
-          <button
-            type="button"
-            className={`${iconBtn} hover:text-destructive`}
-            onClick={onDelete}
-            title={t("myProfilesPage.delete")}
-            aria-label={t("myProfilesPage.delete")}
-          >
-            <Trash2 className="h-4 w-4" />
-          </button>
-        </div>
-      </div>
-      <div className="mt-4 flex flex-wrap gap-1.5 text-[11px] font-semibold text-muted-foreground">
-        {/* Tools = MCP servers + native tools (one notion for the user), listed first. */}
-        <span className="rounded-full bg-muted px-2 py-0.5 dark:bg-zinc-800">
-          {t("myProfilesPage.count_tools", {
-            count:
-              profile.mcp_servers.length + profile.native_tool_groups.length,
-          })}
-        </span>
-        <span className="rounded-full bg-muted px-2 py-0.5 dark:bg-zinc-800">
-          {t("myProfilesPage.count_skills", { count: profile.skills.length })}
-        </span>
-      </div>
+    <li className={`ag-ps${index === 0 ? " w" : ""}`} style={{ ...colorStyle(look.color), "--i": index } as CSSProperties}>
+      <SymbolIcon symbol={look.symbol} className="big" />
+      {/* An administrator took something away: the agent works without it until the user saves again. */}
       {revoked > 0 ? (
-        <p className="mt-3 flex items-center gap-1.5 text-xs text-amber-800 dark:text-amber-300">
-          <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden />
-          {t("myProfilesPage.card_revoked", { count: revoked })}
-        </p>
+        <span className="po-st" title={t("myProfilesPage.card_revoked", { count: revoked })}>
+          <AlertTriangle aria-hidden />
+          {t("agents_ui.revoked", { count: revoked })}
+        </span>
       ) : null}
+      <h2>{agent.name}</h2>
+      {agent.description ? <p>{agent.description}</p> : null}
+      <div className="po-meta">
+        <span>
+          <Puzzle aria-hidden />
+          <span>
+            {t("myProfilesPage.count_plugins", {
+              count: pluginsOf(agent, plugins).length + looseTools(agent.native_tool_groups, plugins).length,
+            })}
+          </span>
+        </span>
+      </div>
+      <div className="ac">
+        <button type="button" className="ag-btn go" onClick={onChat}>
+          {t("cards.new_chat")}
+        </button>
+        {onEdit ? (
+          <button type="button" className="ag-btn hit" onClick={onEdit}>
+            {t("myProfilesPage.edit")}
+          </button>
+        ) : null}
+        <button
+          type="button"
+          className="ag-btn sq"
+          aria-haspopup="menu"
+          aria-label={t("cards.moreFor", { name: agent.name })}
+          title={t("cards.more")}
+          disabled={busy}
+          onClick={(e) => onMenu(e.currentTarget)}
+        >
+          <Ellipsis aria-hidden />
+        </button>
+      </div>
+    </li>
+  );
+}
+
+/** First run: the invitation to create an agent beside four examples, which open the editor already filled. */
+function FirstRun({ onCreate }: { onCreate: (example?: AgentExample) => void }) {
+  const t = useT();
+  return (
+    <div className="po-first">
+      <button type="button" className="ag-nw" onClick={() => onCreate()}>
+        <Plus aria-hidden />
+        <b>{t("agents_ui.first_title")}</b>
+        <p>{t("agents_ui.first_text")}</p>
+      </button>
+      <ul className="po-exs">
+        {EXAMPLES.slice(0, 4).map((ex, i) => (
+          <li key={ex.id} style={{ "--i": i + 1 } as CSSProperties}>
+            <button type="button" className="ag-ps po-ex" style={colorStyle(ex.color)} onClick={() => onCreate(ex)}>
+              <SymbolIcon symbol={ex.symbol} className="big" />
+              <b className="t">{t(`agents_ui.examples.${ex.id}.title`)}</b>
+              <span className="d">{t(`agents_ui.examples.${ex.id}.short`)}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
 
 export function MyProfilesPanel() {
   const t = useT();
-  const { setHeader, setDock, setDockOpen, clearChrome } = useShellActions();
+  const router = useRouter();
   const userId = useStoredUserId();
   const token = useStoredToken();
+  const { text: toast, say } = useToast();
 
+  /** Null until the first load finished. */
   const [data, setData] = useState<MyProfilesList | null>(null);
   const [blocks, setBlocks] = useState<BuildingBlocks>(EMPTY_BLOCKS);
-  const [usable, setUsable] = useState<ProfileItem[]>([]);
+  /** Agents the user may copy: allowed global ones and their own. */
+  const [sources, setSources] = useState<ProfileItem[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-
-  const [newSource, setNewSource] = useState<ProfileItem | null | undefined>(
-    undefined,
-  );
-  const [editing, setEditing] = useState<MyProfile | null>(null);
+  /** Open editor: an agent to edit, or `null` with an optional example to create one. */
+  const [editing, setEditing] = useState<{ agent: MyProfile | null; example?: AgentExample } | null>(null);
+  const [menu, setMenu] = useState<(MenuAnchor & { agent: MyProfile }) | null>(null);
   const [deleting, setDeleting] = useState<MyProfile | null>(null);
-  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
-  /** Profiles list, building blocks and the profiles the user may copy. */
   const load = useCallback(async () => {
     if (!userId) return;
-    setError(null);
     try {
-      const [list, b, all] = await Promise.all([
-        listMyProfiles(userId, token),
-        fetchBuildingBlocks(userId, token),
-        fetchProfiles(userId, token),
-      ]);
+      const [list, b, all] = await Promise.all([listMyProfiles(userId, token), fetchBuildingBlocks(userId, token), fetchProfiles(userId, token)]);
       setData(list);
       setBlocks(b);
-      setUsable(
-        all
-          .filter((p) => p.slug)
-          .map((p) => ({
-            name: p.name,
-            slug: p.slug as string,
-            description: p.description,
-            private: p.private,
-          })),
-      );
+      setSources(all.filter((p) => p.slug).map((p) => ({ name: p.name, slug: p.slug as string, description: p.description, private: p.private })));
+      setError(null);
     } catch (err) {
       setError(describeSaveError(err, t));
     }
@@ -204,196 +184,151 @@ export function MyProfilesPanel() {
     void load();
   }, [load]);
 
-  const atLimit = !!data && data.items.length >= data.limits.max_profiles;
-  // `can_create` is the backend's `private_profiles` feature check: it gates
-  // editing too (PUT answers 403 feature_not_allowed without it).
-  const canEdit = !!data && data.can_create;
+  const agents = data?.items ?? [];
+  const canEdit = !!data?.can_create;
+  const atLimit = !!data && agents.length >= data.limits.max_profiles;
   const canCreate = canEdit && !atLimit;
+  const create = (example?: AgentExample) => setEditing({ agent: null, example });
 
-  const headerAction = useMemo(
-    () =>
-      canCreate ? (
-        <button
-          type="button"
-          onClick={() => setNewSource(null)}
-          className="focus-ring flex cursor-pointer items-center gap-1.5 rounded-xl bg-zinc-900 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-white sm:text-sm"
-        >
-          <Plus className="h-4 w-4" aria-hidden />
-          {t("myProfilesPage.new")}
-        </button>
-      ) : null,
-    [canCreate, t],
-  );
+  /** New chat with `agent`: the chat page picks the choice up, the conversation is created by the first message. */
+  const startChat = (agent: MyProfile) => {
+    const id = randomUUID();
+    setPendingAgent(id, agent.slug);
+    router.push(`/c/${id}`);
+  };
 
-  useLayoutEffect(() => {
-    setHeader(
-      <ShellSectionHeader
-        title={t("myProfilesPage.title")}
-        subtitle={t("myProfilesPage.subtitle")}
-        icon={<UserRound className="h-5 w-5" aria-hidden />}
-        action={headerAction}
-      />,
-    );
-    setDock(null);
-    setDockOpen(false);
-  }, [setHeader, setDock, setDockOpen, t, headerAction]);
-
-  useLayoutEffect(() => () => clearChrome(), [clearChrome]);
-
-  const confirmDelete = async () => {
-    if (!deleting) return;
-    setDeleteBusy(true);
+  const duplicate = async (agent: MyProfile) => {
+    setBusy(true);
     try {
-      const res = await deleteMyProfile(userId, deleting.slug, token);
-      setNotice(
-        res.paused_jobs
-          ? t("myProfilesPage.deleted_paused", { count: res.paused_jobs })
-          : t("myProfilesPage.deleted"),
-      );
-      setDeleting(null);
+      await duplicateProfile(userId, agent.slug, t("myProfilesPage.copy_name", { name: agent.name }), token);
       await load();
+      say(t("agents_ui.duplicated"));
     } catch (err) {
       setError(describeSaveError(err, t));
     } finally {
-      setDeleteBusy(false);
+      setBusy(false);
     }
   };
 
-  if (!data && !error) {
-    return (
-      <div className="flex flex-1 items-center justify-center p-8 text-sm text-muted-foreground">
-        {t("myProfilesPage.loading")}
-      </div>
-    );
-  }
-
-  const items = data?.items ?? [];
+  const confirmDelete = async () => {
+    if (!deleting) return;
+    setBusy(true);
+    setDeleteError(null);
+    try {
+      const res = await deleteMyProfile(userId, deleting.slug, token);
+      setDeleting(null);
+      // Automations that used the agent were paused by the backend: say it here or nobody would know.
+      say(res.paused_jobs ? t("myProfilesPage.deleted_paused", { count: res.paused_jobs }) : t("myProfilesPage.deleted"));
+      await load();
+    } catch (err) {
+      setDeleteError(describeSaveError(err, t));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
-        {error ? (
-          <div className="rounded-2xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-xs text-destructive sm:text-sm">
-            {error}
-          </div>
-        ) : null}
-        {notice ? (
-          <div
-            className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-800 dark:text-emerald-200 sm:text-sm"
-            role="status"
-          >
-            {notice}
-          </div>
-        ) : null}
-        {data && !data.can_create ? (
-          <div className="rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs text-amber-900 dark:text-amber-200 sm:text-sm">
-            {t("myProfilesPage.create_disabled")}
-          </div>
-        ) : null}
-        {data && data.can_create && atLimit ? (
-          <div className="rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs text-amber-900 dark:text-amber-200 sm:text-sm">
-            {t("myProfilesPage.limit_reached", {
-              max: data.limits.max_profiles,
-            })}
-          </div>
-        ) : null}
+    <PosterPage
+      title={t("myProfilesPage.title")}
+      subtitle={t("agents_ui.subtitle")}
+      error={error}
+      toast={toast}
+      action={
+        canCreate && agents.length > 0 ? (
+          <button type="button" className="ag-btn pri" onClick={() => create()}>
+            <Plus aria-hidden />
+            {t("myProfilesPage.new")}
+          </button>
+        ) : null
+      }
+    >
+      {!data && !error ? (
+        <p className="ag-none">
+          <Loader2 className="mx-auto mb-2 animate-spin" size={16} aria-hidden />
+          {t("myProfilesPage.loading")}
+        </p>
+      ) : null}
+      {data && !canEdit ? <p className="po-info">{t("myProfilesPage.create_disabled")}</p> : null}
+      {data && canEdit && atLimit ? <p className="po-info">{t("myProfilesPage.limit_reached", { max: data.limits.max_profiles })}</p> : null}
 
-        {items.length > 0 ? (
-          <section className="space-y-3">
-            <div className="flex items-center gap-2">
-              <Bot className="h-4 w-4 text-muted-foreground" aria-hidden />
-              <h2 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                {t("myProfilesPage.list_title")}
-              </h2>
-              <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-bold dark:bg-zinc-700/60">
-                {items.length} / {data?.limits.max_profiles}
-              </span>
-            </div>
-            <div className="grid grid-cols-1 items-stretch gap-5 md:grid-cols-2">
-              {items.map((p) => (
-                <MyProfileCard
-                  key={p.slug}
-                  profile={p}
-                  onEdit={canEdit ? () => setEditing(p) : undefined}
-                  onDuplicate={
-                    canCreate
-                      ? () =>
-                          setNewSource({
-                            name: p.name,
-                            slug: p.slug,
-                            description: p.description,
-                          })
-                      : undefined
-                  }
-                  onDelete={() => setDeleting(p)}
-                />
-              ))}
-            </div>
-          </section>
-        ) : data ? (
-          <div className="rounded-3xl border border-dashed border-border/80 bg-gradient-to-b from-card/60 to-card/20 px-6 py-14 text-center shadow-sm">
-            <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-border/80 bg-muted/60 dark:border-white/10 dark:bg-zinc-800">
-              <Sparkles className="h-7 w-7" aria-hidden />
-            </div>
-            <h2 className="text-lg font-semibold tracking-tight text-foreground">
-              {t("myProfilesPage.empty")}
-            </h2>
-            <p className="mx-auto mt-2 max-w-lg text-sm leading-relaxed text-muted-foreground">
-              {t("myProfilesPage.empty_hint")}
-            </p>
-            {canCreate ? (
-              <button
-                type="button"
-                onClick={() => setNewSource(null)}
-                className="mt-6 inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-zinc-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-white"
-              >
-                <Plus className="h-4 w-4" aria-hidden />
-                {t("myProfilesPage.new")}
+      {data && agents.length === 0 ? canCreate ? <FirstRun onCreate={create} /> : <p className="ag-none">{t("myProfilesPage.empty")}</p> : null}
+      {agents.length > 0 ? (
+        <ul className="ag-gr po-gr">
+          {agents.map((agent, i) => (
+            <AgentPoster
+              key={agent.slug}
+              agent={agent}
+              plugins={blocks.plugins}
+              index={i}
+              busy={busy}
+              onChat={() => startChat(agent)}
+              onEdit={canEdit ? () => setEditing({ agent }) : undefined}
+              // Pressing the button of the menu that is already open closes it.
+              onMenu={(trigger) => setMenu(menu?.trigger === trigger ? null : { agent, ...anchorOf(trigger) })}
+            />
+          ))}
+          {canCreate ? (
+            <li className="po-new" style={tileSpan(agents.length)}>
+              <button type="button" className="ag-nw" onClick={() => create()}>
+                <Plus aria-hidden />
+                <b>{t("myProfilesPage.new")}</b>
+                <p>{t("agents_ui.new_tile")}</p>
               </button>
-            ) : null}
-          </div>
-        ) : null}
-      </div>
-
-      {newSource !== undefined ? (
-        <NewMyProfileDialog
-          profiles={usable}
-          initialSource={newSource}
-          userId={userId}
-          token={token}
-          onClose={() => setNewSource(undefined)}
-          onCreated={(p) => {
-            setNewSource(undefined);
-            setEditing(p);
-            void load();
-          }}
-        />
+            </li>
+          ) : null}
+        </ul>
       ) : null}
 
+      {menu ? (
+        <PosterMenu
+          anchor={menu}
+          onClose={() => setMenu(null)}
+          items={[
+            ...(canCreate ? [{ icon: Copy, label: t("myProfilesPage.duplicate"), onSelect: () => void duplicate(menu.agent) }] : []),
+            {
+              icon: Trash2,
+              label: t("myProfilesPage.delete"),
+              danger: true,
+              onSelect: () => {
+                setDeleteError(null);
+                setDeleting(menu.agent);
+              },
+            },
+          ]}
+        />
+      ) : null}
       {editing && data && canEdit ? (
-        <MyProfileEditorDialog
-          profile={editing}
+        <AgentEditorDialog
+          profile={editing.agent}
+          startWith={editing.example}
           blocks={blocks}
+          sources={sources}
           maxInstructions={data.limits.max_instructions}
           userId={userId}
           token={token}
           onClose={() => setEditing(null)}
-          onSaved={() => {
-            setEditing(null);
-            setNotice(t("myProfilesPage.saved"));
+          onSaved={(saved, created) => {
+            // A saved edit is confirmed inside the dialog, which stays open.
+            if (created) {
+              setEditing(null);
+              say(t("agents_ui.created", { name: saved.name }));
+            }
             void load();
           }}
         />
       ) : null}
-
       {deleting ? (
-        <DeleteMyProfileDialog
-          profile={deleting}
-          deleting={deleteBusy}
+        <DeleteDialog
+          name={deleting.name}
+          text={t("agents_ui.delete_text")}
+          confirmLabel={t("myProfilesPage.delete_confirm")}
+          typeName
+          busy={busy}
+          error={deleteError}
           onConfirm={() => void confirmDelete()}
           onClose={() => setDeleting(null)}
         />
       ) : null}
-    </div>
+    </PosterPage>
   );
 }

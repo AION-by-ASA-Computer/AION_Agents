@@ -70,7 +70,7 @@ async def test_user_profile_access_mapping(monkeypatch):
     # 4. Test get_agent raises ProfileNotFoundError for unallowed profiles other than aion_std
     with pytest.raises(ProfileNotFoundError):
         await get_agent(
-            profile_name="infra_sre",  # infra_sre is a real profile but not allowed for this user
+            profile_name="orchestrator",  # orchestrator is a real profile but not allowed for this user
             session_id="test_sess_access",
             user_id="test_access_user",
         )

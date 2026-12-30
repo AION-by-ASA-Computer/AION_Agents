@@ -216,6 +216,7 @@ async def create_my_cron_job(
             description=body.description,
             enabled=body.enabled,
             agent_mode=body.agent_mode,
+            color=body.color,
             created_by="user",
         )
     except ValueError as e:

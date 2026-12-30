@@ -170,6 +170,9 @@ class StagedUpload:
     # Verification inside the jail (``verify.run_verification``): dependency build and
     # probe. {status: pending|running|ok|failed, log, error, tools, deps_key, ...}
     build: Dict[str, Any] = field(default_factory=dict)
+    # Plugin the server is added to once active (uploaded from inside it). Kept here
+    # because the installation goes on after the browser is closed.
+    plugin: Optional[str] = None
 
     @property
     def status(self) -> str:
@@ -806,7 +809,9 @@ def _review(staged: StagedUpload, src: Path) -> None:
 # ───────────────────────── public API ─────────────────────────
 
 
-def stage_upload(filename: str, data: bytes, *, actor: str) -> StagedUpload:
+def stage_upload(
+    filename: str, data: bytes, *, actor: str, plugin: Optional[str] = None
+) -> StagedUpload:
     """Validate an uploaded file and stage it for review.
 
     Raises ``UploadError`` for uploads that cannot even be staged (too big, not a
@@ -837,6 +842,7 @@ def stage_upload(filename: str, data: bytes, *, actor: str) -> StagedUpload:
         sha256=hashlib.sha256(data).hexdigest(),
         size=len(data),
         suggested_slug=_suggest_slug(filename),
+        plugin=plugin,
     )
     try:
         if kind == "zip":

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import io
 import json
 import os
@@ -287,7 +288,143 @@ def test_build_plan_includes_and_excludes(tmp_path, monkeypatch):
         cfg_core, root=tmp_path, data=data, staging_dir=data / "_backups/.staging"
     )
     assert "data/sessions" not in {c.logical for c in plan_core.components}
-    assert "sessions" in plan_core.excludes
+    # Only the sessions of projects: a plugin may have the same name.
+    skipped = inventory.iter_tar_excluded
+    assert skipped(("data", "projects", "p", "sessions"), plan_core.excludes)
+    assert not skipped(("data", "projects", "p", "sessions"), plan.excludes)
+    assert not skipped(("config", "plugins", "sessions"), plan_core.excludes)
+    assert skipped(("data", "agent_plugins", "staging", "x"), plan.excludes)
+
+
+# --- plugins --------------------------------------------------------------------
+
+
+def _plugin(root: Path, pid: str, skill: str = "", text: str = "", server: str = ""):
+    """A plugin of the organisation, as the panel writes it."""
+    folder = root / "config/plugins" / pid
+    files = {".claude-plugin/plugin.json": json.dumps({"name": pid})}
+    if skill:
+        files[f"skills/{skill}/SKILL.md"] = f"---\nname: {skill}\n---\n{text}"
+    if server:
+        files[f"servers/{server}/server.py"] = text
+        files["aion.json"] = json.dumps({"mcp_servers": [server]})
+    for name, content in files.items():
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_text(content, encoding="utf-8")
+
+
+def _skill(root: Path, name: str) -> str | None:
+    from src.skill_registry import SkillRegistry
+
+    nowhere = str(root / "nowhere")
+    return SkillRegistry(str(root / "config/skills"), nowhere, nowhere).get_skill(name)
+
+
+def _legacy_round_trip(root: Path, data: Path, change) -> dict:
+    arc = engine.create_legacy_archive(root / "out", root=root, data=data)
+    change()
+    return restore_legacy_archive(arc, force=True, root=root, safety_snapshot=False)
+
+
+def test_code_of_servers_the_image_lacks_is_in_the_backup(tmp_path, monkeypatch):
+    """The customer's, the uploaded and the no longer shipped ones; AION's come back
+    with the image, installed libraries are not copied."""
+    data = _make_tree(tmp_path)
+    _set_env(monkeypatch, tmp_path, data)
+    for name in ("charts", "crm", "custom/up", "plane_mcp", "crm/node_modules/x"):
+        (tmp_path / "mcp_servers" / name).mkdir(parents=True)
+        (tmp_path / "mcp_servers" / name / "server.py").write_text(name)
+    (tmp_path / "config_std/plugins/aion/servers/charts").mkdir(parents=True)
+    (tmp_path / "mcp_servers/.aion-own-servers.json").write_text("{}")
+    arc = engine.create_legacy_archive(tmp_path / "out", root=tmp_path, data=data)
+    names = restore_legacy_archive(arc, dry_run=True, root=tmp_path)["members"]
+    code = {n for n in names if n.startswith("mcp_servers/") and "." in Path(n).name}
+    assert code == {
+        "mcp_servers/.aion-own-servers.json",
+        "mcp_servers/crm/server.py",
+        "mcp_servers/custom/up/server.py",
+        "mcp_servers/plane_mcp/server.py",
+    }
+
+
+def test_restore_of_a_backup_older_than_plugins(tmp_path, monkeypatch):
+    """The skill was a file and is now in a plugin with a newer text: the one of the
+    backup is used, the other can be found again. Newer plugins stay."""
+    data = _make_tree(tmp_path)
+    _set_env(monkeypatch, tmp_path, data)
+    old = tmp_path / "config/skills/prices.md"
+    old.parent.mkdir()
+    old.write_text("---\nname: prices\n---\nOLD")
+
+    def change():
+        old.unlink()
+        _plugin(tmp_path, "prices", "prices", "NEW")
+        _plugin(tmp_path, "later", "later", "LATER")
+
+    done = _legacy_round_trip(tmp_path, data, change)
+    assert _skill(tmp_path, "prices") == "OLD" and _skill(tmp_path, "later") == "LATER"
+    assert "plugins/prices/skills/prices" in done["set_aside"]
+    assert not (tmp_path / "config/plugins/prices").exists()
+    (kept,) = (data / "retired").rglob("prices/SKILL.md")
+    assert kept.read_text().endswith("NEW")
+
+
+def test_restore_puts_moved_parts_back_in_their_plugin(tmp_path, monkeypatch):
+    """A skill and a server moved to other plugins after the backup are not there
+    twice; the plugin that also has something of its own keeps it."""
+    data = _make_tree(tmp_path)
+    _set_env(monkeypatch, tmp_path, data)
+    _plugin(tmp_path, "sales", "prices", "OLD", server="crm")
+
+    def change():
+        shutil.rmtree(tmp_path / "config/plugins/sales")
+        _plugin(tmp_path, "desk", "prices", "NEW", server="crm")
+        _plugin(tmp_path, "desk", "notes", "NOTES")
+
+    done = _legacy_round_trip(tmp_path, data, change)
+    assert set(done["set_aside"]) == {
+        "plugins/desk/skills/prices",
+        "plugins/desk/servers/crm",
+    }
+    assert _skill(tmp_path, "prices") == "OLD" and _skill(tmp_path, "notes") == "NOTES"
+    desk = tmp_path / "config/plugins/desk/aion.json"
+    assert json.loads(desk.read_text())["mcp_servers"] == []
+    # Nothing moved since: a second restore of the same state moves nothing.
+    assert _legacy_round_trip(tmp_path, data, lambda: None)["set_aside"] == []
+
+
+@pytest.mark.skipif(_restic_bin() is None, reason="restic not installed")
+def test_restic_snapshots_with_plugins(tmp_path, monkeypatch):
+    """Incremental backups: the older snapshot, from before plugins, and the newer
+    one each give back their own state, with the sessions left out."""
+    # Retention keeps one snapshot a day: here both are made today.
+    monkeypatch.setattr(restic, "forget_prune", lambda cfg: {})
+    data = _make_tree(tmp_path)
+    _set_env(monkeypatch, tmp_path, data)
+    cfg = dataclasses.replace(_restic_cfg(tmp_path, data), include_sessions=False)
+    old = tmp_path / "config/skills/prices.md"
+    old.parent.mkdir()
+    old.write_text("---\nname: prices\n---\nOLD")
+    engine.run_backup(cfg, root=tmp_path, data=data)
+    old.unlink()
+    _plugin(tmp_path, "sessions", "prices", "NEW", server="crm")
+    (tmp_path / "mcp_servers/crm").mkdir(parents=True)
+    (tmp_path / "mcp_servers/crm/server.py").write_text("edited")
+    engine.run_backup(cfg, root=tmp_path, data=data)
+    snaps = sorted(restic.list_snapshots(cfg), key=lambda s: s["time"])
+    assert len(snaps) == 2
+
+    def restore(snapshot):
+        return restore_restic_snapshot(
+            snapshot["id"], force=True, root=tmp_path, cfg=cfg, safety_snapshot=False
+        )
+
+    assert "plugins/sessions/skills/prices" in restore(snaps[0])["set_aside"]
+    assert _skill(tmp_path, "prices") == "OLD"
+    shutil.rmtree(tmp_path / "mcp_servers")
+    assert restore(snaps[-1])["set_aside"] == ["skills/prices.md"]
+    assert _skill(tmp_path, "prices") == "NEW"
+    assert (tmp_path / "mcp_servers/crm/server.py").read_text() == "edited"
 
 
 # --- legacy portable archive --------------------------------------------------

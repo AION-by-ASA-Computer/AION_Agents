@@ -1,7 +1,7 @@
 ---
 title: User groups and permissions
 sidebar_position: 7
-description: Give users access to agent profiles, skills, MCP servers, native tools, admin panel pages and chat-ui functions through groups and personal permissions, with "Concesso" and "Vietato" rules.
+description: Give users access to agent profiles, plugins, native tools, admin panel pages and chat-ui functions through groups and personal permissions, with "Concesso" and "Vietato" rules.
 ---
 
 # User groups and permissions
@@ -56,16 +56,15 @@ An exception is never silent:
   with a link to the user;
 - the **Account** tab shows the number of personal permissions of each user.
 
-Items are set on four tabs, the same for group and personal permissions:
+Items are set on three tabs, the same for group and personal permissions:
 
 | Tab | Items | What "Concesso" gives |
 |---|---|---|
 | **Profili** (*Profiles*) | Each agent profile | Chatting and scheduling jobs with the profile; with the **Profili** authorization, editing it in the admin panel |
-| **Skill** | Each skill | Adding the skill to the user's [private profiles](../clients/private-profiles.md); with the **Skill** authorization, editing it in the admin panel |
-| **MCP** | Each MCP server and each native tool group (web research, memory, …) | Adding it to private profiles; MCP servers can also be turned on and set up in chat-ui **Integrations**; with the **MCP** authorization, configuring the server in the MCP Hub |
+| **Plugin** | Each [plugin](../configuration/plugins.md) (its skills, MCP servers and native tools together) and each native tool group that belongs to no plugin | Adding it to the user's [private profiles](../clients/private-profiles.md); its MCP servers can also be turned on and set up in chat-ui **Integrations**; with the **Plugin** authorization, configuring it in the admin panel |
 | **Autorizzazioni** (*Authorizations*) | Admin panel pages and chat-ui functions | See [Authorizations](#authorizations) |
 
-Skill, MCP and native tool permissions **never limit a profile the user can
+Plugin and native tool permissions **never limit a profile the user can
 use**: if a group allows the profile "Data agent", it works in full even if
 it contains a skill or an MCP server the user cannot add by themself. The
 MCP servers of the user's profiles always stay available in Integrations, so
@@ -76,6 +75,22 @@ use it, AION falls back to the first profile the user can use: first the
 profiles allowed by a personal permission, then the ones of the groups in
 the order the user joined them. With no usable profile the request is
 refused (`403 profile_not_allowed` on the API).
+
+### Older rules on skills and MCP servers
+
+Before plugins, permissions were set on single skills and single MCP servers.
+Those rules **stay valid and are not changed by the update**: nobody gains or
+loses access.
+
+- In the **Plugin** tab, a plugin whose parts all have the same older rule shows
+  that state. When only some parts have one, or they differ, the row says so.
+- As soon as you choose a state for the plugin, it covers all its parts and the
+  older rules of that group (or user) on them are removed when you save.
+- Between groups nothing changes: a denial of one part, old or new, still wins.
+
+The older authorizations work the same way: **Solo skill (precedente)** and
+**Solo server MCP (precedente)** each open their half of the **Plugin** page.
+They are listed only where they are in use; for new permissions use **Plugin**.
 
 ## Groups
 
@@ -164,8 +179,7 @@ the admin panel, the second lets the user **use** it by themself in chat-ui.
 | Resource | Pannello admin | Chat |
 |---|---|---|
 | **Profili** | Page **Profili**: create profiles and edit the ones allowed in the **Profili** tab (or created by the user) | Create and edit [private profiles](../clients/private-profiles.md) |
-| **Skill** | Page **Skill**: create skills, edit the ones allowed in the **Skill** tab (or created by the user), review drafts | — |
-| **MCP** | **MCP Hub**: configure the servers allowed in the **MCP** tab. Installing and removing servers stays with super-admins | — |
+| **Plugin** | Page **Plugin**: create skills, configure the plugins allowed in the **Plugin** tab, edit the skills created by the user, review drafts. Installing and removing plugins stays with super-admins | — |
 | **Progetti** (*Projects*) | Page **Progetti**: every project, its members and (later) the project limits | Create projects and take part in the ones the user is invited to |
 | **Job pianificati** (*Scheduled jobs*) | Page **Job pianificati**: every job and the scheduler switch | Create and manage one's own jobs from chat-ui, also by asking the agent |
 | **WhatsApp** | Page **WhatsApp** | Link one's WhatsApp number |
@@ -194,20 +208,19 @@ The Prometheus / OpenTelemetry / Opik settings of the **Metriche**
 **Impostazioni**; the scheduler switch of **Job pianificati** follows the
 admin **Job pianificati** permission.
 
-### What "Profili", "Skill" and "MCP" let a user manage
+### What "Profili" and "Plugin" let a user manage
 
 In the admin panel these permissions do not open every item: a user who is
 not a super-admin sees and edits only
 
-- the items their groups allow in the matching tab (**Profili**, **Skill**,
-  **MCP**), and
+- the items their groups allow in the matching tab (**Profili**,
+  **Plugin**), and
 - the profiles and skills they created themself (the creator keeps them even
   if no group allows them yet; to *use* a new profile in chat, a group must
   still allow it in the **Profili** tab).
 
-In the profile editor they can add only skills, MCP servers and native tool
-groups they may use themself; items already in the profile stay as they
-are.
+In the profile editor they can add only plugins and native tool groups they
+may use themself; items already in the profile stay as they are.
 
 ### Groups their members can edit
 
@@ -260,8 +273,9 @@ Alembic heads `y3v4b5t053` and `m2g3h4e045`.
 
 | `resource_type` | Ids |
 |---|---|
-| `profile`, `skill`, `mcp_server`, `native_tool_group` | Exact slugs / names from the catalogues |
-| `admin_section` | `profiles`, `skills`, `mcp`, `projects`, `schedules`, `whatsapp`, `telegram`, `accounts`, `groups`, `signin`, `service_accounts`, `settings`, `observability` (`src/access/admin_areas.py` `AREAS`) |
+| `profile`, `plugin`, `native_tool_group` | Exact slugs / names from the catalogues |
+| `skill`, `mcp_server` | Rules older than plugins, still valid |
+| `admin_section` | `profiles`, `plugins`, `skills` and `mcp` (older halves of `plugins`), `projects`, `schedules`, `whatsapp`, `telegram`, `accounts`, `groups`, `signin`, `service_accounts`, `settings`, `observability` (`src/access/admin_areas.py` `AREAS`) |
 | `chat_feature` | `private_profiles`, `schedules`, `whatsapp`, `telegram`, `projects`, `api_keys` (`src/access/policy.py` `CHAT_FEATURES`) |
 
 **Code**:
@@ -273,6 +287,11 @@ Alembic heads `y3v4b5t053` and `m2g3h4e045`.
   (`AION_ACCESS_CACHE_TTL_SEC`, default 15 s). Super-admins and identities
   without a `users` row are `unrestricted`; service accounts are
   unrestricted except `admin_section` (none).
+- `src/access/plugin_rules.py` turns the rules on plugins into rules on their
+  skills and servers, one subject (group or user) at a time, before
+  `combine_rules`: a rule on the plugin replaces the older ones of the same
+  subject on its parts. Everything downstream keeps working on single items. A
+  user can use a plugin when they can use all its parts.
 - `src/access/policy.py` holds the decisions (`can`, `resolve_profile_for`,
   `filter_profiles`, `admin_areas`, `can_use_feature`, `chat_features`).
   Chat, cron, Telegram, WhatsApp, A2A and the agent factory all go through
@@ -297,7 +316,7 @@ Alembic heads `y3v4b5t053` and `m2g3h4e045`.
   `src/test/test_admin_rbac.py` fails when a new route is not in the table.
   A few reads are shared (user list, group list, a user's groups, effective
   access, rule catalogue, SMTP status, skill list, MCP catalogues).
-- `src/access/manage.py` scopes the `profiles`, `skills` and `mcp`
+- `src/access/manage.py` scopes the `profiles`, `plugins`, `skills` and `mcp`
   permissions: `manageable_ids` / `ensure_can_manage`
   (`403 resource_not_manageable`), `record_created` / `forget` / `rename`
   on `managed_resources`, and `ensure_profile_items_allowed`
@@ -339,14 +358,14 @@ Alembic heads `y3v4b5t053` and `m2g3h4e045`.
 | `GET` / `PUT /admin/groups/{id}/rules` | Group rules |
 | `GET` / `PUT /admin/users/{id}/groups` | A user's groups (`{"group_ids": [...]}`, may be empty; `GET` also with **Account**) |
 | `GET` / `PUT /admin/users/{id}/rules` | A user's personal rules (same body as group rules; `GET` also with **Account**; `409` for super-admins and service accounts; audit `user.rules.update` with `changes` and `overrides`) |
-| `GET /admin/users/{id}/effective-access` | Computed on the fly. Per type: usable ids and, for each item with a personal or group rule, `personal`, `groups_state`, `allowed_by` / `denied_by`, `source` (`personal` / `groups`), `state` and `overrides`; `superadmin` / `service_account` flags (also with **Account**) |
+| `GET /admin/users/{id}/effective-access` | Computed on the fly. Per type: usable ids and, for each item with a personal or group rule, `personal`, `groups_state`, `allowed_by` / `denied_by`, `source` (`personal` / `groups`), `state` and `overrides`; for plugins `groups_state` can also be `partial` (older rules allow only some parts); `superadmin` / `service_account` flags (also with **Account**) |
 | `GET /admin/access/catalog` | Ids that can go in a rule, per type (also with **Account**) |
 | `GET /admin/access/conflicts` | Items allowed by one group and denied by another group of the same users, with the groups and the affected users (users whose personal rule decides the item are left out) |
 | `GET /admin/access/overrides` | Personal rules that reverse the user's groups ("Eccezioni personali") |
 
 Rules are sent as
 `{"rules": {"profile": {"allow": ["a"], "deny": ["b"]}, "admin_section": {"allow": ["profiles"]}, "chat_feature": {"allow": ["telegram"]}}}`
-with the keys `profile`, `skill`, `mcp_server`, `native_tool_group`,
+with the keys `profile`, `plugin`, `skill`, `mcp_server`, `native_tool_group`,
 `admin_section` and `chat_feature`. Only the keys present change; `null`
 clears a type. Ids are exact: unknown ids (including the old area names
 `access`, `agents`, `external`), `*` and patterns return `422
