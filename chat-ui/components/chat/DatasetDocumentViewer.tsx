@@ -76,6 +76,8 @@ const KhubPdfViewer = dynamic(
 
 export type DatasetDocumentTarget = {
   filename: string;
+  /** Virtual folder of the document (`""` = dataset root); undefined = unknown/legacy. */
+  folderPath?: string;
   page: number;
   messageId?: string;
   documentId?: string;
@@ -196,8 +198,15 @@ export function DatasetDocumentViewer({
   }, [pdfUrl, pageText]);
 
   const toolContext = useMemo(
-    () => findCitationToolContext(messages, target.filename, target.page, target.messageId),
-    [messages, target.filename, target.page, target.messageId],
+    () =>
+      findCitationToolContext(
+        messages,
+        target.filename,
+        target.page,
+        target.messageId,
+        target.folderPath,
+      ),
+    [messages, target.filename, target.page, target.messageId, target.folderPath],
   );
   const targetDocId = target.documentId || toolContext.documentId;
   const targetDatasetId = target.datasetId || toolContext.datasetId;
@@ -246,7 +255,17 @@ export function DatasetDocumentViewer({
 
     (async () => {
       const wanted = target.filename.trim().toLowerCase();
-      const nameMatches = (name: string, id?: string) => {
+      const normFolder = (value?: string | null) =>
+        String(value || "")
+          .replace(/\\/g, "/")
+          .replace(/^\/+|\/+$/g, "")
+          .toLowerCase();
+      const hasFolder = target.folderPath !== undefined;
+      const wantedFolder = normFolder(target.folderPath);
+      const sameFolder = (folder?: string | null) =>
+        !hasFolder || normFolder(folder) === wantedFolder;
+      const nameMatches = (name: string, id?: string, folder?: string | null) => {
+        if (!sameFolder(folder)) return false;
         if (targetDocId && id && id === targetDocId) return true;
         const clean = (name || "").toLowerCase();
         return clean === wanted || clean.includes(wanted);
@@ -267,7 +286,7 @@ export function DatasetDocumentViewer({
             { q: target.filename, limit: 100 },
             token,
           ).catch(() => null);
-          const files = list?.files ?? [];
+          const files = (list?.files ?? []).filter((f) => sameFolder(f.folder_path));
           doc =
             files.find((f) => f.id === targetDocId) ??
             files.find((f) => f.original_name.toLowerCase() === wanted) ??
@@ -303,11 +322,19 @@ export function DatasetDocumentViewer({
             { q: target.filename, limit: 100 },
             token,
           ).catch(() => null);
-          const docs = list?.documents ?? [];
+          const docs = (list?.documents ?? []).filter((d) => sameFolder(d.folder_path));
           match =
-            docs.find((d) => nameMatches(d.original_name || d.name, d.id) && (!targetDatasetId || d.dataset_id === targetDatasetId)) ??
-            docs.find((d) => nameMatches(d.original_name || d.name, d.id)) ??
-            docs.find((d) => (d.original_name || d.name).toLowerCase().includes(wanted)) ??
+            docs.find(
+              (d) =>
+                nameMatches(d.original_name || d.name, d.id, d.folder_path) &&
+                (!targetDatasetId || d.dataset_id === targetDatasetId),
+            ) ??
+            docs.find((d) =>
+              nameMatches(d.original_name || d.name, d.id, d.folder_path),
+            ) ??
+            docs.find((d) =>
+              (d.original_name || d.name).toLowerCase().includes(wanted),
+            ) ??
             null;
         }
         if (match) {
@@ -333,7 +360,7 @@ export function DatasetDocumentViewer({
     return () => {
       alive = false;
     };
-  }, [projectSlug, agentSlug, target.filename, target.page, targetDocId, targetDatasetId, userId, token, t]);
+  }, [projectSlug, agentSlug, target.filename, target.folderPath, target.page, targetDocId, targetDatasetId, userId, token, t]);
 
   // Page metadata for text fallback navigation / max page.
   useEffect(() => {

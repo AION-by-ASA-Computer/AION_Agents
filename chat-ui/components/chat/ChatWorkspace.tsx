@@ -88,6 +88,8 @@ import { formatTextWithCitations as formatCitationMarkers } from "@/lib/sse/cita
 import {
   formatDatasetCitations,
   parseDatasetCitationHref,
+  type KnownDatasetFile,
+  type KnownDatasetFileInput,
 } from "@/lib/sse/datasetCitations";
 import {
   isDatasetTool,
@@ -439,7 +441,7 @@ function planChunkFromRecord(value: unknown): PlanPendingChunk | null {
 function formatTextWithCitations(
   text: string,
   messageId?: string,
-  knownFiles: string[] = [],
+  knownFiles: KnownDatasetFileInput[] = [],
 ): string {
   return formatDatasetCitations(formatCitationMarkers(text, messageId), knownFiles);
 }
@@ -726,13 +728,18 @@ export function ChatWorkspace({
             className,
             "inline-flex cursor-pointer items-center gap-1 rounded-full bg-primary/10 px-1.5 py-0.5 align-baseline text-[0.9em] font-medium text-primary no-underline transition-colors hover:bg-primary/20",
           )}
-          title={`${datasetCitation.filename}, p. ${datasetCitation.page}`}
+          title={`${
+            datasetCitation.folderPath ? `${datasetCitation.folderPath}/` : ""
+          }${datasetCitation.filename}, p. ${datasetCitation.page}`}
           onClick={(e) => {
             e.preventDefault();
             const msgEl = (e.currentTarget as HTMLElement).closest("[data-message-id]");
             const mid = msgEl?.getAttribute("data-message-id") || undefined;
             openCitation({
               filename: datasetCitation.filename,
+              folderPath: datasetCitation.folderPath,
+              documentId: datasetCitation.documentId,
+              datasetId: datasetCitation.datasetId,
               page: datasetCitation.page,
               messageId: mid,
             });
@@ -828,25 +835,59 @@ export function ChatWorkspace({
   // File names seen in this conversation's dataset tool outputs: lets the
   // citation formatter resolve natural titles like `Fonte: "Title", pp. 2–6`
   // and make them clickable (viewer opens the real document).
-  const knownDatasetFiles = useMemo(() => {
-    const names = new Set<string>();
+  const knownDatasetFiles = useMemo<KnownDatasetFile[]>(() => {
+    const files = new Map<string, KnownDatasetFile>();
+    const add = (
+      filename?: string,
+      folderPath?: string,
+      documentId?: string,
+      datasetId?: string,
+    ) => {
+      const name = filename?.trim();
+      if (!name) return;
+      const folder = (folderPath || "")
+        .replace(/\\/g, "/")
+        .replace(/^\/+|\/+$/g, "");
+      const path = folder ? `${folder}/${name}` : name;
+      const key = `${path}\u0000${documentId || ""}\u0000${datasetId || ""}`;
+      if (!files.has(key)) {
+        files.set(key, {
+          path,
+          filename: name,
+          folderPath: folder,
+          documentId: documentId || undefined,
+          datasetId: datasetId || undefined,
+        });
+      }
+    };
     for (const message of messages as CitationMessageLike[]) {
       for (const entry of messageToolEntries(message)) {
         if (!isDatasetTool(entry.name)) continue;
         const parsed = parseDatasetToolOutput(entry.name, entry.output);
         if (!parsed || !parsed.ok) continue;
         if (parsed.kind === "search") {
-          for (const p of parsed.passages) if (p.file_name) names.add(p.file_name);
+          for (const p of parsed.passages) {
+            add(p.file_name, p.folder_path, p.document_id, p.dataset_id);
+          }
         } else if (parsed.kind === "read_pages" || parsed.kind === "fetch") {
-          if (parsed.file_name) names.add(parsed.file_name);
+          add(
+            parsed.file_name,
+            parsed.folder_path,
+            parsed.document_id,
+            parsed.dataset_id,
+          );
         } else if (parsed.kind === "list") {
-          for (const d of parsed.documents) if (d.name) names.add(d.name);
+          for (const d of parsed.documents) {
+            add(d.name, d.folder_path, d.id, d.dataset_id);
+          }
         } else if (parsed.kind === "grep") {
-          for (const m of parsed.matches) if (m.file_name) names.add(m.file_name);
+          for (const m of parsed.matches) {
+            add(m.file_name, m.folder_path, m.document_id, m.dataset_id);
+          }
         }
       }
     }
-    return Array.from(names);
+    return Array.from(files.values());
   }, [messages]);
   const formatMessageCitations = useCallback(
     (text: string, messageId?: string) =>
@@ -4525,7 +4566,11 @@ export function ChatWorkspace({
           sessionId={conversationId}
           token={token}
           profileSlug={activeProfileSlug}
-          project={chatProject ? { slug: chatProject.slug, name: chatProject.name } : null}
+          project={
+            chatProject
+              ? { slug: chatProject.slug, name: chatProject.name, color: chatProject.color }
+              : null
+          }
           showSqlQueryMemory={showSqlQueryMemory}
           showNavigationMemory={showNavigationMemory}
           missingMemoryProtocol={missingMemoryProtocol}
@@ -4581,7 +4626,7 @@ export function ChatWorkspace({
       {dockTab === "dataset_file" && citationPreview ? (
         <div className="flex h-full min-h-0 w-full flex-col">
           <DatasetDocumentViewer
-            key={`${citationPreview.filename}-${citationPreview.page}-${citationPreview.messageId ?? ""}-${citationPreview.documentId ?? ""}`}
+            key={`${citationPreview.folderPath ?? ""}-${citationPreview.filename}-${citationPreview.page}-${citationPreview.messageId ?? ""}-${citationPreview.documentId ?? ""}`}
             target={citationPreview}
             navigationToken={citationJumpToken}
             userId={userId}

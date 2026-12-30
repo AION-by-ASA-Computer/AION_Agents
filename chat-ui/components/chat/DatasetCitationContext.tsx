@@ -10,6 +10,7 @@ import { createContext, useContext } from "react";
 
 export type OpenDatasetCitationTarget = {
   filename: string;
+  folderPath?: string;
   page: number;
   messageId?: string;
   documentId?: string;

@@ -64,6 +64,12 @@ async def test_tools_scope_and_document_isolation(monkeypatch, tmp_path):
         p1_doc, _ = await upload(
             p1_ds, "proj1.txt", b"Segreto progetto uno: codice BETA-123."
         )
+        p1_folder_doc, _ = await upload(
+            p1_ds,
+            "policy.txt",
+            b"Policy aziendale: codice DELTA-789 in archivio.",
+            folder_path="HR/Policy",
+        )
         p2_doc, _ = await upload(
             p2_ds, "proj2.txt", b"Segreto progetto due: codice GAMMA-456."
         )
@@ -84,6 +90,7 @@ async def test_tools_scope_and_document_isolation(monkeypatch, tmp_path):
             and "agente.txt" not in block
         )
         assert "cite" in block.lower() and "original source" in block.lower()
+        assert "full document path" in block.lower()
         no_cites = await access.datasets_prompt_block(
             [(linked[0], 1, "agent")], cite_original_sources=False
         )
@@ -158,6 +165,37 @@ async def test_tools_scope_and_document_isolation(monkeypatch, tmp_path):
         assert own_read["ok"] is True and own_read["citation"] == "[proj1.txt, p. 1]"
         assert "BETA-123" in own_read["pages"][0]["text"]
         assert "<untrusted_document_content" in own_read["pages"][0]["text"]
+        folder_read = await dt.read_pages_impl(
+            session_id="chat-proj-1",
+            profile_slug="sre",
+            document_id=p1_folder_doc.id,
+            pages=[[1, 1]],
+        )
+        assert folder_read["ok"] is True
+        assert folder_read["folder_path"] == "HR/Policy"
+        assert folder_read["citation"] == "[HR/Policy/policy.txt, p. 1]"
+        folder_search = await dt.search_impl(
+            session_id="chat-proj-1", profile_slug="sre", question="DELTA"
+        )
+        folder_passage = next(
+            p for p in folder_search["passages"] if p["document_id"] == p1_folder_doc.id
+        )
+        assert folder_passage["citation"] == "[HR/Policy/policy.txt, p. 1]"
+        listed_policy = await dt.list_documents_impl(
+            session_id="chat-proj-1", profile_slug="sre", name_contains="policy"
+        )
+        assert listed_policy["documents"][0]["path"] == "HR/Policy/policy.txt"
+        policy_grep = await dt.grep_impl(
+            session_id="chat-proj-1",
+            profile_slug="sre",
+            pattern="DELTA",
+            document_ids=[p1_folder_doc.id],
+        )
+        hit = next(
+            m for m in policy_grep["matches"] if m["document_id"] == p1_folder_doc.id
+        )
+        assert hit["path"] == "HR/Policy/policy.txt"
+        assert hit["citation"] == "[HR/Policy/policy.txt, p. 1]"
         fetched = await dt.fetch_file_impl(
             session_id="chat-proj-1", profile_slug="sre", document_id=p1_doc.id
         )

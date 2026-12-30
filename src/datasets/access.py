@@ -228,11 +228,15 @@ async def datasets_prompt_block(
     if cite_original_sources:
         usage += (
             " Always add the original source references to the answer using the "
-            "exact clickable format `[file name, p. N]` (square brackets, comma, "
-            "`p.` and the real page number; never italic or bold file names or "
-            "other citation formats). Use one marker per cited page and, when "
-            "the answer uses several documents/pages, end with a short `Fonti:` "
-            "list of the same markers."
+            "exact clickable format `[full document path, p. N]` (square brackets, "
+            "comma, `p.` and the real page number). Use the exact path reported by "
+            "the tool result's `citation` or `path` field, including its folder "
+            "path and full file name: never abbreviate it, translate it, replace "
+            "it with a title, or guess it. If two files have similar names or "
+            "versions, cite the exact path of the document you actually read. "
+            "Never italic or bold file names or use other citation formats. Use "
+            "one marker per cited page and, when the answer uses several "
+            "documents/pages, end with a short `Fonti:` list of the same markers."
         )
     else:
         usage += (

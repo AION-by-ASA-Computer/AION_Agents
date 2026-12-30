@@ -50,6 +50,7 @@ export type DatasetListDocument = {
   dataset_name?: string;
   name?: string;
   folder_path?: string;
+  path?: string;
   status?: string;
   page_count?: number | null;
   pages_failed?: number | null;
@@ -61,6 +62,8 @@ export type DatasetGrepMatch = {
   dataset_id?: string;
   file_name?: string;
   folder_path?: string;
+  path?: string;
+  citation?: string;
   page_no?: number;
   line?: number;
   snippet?: string;
@@ -85,6 +88,7 @@ export type ParsedDatasetTool =
       document_id?: string;
       dataset_id?: string;
       file_name?: string;
+      folder_path?: string;
       pages: DatasetReadPage[];
       truncated?: boolean;
       next_hint?: string | null;
@@ -116,6 +120,7 @@ export type ParsedDatasetTool =
       document_id?: string;
       dataset_id?: string;
       file_name?: string;
+      folder_path?: string;
       relative_path?: string;
       size_bytes?: number;
       citation?: string;
@@ -202,6 +207,7 @@ export function parseDatasetToolOutput(
       document_id: asString(parsed.document_id),
       dataset_id: asString(parsed.dataset_id),
       file_name: asString(parsed.file_name),
+      folder_path: asString(parsed.folder_path),
       pages: asArray(parsed.pages).map((p) => {
         const r = asRecord(p);
         return {
@@ -232,6 +238,7 @@ export function parseDatasetToolOutput(
           dataset_name: asString(r.dataset_name),
           name: asString(r.name),
           folder_path: asString(r.folder_path),
+          path: asString(r.path),
           status: asString(r.status),
           page_count: asNumber(r.page_count) ?? null,
           pages_failed: asNumber(r.pages_failed) ?? null,
@@ -256,6 +263,8 @@ export function parseDatasetToolOutput(
           dataset_id: asString(r.dataset_id),
           file_name: asString(r.file_name),
           folder_path: asString(r.folder_path),
+          path: asString(r.path),
+          citation: asString(r.citation),
           page_no: asNumber(r.page_no),
           line: asNumber(r.line),
           snippet: asString(r.snippet),
@@ -273,6 +282,7 @@ export function parseDatasetToolOutput(
       document_id: asString(parsed.document_id),
       dataset_id: asString(parsed.dataset_id),
       file_name: asString(parsed.file_name),
+      folder_path: asString(parsed.folder_path),
       relative_path: asString(parsed.relative_path),
       size_bytes: asNumber(parsed.size_bytes),
       citation: asString(parsed.citation),
@@ -378,9 +388,17 @@ export function findCitationToolContext(
   filename: string,
   page: number,
   messageId?: string,
+  folderPath?: string,
 ): CitationToolContext {
   const target = (filename || "").trim().toLowerCase();
   if (!target) return { excerpts: [] };
+  const normFolder = (value?: string | null) =>
+    String(value || "")
+      .replace(/\\/g, "/")
+      .replace(/^\/+|\/+$/g, "")
+      .toLowerCase();
+  const hasFolderTarget = folderPath !== undefined;
+  const targetFolder = normFolder(folderPath);
   const ordered = messageId
     ? [
         ...(messages ?? []).filter((m) => (m as { id?: string }).id === messageId),
@@ -390,8 +408,12 @@ export function findCitationToolContext(
   let documentId: string | undefined;
   let datasetId: string | undefined;
   const excerpts: string[] = [];
-  const sameFile = (name?: string) =>
-    Boolean(name && name.trim().toLowerCase() === target);
+  const sameFolder = (folder?: string | null) => {
+    if (!hasFolderTarget) return true;
+    return normFolder(folder) === targetFolder;
+  };
+  const sameFile = (name?: string, folder?: string | null) =>
+    Boolean(name && name.trim().toLowerCase() === target && sameFolder(folder));
   for (const msg of ordered) {
     for (const entry of messageToolEntries(msg)) {
       if (!isDatasetTool(entry.name)) continue;
@@ -399,7 +421,7 @@ export function findCitationToolContext(
       if (!parsed || !parsed.ok) continue;
       if (parsed.kind === "search") {
         for (const p of parsed.passages) {
-          if (!sameFile(p.file_name)) continue;
+          if (!sameFile(p.file_name, p.folder_path)) continue;
           const from = p.page_start ?? page;
           const to = p.page_end ?? from;
           if (page < from || page > to) continue;
@@ -409,7 +431,7 @@ export function findCitationToolContext(
           if (text) excerpts.push(text.slice(0, 1200));
         }
       } else if (parsed.kind === "read_pages") {
-        if (!sameFile(parsed.file_name)) continue;
+        if (!sameFile(parsed.file_name, parsed.folder_path)) continue;
         if (!documentId && parsed.document_id) documentId = parsed.document_id;
         for (const p of parsed.pages) {
           if (p.page_no !== page) continue;
@@ -422,17 +444,17 @@ export function findCitationToolContext(
         }
       } else if (parsed.kind === "grep") {
         for (const m of parsed.matches) {
-          if (!sameFile(m.file_name) || (m.page_no ?? page) !== page) continue;
+          if (!sameFile(m.file_name, m.folder_path) || (m.page_no ?? page) !== page) continue;
           if (!documentId && m.document_id) documentId = m.document_id;
           if (!datasetId && m.dataset_id) datasetId = m.dataset_id;
           if (m.snippet) excerpts.push(m.snippet.slice(0, 800));
         }
       } else if (parsed.kind === "fetch") {
-        if (!sameFile(parsed.file_name)) continue;
+        if (!sameFile(parsed.file_name, parsed.folder_path)) continue;
         if (!documentId && parsed.document_id) documentId = parsed.document_id;
       } else if (parsed.kind === "list") {
         for (const d of parsed.documents) {
-          if (!sameFile(d.name)) continue;
+          if (!sameFile(d.name, d.folder_path)) continue;
           if (!documentId && d.id) documentId = d.id;
           if (!datasetId && d.dataset_id) datasetId = d.dataset_id;
         }

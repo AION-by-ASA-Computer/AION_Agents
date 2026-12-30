@@ -71,16 +71,18 @@ Reranker test: `POST /admin/settings/rerank-test` (`{query?, documents?}`) ->
   -> `passages[]` with `document_id`, `file_name`, `folder_path`,
   `page_start/page_end`, `section`, `text` wrapped in
   `<untrusted_document_content>`, `score`, `score_stage`, `rrf_score`,
-  `citation` (`[file, p. N]`), `warnings[]`, `notice`. The system prompt asks
-  the model to cite sources with the same `[file, p. N]` marker; chat-ui turns
-  markers and common variants (`*file.pdf*, cap. 2 (p. 4)`) into clickable
-  links that open the right-dock document viewer at that page with the
-  relevant passage highlighted.
+  `citation` (`[folder/file, p. N]`, or `[file, p. N]` when the document is at
+  the dataset root), `warnings[]`, `notice`. The system prompt asks the model
+  to cite sources with that exact full document path (`[full document path, p. N]`),
+  not an abbreviated title; chat-ui turns markers and common variants
+  (`*file.pdf*, cap. 2 (p. 4)`) into clickable links that open the right-dock
+  document viewer at that page with the relevant passage highlighted.
 - `dataset_read_pages(document_id, pages: [[from, to], ...])` -> `pages[]`
   (max 20 pages, ~60,000 chars, `next_hint` to continue), citation metadata.
-- `dataset_list_documents(dataset?, folder?, name_contains?, offset?, limit?)`.
+- `dataset_list_documents(dataset?, folder?, name_contains?, offset?, limit?)`
+  -> documents include `path` (`folder/name`).
 - `dataset_grep(pattern, document_ids[]?)` -> matches with `page_no`, `line`,
-  `snippet`; max 100 matches.
+  `snippet`, `path`, `citation`; max 100 matches.
 - `dataset_fetch_file(document_id)` -> copies the original to
   `workspace/dataset_files/` and returns `relative_path`.
 

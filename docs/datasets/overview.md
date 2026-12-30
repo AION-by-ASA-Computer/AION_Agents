@@ -20,7 +20,8 @@ migrated automatically on the first start).
   with a dense vector + BM25 sparse vector.
 - The agent uses native tools (`dataset_search`, `dataset_read_pages`,
   `dataset_list_documents`, `dataset_grep`, `dataset_fetch_file`) and cites
-  documents as `[file, p. N]`.
+  documents as `[full document path, p. N]` (`folder/file`, copied from the
+  tool result's `citation`/`path` field).
 - Searching datasets is a **mandatory step** for document, test, report and
   project-file questions: `core_protocol`, `memory_protocol`,
   `filesystem_tools_protocol`, the dataset prompt block and a per-turn reminder

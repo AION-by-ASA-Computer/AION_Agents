@@ -1,14 +1,16 @@
 /**
  * Stable dataset citation links: the model is instructed to cite
- * `[file name, p. N]` (PLAN_datasets.md §14.5), but real models also produce
- * variants such as `[GUIDA.pdf, capitoli 2–5, p. 4 e p. 8]`,
- * `*file.pdf*, cap. 2 (p. 4)` or `*Fonte: "Title" (date), pp. 2–6.*`.
+ * `[full document path, p. N]` (the `folder/name` reported by the dataset
+ * tools; PLAN_datasets.md §14.5), but real models also produce variants such
+ * as `[GUIDA.pdf, capitoli 2–5, p. 4 e p. 8]`, `*file.pdf*, cap. 2 (p. 4)` or
+ * `*Fonte: "Title" (date), pp. 2–6.*`.
  *
  * Assistant markdown turns all these markers into clickable links carrying
- * the file name and page; `ChatWorkspace` opens the right-dock document viewer
- * at that exact page with the cited passage highlighted. Known file names
- * collected from the message's dataset tool outputs let us resolve fuzzy
- * human titles like `"AION On-Premise – Soluzione e Costi"` too.
+ * the canonical file name, folder, document/dataset ids and page;
+ * `ChatWorkspace` opens the right-dock document viewer at that exact page
+ * with the cited passage highlighted. Paths and metadata collected from the
+ * message's dataset tool outputs let us resolve fuzzy human titles like
+ * `"AION On-Premise – Soluzione e Costi"` only when the match is unambiguous.
  */
 
 const CODE_FENCE_RE = /(```[\s\S]*?```|`[^`]+`)/g;
@@ -22,7 +24,7 @@ const PAGE_REF_RE = new RegExp(
   "gi",
 );
 
-/** `[file name, p. N]` outside code; a file name may contain commas / spaces. */
+/** `[full document path, p. N]` outside code; a path may contain commas / spaces. */
 const BRACKET_CITATION_RE = new RegExp(
   `(?<!!)\\[([^\\[\\]\\n]{1,300}),\\s*${PAGE_WORD}\\s*(\\d{1,5})${PAGE_RANGE}\\]`,
   "gi",
@@ -73,10 +75,89 @@ const SOURCE_PLAIN_RE = new RegExp(
 
 export const DATASET_CITATION_PREFIX = "#aion-cite-";
 
-export type DatasetCitationTarget = { filename: string; page: number };
+export type DatasetCitationTarget = {
+  filename: string;
+  page: number;
+  /** Virtual folder inside the dataset (`""` = dataset root). */
+  folderPath?: string;
+  documentId?: string;
+  datasetId?: string;
+};
+
+export type KnownDatasetFile = {
+  /** Full virtual path (`folder/file`), when available. */
+  path?: string;
+  filename?: string;
+  folderPath?: string;
+  documentId?: string;
+  datasetId?: string;
+};
+
+export type KnownDatasetFileInput = string | KnownDatasetFile;
+
+type NormalizedKnownFile = {
+  path: string;
+  filename: string;
+  /** undefined = folder unknown (a citation that matched no known file). */
+  folderPath?: string;
+  documentId?: string;
+  datasetId?: string;
+};
+
+function normalizeFolder(folder?: string | null): string {
+  return String(folder || "")
+    .replace(/\\/g, "/")
+    .replace(/^\/+|\/+$/g, "");
+}
+
+function splitDocumentPath(raw: string): { folderPath: string; filename: string } {
+  const clean = raw.trim().replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+  const idx = clean.lastIndexOf("/");
+  if (idx < 0) return { folderPath: "", filename: clean };
+  return {
+    folderPath: clean.slice(0, idx),
+    filename: clean.slice(idx + 1),
+  };
+}
+
+function joinDocumentPath(folderPath: string, filename: string): string {
+  return folderPath ? `${folderPath}/${filename}` : filename;
+}
+
+function normalizeKnownFile(input: KnownDatasetFileInput): NormalizedKnownFile | null {
+  if (typeof input === "string") {
+    const path = input.trim().replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+    if (!path) return null;
+    const { folderPath, filename } = splitDocumentPath(path);
+    if (!filename) return null;
+    return { path: joinDocumentPath(folderPath, filename), filename, folderPath };
+  }
+  if (!input || typeof input !== "object") return null;
+  const fromPath = input.path ? splitDocumentPath(input.path) : null;
+  const hasFolderField = typeof input.folderPath === "string";
+  const folderPath = hasFolderField
+    ? normalizeFolder(input.folderPath)
+    : fromPath?.folderPath ?? "";
+  const filename = (input.filename || fromPath?.filename || "").trim();
+  if (!filename) return null;
+  return {
+    path: joinDocumentPath(folderPath, filename),
+    filename,
+    folderPath,
+    documentId: input.documentId?.trim() || undefined,
+    datasetId: input.datasetId?.trim() || undefined,
+  };
+}
 
 function encodeTarget(target: DatasetCitationTarget): string {
-  const json = JSON.stringify({ f: target.filename, p: target.page });
+  const payload: Record<string, unknown> = {
+    f: target.filename,
+    p: target.page,
+  };
+  if (target.folderPath !== undefined) payload.fp = target.folderPath;
+  if (target.documentId) payload.d = target.documentId;
+  if (target.datasetId) payload.ds = target.datasetId;
+  const json = JSON.stringify(payload);
   return encodeURIComponent(json).replace(
     /[()'*!]/g,
     (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
@@ -84,8 +165,16 @@ function encodeTarget(target: DatasetCitationTarget): string {
 }
 
 /** Encode a citation target into the synthetic href `#aion-cite-…`. */
-export function datasetCitationHref(filename: string, page: number): string {
-  return `${DATASET_CITATION_PREFIX}${encodeTarget({ filename, page })}`;
+export function datasetCitationHref(
+  filename: string,
+  page: number,
+  extras: Pick<DatasetCitationTarget, "folderPath" | "documentId" | "datasetId"> = {},
+): string {
+  return `${DATASET_CITATION_PREFIX}${encodeTarget({
+    filename,
+    page,
+    ...extras,
+  })}`;
 }
 
 /** Decode an `#aion-cite-…` href; null for any other link. */
@@ -99,10 +188,33 @@ export function parseDatasetCitationHref(href: string | undefined | null): Datas
     json = raw;
   }
   try {
-    const decoded = JSON.parse(json) as { f?: unknown; p?: unknown };
+    const decoded = JSON.parse(json) as {
+      f?: unknown;
+      p?: unknown;
+      fp?: unknown;
+      d?: unknown;
+      ds?: unknown;
+    };
     if (typeof decoded.f !== "string" || !decoded.f.trim()) return null;
     const page = Number(decoded.p);
-    return { filename: decoded.f, page: Number.isFinite(page) && page > 0 ? page : 1 };
+    let folderPath =
+      typeof decoded.fp === "string" ? normalizeFolder(decoded.fp) : undefined;
+    let filename = decoded.f.trim();
+    // Legacy links encoded the whole path/title in `f`.
+    if (folderPath === undefined && /[\\/]/.test(filename)) {
+      const split = splitDocumentPath(filename);
+      folderPath = split.folderPath;
+      filename = split.filename;
+    }
+    if (!filename) return null;
+    const target: DatasetCitationTarget = {
+      filename,
+      page: Number.isFinite(page) && page > 0 ? page : 1,
+    };
+    if (folderPath !== undefined) target.folderPath = folderPath;
+    if (typeof decoded.d === "string" && decoded.d.trim()) target.documentId = decoded.d.trim();
+    if (typeof decoded.ds === "string" && decoded.ds.trim()) target.datasetId = decoded.ds.trim();
+    return target;
   } catch {
     return null;
   }
@@ -127,74 +239,143 @@ function findPageRefs(text: string): PageRef[] {
   return refs;
 }
 
-function fileNameTokens(name: string): string[] {
-  const stem = name.replace(/\.[^.]+$/, "");
+function tokenize(text: string): string[] {
   return Array.from(
     new Set(
-      stem
+      text
         .toLowerCase()
         .normalize("NFD")
         .replace(/[\u0300-\u036f]/g, "")
         .split(/[^a-z0-9]+/)
-        .filter((t) => t.length >= 2),
+        .filter((t) => t.length >= 2 || /^\d+$/.test(t)),
     ),
   );
 }
 
-/** Best matching known dataset filename for a human title / citation text. */
-export function bestKnownFileMatch(text: string, knownFiles: string[]): string | null {
-  if (!text.trim() || !knownFiles.length) return null;
-  const words = new Set(
-    text
-      .toLowerCase()
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .split(/[^a-z0-9]+/)
-      .filter((t) => t.length >= 2),
-  );
-  let best: { file: string; score: number } | null = null;
+function fileNameTokens(name: string): string[] {
+  const stem = name.replace(/\.[^.]+$/, "");
+  return tokenize(stem);
+}
+
+/** Exact known file for a full path (or a unique bare file name). */
+function directKnownFile(
+  reference: string,
+  knownFiles: NormalizedKnownFile[],
+): NormalizedKnownFile | null {
+  const ref = reference.trim().toLowerCase().replace(/\\/g, "/");
+  if (!ref) return null;
+  const sorted = knownFiles.slice().sort((a, b) => b.path.length - a.path.length);
+  const byPath = sorted.find((f) => ref.includes(f.path.toLowerCase()));
+  if (byPath) return byPath;
+  const bare = ref.replace(/^\/+|\/+$/g, "");
+  const byName = knownFiles.filter((f) => f.filename.toLowerCase() === bare);
+  return byName.length === 1 ? byName[0] : null;
+}
+
+/** Fuzzy match; refuses ties between different paths (no silent wrong source). */
+function fuzzyKnownFile(
+  text: string,
+  knownFiles: NormalizedKnownFile[],
+): { file: NormalizedKnownFile | null; ambiguous: boolean } {
+  if (!text.trim() || !knownFiles.length) return { file: null, ambiguous: false };
+  const words = new Set(tokenize(text));
+  if (words.size === 0) return { file: null, ambiguous: false };
+  let best: { file: NormalizedKnownFile; score: number } | null = null;
+  let tied = false;
   for (const file of knownFiles) {
-    const tokens = fileNameTokens(file);
+    const tokens = fileNameTokens(file.filename);
     if (tokens.length === 0) continue;
     const overlap = tokens.filter((t) => words.has(t)).length;
     const coverage = overlap / tokens.length;
-    // Require meaningful overlap: titles often omit a date suffix or an ID.
-    if (overlap < 2 || coverage < 0.5) continue;
+    // A short human title can match only a part of a long file name
+    // ("Soluzione e Costi" vs "AION-On-Premise-Soluzione-e-Costi-...pdf"):
+    // accept it when it covers most of the title's own words too.
+    const titleCoverage = overlap / words.size;
+    if (overlap < 2 || (coverage < 0.5 && titleCoverage < 0.5)) continue;
     const score = coverage * 10 + overlap;
-    if (!best || score > best.score) best = { file, score };
+    if (!best || score > best.score) {
+      best = { file, score };
+      tied = false;
+    } else if (score === best.score && file.path !== best.file.path) {
+      tied = true;
+    }
   }
-  return best?.file || null;
+  if (!best) return { file: null, ambiguous: false };
+  if (tied) return { file: null, ambiguous: true };
+  return { file: best.file, ambiguous: false };
 }
 
-function markdownLink(label: string, filename: string, page: number): string {
-  return `[${label}](${datasetCitationHref(filename, page)})`;
+/** Best matching known dataset file path for a human title / citation text. */
+export function bestKnownFileMatch(
+  text: string,
+  knownFiles: KnownDatasetFileInput[],
+): string | null {
+  const catalog = knownFiles
+    .map(normalizeKnownFile)
+    .filter((f): f is NormalizedKnownFile => Boolean(f));
+  return fuzzyKnownFile(text, catalog).file?.path ?? null;
+}
+
+function fallbackFileForReference(reference: string): NormalizedKnownFile {
+  const { folderPath, filename } = splitDocumentPath(reference);
+  const name = filename || reference.trim();
+  return {
+    // A bare name says nothing about the folder: leaving it unknown lets the
+    // viewer search every folder instead of only the dataset root.
+    folderPath: folderPath || undefined,
+    filename: name,
+    path: joinDocumentPath(folderPath, name),
+  };
+}
+
+function resolveKnownFile(
+  reference: string,
+  knownFiles: NormalizedKnownFile[],
+  opts: { allowFallback?: boolean } = {},
+): NormalizedKnownFile | null {
+  const direct = directKnownFile(reference, knownFiles);
+  if (direct) return direct;
+  const fuzzy = fuzzyKnownFile(reference, knownFiles);
+  if (fuzzy.file) return fuzzy.file;
+  // Ambiguous labels must never silently open the wrong document.
+  if (fuzzy.ambiguous) return null;
+  return opts.allowFallback === false ? null : fallbackFileForReference(reference);
+}
+
+function markdownLink(label: string, file: NormalizedKnownFile, page: number): string {
+  return `[${label}](${datasetCitationHref(file.filename, page, {
+    folderPath: file.folderPath,
+    documentId: file.documentId,
+    datasetId: file.datasetId,
+  })})`;
 }
 
 /** Rewrite one bracket/tool citation containing a filename and page references. */
-function linkCitationContent(
-  content: string,
-  filename: string,
-  knownFiles: string[],
-): string {
+function linkCitationContent(content: string, file: NormalizedKnownFile): string {
   const refs = findPageRefs(content);
-  if (refs.length === 0) return markdownLink(content, filename, 1);
+  if (refs.length === 0) return markdownLink(content, file, 1);
   const lower = content.toLowerCase();
-  const fnameIdx = lower.indexOf(filename.toLowerCase());
+  let needle = file.path;
+  let fnameIdx = lower.indexOf(needle.toLowerCase());
+  if (fnameIdx < 0) {
+    needle = file.filename;
+    fnameIdx = lower.indexOf(needle.toLowerCase());
+  }
   if (fnameIdx < 0) {
     // Fuzzy title only (e.g. `[Title, pp. 2–6]`): one link to the first page.
-    return markdownLink(content, filename, refs[0].page);
+    return markdownLink(content, file, refs[0].page);
   }
   const edits: { start: number; end: number; repl: string }[] = [];
   edits.push({
     start: fnameIdx,
-    end: fnameIdx + filename.length,
-    repl: markdownLink(filename, filename, refs[0].page),
+    end: fnameIdx + needle.length,
+    repl: markdownLink(needle, file, refs[0].page),
   });
   for (const ref of refs) {
     edits.push({
       start: ref.start,
       end: ref.end,
-      repl: markdownLink(ref.label, filename, ref.page),
+      repl: markdownLink(ref.label, file, ref.page),
     });
   }
   edits.sort((a, b) => a.start - b.start);
@@ -206,14 +387,17 @@ function linkCitationContent(
     cursor = edit.end;
   }
   out += content.slice(cursor);
-  void knownFiles;
   return out;
 }
 
 /** Process a `Fonte: ...` / `Riferimenti: ...` line using known files. */
-function linkSourceText(body: string, knownFiles: string[]): string | null {
+function linkSourceText(
+  body: string,
+  knownFiles: NormalizedKnownFile[],
+): string | null {
   const refs = findPageRefs(body);
-  const matched = bestKnownFileMatch(body, knownFiles);
+  const direct = directKnownFile(body, knownFiles);
+  const matched = direct || fuzzyKnownFile(body, knownFiles).file;
   if (!matched) return null;
   const firstPage = refs[0]?.page ?? 1;
   const generated: string[] = [];
@@ -223,22 +407,25 @@ function linkSourceText(body: string, knownFiles: string[]): string | null {
     return token;
   };
   let out = body;
-  const direct = knownFiles
-    .slice()
-    .sort((a, b) => b.length - a.length)
-    .find((f) => out.toLowerCase().includes(f.toLowerCase()));
   if (direct) {
-    const idx = out.toLowerCase().indexOf(direct.toLowerCase());
-    out =
-      out.slice(0, idx) +
-      placeholder(out.slice(idx, idx + direct.length), firstPage) +
-      out.slice(idx + direct.length);
+    const idx = out.toLowerCase().indexOf(direct.path.toLowerCase());
+    if (idx >= 0) {
+      out =
+        out.slice(0, idx) +
+        placeholder(out.slice(idx, idx + direct.path.length), firstPage) +
+        out.slice(idx + direct.path.length);
+    }
   }
   // Quoted title: clickable to the first referenced page.
   out = out.replace(
     /(["“”'«»])([^"“”'«»\n]{3,180})\1/g,
     (m, quote: string, title: string) => {
-      if (!bestKnownFileMatch(title, knownFiles)) return m;
+      if (
+        !directKnownFile(title, knownFiles) &&
+        !fuzzyKnownFile(title, knownFiles).file
+      ) {
+        return m;
+      }
       return `${quote}${placeholder(title, firstPage)}${quote}`;
     },
   );
@@ -258,10 +445,19 @@ function linkSourceText(body: string, knownFiles: string[]): string | null {
  */
 export function formatDatasetCitations(
   text: string,
-  knownFiles: string[] = [],
+  knownFiles: KnownDatasetFileInput[] = [],
 ): string {
   if (!text) return text;
-  const uniqueKnown = Array.from(new Set(knownFiles.filter(Boolean)));
+  const uniqueKnown: NormalizedKnownFile[] = [];
+  const seenKnown = new Set<string>();
+  for (const input of knownFiles) {
+    const file = normalizeKnownFile(input);
+    if (!file) continue;
+    const key = `${file.path}\u0000${file.documentId || ""}\u0000${file.datasetId || ""}`;
+    if (seenKnown.has(key)) continue;
+    seenKnown.add(key);
+    uniqueKnown.push(file);
+  }
   const parts = text.split(CODE_FENCE_RE);
   const stashed: string[] = [];
   const stashRaw = (markdown: string): string => {
@@ -269,8 +465,8 @@ export function formatDatasetCitations(
     stashed.push(markdown);
     return token;
   };
-  const stashLink = (label: string, filename: string, page: number): string =>
-    stashRaw(markdownLink(label, filename, page));
+  const stashLink = (label: string, file: NormalizedKnownFile, page: number): string =>
+    stashRaw(markdownLink(label, file, page));
 
   for (let i = 0; i < parts.length; i += 2) {
     let chunk = parts[i];
@@ -283,13 +479,19 @@ export function formatDatasetCitations(
       (markdown) => stashRaw(markdown),
     );
 
-    // 1. Standard explicit markers `[file, p. N]` (keep the single pill).
+    // 1. Standard explicit markers `[full document path, p. N]` (keep the
+    //    single pill). The bracketed text may be a natural title rather than
+    //    the real file name (`[Soluzione e Costi, p. 2]`): resolve it against
+    //    the files seen in the conversation's tool outputs so the viewer can
+    //    open the right document, while keeping the visible label untouched.
     chunk = chunk.replace(
       BRACKET_CITATION_RE,
       (match, filename: string, page: string) => {
         const n = validPage(page);
         if (!n) return match;
-        return stashLink(`${filename.trim()}, p. ${n}`, filename, n);
+        const target = resolveKnownFile(filename, uniqueKnown);
+        if (!target) return match;
+        return stashLink(`${filename.trim()}, p. ${n}`, target, n);
       },
     );
 
@@ -299,20 +501,17 @@ export function formatDatasetCitations(
       /(?<!!)\[([^\[\]\n]{1,500})\](?!\()/g,
       (match, content: string) => {
         if (!findPageRefs(content).length) return match;
-        const lower = content.toLowerCase();
-        const direct = uniqueKnown
-          .slice()
-          .sort((a, b) => b.length - a.length)
-          .find((f) => lower.includes(f.toLowerCase()));
+        const direct = directKnownFile(content, uniqueKnown);
         const extMatch = content.match(
           new RegExp(`([^,;\\[\\]\\n]{1,280}?\\.${FILE_EXT})`, "i"),
         );
-        const filename =
+        const extRef = extMatch ? extMatch[1].trim() : "";
+        const file =
           direct ||
-          (extMatch ? extMatch[1].trim() : null) ||
-          bestKnownFileMatch(content, uniqueKnown);
-        if (!filename) return match;
-        return stashRaw(linkCitationContent(content, filename, uniqueKnown));
+          (extRef ? resolveKnownFile(extRef, uniqueKnown) : null) ||
+          fuzzyKnownFile(content, uniqueKnown).file;
+        if (!file) return match;
+        return stashRaw(linkCitationContent(content, file));
       },
     );
     // 2. Italic/bold filenames followed by a parenthetical page.
@@ -323,7 +522,9 @@ export function formatDatasetCitations(
           const n = validPage(page);
           if (!n) return match;
           const suffix = between.replace(/\s+/g, " ").replace(/\s+$/, "");
-          return stashLink(`${filename}${suffix} (p. ${n})`, filename, n);
+          const file = resolveKnownFile(filename, uniqueKnown);
+          if (!file) return match;
+          return stashLink(`${filename}${suffix} (p. ${n})`, file, n);
         },
       );
     }
@@ -335,7 +536,9 @@ export function formatDatasetCitations(
           const n = validPage(page);
           if (!n) return match;
           const suffix = between.replace(/\s+/g, " ").replace(/\s+$/, "");
-          return stashLink(`${filename}${suffix} p. ${n}`, filename, n);
+          const file = resolveKnownFile(filename, uniqueKnown);
+          if (!file) return match;
+          return stashLink(`${filename}${suffix} p. ${n}`, file, n);
         },
       );
     }
@@ -346,7 +549,9 @@ export function formatDatasetCitations(
         const n = validPage(page);
         if (!n) return match;
         const suffix = between.replace(/\s+/g, " ").replace(/\s+$/, "");
-        return `${prefix}${stashLink(`${filename}${suffix} (p. ${n})`, filename, n)}`;
+        const file = resolveKnownFile(filename, uniqueKnown);
+        if (!file) return match;
+        return `${prefix}${stashLink(`${filename}${suffix} (p. ${n})`, file, n)}`;
       },
     );
     // 5. Plain filename + inline page (`file.pdf, p. 4`).
@@ -355,7 +560,9 @@ export function formatDatasetCitations(
       (match, prefix: string, filename: string, _between: string, page: string) => {
         const n = validPage(page);
         if (!n) return match;
-        return `${prefix}${stashLink(`${filename}, p. ${n}`, filename, n)}`;
+        const file = resolveKnownFile(filename, uniqueKnown);
+        if (!file) return match;
+        return `${prefix}${stashLink(`${filename}, p. ${n}`, file, n)}`;
       },
     );
 
@@ -378,8 +585,18 @@ export function formatDatasetCitations(
       );
       // Known filename mentioned outside brackets followed by page refs on
       // the same line: link the filename to the first referenced page.
-      for (const file of uniqueKnown.slice().sort((a, b) => b.length - a.length)) {
-        const escaped = file.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const mentionTargets = new Map<string, NormalizedKnownFile>();
+      for (const file of uniqueKnown) {
+        mentionTargets.set(file.path, file);
+        const sameName = uniqueKnown.filter(
+          (f) => f.filename.toLowerCase() === file.filename.toLowerCase(),
+        );
+        if (sameName.length === 1) mentionTargets.set(file.filename, file);
+      }
+      for (const [mention, file] of Array.from(mentionTargets.entries()).sort(
+        (a, b) => b[0].length - a[0].length,
+      )) {
+        const escaped = mention.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
         const re = new RegExp(escaped, "gi");
         chunk = chunk.replace(re, (m, offset: number) => {
           const rest = chunk.slice(offset + m.length, offset + m.length + 220);
