@@ -1664,6 +1664,7 @@
     "delete_hint": "Elimina il progetto con istruzioni, memoria e le chat di tutti i membri.",
     "memory": "Memoria",
     "panel_label": "Pannello del progetto",
+    "settings_short": "Impostazioni",
     "tab_docs": "File",
     "tab_instructions": "Istruzioni",
     "tab_memory": "Memoria",
@@ -1858,6 +1859,7 @@
     "empty": "Nessun documento selezionato."
   },
   "dock": {
+    "tabs": "Pannello laterale",
     "none_hint": "Seleziona una tab (Piano / Artefatti / Agent DB / Memoria / Prompt)."
   },
   "prompt_debug": {
@@ -1958,6 +1960,9 @@
     "summary_chats": "Chat",
     "summary_docs": "File",
     "summary_users": "Utenti",
+    "summary_instructions": "Istruzioni",
+    "summary_memory": "Memoria",
+    "summary_automations": "Automazioni",
     "summary_add": "Aggiungi",
     "summary_new_chat": "Nuova chat",
     "summary_open": "Apri",

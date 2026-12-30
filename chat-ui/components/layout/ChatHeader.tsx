@@ -4,6 +4,7 @@ import { FileDown, PanelLeft, PanelRight, Settings2 } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useState, useRef, useEffect, type ReactNode } from "react";
 import { ExportChatDialog } from "@/components/chat/ExportChatDialog";
+import { HeaderButton } from "@/components/layout/HeaderButton";
 import { CapabilitiesChip, type UsedTool } from "@/components/layout/CapabilitiesChip";
 import type { SkillStatus } from "@/components/chat/ChatWorkspace";
 import { colorOf, colorStyle } from "@/components/poster/look";
@@ -121,27 +122,22 @@ export function ChatHeader({
   return (
     <header
       className={cn(
-        "grid shrink-0 gap-3 border-b border-black/[0.06] dark:border-white/[0.08] bg-background/70 dark:bg-background/50 px-4 py-2 backdrop-blur-xl z-30 transition-all duration-300",
-        "grid-cols-1 items-start sm:grid-cols-[minmax(0,auto)_minmax(0,1fr)_minmax(0,auto)] sm:items-center"
+        "grid shrink-0 grid-cols-1 items-start gap-2 border-b border-black/[0.06] bg-background/70 px-3 py-2 backdrop-blur-xl transition-all duration-300 dark:border-white/[0.08] dark:bg-background/50 sm:gap-3 sm:px-4 z-30",
+        "lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center"
       )}
     >
-      {/* Left: Pill-style badge for Sidebar Toggle and Title */}
-      <div className="flex items-center gap-2 min-w-0">
-        <div className="flex items-center gap-1.5 rounded-full border border-black/[0.08] dark:border-white/[0.08] bg-card/60 dark:bg-card/40 px-2 py-1 backdrop-blur-md shadow-2xs">
-          {onToggleSidebar && (
-            <button
-              type="button"
-              onClick={onToggleSidebar}
-              className={cn(
-                "focus-ring shrink-0 rounded-full p-1 transition-all duration-200 hover:bg-muted text-muted-foreground hover:text-foreground",
-                isSidebarOpen && "bg-muted/80 text-foreground"
-              )}
-              title={isSidebarOpen ? t("header.toggle_sidebar.hide") : t("header.toggle_sidebar.show")}
-            >
-              <PanelLeft size={15} aria-hidden />
-            </button>
-          )}
-
+      {/* Left: sidebar toggle + title/project pill */}
+      <div className="flex min-w-0 max-w-full items-center gap-2">
+        {onToggleSidebar && (
+          <HeaderButton
+            icon={<PanelLeft size={15} aria-hidden />}
+            active={Boolean(isSidebarOpen)}
+            title={isSidebarOpen ? t("header.toggle_sidebar.hide") : t("header.toggle_sidebar.show")}
+            aria-label={isSidebarOpen ? t("header.toggle_sidebar.hide") : t("header.toggle_sidebar.show")}
+            onClick={onToggleSidebar}
+          />
+        )}
+        <div className="flex h-[32px] min-w-0 max-w-full items-center gap-1.5 rounded-full border border-black/[0.08] bg-card/60 px-1.5 shadow-2xs backdrop-blur-xl dark:border-white/[0.08] dark:bg-card/40">
           {project ? (
             <span className="po-tag" style={colorStyle(colorOf(project.color, project.slug))}>
               <Link href={`/projects/${encodeURIComponent(project.slug)}`} title={t("projects_ws.open_project")}>
@@ -175,12 +171,12 @@ export function ChatHeader({
             <div
               onDoubleClick={handleDoubleClick}
               className={cn(
-                "group flex items-center gap-1.5 min-w-0 px-1.5 py-0.5 rounded-full transition-colors",
+                "group flex min-w-0 flex-1 items-center gap-1.5 rounded-full px-1.5 py-0.5 transition-colors",
                 canEditTitle && "cursor-pointer hover:bg-muted/40",
               )}
               title={t("header.edit_title")}
             >
-              <span className="truncate text-xs sm:text-sm font-semibold text-foreground select-none max-w-[12rem] sm:max-w-[18rem]">
+              <span className="min-w-0 flex-1 truncate text-xs font-semibold text-foreground select-none sm:text-sm">
                 {title || t("header.new_conversation")}
               </span>
             </div>
@@ -188,39 +184,29 @@ export function ChatHeader({
         </div>
       </div>
 
-      {/* Right: export PDF and dock toggle, two separate pills so they read
-          as two different actions. The export pill carries a short label
-          (hidden on narrow screens, where the icon + tooltip remain). */}
-      <div className="flex items-center gap-2 sm:justify-end">
+      {/* Right: sharing/presence, export PDF and dock toggle, all with the
+          same height and pill surface. Labels collapse on narrow screens. */}
+      <div className="flex min-w-0 flex-wrap items-center gap-2 lg:justify-end">
         {sharingSlot}
         {conversationId && canExport ? (
-          <button
-            type="button"
+          <HeaderButton
+            icon={<FileDown size={15} aria-hidden />}
+            labelClassName="hidden sm:inline"
             onClick={() => setExportOpen(true)}
-            className="focus-ring inline-flex shrink-0 items-center gap-1.5 rounded-full border border-black/[0.08] dark:border-white/[0.08] bg-card/60 dark:bg-card/40 py-1.5 pl-2 pr-2 sm:pr-3 text-xs font-medium text-muted-foreground backdrop-blur-xl shadow-2xs transition-all duration-200 hover:text-foreground hover:bg-muted/60"
             title={t("chat_export.action")}
             aria-label={t("chat_export.action")}
           >
-            <FileDown size={15} aria-hidden />
-            <span className="hidden sm:inline">{t("chat_export.button")}</span>
-          </button>
+            {t("chat_export.button")}
+          </HeaderButton>
         ) : null}
         {onToggleDock && (
-          <div className="flex items-center rounded-full border border-black/[0.08] dark:border-white/[0.08] bg-card/60 dark:bg-card/40 p-1 backdrop-blur-xl shadow-2xs">
-            {onToggleDock && (
-              <button
-                type="button"
-                onClick={onToggleDock}
-                className={cn(
-                  "focus-ring shrink-0 rounded-full p-1.5 transition-all duration-200 text-muted-foreground hover:text-foreground hover:bg-muted/60",
-                  dockTab !== "none" && "bg-muted text-foreground"
-                )}
-                title={dockTab !== "none" ? t("header.toggle_dock.hide") : t("header.toggle_dock.show")}
-              >
-                <PanelRight size={15} aria-hidden />
-              </button>
-            )}
-          </div>
+          <HeaderButton
+            icon={<PanelRight size={15} aria-hidden />}
+            active={dockTab !== "none"}
+            onClick={onToggleDock}
+            title={dockTab !== "none" ? t("header.toggle_dock.hide") : t("header.toggle_dock.show")}
+            aria-label={dockTab !== "none" ? t("header.toggle_dock.hide") : t("header.toggle_dock.show")}
+          />
         )}
       </div>
       {exportOpen && conversationId ? (

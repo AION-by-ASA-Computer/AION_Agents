@@ -7,6 +7,7 @@
 
 import { useState } from "react";
 import { Eye, Share2, Users } from "lucide-react";
+import { HeaderButton } from "@/components/layout/HeaderButton";
 
 import type { CollabParticipant } from "@/lib/collab/use-conversation-events";
 import type { ConversationCapabilities, ConversationSharingDetails } from "@/lib/api/aion";
@@ -74,13 +75,13 @@ export function ShareControls({
   }`;
 
   return (
-    <div className="flex min-w-0 items-center gap-1.5">
+    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
       {shared ? (
         <span
           title={t("collab.shared_badge_title") || "Visible to every member of the project with live updates"}
-          className="inline-flex items-center gap-1 rounded-full border border-primary/25 bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary"
+          className="inline-flex h-[32px] shrink-0 items-center gap-1.5 rounded-full border border-primary/25 bg-primary/10 px-2.5 text-xs font-medium text-primary"
         >
-          <Eye className="h-3 w-3" aria-hidden />
+          <Eye className="h-3.5 w-3.5 shrink-0" aria-hidden />
           <span className="hidden sm:inline">
             {t("collab.visibility_project") || "Condivisa nel progetto"}
           </span>
@@ -88,19 +89,19 @@ export function ShareControls({
       ) : null}
       {people.length > 0 || anonymousViewers > 0 ? (
         <div
-          className="group/presence relative inline-flex items-center"
+          className="group/presence relative inline-flex shrink-0 items-center"
           tabIndex={0}
           role="group"
           aria-label={presenceLabel}
         >
-          <span className="inline-flex cursor-default items-center gap-1.5 rounded-full border border-black/[0.08] bg-card/60 px-1.5 py-1 shadow-2xs backdrop-blur-xl transition-colors hover:bg-muted/60 dark:border-white/[0.08] dark:bg-card/40">
+          <span className="inline-flex h-[32px] cursor-default items-center gap-1.5 rounded-full border border-black/[0.08] bg-card/60 px-2 shadow-2xs backdrop-blur-xl transition-colors hover:bg-muted/60 dark:border-white/[0.08] dark:bg-card/40">
             <Users className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
-            <span className="flex -space-x-2">
+            <span className="flex -space-x-1.5">
               {shown.map(([id, name]) => (
                 <span
                   key={id}
                   className={cn(
-                    "relative inline-flex h-7 w-7 items-center justify-center rounded-full border-2 border-background bg-primary/15 text-[11px] font-semibold text-primary shadow-2xs",
+                    "relative inline-flex h-6 w-6 items-center justify-center rounded-full border-2 border-background bg-primary/15 text-[10px] font-semibold text-primary shadow-2xs",
                     id === userId && "bg-primary/25",
                   )}
                   aria-label={id === userId ? `${name} (${t("collab.you") || "Tu"})` : name}
@@ -109,13 +110,13 @@ export function ShareControls({
                 </span>
               ))}
               {extra > 0 ? (
-                <span className="inline-flex h-7 min-w-7 items-center justify-center rounded-full border-2 border-background bg-muted px-1 text-[10px] font-semibold text-muted-foreground">
+                <span className="inline-flex h-6 min-w-6 items-center justify-center rounded-full border-2 border-background bg-muted px-1 text-[10px] font-semibold text-muted-foreground">
                   +{extra}
                 </span>
               ) : null}
             </span>
             {anonymousViewers > 0 ? (
-              <span className="pr-1 text-[11px] font-medium text-muted-foreground">
+              <span className="pr-0.5 text-[11px] font-medium text-muted-foreground">
                 {anonymousViewers}
               </span>
             ) : null}
@@ -159,16 +160,15 @@ export function ShareControls({
         </div>
       ) : null}
       {isOwner ? (
-        <button
-          type="button"
+        <HeaderButton
+          icon={<Share2 size={15} aria-hidden />}
+          labelClassName="hidden md:inline"
           onClick={() => setOpen(true)}
-          className="focus-ring inline-flex shrink-0 items-center gap-1.5 rounded-full border border-black/[0.08] bg-card/60 px-2.5 py-1 text-[11px] font-medium text-muted-foreground shadow-2xs backdrop-blur-xl transition hover:bg-muted/60 hover:text-foreground dark:border-white/[0.08] dark:bg-card/40"
           title={t("collab.share_title") || "Condividi chat"}
           aria-label={t("collab.share_title") || "Condividi chat"}
         >
-          <Share2 className="h-3.5 w-3.5" aria-hidden />
-          <span className="hidden md:inline">{t("collab.share") || "Condividi"}</span>
-        </button>
+          {t("collab.share") || "Condividi"}
+        </HeaderButton>
       ) : null}
       {open ? (
         <ShareDialog

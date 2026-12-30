@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 
+import { nextComposerMultiline } from "../composer-multiline";
+
 type Options = {
   minHeight?: number;
   maxHeight?: number;
@@ -27,30 +29,19 @@ export function useAutoResizeTextarea(
     const el = ref.current;
     if (!el) return;
 
-    const trimmed = value.trim();
-    const hasNewline = value.includes("\n");
-
     // Reset height to measure actual content scrollHeight
     el.style.height = "auto";
     const scrollH = el.scrollHeight;
     const scrollW = el.scrollWidth;
     const clientW = el.clientWidth;
 
-    let nextIsMulti: boolean;
-
-    if (!trimmed) {
-      nextIsMulti = false;
-    } else if (hasNewline) {
-      nextIsMulti = true;
-    } else if (!isMultiRef.current) {
-      // In single-line mode: expand if text overflows horizontally or vertically or exceeds character threshold
-      const isOverflowing = scrollH > 34 || scrollW > clientW + 4 || value.length > 40;
-      nextIsMulti = isOverflowing;
-    } else {
-      // In multi-line mode: only collapse back if text is short enough to safely fit in single-line mode
-      const isShortEnough = value.length <= 30 && scrollH <= 34;
-      nextIsMulti = !isShortEnough;
-    }
+    const nextIsMulti = nextComposerMultiline({
+      value,
+      wasMultiline: isMultiRef.current,
+      scrollHeight: scrollH,
+      scrollWidth: scrollW,
+      clientWidth: clientW,
+    });
 
     if (nextIsMulti !== isMultiRef.current) {
       isMultiRef.current = nextIsMulti;

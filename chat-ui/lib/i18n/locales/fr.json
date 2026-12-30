@@ -1534,6 +1534,7 @@
     "empty": "Aucun document sélectionné."
   },
   "dock": {
+    "tabs": "Panneau latéral",
     "none_hint": "Sélectionnez un onglet (Plan / Artéfacts / Agent DB / Mémoire)."
   },
   "research": {
@@ -1786,6 +1787,7 @@
     "delete_hint": "Supprime le projet avec ses instructions, sa mémoire et les discussions de tous les membres.",
     "memory": "Mémoire",
     "panel_label": "Panneau du projet",
+    "settings_short": "Paramètres",
     "tab_docs": "Fichiers",
     "tab_instructions": "Instructions",
     "tab_memory": "Mémoire",
@@ -1958,6 +1960,9 @@
     "summary_chats": "Chats",
     "summary_docs": "Fichiers",
     "summary_users": "Users",
+    "summary_instructions": "Instructions",
+    "summary_memory": "Mémoire",
+    "summary_automations": "Automatisations",
     "summary_add": "Add",
     "summary_new_chat": "New chat",
     "summary_open": "Open",

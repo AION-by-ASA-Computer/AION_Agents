@@ -70,6 +70,7 @@ import { usePendingSessionUploads } from "@/hooks/use-pending-session-uploads";
 import { useVoiceDictation } from "@/hooks/use-voice-dictation";
 import { VoiceInputButton } from "@/components/chat/VoiceInputButton";
 import { useT } from "@/lib/i18n/use-t";
+import { DockTabBar } from "@/components/layout/DockTabBar";
 import {
   extractStreamingPlanMarkdown,
   normalizePlanPendingChunk,
@@ -4381,76 +4382,48 @@ export function ChatWorkspace({
       project: <FolderKanban size={13} className="shrink-0" />,
     };
 
+    const tabs = tabsToRender.map((tab) => {
+      let activeColorClass = "bg-black/[0.08] dark:bg-white/[0.12] text-foreground ring-1 ring-black/10 dark:ring-white/15 shadow-2xs font-semibold";
+      if (tab === "plan") {
+        activeColorClass = "bg-orange-500/15 text-orange-600 dark:text-orange-400 shadow-2xs ring-1 ring-orange-500/30";
+      } else if (tab === "research") {
+        activeColorClass = "bg-violet-500/15 text-violet-600 dark:text-violet-400 shadow-2xs ring-1 ring-violet-500/30";
+      } else if (tab === "memory") {
+        activeColorClass = "bg-rose-500/15 text-rose-600 dark:text-rose-400 shadow-2xs ring-1 ring-rose-500/30";
+      }
+      const label =
+        tab === "thread"
+          ? t("sideThread.tab")
+          : tab === "subagent"
+            ? t("chat.subagent.panel.tab")
+            : tab === "project"
+              ? t("collab.project_tab") || "Impostazioni"
+              : tab === "dataset_file"
+                ? t("dataset_viewer.tab")
+                : t(`${tab}.title`);
+      return {
+        id: tab,
+        label,
+        icon: tabIcons[tab],
+        activeClassName: activeColorClass,
+      };
+    });
+
     return (
-      <div className="flex h-12 shrink-0 items-center gap-1.5 border-b border-black/[0.06] dark:border-white/[0.08] bg-card/60 dark:bg-card/40 px-2.5 backdrop-blur-xl no-scrollbar overflow-x-auto">
-        <div className="flex flex-1 items-center gap-1 min-w-0">
-          {tabsToRender.map((tab) => {
-            const isActive = dockTab === tab;
-            let activeColorClass = "bg-black/[0.08] dark:bg-white/[0.12] text-foreground ring-1 ring-black/10 dark:ring-white/15 shadow-2xs font-semibold";
-            if (tab === "plan") {
-              activeColorClass = "bg-orange-500/15 text-orange-600 dark:text-orange-400 shadow-2xs ring-1 ring-orange-500/30";
-            } else if (tab === "research") {
-              activeColorClass = "bg-violet-500/15 text-violet-600 dark:text-violet-400 shadow-2xs ring-1 ring-violet-500/30";
-            } else if (tab === "memory") {
-              activeColorClass = "bg-rose-500/15 text-rose-600 dark:text-rose-400 shadow-2xs ring-1 ring-rose-500/30";
-            }
-
-            const label =
-              tab === "thread"
-                ? t("sideThread.tab")
-                : tab === "subagent"
-                  ? t("chat.subagent.panel.tab")
-                  : tab === "project"
-                    ? t("collab.project_tab") || "Impostazioni"
-                    : tab === "dataset_file"
-                      ? t("dataset_viewer.tab")
-                      : t(`${tab}.title`);
-
-            // Each tab is its own size container (`@container`): tabs share the bar
-            // equally (flex-1), so when the dock is too narrow for "icon + label"
-            // they all collapse to icon-only together instead of truncating to
-            // unreadable stubs. The label stays available as tooltip + accessible name.
-            return (
-              <button
-                key={tab}
-                type="button"
-                className={cn(
-                  "@container focus-ring relative flex flex-1 min-w-8 items-center justify-center gap-1.5 rounded-xl px-2 py-1.5 text-xs font-semibold transition-all duration-200",
-                  isActive
-                    ? activeColorClass
-                    : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"
-                )}
-                onClick={() => {
-                  if (tab === "project" && !projectPanel) {
-                    openProjectSettings();
-                  } else {
-                    setDockTab(tab);
-                  }
-                }}
-                title={label}
-                aria-label={label}
-                aria-pressed={isActive}
-              >
-                {tabIcons[tab]}
-                {/* 5.5rem ≈ icon + gap + a ~9-char label ("Sub-agent", "Research") at text-xs. */}
-                <span className="hidden truncate @min-[5.5rem]:inline" aria-hidden>
-                  {label}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-        <div className="flex items-center gap-1 shrink-0 pl-1 border-l border-black/[0.06] dark:border-white/[0.08]">
-          <button
-            type="button"
-            onClick={closeDock}
-            className="focus-ring rounded-lg p-1.5 text-muted-foreground hover:bg-muted/60 hover:text-foreground transition-colors"
-            title={t("header.toggle_dock.hide")}
-          >
-            <X size={15} />
-          </button>
-        </div>
-      </div>
+      <DockTabBar
+        ariaLabel={t("dock.tabs")}
+        closeTitle={t("header.toggle_dock.hide")}
+        tabs={tabs}
+        active={dockTab}
+        onSelect={(id) => {
+          if (id === "project" && !projectPanel) {
+            openProjectSettings();
+          } else {
+            setDockTab(id as DockTab);
+          }
+        }}
+        onClose={closeDock}
+      />
     );
   }, [tabsToRender, dockTab, closeDock, t, openProjectSettings, projectPanel]);
 

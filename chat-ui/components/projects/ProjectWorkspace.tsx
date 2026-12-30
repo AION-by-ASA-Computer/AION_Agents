@@ -33,12 +33,13 @@ import {
 } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, FolderKanban, PanelLeft, PanelRightClose, PanelRightOpen, Plus, Settings, Users } from "lucide-react";
+import { ArrowLeft, CalendarClock, FolderKanban, PanelLeft, PanelRightClose, PanelRightOpen, Plus, Settings, Users } from "lucide-react";
 
 import { colorOf, colorStyle } from "@/components/poster/look";
 import "@/components/poster/styles";
 import { getProject, ProjectsError, type Project } from "@/lib/api/projects";
 import { useStoredToken, useStoredUserId } from "@/lib/auth/use-stored-auth";
+import { useCurrentUser } from "@/lib/auth/current-user";
 import { randomUUID } from "@/lib/uuid";
 import { ChatWorkspace } from "@/components/chat/ChatWorkspace";
 import { useT } from "@/lib/i18n/use-t";
@@ -62,6 +63,8 @@ export function ProjectWorkspace({ slug, open }: { slug: string; open?: "setting
     useShellActions();
   const userId = useStoredUserId();
   const token = useStoredToken();
+  const { hasFeature } = useCurrentUser();
+  const canSchedule = hasFeature("schedules");
 
   const [project, setProject] = useState<Project | null>(null);
   const [notFound, setNotFound] = useState(false);
@@ -106,7 +109,9 @@ export function ProjectWorkspace({ slug, open }: { slug: string; open?: "setting
   const composerWrapRef = useRef<HTMLDivElement | null>(null);
   /** Every "new chat" action of the page lands on the composer. */
   const focusComposer = useCallback(() => {
-    composerWrapRef.current?.querySelector("textarea")?.focus();
+    const input = composerWrapRef.current?.querySelector("textarea");
+    composerWrapRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    input?.focus({ preventScroll: true });
   }, []);
 
   // The page carries its own coloured header: the shell bar stays empty.
@@ -173,23 +178,77 @@ export function ProjectWorkspace({ slug, open }: { slug: string; open?: "setting
     <div className="po-page min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
         <div className="space-y-6">
-          <div className="ag-scope flex items-center gap-1">
-            <button
-              type="button"
-              className="ag-btn q sq lg:hidden!"
-              onClick={toggleSidebar}
-              aria-label={t("cards.open_sidebar")}
-              title={t("cards.open_sidebar")}
-            >
-              <PanelLeft aria-hidden />
-            </button>
-            <Link
-              href="/projects"
-              className="focus-ring inline-flex items-center gap-1.5 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
-              {t("projects_ws.back_to_list")}
-            </Link>
+          <div className="ag-scope flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                className="ag-btn q sq lg:hidden!"
+                onClick={toggleSidebar}
+                aria-label={t("cards.open_sidebar")}
+                title={t("cards.open_sidebar")}
+              >
+                <PanelLeft aria-hidden />
+              </button>
+              <Link
+                href="/projects"
+                className="focus-ring inline-flex items-center gap-1.5 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
+                {t("projects_ws.back_to_list")}
+              </Link>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                className="ag-btn pri"
+                onClick={focusComposer}
+                title={t("projects_ws.new_chat_in_project")}
+                aria-label={t("projects_ws.new_chat_in_project")}
+              >
+                <Plus aria-hidden />
+                <span className="hidden sm:inline">{t("cards.new_chat")}</span>
+              </button>
+              {project.can_manage ? (
+                <button
+                  type="button"
+                  className="ag-btn"
+                  onClick={() => {
+                    setPanelTab("settings");
+                    setPanelOpen(true);
+                  }}
+                  title={t("projects_ws.settings")}
+                  aria-label={t("projects_ws.settings")}
+                >
+                  <Settings aria-hidden />
+                  <span className="hidden sm:inline">{t("projects_ws.settings_short")}</span>
+                </button>
+              ) : null}
+              {canSchedule ? (
+                <button
+                  type="button"
+                  className="ag-btn"
+                  onClick={() => {
+                    setPanelTab("automations");
+                    setPanelOpen(true);
+                  }}
+                  title={t("projects_ws.tab_automations")}
+                  aria-label={t("projects_ws.tab_automations")}
+                >
+                  <CalendarClock aria-hidden />
+                  <span className="hidden sm:inline">{t("projects_ws.tab_automations")}</span>
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="ag-btn sq"
+                aria-pressed={panelOpen}
+                onClick={() => setPanelOpen((v) => !v)}
+                title={t("projects_ws.panel_label")}
+                aria-label={t("projects_ws.panel_label")}
+              >
+                {panelOpen ? <PanelRightClose aria-hidden /> : <PanelRightOpen aria-hidden />}
+              </button>
+            </div>
           </div>
 
           <header className="po-hero ag-scope">
@@ -209,25 +268,6 @@ export function ProjectWorkspace({ slug, open }: { slug: string; open?: "setting
                       : t("projects_ws.owned_by", { name: project.owner?.display_name || project.owner?.identifier || "—" })}
                   </span>
                 </span>
-              </div>
-              <div className="ac">
-                {project.can_manage ? (
-                  <button
-                    type="button"
-                    className="ag-btn"
-                    onClick={() => {
-                      setPanelTab("settings");
-                      setPanelOpen(true);
-                    }}
-                  >
-                    <Settings aria-hidden />
-                    {t("projects_ws.settings")}
-                  </button>
-                ) : null}
-                <button type="button" className="ag-btn" aria-pressed={panelOpen} onClick={() => setPanelOpen((v) => !v)}>
-                  {panelOpen ? <PanelRightClose aria-hidden /> : <PanelRightOpen aria-hidden />}
-                  {t("projects_ws.panel_label")}
-                </button>
               </div>
             </div>
           </header>

@@ -94,6 +94,16 @@ function ProjectPoster({ project, wide, index, onMenu }: { project: Project; wid
         <Link href={hrefOf(project)} className="ag-btn hit">
           {t("projects_ui.open")}
         </Link>
+        {project.can_manage ? (
+          <Link
+            href={`${hrefOf(project)}?open=settings`}
+            className="ag-btn sq"
+            title={t("projects_ws.settings")}
+            aria-label={`${t("projects_ws.settings")}: ${project.name}`}
+          >
+            <Settings aria-hidden />
+          </Link>
+        ) : null}
         {onMenu ? (
           <button
             type="button"
@@ -193,10 +203,10 @@ export function ProjectsPanel() {
   const count = projects?.length ?? 0;
 
   /** What the caller may do on `project` besides opening it. */
-  const itemsFor = (project: Project): PosterMenuItem[] => [
-    ...(project.can_manage ? [{ icon: Settings, label: t("projects_ws.settings"), onSelect: () => router.push(`${hrefOf(project)}?open=settings`) }] : []),
-    ...(project.can_own ? [{ icon: Trash2, label: t("projects_ws.delete"), danger: true, onSelect: () => setDeleting(project) }] : []),
-  ];
+  const itemsFor = (project: Project): PosterMenuItem[] =>
+    project.can_own
+      ? [{ icon: Trash2, label: t("projects_ws.delete"), danger: true, onSelect: () => setDeleting(project) }]
+      : [];
 
   /** Posters of `list`; the dashed tile closes the grid of the user's own projects. */
   const grid = (list: Project[], withTile: boolean) => (

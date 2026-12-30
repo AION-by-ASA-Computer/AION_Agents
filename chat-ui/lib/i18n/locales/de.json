@@ -1534,6 +1534,7 @@
     "empty": "Kein Dokument ausgewählt."
   },
   "dock": {
+    "tabs": "Seitenleiste",
     "none_hint": "Wähle einen Tab (Plan / Artefakte / Agent DB / Speicher)."
   },
   "research": {
@@ -1786,6 +1787,7 @@
     "delete_hint": "Löscht das Projekt mit Anweisungen, Gedächtnis und den Chats aller Mitglieder.",
     "memory": "Speicher",
     "panel_label": "Projektbereich",
+    "settings_short": "Einstellungen",
     "tab_docs": "Dateien",
     "tab_instructions": "Anweisungen",
     "tab_memory": "Gedächtnis",
@@ -1958,6 +1960,9 @@
     "summary_chats": "Chats",
     "summary_docs": "Dateien",
     "summary_users": "Users",
+    "summary_instructions": "Anweisungen",
+    "summary_memory": "Gedächtnis",
+    "summary_automations": "Automatisierungen",
     "summary_add": "Add",
     "summary_new_chat": "New chat",
     "summary_open": "Open",

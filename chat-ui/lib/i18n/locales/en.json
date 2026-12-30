@@ -1664,6 +1664,7 @@
     "delete_hint": "Delete the project with its instructions, memory and every member's chats.",
     "memory": "Memory",
     "panel_label": "Project panel",
+    "settings_short": "Settings",
     "tab_docs": "Files",
     "tab_instructions": "Instructions",
     "tab_memory": "Memory",
@@ -1858,6 +1859,7 @@
     "empty": "No document selected."
   },
   "dock": {
+    "tabs": "Side panel",
     "none_hint": "Select a tab (Plan / Artifacts / Agent DB / Memory / Prompt)."
   },
   "prompt_debug": {
@@ -1958,6 +1960,9 @@
     "summary_chats": "Chats",
     "summary_docs": "Files",
     "summary_users": "Users",
+    "summary_instructions": "Instructions",
+    "summary_memory": "Memory",
+    "summary_automations": "Automations",
     "summary_add": "Add",
     "summary_new_chat": "New chat",
     "summary_open": "Open",
